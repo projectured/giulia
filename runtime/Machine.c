@@ -60,6 +60,7 @@ static int64_t read_bits(float number) {
     return bits;
 }
 
+_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second);
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
@@ -106,12 +107,52 @@ static void leave_measures(Machine *machine, const Handler *handler) {
             machine->active_measures[group] = machine->active_measures[group]->outer;
 }
 
+// The scoped values.
+//
+// A `with` writes the address of a value into the list of the run, and the address before goes into the list of the changes. The list has a place for each
+// slot that a program can have. Only the pages of the few slots of scoped values use memory.
+enum { SCOPED_ROOM = SLOT_LIMIT + 1, SCOPED_CHANGE_ROOM = 1 << 20 };
+
+static ScopedValues main_scoped_values;
+
+// The change is in its list before the address changes, so that a run which the time limit stops between the two leaves nothing behind.
+static void set_scoped_value(char **table, int64_t slot, char *value) {
+    ScopedValues *scoped = get_machine(table)->scoped_values;
+    if (!scoped->values) {
+        scoped->values = map_memory(SCOPED_ROOM * sizeof *scoped->values + SCOPED_CHANGE_ROOM * sizeof *scoped->changes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        scoped->changes = (ScopedChange *)(scoped->values + SCOPED_ROOM);
+    }
+    if (scoped->change_count == SCOPED_CHANGE_ROOM) stop(table, FAULT_STACK, 0, 0);
+    scoped->changes[scoped->change_count] = (ScopedChange){value, scoped->values[slot], slot, __builtin_frame_address(0)};
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count++;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->values[slot] = value;
+}
+
+static __attribute__((noinline)) void take_scoped_value_back(ScopedValues *scoped) {
+    const ScopedChange *change = &scoped->changes[scoped->change_count - 1];
+    scoped->values[change->slot] = change->before;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count--;
+}
+
+static void leave_scoped_values(char **table, int64_t count) {
+    while (count-- > 0) take_scoped_value_back(get_machine(table)->scoped_values);
+}
+
+// Takes back the changes of each `with` that an exception leaves, or all changes without a handler.
+void leave_scopes(ScopedValues *scoped, const Handler *handler) {
+    while (scoped->change_count > 0 && is_left(scoped->changes[scoped->change_count - 1].frame, handler)) take_scoped_value_back(scoped);
+}
+
 // Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the stack pointer of its third word, and at
 // the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
     machine->handler = handler->before;
     leave_measures(machine, handler);
+    leave_scopes(machine->scoped_values, handler);
     __asm__ volatile("movq 8(%0), %%rcx\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
 }
@@ -166,6 +207,8 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
         end_run(table, FAULT_DECLARES, declaration->slot + FACT_THROWS_NOTHING * CONDITION_PLACE_UNIT, (int64_t)name);
     }
 }
+
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second);
 
 // The name of the type of a value of an open type, as the program shows it, in a text that lives until the next call.
 static const char *get_type_name(char **table, int64_t value) {
@@ -268,7 +311,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first));
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
-    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
+    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
@@ -322,6 +365,7 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
+    if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
     if (kind == FAULT_CALL) {
         write_call_reason(table, first, second);
         kind = FAULT_METHOD;
@@ -386,6 +430,7 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
     machine.exception = full_stack_exception.data;
     machine.handler = handler->before;
     leave_measures(&machine, handler);
+    leave_scopes(machine.scoped_values, handler);
     // A declaration says nothing about a full stack.
     while (machine.active_throws && is_left(machine.active_throws, handler)) machine.active_throws = machine.active_throws->outer;
     return handler;
@@ -573,6 +618,21 @@ static char *make_elements(char **table, int32_t array_type, int64_t room, int64
     return (char *)(block + 2);
 }
 
+// The number of the elements that `popfirst!` dropped before the first element of an array. The 8 bytes before this element hold it as a
+// negative number, or the room of the block when the array starts at the start of its block.
+static int64_t get_dropped(const Array *array) {
+    int64_t word = ((const int64_t *)array->elements)[-1];
+    return word < 0 ? -word : 0;
+}
+
+// The block of an array, as a value: it starts with the room of the block, and the elements follow. Almost no array drops an element, so its way
+// has no multiplication.
+static char *get_block(const Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (__builtin_expect(dropped > 0, 0)) return array->elements - dropped * size - 8;
+    return array->elements - 8;
+}
+
 static void set_room(Array *array, int64_t room) {
     array->room = room;
     ((int64_t *)array->elements)[-1] = room;
@@ -589,8 +649,28 @@ void move_array(char **table, Array *array, int64_t size) {
     array->room = room;
 }
 
-// Does the same, but an array at the end of the used memory stays in its place when the room has space.
+// Does the same for an array that dropped elements. When it dropped as many as it has, the elements move to the start of their block, and the places of
+// the dropped ones are room again. This costs one move for each `popfirst!` at most. The search reads the whole block, so when an element has a
+// pointer, the old places of the elements get 0. Those of the dropped ones hold no pointer.
+__attribute__((noinline)) static void grow_after_drops(char **table, Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (dropped < array->count) {
+        move_array(table, array, size);
+        return;
+    }
+    char *start = array->elements - dropped * size;
+    memcpy(start, array->elements, array->count * size);
+    if (((const TypeDescription *)table[get_type(array)])->place_count > 0) memset(array->elements, 0, array->count * size);
+    array->elements = start;
+    array->room += dropped;
+}
+
+// Gives the array more room as `move_array`, but an array at the end of the used memory stays in its place when the room has space.
 static void grow_array(char **table, Array *array, int64_t size) {
+    if (__builtin_expect(get_dropped(array) > 0, 0)) {
+        grow_after_drops(table, array, size);
+        return;
+    }
     Machine *machine = get_machine(table);
     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
     if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
@@ -1590,6 +1670,8 @@ MAKE_ENTRY(find_part, "");
 MAKE_ENTRY(take_part, "");
 MAKE_ENTRY(rethrow, "");
 MAKE_ENTRY(make_backtrace, "");
+MAKE_ENTRY(set_scoped_value, "");
+MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
 
@@ -1606,6 +1688,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
+                     .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
+                     .move_bytes = memmove,
                      .count_memory = enter_count_memory,
                      .region = region, .leave = leave};
 }
@@ -1624,7 +1708,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
-enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM };              // two for each word of a stack of 16 MB, and for each held word
+// Two for each word of a stack of 16 MB, for each held word, and for the value of each change of a scoped value.
+enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM + 2 * SCOPED_CHANGE_ROOM };
 static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -1771,15 +1856,27 @@ static void add_held_word(char **table, const char *word) {
     add_held_value(find_value(table, (const char *)((uintptr_t)word - 1)));             // a word that points exactly to the end of a value
 }
 
-// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, and the exception of
-// the last throw. It runs before the marks of the last search go.
+// Adds words that lie `step` words from each other.
+static __attribute__((noinline)) void add_held_words(char **table, const void *start, int64_t count, int64_t step) {
+    for (const char *const *word = start; count > 0; count--, word += step) add_held_word(table, *word);
+}
+
+// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, the exception of the last
+// throw, and the value of each `with` that waits. It runs before the marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
+    const char *stack = (const char *)((uintptr_t)&here & -(uintptr_t)8);
+    const Machine *machine = get_machine(table);
     memory.held_count = 0;
-    for (const char *const *word = (const char *const *)((uintptr_t)&here & -(uintptr_t)8); (const char *)word < memory.stack_end; word++)
-        add_held_word(table, *word);
-    for (int64_t index = 0; index < memory.held_word_count; index++) add_held_word(table, memory.held_words[index]);
-    add_held_word(table, get_machine(table)->exception);
+    add_held_words(table, stack, (memory.stack_end - stack + 7) / 8, 1);
+    add_held_words(table, memory.held_words, memory.held_word_count, 1);
+    add_held_words(table, &machine->exception, 1, 1);
+    add_held_words(table, machine->scoped_values->changes, machine->scoped_values->change_count, sizeof(ScopedChange) / sizeof(char *));
+}
+
+// The block of an array when it lies in the pages, or NULL. The 8 bytes before the first element are always in the block.
+static char *find_block(const Array *array, const TypeDescription *description) {
+    return is_value_in_pages(array->elements - 8) ? get_block(array, description->size) : NULL;
 }
 
 static void add_work(char *value) {
@@ -1791,8 +1888,8 @@ static void add_work(char *value) {
 static void fix_pages(char *value, const TypeDescription *description) {
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     if (description->kind == DESCRIPTION_ARRAY) {
-        char *block = ((Array *)value)->elements - 8;
-        if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+        char *block = find_block((const Array *)value, description);
+        if (block) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
     }
 }
 
@@ -1914,8 +2011,8 @@ static void follow_values(char **table) {
         } else if (description->kind == DESCRIPTION_WEAK) {
             note_weak_reference(value, description, is_shared);
         } else if (description->kind == DESCRIPTION_ARRAY) {
-            char *elements = ((const Array *)value)->elements;
-            if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
+            char *block = find_block((const Array *)value, description);
+            if (block) add_followed_value(block, is_shared);
         } else if (description->kind == DESCRIPTION_TUPLE) {
             follow_tuple(table, value, is_shared);
         }
@@ -2071,9 +2168,10 @@ static void correct_value(char **table, char *value) {
     } else if (has_fields(description)) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
+        // The old block keeps its contents until its page is free, so the number of the dropped elements is still there.
         Array *array = (Array *)value;
-        char *block = get_moved(array->elements - 8);
-        if (block != array->elements - 8) array->elements = block + 8;
+        char *block = find_block(array, description), *moved = block ? get_moved(block) : NULL;
+        if (moved != block) array->elements = moved + (array->elements - block);
     } else if (description->kind == DESCRIPTION_TUPLE) {
         correct_tuple(table, value);
     }
@@ -2330,10 +2428,10 @@ static void check_value(char **table, char *value, uint64_t *starts) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
         const Array *array = (const Array *)value;
-        const char *elements = array->elements;
-        if (!is_value_in_pages(elements - 8) || !has_bit(starts, (elements - 8 - memory.region) / 8) || get_type(elements - 8) != -type || array->count > array->room ||
-            ((const int64_t *)elements)[-1] != array->room) {
-            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)elements);
+        const char *block = find_block(array, description);
+        if (!block || !is_value_in_pages(block) || !has_bit(starts, (block - memory.region) / 8) || get_type(block) != -type || array->count > array->room ||
+            *(const int64_t *)block != get_dropped(array) + array->room) {
+            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)array->elements);
             fail(message);
         }
     } else if (description->kind == DESCRIPTION_TUPLE) {
@@ -2400,6 +2498,7 @@ void start_run(Program *program, const char *stack_end) {
     has_emptied_reference = false;
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
+    leave_scopes(machine.scoped_values, NULL);
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;

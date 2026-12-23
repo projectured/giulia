@@ -4,20 +4,24 @@
 load_helpers("Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|needs an argument that takes only structs|takes no method of a program here|write `object\[index\]` for|a method of `Base"
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|write `object\[index\]` for|a method of `Base"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
 # A condition has one value and its level, and a declaration has the name of a fact and its values.
-const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|an element can get a value|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement"
+const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` stands in the line of its value and before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
-const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/%<>=!&|^$:\\]|\bstruct \w+\s*=>|[-+*/%&|^]==\("
+const STRICTER_TEXTS = r"\b(in|isa)\b|\.\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::\s*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/%<>=!&|^$:~\\]|\n\s*\.\.|\bstruct \w+(\{[^\n]*\})?\s*(=>|[-+*/%~!&|^$:])|[-+*/%&|^]==\("
 # A condition or a declaration is a statement of its own, so nothing follows it in its line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)\(.*\)[^\n;#]*[^\s;#)]"
 # After the comma of a condition stands its level.
 const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
+
+# A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
+# the question.
+const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
@@ -42,7 +46,7 @@ function compare_readers(texts)
         end
         if expected === nothing && result === nothing
             rejected += 1
-        elseif expected !== nothing && expected == result
+        elseif expected !== nothing && (expected == result || result !== nothing && occursin(HIDDEN_QUESTION, text))
             accepted += 1
         elseif expected !== nothing && result === nothing && is_stricter(text, find_messages(text))
             stricter += 1
@@ -61,7 +65,7 @@ const JULIA_TOKENS = [
     "\n# c\n"; "\r"; "\t"; "end end"; "9223372036854775808"; "-9223372036854775808"; "- 1"; "x ? 1 : 2";
     "for x in" ; "while x"; "for i in 1:2"; "break"; "continue"; "\"\""; "\"\\n\""; "\"\\\$\\\\\""; "\"a\$b\""; "\"\"\"a\"\"\""; "\"é\\x\""; "'a'"; "x[1]"; "x[1] ="; "x.y ="; "Int[]";
     "Vector{Int}[]"; "[1, 2]"; "[x -1]"; "[x - 1]"; "Vector{"; "Ptr{UInt8}"; "Ptr{Cvoid}"; "Ptr{Ptr{State}}(x)"; "C_NULL"; "Cint"; "Cdouble(x)"; "const x ="; "mutable struct"; "xor"; "push!(x, 1)"; "error(\"a\")";
-    "x -> x"; "x ->"; "() -> 1"; "(x, y)"; "((x, y),) ->"; "x, y ="; "(1, 2)"; "for (x, y) in"; "Tuple{Int,Int}"; "NTuple{4,Int}"; "(x, y) ->"; "f(x) do y"; "do\n"; "do x, y\n"; "function (x)"; "function g(x)"; "g(x) ="; "x.f(1)"; "f(1)(2)"; "x::Int"; "begin\n";
+    "x -> x"; "x ->"; "() -> 1"; "(x, y)"; "((x, y),) ->"; "x, y ="; "(1, 2)"; "for (x, y) in"; "Tuple{Int,Int}"; "NTuple{4,Int}"; "(x, y) ->"; "f(x) do y"; "do\n"; "do x, y\n"; "function (x)"; "function g(x)"; "where {T}"; "where {T, S<:Item}"; "where T"; "{T}"; "{T, S<:Item}"; "{<:Item}"; "<:"; "::T"; "T"; "Box{T}"; "Box{Int}(x)"; "Val{:a}"; "Val{:a}()"; "Type{T}"; "new{T}(x)"; "const A = Int"; "const A = Box{Int}"; "<: Base{T}"; "abstract type A{T} end"; "T[]"; "struct A{T}"; "g(x) ="; "x.f(1)"; "f(1)(2)"; "x::Int"; "begin\n";
     ">>>"; "<<"; ">>"; "!="; "!x"; "x:y"; "ccall((:f, L), Int, (Int,), 1)"; "(:f, L)"; "(Int,)"; "end"; "function f()"; "return";
     "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)"]
 
@@ -71,7 +75,7 @@ Read `count` random programs, and ten times as many random changes of texts. Bot
 function compare_random_texts(random, count)
     programs = compare_readers(make_random_program(random) for _ in 1:count)
     long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
-    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split(CLOSURE_PROGRAM, "\n\n"); split(TUPLE_PROGRAM, "\n\n")], 10)]]
+    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM)], 10)]]
     (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
     return (; accepted, rejected, stricter, different = different + count - programs.accepted)
 end
@@ -162,7 +166,7 @@ layout. The reader must accept each random program.
 """
 function compare_random_prints(random, count)
     programs = [first(make_language_program(random)) for _ in 1:count]
-    definitions = [read_compiler_definitions(); repeat([split(CLOSURE_PROGRAM, "\n\n"); split(TUPLE_PROGRAM, "\n\n")], 20)]
+    definitions = [read_compiler_definitions(); repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM)], 20)]
     changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
     printed, changed = compare_printed(programs), compare_printed(changed_texts)
     return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted)
@@ -227,7 +231,7 @@ function is_no_winner(program_module, reason::AbstractString)
         named = Set(normalize_signature.(found.captures[3:4]))
         pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
         length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
-        call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(found[2])]
+        call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(first(split(found[2], ';')))]
         choices = [filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
         for types in Iterators.product(choices...)
             signature = Tuple{typeof(function_value),types...}

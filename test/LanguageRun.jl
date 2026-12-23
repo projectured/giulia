@@ -225,8 +225,10 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     # The message reads the functions of the program, which are newer than the world of a test set.
-    exception isa TypeError && return "the value has the type "
+    exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
+    # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
+    exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "
     # Another exception is a value of the program, and the reason is its print.
     return repr(exception; context = :module => program_module)
 end

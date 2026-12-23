@@ -368,7 +368,8 @@ end
     end
 
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
-    @testset "a new method runs again only the tests whose selection it changes" begin
+    # The call selects in the same way with a keyword.
+    @testset "a new method runs again only the tests whose selection it changes$given" for (keyword, given) in (("", ""), ("; scale::Int = 1", "; scale = 2"))
         program = """
             abstract type Shape end
             struct Box <: Shape
@@ -377,13 +378,13 @@ end
             struct Circle <: Shape
                 size::Int
             end
-            function area(shape::Shape)
+            function area(shape::Shape$keyword)
                 return 0
             end
             function measure(shapes::Vector{Shape})
                 total = 0
                 for shape in shapes
-                    total = total + area(shape)
+                    total = total + area(shape$given)
                 end
                 return total
             end
@@ -401,10 +402,10 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = program)) == 0
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 4\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 0\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 0\nend\n")
                 @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
             end
             # A new server finds the selections of the kept results in the store.
@@ -469,6 +470,59 @@ end
                 code, answer = send("set", "main"; input = program)
                 @test code == 0 && contains(answer, "\"passed\": 2, ")
                 code, answer = send("set", "main"; input = "function corner(box::Box)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_new_server(folder) do send
+                code, answer = send("test", "main")
+                @test contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran\": []}\n")
+            end
+        end
+    end
+
+    # The run process selects the method of the `invoke` of both tests for the type of the shape and for `Any`. A new method for a `Box` and an `Int`
+    # changes nothing, and one for a `Box` and `Any` changes one test.
+    @testset "a new method runs again only the tests whose invoke it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Shape, scale::Any)
+                return 0
+            end
+            function corner(circle::Circle, scale::Any)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    count = count + invoke(corner, Tuple{typeof(shape), Any}, shape, 2)
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 2, ")
+                # The call selects for `Any` at the second place, so a method for an `Int` there does not take part.
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Int)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 0}}\n")
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Any)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
             end
@@ -577,6 +631,45 @@ end
         end
     end
 
+    @testset "a definition with a type parameter, and a name for a type, have one error each, as in the server in Julia" begin
+        program = """
+            abstract type Item end
+            struct Box{T<:Item}
+                value::T
+            end
+            const Cell = Box{Item}
+            function is_same(a::T, b::T) where {T<:Item}
+                return a === b
+            end
+            function read(box::Cell)
+                return box.value
+            end
+            function count()
+                return 1
+            end
+            function test_count()
+                return count() == 1
+            end
+            """
+        requests = [("set", "main") => program, ("show", "main", "Cell") => "", ("show", "main", "is_same(#1<:Item, #1)") => "", ("uses", "main", "Box") => "", ("uses", "main", "Item") => "",
+                    ("test", "main") => "", ("rename", "main", "Box", "Case") => "", ("show", "main", "Cell") => ""]
+        ask_all(ask) = [chomp(ask(arguments...; input)) for (arguments, input) in requests]
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        make_error(slot, line, start) = """{"slot": "$slot", "line": $line, "message": "$start is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"}"""
+        errors = [make_error("Box", 1, "a struct with type parameters"), make_error("Cell", 1, "a name for a type"), make_error("is_same(#1<:Item, #1)", 1, "a method with type parameters")]
+        @test all(error -> contains(julia_answers[1], error), errors) && count("\"message\"", julia_answers[1]) == 3
+        @test contains(julia_answers[2], "\"text\": \"const Cell = Box{Item}\"") && contains(julia_answers[3], "where {T<:Item}")
+        @test all(contains(julia_answers[4], "\"$slot\"") for slot in ("Cell",)) && all(contains(julia_answers[5], "\"$slot\"") for slot in ("Box", "Cell", "is_same(#1<:Item, #1)"))
+        @test contains(julia_answers[6], "\"passed\": 1, \"problems\": []") && contains(julia_answers[8], "\"text\": \"const Cell = Case{Item}\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[[1:5; 7:8]] == julia_answers[[1:5; 7:8]]
+                @test contains(answers[6], "\"passed\": 1, \"problems\": []")
+            end
+        end
+    end
+
     @testset "a struct keeps its methods when the server checks a program again with other settings" begin
         # No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must
         # bring them into its line all the same, or the next call of `Span(Int)` finds only the fields.
@@ -600,6 +693,20 @@ end
                     kill(process, Base.SIGKILL)
                     wait(process)
                 end
+            end
+        end
+    end
+
+    @testset "a struct that a whole text leaves out is the function of its methods, as in the server in Julia" begin
+        program = "# group first.gl\n\nstruct Row\n    a::Int\nend\n\nconst A = 1\n\n# group more.gl\n\nfunction Row(a::Bool)\n    return 1\nend\n"
+        # The last text has the struct again, but its thing is a function now.
+        requests = [["set", "main", "--whole"] => program, ["set", "main", "first.gl", "--whole"] => "const A = 1\n", ["show", "main", "--numbers"] => "",
+                    ["set", "main", "first.gl"] => "struct Row\n    a::Int\nend\n"]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        @test contains(julia_answers[2], """{"slot": "Row", "change": "changed\"""") && contains(julia_answers[3], "function Row₃(a::Bool)")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test [chomp(last(send(arguments...; input))) for (arguments, input) in requests] == julia_answers
             end
         end
     end
@@ -1149,13 +1256,13 @@ end
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                # The exceptions that can leave a method, the made values, the kept objects and the fresh result have checks of their own below, so the text of the other facts comes
+                # The exceptions that can leave a method, the exact types, the made values, the kept objects and the fresh result have checks of their own below, so the text of the other facts comes
                 # without them.
                 find_fact(name) = Regex(", \"$name\": (\\{(?:[^{}]|(?1))*\\})")
                 throws_fact = find_fact("throws_nothing")
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "makes_nothing", "keeps_nothing", "fresh_result"))...)
+                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"))...)
                 end
                 explain_fact(name, method) = only(match(find_fact(name), last(send("explain", "main", method, "--facts"))))
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
@@ -1175,7 +1282,7 @@ end
                 send("set", "kept"; input = keep_program)
                 explain_kept(name, method) = only(match(find_fact(name), last(send("explain", "kept", method, "--facts"))))
                 add_group, add_both = "add_group!(Vector{Vector{Int}}, Vector{Int})", "add_both!(Vector{Vector{Int}}, Vector{Int})"
-                store_step = step(add_group, 2, "puts a value into an argument")
+                store_step = step(add_group, 2, "`push!` puts a value into an argument")
                 @test explain_kept("keeps_nothing", "add_group!") == give_no(store_step; keeps = ", \"keeps\": [\"groups keeps group\"]")
                 @test explain_kept("keeps_nothing", "add_both!") == give_no(step(add_both, 2, "calls $add_group"), store_step;
                                                                             keeps = ", \"keeps\": [\"the result keeps groups\", \"groups keeps group\"]")
@@ -1326,8 +1433,12 @@ end
                 asks_number, gives_number = number_step(" changes the memory of the run"), number_step(" of a value that can change can give another result each time")
                 @test explain("get_number") == write_answer(write_facts("get_number(Vector{Int})", changes("the memory of the run", asks_number), yes, yes,
                                                                         string("\"value\": \"no\", ", write_cause([gives_number]))))
+                # A yes that comes from the declaration of a called method rests on a promise, and its way ends at this method.
+                promise(steps...) = string(yes, ", \"from\": \"a promise in what the method calls\", ", write_cause(steps))
+                call_of_label = ("use_label(Box)", 2, "calls label_shape(Shape)")
                 @test explain("use_label") ==
-                      write_answer(write_facts("use_label(Box)", unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...), yes,
+                      write_answer(write_facts("use_label(Box)", unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...),
+                                               promise(call_of_label, ("label_shape(Shape)", 0, "declares `same_result`")),
                                                unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...),
                                                has_effect(("use_label(Box)", 2, "calls get_number(Vector{Int})"), gives_number)))
                 # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
@@ -1365,7 +1476,14 @@ end
                                                                      by_measure(("is_even(Int)", 6, "calls is_odd(Int), which is in the same cycle of calls"))))
                 @test explain("is_odd") == write_answer(write_facts("is_odd(Int)", yes, yes,
                                                                     by_measure(("is_odd(Int)", 5, "calls is_even(Int), which is in the same cycle of calls"))))
-                @test explain("use_even") == write_answer(write_facts("use_even(Int)", yes, yes, yes))
+                @test explain("use_even") == write_answer(write_facts("use_even(Int)", yes, yes,
+                                                                      promise(("use_even(Int)", 2, "calls is_even(Int)"), ("is_even(Int)", 0, "declares `ends`"))))
+                # A call that selects its method is a step whose cost depends on a type that only the run knows, and a value of an exact type gets a box.
+                explain_types(method) = [explain_fact("exact_types", method)]
+                @test explain_types("add") == ["{$yes}"]
+                selects_type = ("label_shape(Shape)", 3, "the call describe(Shape) selects its method when the program runs")
+                @test explain_types("label_shape") == ["{$(has_effect(selects_type))}"]
+                @test explain_types("use_label") == ["{$(has_effect(("use_label(Box)", 2, "a value of the type Box gets a box in a place of an open type")))}"]
                 # The fact about the exceptions has the types that can leave the method, and its cause is the first step that throws.
                 throws(value, types, steps...) = ["{\"value\": \"$value\", \"types\": $(write_list(types)), $(write_cause(steps))}"]
                 declares_throws(value, types, steps...) =
@@ -1433,6 +1551,14 @@ end
             function test_default()
                 return d(1) == 1
             end
+            function f(a::Any; k::Int = 1)
+                return k
+            end
+            function test_selected()
+                items = Any[]
+                push!(items, "a")
+                return f(items[1]; k = 3) == 3
+            end
             """
         row = """
             struct Row
@@ -1448,7 +1574,8 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
-                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 4, ")
+                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 5, ")
+                @test explain("test_selected()") == "{\"error\": \"test_selected() can not run, because bad() has an error\"}\n"
                 @test explain("test_keyword()") == "{\"error\": \"test_keyword() can not run, because bad() has an error\"}\n"
                 @test explain("test_written()") == "{\"error\": \"test_written() can not run, because h(Int) has an error\"}\n"
                 @test explain("test_default()") == "{\"error\": \"test_default() can not run, because d(Int, Int) has an error\"}\n"
@@ -1458,7 +1585,7 @@ end
                     struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
                     for text in (row, "function other()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 5, ")
+                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
                     end
                     @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
                     # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
@@ -1466,7 +1593,7 @@ end
                              "function hold(part)\n    return Holder(part)\nend\n"
                     for text in (holder, "function third()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 6, ")
+                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 7, ")
                     end
                     @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": \"Loop\"}\n")
                 end
@@ -1553,13 +1680,40 @@ end
         end
     end
 
+    @testset "the store keeps the `keeps` of a method and the errors of a set, and the answers are those of the server in Julia" begin
+        method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part)\n    # the smaller language\n    keeps(Algorithm, ends)\n    return part * whole\nend"
+        edited = replace(method, "Algorithm, ends" => "Algorithm")
+        ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("set", "main"; input = "const Algorithm = restrictions(no_outside_effect)"),
+                               ask("show", "main", "get_share"), ask("set", "main"; input = edited), ask("show", "main", "get_share"), ask("set", "main"; input = edited),
+                               ask("set", "main"; input = "const Algorithm = restrictions(Missing)"), ask("show", "main", "Algorithm"),
+                               ask("set", "main"; input = "const Algorithm = 1"), ask("show", "main", "Algorithm"), ask("show", "main", "get_share")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "there is no restriction and no set Algorithm")
+        @test contains(julia_answers[3], "    # the smaller language\\n    keeps(Algorithm, ends)\\n    return part * whole\\n")
+        @test contains(julia_answers[4], "\"change\": \"changed\"") && contains(julia_answers[5], "    keeps(Algorithm)\\n") && contains(julia_answers[6], "\"changes\": []")
+        @test all(answer -> contains(answer, "there is no restriction and no set Missing"), julia_answers[7:8])
+        @test contains(julia_answers[11], "Algorithm is no set of restrictions")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+            # Another server reads the part from the store, and the error again.
+            with_new_server(folder) do send
+                @test chomp(last(send("show", "main", "Algorithm"))) == julia_answers[10]
+                @test chomp(last(send("show", "main", "get_share"))) == julia_answers[11]
+            end
+        end
+    end
+
     @testset "the store keeps a side statement of a method with keywords and of a method with an argument without a name" begin
         # The language has no side statement of a method with keywords yet, so both servers answer with the error, and the store keeps the text.
         keyword = "function get_scaled(number::Int; scale::Int = 1)\n    requires(scale > 0)\n    return number * scale\nend"
         declared = replace(keyword, "requires(scale > 0)" => "declares(no_outside_effect)")
+        kept = replace(keyword, "requires(scale > 0)" => "keeps(no_outside_effect)")
         unnamed = "function get_fixed(::Int, size::Int)\n    requires(size > 0)\n    return size\nend"
         ask_all(ask) = chomp.([ask("set", "main"; input = keyword), ask("show", "main", "get_scaled"), ask("set", "main"; input = declared),
-                               ask("show", "main", "get_scaled"), ask("set", "main"; input = unnamed), ask("show", "main", "get_fixed")])
+                               ask("show", "main", "get_scaled"), ask("set", "main"; input = unnamed), ask("show", "main", "get_fixed"),
+                               ask("set", "main"; input = kept), ask("show", "main", "get_scaled")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"message\": \"a condition of a method with keywords is not in the language yet\"")
         @test contains(julia_answers[2], "    requires(scale > 0)\\n    return number * scale\\n")
@@ -1567,6 +1721,8 @@ end
         @test contains(julia_answers[4], "    declares(no_outside_effect)\\n    return number * scale\\n")
         @test contains(julia_answers[5], "{\"slot\": \"get_fixed(Int, Int)\", \"change\": \"added\"")
         @test contains(julia_answers[6], "    requires(size > 0)\\n    return size\\n")
+        @test contains(julia_answers[7], "\"message\": \"a `keeps` of a method with keywords is not in the language yet\"")
+        @test contains(julia_answers[8], "    keeps(no_outside_effect)\\n    return number * scale\\n")
         mktempdir() do folder
             with_new_server(folder) do send
                 @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
@@ -1876,7 +2032,7 @@ end
                 explain_makes(method) = match(r"\"makes_nothing\": (\{(?:[^{}]|(?1))*\})", last(send("explain", "main", method, "--facts"))).captures[1]
                 own = "{\"value\": \"yes\", \"from\": \"the declaration\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}"
                 @test startswith(explain_makes("read_size"), own)
-                @test explain_makes("read_ring") == "{\"value\": \"yes\", \"from\": \"the declaration of a called method\", \"cause\": [" *
+                @test explain_makes("read_ring") == "{\"value\": \"yes\", \"from\": \"a promise in what the method calls\", \"cause\": [" *
                     "{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, " *
                     "{\"method\": \"read_size(Shape)\", \"step\": \"declares `makes_nothing`\"}]}"
             end

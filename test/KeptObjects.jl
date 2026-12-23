@@ -182,7 +182,7 @@ function check_kept_call(start::CallStart, result)
         objects, is_new = find_old_objects(start, list_objects(visit_parts, object))
         setdiff!(objects, start.held[address])
         isempty(objects) && !is_new && continue
-        kept = reduce(|, (kept for (keeper, kept) in zip(summary.keepers, summary.kept) if keeper != Compiler.KEEPER_C && address in start.named[keeper]); init = 0)
+        kept = reduce(|, (kept for (keeper, kept) in zip(summary.keepers, summary.kept_objects) if keeper != Compiler.KEEPER_C && address in start.named[keeper]); init = 0)
         KEPT_CHECK.kept += length(objects)
         issubset(objects, find_named(start, kept)) || add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds", setdiff(objects, find_named(start, kept)))
         is_new && !Compiler.has_object(kept, Compiler.KEPT_NEW_VALUES) && add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds a new value", ())
@@ -223,7 +223,7 @@ is_open_result(program, slot) = Compiler.is_open_type(program, Compiler.read_fun
 function add_kept_fault!(start::CallStart, summary, text, addresses)
     names = [object > Compiler.ARGUMENT_LIMIT ? "a part of the argument $(object - Compiler.ARGUMENT_LIMIT)" : "the argument $object"
              for (object, named) in sort!(collect(start.named); by = first) if !isdisjoint(named, addresses)]
-    push!(KEPT_CHECK.faults, "after a call of $(start.slot), $text $(join(names, " or ")), and its summary has given = $(summary.given), held = $(summary.held), keepers = $(summary.keepers), kept = $(summary.kept)")
+    push!(KEPT_CHECK.faults, "after a call of $(start.slot), $text $(join(names, " or ")), and its summary has given = $(summary.given), held = $(summary.held), keepers = $(summary.keepers), kept = $(summary.kept_objects)")
     return nothing
 end
 

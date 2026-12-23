@@ -263,6 +263,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.end_call = end_call;
     machine.note_write = note;
     machine.names = table->names;
+    machine.scoped_values = &side->scoped_values;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
@@ -281,6 +282,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->outer_machine.machine.region, MEMORY_SIZE);
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
+    leave_scopes(&side->scoped_values, NULL);
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);

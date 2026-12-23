@@ -36,18 +36,18 @@
 <text xml:space="preserve" text-anchor="middle" x="357.95" y="-357.44" font-family="Helvetica,sans-Serif" font-size="11.00">Team 1 · the probe</text>
 </g>
 <!-- T2 -->
-<g id="node11" class="node">
+<g id="node9" class="node">
 <title>T2</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M416.9,-313.14C416.9,-313.14 299,-313.14 299,-313.14 293,-313.14 287,-307.14 287,-301.14 287,-301.14 287,-276 287,-276 287,-270 293,-264 299,-264 299,-264 416.9,-264 416.9,-264 422.9,-264 428.9,-270 428.9,-276 428.9,-276 428.9,-301.14 428.9,-301.14 428.9,-307.14 422.9,-313.14 416.9,-313.14"/>
+<path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M416.9,-313.14C416.9,-313.14 299,-313.14 299,-313.14 293,-313.14 287,-307.14 287,-301.14 287,-301.14 287,-276 287,-276 287,-270 293,-264 299,-264 299,-264 416.9,-264 416.9,-264 422.9,-264 428.9,-270 428.9,-276 428.9,-276 428.9,-301.14 428.9,-301.14 428.9,-307.14 422.9,-313.14 416.9,-313.14"/>
 <text xml:space="preserve" text-anchor="middle" x="357.95" y="-298.37" font-family="Helvetica,sans-Serif" font-size="11.00">Team 2 · the git branch</text>
 <text xml:space="preserve" text-anchor="middle" x="357.95" y="-284.87" font-family="Helvetica,sans-Serif" font-size="11.00">that follows</text>
-<text xml:space="preserve" text-anchor="middle" x="357.95" y="-271.37" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="357.95" y="-271.37" font-family="Helvetica,sans-Serif" font-size="11.00">(done on a branch)</text>
 </g>
 <!-- T1&#45;&gt;T2 -->
 <g id="edge10" class="edge">
 <title>T1&#45;&gt;T2</title>
-<path fill="none" stroke="#555555" d="M357.95,-342.7C357.95,-336.42 357.95,-329.12 357.95,-321.98"/>
-<polygon fill="#555555" stroke="#555555" points="360.4,-322.25 357.95,-315.25 355.5,-322.25 360.4,-322.25"/>
+<path fill="none" stroke="#555555" d="M357.95,-342.7C357.95,-336.36 357.95,-328.98 357.95,-321.77"/>
+<polygon fill="#555555" stroke="#555555" points="360.4,-321.98 357.95,-314.98 355.5,-321.98 360.4,-321.98"/>
 </g>
 <!-- V1 -->
 <g id="node3" class="node">
@@ -101,7 +101,7 @@
 <polygon fill="#555555" stroke="#555555" points="716.4,-388.12 713.95,-381.12 711.5,-388.12 716.4,-388.12"/>
 </g>
 <!-- M4 -->
-<g id="node10" class="node">
+<g id="node11" class="node">
 <title>M4</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M761.65,-306.57C761.65,-306.57 666.25,-306.57 666.25,-306.57 660.25,-306.57 654.25,-300.57 654.25,-294.57 654.25,-294.57 654.25,-282.57 654.25,-282.57 654.25,-276.57 660.25,-270.57 666.25,-270.57 666.25,-270.57 761.65,-270.57 761.65,-270.57 767.65,-270.57 773.65,-276.57 773.65,-282.57 773.65,-282.57 773.65,-294.57 773.65,-294.57 773.65,-300.57 767.65,-306.57 761.65,-306.57"/>
 <text xml:space="preserve" text-anchor="middle" x="713.95" y="-291.62" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 4 · git</text>
@@ -138,8 +138,21 @@
 <path fill="none" stroke="#555555" d="M67.95,-270.13C67.95,-261.84 67.95,-251.76 67.95,-242.63"/>
 <polygon fill="#555555" stroke="#555555" points="70.4,-242.76 67.95,-235.76 65.5,-242.76 70.4,-242.76"/>
 </g>
+<!-- T3 -->
+<g id="node21" class="node">
+<title>T3</title>
+<path fill="#eeeeee" stroke="#777777" d="M402.65,-234C402.65,-234 313.25,-234 313.25,-234 307.25,-234 301.25,-228 301.25,-222 301.25,-222 301.25,-210 301.25,-210 301.25,-204 307.25,-198 313.25,-198 313.25,-198 402.65,-198 402.65,-198 408.65,-198 414.65,-204 414.65,-210 414.65,-210 414.65,-222 414.65,-222 414.65,-228 408.65,-234 402.65,-234"/>
+<text xml:space="preserve" text-anchor="middle" x="357.95" y="-219.05" font-family="Helvetica,sans-Serif" font-size="11.00">Team 3 · what the</text>
+<text xml:space="preserve" text-anchor="middle" x="357.95" y="-205.55" font-family="Helvetica,sans-Serif" font-size="11.00">tests must show</text>
+</g>
+<!-- T2&#45;&gt;T3 -->
+<g id="edge11" class="edge">
+<title>T2&#45;&gt;T3</title>
+<path fill="none" stroke="#555555" d="M357.95,-263.68C357.95,-256.93 357.95,-249.56 357.95,-242.71"/>
+<polygon fill="#555555" stroke="#555555" points="360.4,-242.91 357.95,-235.91 355.5,-242.91 360.4,-242.91"/>
+</g>
 <!-- I1 -->
-<g id="node9" class="node">
+<g id="node10" class="node">
 <title>I1</title>
 <path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M605.15,-524.28C605.15,-524.28 482.75,-524.28 482.75,-524.28 476.75,-524.28 470.75,-518.28 470.75,-512.28 470.75,-512.28 470.75,-487.14 470.75,-487.14 470.75,-481.14 476.75,-475.14 482.75,-475.14 482.75,-475.14 605.15,-475.14 605.15,-475.14 611.15,-475.14 617.15,-481.14 617.15,-487.14 617.15,-487.14 617.15,-512.28 617.15,-512.28 617.15,-518.28 611.15,-524.28 605.15,-524.28"/>
 <text xml:space="preserve" text-anchor="middle" x="543.95" y="-509.51" font-family="Helvetica,sans-Serif" font-size="11.00">New version 1 · the two</text>
@@ -170,19 +183,6 @@
 <title>M4&#45;&gt;M5</title>
 <path fill="none" stroke="#555555" d="M713.95,-270.13C713.95,-261.84 713.95,-251.76 713.95,-242.63"/>
 <polygon fill="#555555" stroke="#555555" points="716.4,-242.76 713.95,-235.76 711.5,-242.76 716.4,-242.76"/>
-</g>
-<!-- T3 -->
-<g id="node21" class="node">
-<title>T3</title>
-<path fill="#eeeeee" stroke="#777777" d="M402.65,-234C402.65,-234 313.25,-234 313.25,-234 307.25,-234 301.25,-228 301.25,-222 301.25,-222 301.25,-210 301.25,-210 301.25,-204 307.25,-198 313.25,-198 313.25,-198 402.65,-198 402.65,-198 408.65,-198 414.65,-204 414.65,-210 414.65,-210 414.65,-222 414.65,-222 414.65,-228 408.65,-234 402.65,-234"/>
-<text xml:space="preserve" text-anchor="middle" x="357.95" y="-219.05" font-family="Helvetica,sans-Serif" font-size="11.00">Team 3 · what the</text>
-<text xml:space="preserve" text-anchor="middle" x="357.95" y="-205.55" font-family="Helvetica,sans-Serif" font-size="11.00">tests must show</text>
-</g>
-<!-- T2&#45;&gt;T3 -->
-<g id="edge11" class="edge">
-<title>T2&#45;&gt;T3</title>
-<path fill="none" stroke="#555555" d="M357.95,-263.28C357.95,-256.56 357.95,-249.23 357.95,-242.44"/>
-<polygon fill="#555555" stroke="#555555" points="360.4,-242.72 357.95,-235.72 355.5,-242.72 360.4,-242.72"/>
 </g>
 <!-- I3 -->
 <g id="node13" class="node">

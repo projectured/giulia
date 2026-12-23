@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 105 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 109 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -67,12 +67,19 @@
 #                                                        open type; `type` is the number of the slot `type Tuple`
 #   101    find_part(table, tuple, index)                gives the address of a part in an open tuple
 #   102    take_part(table, tuple, index)                gives a part of an open tuple as a value of an open type
-# A `finally`, `rethrow()` and `catch_backtrace()` use the next three:
+# A `finally`, `rethrow()` and `catch_backtrace()` use these three:
 #   103    thrown_calls                                  the address of the list of the calls that waited at the last throw, up to the handler
 #   104    rethrow(table, exception, calls)              the same as `throw` with the kept list `calls` and the calls that wait for the function
 #   105    make_backtrace(table, calls, type, array_type)   gives the value of `catch_backtrace()` with these calls
+# `with` and the read of a scoped value use the next three:
+#   106    scoped_values                                 the address of a word with the address of a list, or null before the first `with`. The list has an
+#                                                        address for each slot: the value that the innermost `with` gives the scoped value of the slot, or null
+#   107    set_scoped_value(table, slot, value)          gives the scoped value of a slot another value
+#   108    leave_scoped_values(table, count)             gives back what the last `count` calls of 107 replaced
+# `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes uses the next one:
+#   109    move_bytes(target, source, count)             moves bytes, also to a place that has a part of them
 # The code of a method that declares that it makes no value uses the last one:
-#   106    count_memory(table)                           gives the bytes that the run took for its values until now
+#   110    count_memory(table)                           gives the bytes that the run took for its values until now
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -80,15 +87,17 @@
 # other 31 bits hold the number of `objectid`, or 0.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
-# each page of it, so that a full stack always reaches the pages without access at its end.
-const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
+# each page of it, so that a full stack always reaches the pages without access at its end. The frame of a function has the alignment that each call
+# gives, also when LLVM keeps a register of 32 or 64 bytes in it. With another one, the function has a frame pointer, and `server/CallTable.gl` can
+# not count its frame.
+const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }\n"
 
 # Why a run ended. `runtime/Runtime.h` has the same numbers.
 const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
 const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type
-const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
+const FAULT_EMPTY_ARRAY = 5                  # `pop!` or `popfirst!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
 const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
@@ -133,6 +142,8 @@ const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
 # The place of the word `active_throws`, and the type of a record of a method that declares which exceptions can leave it.
 const ACTIVE_THROWS_PLACE = 99
 const THROWS_RECORD_TYPE = "{ ptr, ptr }"
+# The place of the scoped values, before those of the two functions that change them.
+const SCOPED_VALUES_PLACE = 106
 
 # How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -196,8 +207,12 @@ const HELPER_COPY_BYTES = 53                  # the bytes of a memory, whose cou
 const HELPER_KEEP_CALLS = 54
 const HELPER_RETHROW = 55
 const HELPER_MAKE_BACKTRACE = 56
-const HELPER_COUNT_MEMORY = 57
-const HELPER_COUNT = 57
+const HELPER_READ_SCOPED_VALUE = 57
+const HELPER_SET_SCOPED_VALUE = 58
+const HELPER_LEAVE_SCOPED_VALUES = 59
+const HELPER_DROP_FIRST = 60
+const HELPER_COUNT_MEMORY = 61
+const HELPER_COUNT = 61
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -208,7 +223,7 @@ function get_helper_name(helper::Int)
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
-             "@count_memory"]
+             "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@count_memory"]
     return names[helper]
 end
 
@@ -367,8 +382,18 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_MAKE_BACKTRACE
         return combine_texts(["define internal ptr @make_backtrace(ptr %table, ptr %calls, i64 %type, i64 %array_type) alwaysinline #0 {\n", read_machine(105),
             "  %backtrace = call ptr %f(ptr %table, ptr %calls, i64 %type, i64 %array_type)\n  ret ptr %backtrace\n}\n"])
+    elseif helper == HELPER_READ_SCOPED_VALUE
+        return write_read_scoped_value_helper()
+    elseif helper == HELPER_SET_SCOPED_VALUE
+        return combine_texts(["define internal void @set_scoped_value(ptr %table, i64 %slot, ptr %value) alwaysinline #0 {\n",
+            read_machine(SCOPED_VALUES_PLACE + 1), "  call void %f(ptr %table, i64 %slot, ptr %value)\n  ret void\n}\n"])
+    elseif helper == HELPER_LEAVE_SCOPED_VALUES
+        return combine_texts(["define internal void @leave_scoped_values(ptr %table, i64 %count) alwaysinline #0 {\n",
+            read_machine(SCOPED_VALUES_PLACE + 2), "  call void %f(ptr %table, i64 %count)\n  ret void\n}\n"])
+    elseif helper == HELPER_DROP_FIRST
+        return write_drop_first_helper()
     elseif helper == HELPER_COUNT_MEMORY
-        return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(106),
+        return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(110),
             "  %count = call i64 %f(ptr %table)\n  ret i64 %count\n}\n"])
     end
     return write_trace_helper(helper)
@@ -448,6 +473,23 @@ none:
   %called = ptrtoint ptr %value to i64
   call void @stop(ptr %table, i64 ", make_number_text(FAULT_CALL), ", i64 %called, i64 %count)
   unreachable
+}
+"])
+end
+
+# The address of the value that a `with` gives the scoped value of a slot, or null. The machine has no list before the first `with`.
+function write_read_scoped_value_helper()
+    return combine_texts(["define internal ptr @read_scoped_value(ptr %table, i64 %slot) alwaysinline #0 {
+start:
+", read_machine(SCOPED_VALUES_PLACE), "  %list = load ptr, ptr %f
+  %is_missing = icmp eq ptr %list, null
+  br i1 %is_missing, label %missing, label %given
+given:
+  %address = getelementptr ptr, ptr %list, i64 %slot
+  %value = load ptr, ptr %address
+  ret ptr %value
+missing:
+  ret ptr null
 }
 "])
 end
@@ -543,7 +585,8 @@ function write_make_object_helper()
 end
 
 # An array has three numbers: the address of its elements, how many there are, and how many have room. The elements lie in a block whose
-# 16 bytes before them hold the number of the type of the array as a negative number, and how many elements have room.
+# 16 bytes before them hold the number of the type of the array as a negative number, and how many elements have room. After `popfirst!`, the array
+# starts at a later element of the block, and the 8 bytes before this element hold how many elements it dropped, as a negative number.
 function write_make_array_helper()
     return "define internal ptr @make_array(ptr %table, i64 %type, i64 %count, i64 %size) alwaysinline #0 {
   %elements_size = mul i64 %count, %size
@@ -595,6 +638,44 @@ function write_remove_element_helper()
   %place = sub i64 %count, 1
   store i64 %place, ptr %count_address
   ret i64 %place
+}
+"])
+end
+
+# Let an array start at its second element. The code read the first element, and its place holds no pointer. The number of the elements is already
+# the new one. LLVM knows the size, so only one of the two ways stays. An element of 0 bytes, or of a size that is no multiple of 8 bytes, has no
+# place for the number of the dropped elements, so there the other elements move.
+function write_drop_first_helper()
+    return combine_texts(["define internal void @drop_first(ptr %table, ptr %array, i64 %size) alwaysinline #0 {
+  %rest = and i64 %size, 7
+  %has_words = icmp eq i64 %rest, 0
+  %has_bytes = icmp ne i64 %size, 0
+  %has_place = and i1 %has_words, %has_bytes
+  br i1 %has_place, label %drop, label %move
+drop:
+  %elements = load ptr, ptr %array
+  %old_place = getelementptr i64, ptr %elements, i64 -1
+  %old_word = load i64, ptr %old_place
+  %is_dropped = icmp slt i64 %old_word, 0
+  %dropped = select i1 %is_dropped, i64 %old_word, i64 0
+  %word = sub i64 %dropped, 1
+  %start = getelementptr i8, ptr %elements, i64 %size
+  %place = getelementptr i64, ptr %start, i64 -1
+  store i64 %word, ptr %place
+  store ptr %start, ptr %array
+  %room_address = getelementptr i64, ptr %array, i64 2
+  %room = load i64, ptr %room_address
+  %new_room = sub i64 %room, 1
+  store i64 %new_room, ptr %room_address
+  ret void
+move:
+", read_machine(109), "  %first = load ptr, ptr %array
+  %second = getelementptr i8, ptr %first, i64 %size
+  %count_address = getelementptr i64, ptr %array, i64 1
+  %count = load i64, ptr %count_address
+  %bytes = mul i64 %count, %size
+  call ptr %f(ptr %first, ptr %second, i64 %bytes)
+  ret void
 }
 "])
 end

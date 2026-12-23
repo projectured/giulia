@@ -34,7 +34,7 @@ static void free_program_names(Program *program) {
 }
 
 Program open_program(const char *code_path, int64_t slot_count) {
-    if (slot_count < 0) fail("the number of slots is negative");
+    if (slot_count < 0 || slot_count > SLOT_LIMIT) fail("the number of slots is outside of its limits");
     Program program = {.code_file = open(code_path, O_RDONLY | O_CLOEXEC), .add_waiting_calls = add_waiting_calls};
     if (program.code_file < 0) fail("cannot open the code file");
     // A new server waits for this lock before it writes into the place of old code, and `collect` deletes no
@@ -49,7 +49,7 @@ Program open_program(const char *code_path, int64_t slot_count) {
 
 // Maps the code in a part of a file, which starts at a full page, with an empty table. This code never grows.
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count) {
-    if (slot_count < 0 || size <= 0) fail("the program of this file is not complete");
+    if (slot_count < 0 || slot_count > SLOT_LIMIT || size <= 0) fail("the program of this file is not complete");
     Program program = {.code_file = file, .code_size = size, .code_space = size};
     program.code = mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE, file, place);
     if (program.code == MAP_FAILED) fail("cannot map the code");

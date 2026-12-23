@@ -1,10 +1,9 @@
 # The command `explain <branch> <method> --facts`: the facts of each method that a reference names. A fact is yes, no or unknown. A no and an
 # unknown have their cause: the steps from the method to the method whose own step is the cause, each with its line. A value that comes from
-# a declaration of the method says so, and its cause says why the compiler can not find the value.
+# a declaration of the method says so, and its cause says why the compiler can not find the value. A yes that rests on a promise, which is a
+# declaration of a method that the method reaches, says so too, and its cause is the way to this method.
 
 const FACTS_OPTION = "--facts"
-const CAUSE_LIMIT = 100                      # the most steps of a cause that an answer shows
-const RUN_MEMORY = "the memory of the run"   # what a method changes beside its arguments
 
 function answer_facts(store::Store, holder::Holder, branch::String, reference::String)
     number = get_branch_program(store, branch)
@@ -51,15 +50,13 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
     open_object!(writer)
     for fact in 1:FACT_COUNT
         value = summary.values[fact]
-        write_key!(writer, get_fact_name(fact))
+        write_key!(writer, get_restriction_word(fact))
         open_object!(writer)
         write_text_field!(writer, "value", get_fact_value_name(value))
         if is_declared_value(value) && fact == FACT_ENDS && find_cause_step(program, slot, summary.causes[fact]).kind == STEP_WHILE
             write_text_field!(writer, "from", "the measure of a loop")
         elseif is_declared_value(value) && fact == FACT_ENDS
             write_text_field!(writer, "from", "the measures of the cycle of calls")
-        elseif is_yes_of_call(program, slot, fact, value)
-            write_text_field!(writer, "from", "the declaration of a called method")
         elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
@@ -79,33 +76,16 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         if fact == FACT_KEEPS_NOTHING && value == FACT_NO
             write_texts_field!(writer, "keeps", list_keepers(program, slot, summary))
         end
-        if value != FACT_YES
-            write_cause!(writer, bound, slot, fact, value)
+        if value == FACT_YES && summary.promises[fact] != 0
+            write_text_field!(writer, "from", "a promise in what the method calls")
+        end
+        if value != FACT_YES || summary.promises[fact] != 0
+            write_cause!(writer, bound, slot, fact)
         end
         close_object!(writer)
     end
     close_object!(writer)
     close_object!(writer)
-end
-
-function get_fact_name(fact::Int)
-    requires(fact >= 1 && fact <= FACT_COUNT)
-    if fact == FACT_READS_ONLY
-        return "reads_only"
-    elseif fact == FACT_ENDS
-        return "ends"
-    elseif fact == FACT_SAME_RESULT
-        return "same_result"
-    elseif fact == FACT_THROWS_NOTHING
-        return "throws_nothing"
-    elseif fact == FACT_MAKES_NOTHING
-        return "makes_nothing"
-    elseif fact == FACT_KEEPS_NOTHING
-        return "keeps_nothing"
-    elseif fact == FACT_FRESH_RESULT
-        return FRESH_RESULT_WORD
-    end
-    return "no_outside_effect"
 end
 
 function get_fact_value_name(value::Int)
@@ -124,12 +104,12 @@ function list_keepers(program::Program, slot::Int, summary::Summary)
     for index in 1:length(summary.keepers)
         keeper = summary.keepers[index]
         if keeper == KEEPER_C
-            add_kept_texts!(texts, program, slot, "C", summary.kept[index])
+            add_kept_texts!(texts, program, slot, "C", summary.kept_objects[index])
         else
             # What an argument keeps of its own objects is no new reference to an argument.
             own = get_bits_of_argument(get_keeper_argument(keeper))
             name = list_changed_arguments(program, slot, get_object_bit(keeper))[1]
-            add_kept_texts!(texts, program, slot, name, summary.kept[index] - (summary.kept[index] & own))
+            add_kept_texts!(texts, program, slot, name, summary.kept_objects[index] - (summary.kept_objects[index] & own))
         end
     end
     return texts
@@ -179,103 +159,40 @@ function list_changed_arguments(program::Program, slot::Int, objects::Int)
     return texts
 end
 
-# Write the cause of a value of a fact of a method: its own step, and then the step of each method that the step before calls, down to the
-# method whose own step is the cause. The solution of a cycle of calls writes down a step only one time, so the steps end. The cause of a
-# declared value is that of the unknown of the compiler. The cause of a no, and of a yes by the declaration of a called method, ends at the method that
-# declares.
-function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int, value::Int)
-    program = bound.program
-    names = program.names
+# Write the way from a method to the cause of a value of a fact, each part with its method, its line and what its step does.
+function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int)
+    names = bound.program.names
     write_key!(writer, "cause")
     open_list!(writer)
-    followed = value
-    if is_declared_value(value) && !is_yes_of_call(program, slot, fact, value)
-        followed = FACT_UNKNOWN
-    end
-    seen = Int[]
-    current = slot
-    while current != 0 && length(seen) < CAUSE_LIMIT && !has_number(seen, current)
-        push!(seen, current)
-        summary = find_summary!(program, current)
-        found = summary.values[fact]
-        next = 0
+    for part in find_cause_parts!(bound.program, slot, fact)
         start_value!(writer)
         open_object!(writer)
-        write_text_field!(writer, "method", get_text(names, current))
-        if current != slot && is_declared_value(found) && !is_yes_of_call(program, current, fact, found)
-            write_text_field!(writer, "step", describe_declared_value(program, current, fact, found))
-        elseif (found == followed || current == slot) && summary.causes[fact] != 0
-            cause = find_cause_step(program, current, summary.causes[fact])
-            line = find_cause_line(bound, cause)
-            if line != 0
-                write_number_field!(writer, "line", line)
-            end
-            is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
-            # A call can put one argument into another one with a method that only moves the parts of one argument.
-            is_own_keeper = fact == FACT_KEEPS_NOTHING && is_call_step(cause.kind) && find_summary!(program, cause.name).values[fact] != followed
-            # A call can put the result into another value, and then its own result is not the cause.
-            is_put_call = fact == FACT_FRESH_RESULT && is_call_step(cause.kind) && find_summary!(program, cause.name).new_result != followed
-            is_start_call = fact == FACT_THROWS_NOTHING && is_call_step(cause.kind) && !is_open_call(names, cause) && length(find_summary!(program, cause.name).thrown) == 0
-            if cause.kind == STEP_WHILE && is_declared_value(found)
-                write_text_field!(writer, "step", "a `while` ends by its measure")
-            elseif is_open_call(names, cause)
-                write_text_field!(writer, "step", "calls a value, whose code the run finds")
-            elseif is_put_call
-                write_text_field!(writer, "step", combine_texts(["calls ", get_text(names, cause.name), ", and another value can hold the result after it"]))
-            elseif is_start_call
-                write_text_field!(writer, "step", combine_texts(["calls ", get_text(names, cause.name), ", which can throw before its body, as for a broken `requires`"]))
-            else
-                write_text_field!(writer, "step", describe_cause_step(program, cause, fact, found, is_cycle_call))
-            end
-            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call && !is_own_keeper && !is_put_call && !is_open_call(names, cause)
-                next = cause.name
-            end
+        write_text_field!(writer, "method", get_text(names, part.method))
+        line = find_cause_line(bound, part.step)
+        if line != 0
+            write_number_field!(writer, "line", line)
+        end
+        if part.text == ""
+            write_text_field!(writer, "step", describe_own_cause(bound, part.method))
         else
-            write_text_field!(writer, "step", describe_own_cause(bound, current))
+            write_text_field!(writer, "step", part.text)
         end
         close_object!(writer)
-        current = next
     end
     close_list!(writer)
 end
 
-# Whether a method makes no value by the declaration of a method that it calls, and not by its own one.
-function is_yes_of_call(program::Program, slot::Int, fact::Int, value::Int)
-    if fact != FACT_MAKES_NOTHING || value != FACT_DECLARED_YES
-        return false
+# The way to the cause, with the answer to each question that it needs.
+function find_cause_parts!(program::Program, slot::Int, fact::Int)
+    while true
+        parts = list_cause_parts(program, slot, fact)
+        if program.needed == 0
+            return parts
+        end
+        needed = program.needed
+        program.needed = 0
+        find_answer!(program, needed)
     end
-    tree = ask_tree(program, slot)
-    return tree.kind != NODE_FUNCTION || find_declared_value(program.names, tree.children[3], fact) == 0
-end
-
-# What the method in a slot declares about a fact, for a person. The word `same_result` says a yes about two facts, and `outside_effect` a no.
-function describe_declared_value(program::Program, slot::Int, fact::Int, value::Int)
-    requires(is_declared_value(value))
-    word = NO_OUTSIDE_EFFECT_WORD
-    if fact == FACT_SAME_RESULT && value == FACT_DECLARED_YES || fact == FACT_NO_OUTSIDE_EFFECT && has_only_same_result(program, slot)
-        word = SAME_RESULT_WORD
-    elseif fact == FACT_ENDS
-        word = ENDS_WORD
-    elseif fact == FACT_THROWS_NOTHING && value == FACT_DECLARED_NO
-        word = THROWS_WORD
-    elseif fact == FACT_THROWS_NOTHING
-        word = THROWS_NOTHING_WORD
-    elseif fact == FACT_MAKES_NOTHING
-        word = MAKES_NOTHING_WORD
-    elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
-        word = WRITES_WORD
-    elseif fact == FACT_READS_ONLY
-        word = READS_ONLY_WORD
-    elseif value == FACT_DECLARED_NO
-        word = OUTSIDE_EFFECT_WORD
-    end
-    return combine_texts(["declares `", word, "`"])
-end
-
-# Whether a method declares `same_result`, and says nothing more about its effects outside of the program.
-function has_only_same_result(program::Program, slot::Int)
-    body = ask_tree(program, slot).children[3]
-    return find_declared_value(program.names, body, FACT_SAME_RESULT) != 0 && find_declared_value(program.names, body, FACT_NO_OUTSIDE_EFFECT) == 0
 end
 
 # The line of a step in the text of its definition that an agent reads, or 0 when the compiler makes the code of the method.
@@ -288,63 +205,6 @@ function find_cause_line(bound::BoundProgram, cause::CauseStep)
         return 0
     end
     return find_shown_lines(bound, thing, [cause.node])[1]
-end
-
-# Whether a step is the call of a value whose code the run finds. No method is behind it, so it is the last step of a cause.
-function is_open_call(names::TextTable, cause::CauseStep)
-    return cause.kind == STEP_CALL && get_text(names, cause.name) == OPEN_CALL_SLOT
-end
-
-# Whether a method is in the cycle of calls of the method in a slot.
-function is_in_cycle_of(program::Program, slot::Int, other::Int)
-    find_answer!(program, get_question!(program, ASK_CYCLE, slot))
-    return find_member_place(ask(program, ASK_CYCLE, slot), get_text(program.names, other)) != 0
-end
-
-# What a step that is the cause of a value of a fact does, for a person. A call of a method of the same cycle of calls is the cause itself,
-# when the fact is that the method ends.
-function describe_cause_step(program::Program, cause::CauseStep, fact::Int, value::Int, is_cycle_call::Bool)
-    names = program.names
-    if is_cycle_call
-        return combine_texts(["calls ", get_text(names, cause.name), ", which is in the same cycle of calls"])
-    elseif is_call_step(cause.kind)
-        return combine_texts(["calls ", get_text(names, cause.name)])
-    elseif cause.kind == STEP_WHILE
-        return "a `while` has no known last pass"
-    elseif cause.kind == STEP_FOR
-        return "the body of a `for` can change the array of the loop"
-    elseif cause.kind == STEP_EFFECT && fact == FACT_ENDS
-        return combine_texts(["`", get_text(names, cause.name), "` can wait for the outside"])
-    elseif cause.kind == STEP_RUN_READ || cause.kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
-        return describe_no_step(names, cause.name, fact)
-    elseif cause.kind == STEP_THROW
-        return combine_texts(["can throw `", get_text(names, cause.name), "`"])
-    elseif is_make_step(cause.kind)
-        return describe_make(names, cause.kind, cause.name)
-    elseif cause.kind == STEP_KEEP
-        return "C can keep an address"
-    elseif fact == FACT_FRESH_RESULT && value == FACT_UNKNOWN && cause.kind == STEP_HOLD
-        return "the result can hold one object at two places"
-    elseif fact == FACT_FRESH_RESULT && value == FACT_UNKNOWN
-        return "the compiler can not tell the result from another value that the method made"
-    elseif fact == FACT_FRESH_RESULT && cause.kind == STEP_RETURN
-        return "the result can be a value that existed before the call"
-    elseif fact == FACT_FRESH_RESULT
-        return "another value can hold the result after the call"
-    elseif cause.kind == STEP_RETURN
-        return "the result can be or hold an object of an argument"
-    elseif cause.kind == STEP_STORE && fact == FACT_KEEPS_NOTHING
-        return "puts a value into an argument"
-    elseif cause.kind == STEP_RETHROW
-        return "`rethrow()` throws an exception of its `try` again"
-    elseif cause.kind == STEP_EFFECT
-        return combine_texts(["`", get_text(names, cause.name), "` changes ", RUN_MEMORY])
-    elseif cause.kind == STEP_STORE && cause.name != 0
-        return combine_texts(["`", get_text(names, cause.name), "` changes a value"])
-    elseif cause.kind == STEP_STORE
-        return "an assignment changes a value"
-    end
-    return "a step of its code"
 end
 
 # Why nothing is known about a method that has no step as the cause.

@@ -1711,8 +1711,8 @@ call. As P6 says, a declared yes counts for `explain` and for fact 7, and never 
   place ends the run of a correct method. The new number only grows.
 - **A value that only an exception needs does not count: a decision of the work.** Part 2 counted it, and a declaration made this limit an error in a correct method. No count of the
   compiler source changes by this rule: its methods with such a value also make another one.
-- **A caller of a method that declares gets "yes by the declaration of a called method": a decision of the work, from P6.** With a plain yes in the caller, fact 11 would trust the
-  declaration one call later.
+- **A caller of a method that declares gets a yes that rests on a promise: a decision of the work, from P6.** With a plain yes in the caller, fact 11 would trust the
+  declaration one call later. The part "promises" of a summary comes from the restrictions, and all facts share it.
 - **What the check found at once:** a call that selects its method gives its result in a box when the methods that can fit give different result types. A method that only throws is
   such a method, unless it has a written result type.
 
@@ -1855,3 +1855,13 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
 - **Measure 2 holds:** its test in `QuestionTest` passes.
 - **Measure 4 holds:** the machine code of the 293 functions of the language tests is the same text as before step 8 at each of the three levels.
 - **The comparison `language` takes the same time:** 58 s and 60 s for 3 rounds, against 60 s and 54 s before step 8.
+
+**The merge with the restrictions, the exact types, the closures and the scoped values.** Each point is a decision of the work.
+
+- **One function says where a value goes to its place.** The fact "exact types" and the fact "makes nothing" both ask whether a value gets a box there, so `place_value!` answers both. Before the merge each
+  fact had its own search for these places, and the searches could differ.
+- **The three facts are words of a `keeps`:** `makes_nothing`, `keeps_nothing` and `fresh_result`. The plan of the restrictions says that each fact of a method is such a word. No new check of a run is
+  needed, because the compiler shows the fact without a promise.
+- **The first value of a scoped value is a call for both facts.** The method of the first value makes the value, so a read that needs a box for it calls this method. Before, "exact types" said yes there.
+- **A method with an error in its arguments gets no check of its conditions.** The names of the conditions have no types then.
+- **The three questions are in a chain,** as the other facts, so the check of a `keeps` can wait for them.
