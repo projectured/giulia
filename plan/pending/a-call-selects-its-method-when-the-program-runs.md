@@ -2174,17 +2174,19 @@ fixed tests did not have: the slot above, a text that could not be read again af
 - **The first `load` jumps by a step.** Its instructions stayed the same when the work for each definition got less. A profile shows as many large searches for free memory as on `main`, but one of them falls just before the
   server frees a large part of its memory, and not after it, so this search costs two times as much.
 
-**The measures before the land,** against `keyword-calls` 13ed35ad on 2026-12-23. The rows of the compiler as a program are inside the bounds of the owner, each one also inside its own number of the first table:
+**The measures before the land,** against the records of `main` with `selection-limits` on 2026-12-23. That change made the compile of the compiler 36 % cheaper, so the same number of instructions is now a larger share:
 
 | Row of the exact measures | Change | Bound of the owner |
 |---|---|---|
-| the compiler as a program: 9 rows about its size, its build and the compile of its own source | +2.3 % to +3.7 % | +2.6 % to +5.7 %, by the row |
-| the first `load` of 10,000 functions | +0.23 % | +1.4 % |
-| `load` of 10 commits | +0.15 % to +0.17 % | +0.1 % |
-| the seed in git | +1.77 % | none, below 2 % |
+| the compiler as a program: 8 rows about its size, its build and the compile of its own source | +2.4 % to +3.7 % | +3.1 % to +5.7 %, by the row |
+| the instructions of a round of `CompilerRounds` | +2.6 % | +2.55 %, and the owner accepted 2.58 % on 2026-12-23 |
+| the seed in git | +1.8 % | none, below 2 % |
+| `load` of 10 commits | +0.6 %, of which 0.4 % was there before | +0.1 %; by the later rule, less than 2 % needs only a reason |
+| the first `load` of 10,000 functions | +0.4 % | +1.4 % |
+| `set --whole` with 10,000 functions | -0.6 % | |
 
-- **The two last rows need only a reason,** because each is less than 2 % worse. The reader makes fewer calls for each definition than before, and a `load` differs by 0.1 % from run to run, so no single function gives the 0.17 %. The seed has 57 functions
-  more.
+- **The source of the compiler is 3.2 % larger,** with 53 functions more. The compile of a fixed old source costs 0.3 % more.
+- **No single function gives the rest of the `load`.** The reader makes fewer calls for each definition than before, and a `load` differs by 0.1 % from run to run.
 
 ### Not in step 4
 
