@@ -29,13 +29,18 @@ function is_version(program, version, old)
     end
 end
 
-"The types of the arguments of a method in a text, also a union with its members, and its type parameters with their limits. The condition of a struct has the struct. A struct and a constant have none."
+"""
+The types of the arguments of a method in a text, also a union with its members, the types in the braces of its name, and its type parameters with their limits. The
+condition of a struct has the struct. A struct and a constant have none.
+"""
 function get_head(text)
     condition = match(r"^maintains\((\S+), "m, text)
     condition === nothing || return [condition[1]]
     line = match(r"^function .*"m, text)
     line === nothing && return []
-    return push!([match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)], match(r"(?: where .*)?$", line.match).match)
+    braces = match(r"^function [^\s({]*(\{[^(]*\})?\(", line.match)
+    return push!([match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)], something(braces === nothing ? nothing : braces[1], ""),
+                 match(r"(?: where .*)?$", line.match).match)
 end
 
 "Whether something in a program needs a function or a group."
