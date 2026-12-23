@@ -1,6 +1,6 @@
 # The cost of an edit in the server in the language: the functions that the compiler checks again, the functions that it compiles, and the tests that
 # run, each one with its name. `NewServerTest.jl` compares the names with those of section 10 of the plan
-# `plan/pending/a-call-selects-its-method-when-the-program-runs.md`, and `run-selection-measures.jl` counts them with many callers.
+# `plan/pending/a-call-selects-its-method-when-the-program-runs.md`, and `run-selection-measures.jl edits` counts them with many callers.
 
 using Giulia: run_query!
 

@@ -306,9 +306,9 @@ function keep_keyword_methods(program::Program, methods::Vector{Int})
     return kept
 end
 
-# Whether a method with a keyword fits the values before the `;`.
+# Whether a method with a keyword fits the values before the `;`. `call` can also be the slot `new Row(Int)` of a default constructor.
 function has_keyword_method(program::Program, call::Int)
-    for method in list_fitting_methods(program, call)
+    for method in list_fitting_methods(program, get_shown_method(program.names, call))
         if has_keywords(ask_tree(program, find_keyword_method(program, method)))
             return true
         end

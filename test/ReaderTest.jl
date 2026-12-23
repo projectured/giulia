@@ -349,6 +349,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                      "x = - (a, a)" => "no space stands between an operator and the values of its call")
             @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
         end
+        # The `=` after the last comma is in the same line, and a value after a comma can be in the next line.
+        @test isempty(find_read_errors(in_function("x,\na, = f(a)\nreturn x")))
+        for statement in ("x,\n= f(a)", "x, # the first part\n= f(a)", "x, a,\n= f(a)")
+            @test is_rejected(in_function("$statement\nreturn 1"), 3, "a value is missing")
+        end
         for head in ("(x, y.z)", "(x, 1)", "()", "(x, (y, z))", "(x::Int, y)")
             @test is_rejected(in_function("for $head in f(a)\nend\nreturn 1"), 2, "write a loop as")
         end
