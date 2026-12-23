@@ -117,7 +117,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
         generator.constants["C$index"] = type
         push!(parts, "const C$index = $(make_literal(generator, type))\n")
     end
-    append!(parts, (make_open_helper(type) for type in unique(filter(!is_exact, types))))
+    helped_types = unique(filter(!is_exact, types))
+    append!(parts, (make_open_helper(type) for type in helped_types))
     for index in 1:choose(generator, 0:2)
         push!(parts, make_family!(generator, "h$index"))
     end
@@ -138,7 +139,9 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
         end
     end
     runs = ["run_$index" for index in 1:3]
-    append!(parts, (make_run(generator, name) for name in runs))
+    append!(parts, [make_run(generator, name) for name in runs])
+    # The call of a method with type parameters can bring new types.
+    append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) * make_open_descriptions(generator), runs, generator
 end

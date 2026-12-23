@@ -357,7 +357,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test find_messages(methods * "function f() return $call end") == (message == "" ? Dict() : Dict("f()" => [message]))
         end
         # The default constructor changes a number to the type of the field also beside a method of the type in braces, and also when another value has an open type.
-        for call in ("Mix{Item,Int}(3.0, Label(1))", "Mix{Item,Int}(3.0, x)", "Mix{Item,Int}(0x03, x)")
+        for call in ("Mix{Item,Int}(3.0, Label(1))", "Mix{Item,Int}(3.0, x)", "Mix{Item,Int}(UInt8(3), x)")
             text = "struct Mix{A,B} count::B; item::A end\nfunction Mix{A,B}(count::B) where {A,B} return Mix{A,B}(count, Label(2)) end\nfunction f(x::Item) return $call.count + 1 end"
             @test find_messages(text) == Dict()
         end

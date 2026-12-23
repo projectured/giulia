@@ -244,14 +244,15 @@ function is_no_winner(program_module, reason::AbstractString)
     end
 end
 
-"The exact types of the values of a program of the generator: its structs, and the types of the language that a value of an open type can have."
+"The exact types of the values of a program of the generator: those with a description, its structs, and the types of the language that a value of an open type can have."
 function list_exact_types(program_module)
     types = Any[Nothing, Int, String, Bool, Float64, Symbol, Vector{Int}, Vector{String}]
+    isdefined(program_module, :describe) && append!(types, filter(isconcretetype, [fieldtype(method.sig, 2) for method in methods(program_module.describe)]))
     for name in names(program_module; all = true)
         value = getglobal(program_module, name)
         value isa DataType && isconcretetype(value) && !(value <: Function) && parentmodule(value) === program_module && push!(types, value)
     end
-    return types
+    return unique(types)
 end
 
 """
@@ -265,7 +266,9 @@ function compare_selections(random, text, program_module)
     families = Dict(found[1] => length(collect(eachmatch(r"\ba\d+\b", found[2]))) for found in eachmatch(r"^function (h\d+)\((.*)\)::"m, text))
     isempty(families) && return (; compared, no_winner, different)
     program = ask_about(TEXT_FUNCTIONS * text)
-    exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing"]
+    # Each type of a struct with type parameters has its own description.
+    exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing";
+                   [found[1] for found in eachmatch(r"^function describe\(value::(P\d.*), depth::Int\)"m, text)]]
     for (name, argument_count) in sort!(collect(families))
         for _ in 1:8
             types = [rand(random, exact_types) for _ in 1:argument_count]
@@ -294,7 +297,7 @@ call. The module is newer than the world of the caller.
 """
 function find_julia_selection(program_module, name, types)
     return Base.invokelatest() do
-        get_type(type) = type == "Int" ? Int : type == "String" ? String : type == "Nothing" ? Nothing : getglobal(program_module, Symbol(type))
+        get_type(type) = Core.eval(program_module, Meta.parse(type))
         function_value, signature = getglobal(program_module, Symbol(name)), Tuple{get_type.(types)...}
         winner = try
             which(function_value, signature)
@@ -309,8 +312,13 @@ end
 
 "The text of the slot of a method of stock Julia, as the compiler writes it, with the members of a union in the order of their names."
 function write_julia_signature(name, method)
-    write_type(type) = type === Any ? "Any" : type === Int ? "Int" : type isa Union ? "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}" :
-                       string(nameof(type))
+    function write_type(type)
+        type === Int && return "Int"
+        type isa Union && return "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}"
+        type isa DataType && type <: Vector && return "Vector{$(write_type(eltype(type)))}"
+        parts = type isa DataType ? write_type.(type.parameters) : String[]
+        return isempty(parts) ? string(nameof(type)) : "$(nameof(type)){$(join(parts, ","))}"
+    end
     return "$name($(join(write_type.(fieldtypes(method.sig)[2:end]), ", ")))"
 end
 
@@ -318,7 +326,13 @@ end
 function normalize_signature(text)
     found = match(r"^([^(]*)\((.*)\)$", strip(text))
     found === nothing && return String(strip(text))
-    normalize_type(type) = (type = strip(type); startswith(type, "Union{") ? "Union{$(join(sort!(normalize_type.(split_top_level(type[7:end-1]))), ","))}" : String(type))
+    function normalize_type(type)
+        type = String(strip(type))
+        contains(type, '{') || return type
+        parts = normalize_type.(get_braces_parts(type))
+        startswith(type, "Union{") && sort!(parts)
+        return "$(first(split(type, '{'))){$(join(parts, ","))}"
+    end
     return "$(found[1])($(join(normalize_type.(split_top_level(found[2])), ", ")))"
 end
 
