@@ -3404,6 +3404,8 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
 - **The functions** are those of Julia: `unsafe_load`, `unsafe_store!` and `unsafe_string`, with the place and the count as the last argument.
 - **No check.** A read or a write is one instruction. A wrong address ends the run as `crashed`. Only `unsafe_string` looks at its address: the null address
   throws the `ArgumentError` of Julia.
+- **The null address** is an address as each other one for LLVM, by the attribute `null_pointer_is_valid` of each function that uses the memory of C. Without it, LLVM takes a
+  read or a write there for code that never runs: it can remove the test before it, and the run then goes on with a wrong result.
 - **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the server keeps no result of a test
   that reached it.
 - **Why a slot:** the store does not see what lies in the memory of C. [Decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is) says that an

@@ -239,6 +239,9 @@ function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int,
     append_text!(writer.bytes, start)
     append_filled!(writer.bytes, answer.code.signature, numbers, "\$")
     append_text!(writer.bytes, attributes)
+    if uses_memory(answer.called_slots)
+        append_text!(writer.bytes, MEMORY_ATTRIBUTE)
+    end
     append_filled!(writer.bytes, answer.code.body, numbers, "\$")
     for helper in answer.code.helpers
         add_helper!(writer, helper)

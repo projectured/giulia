@@ -412,6 +412,9 @@ addition goes over the largest `Int`, and the loop has the same head as one with
 `unsafe_load` is one `load` and `unsafe_store!` one `store` of LLVM, with the type of the address and with the alignment of one byte. A place moves the address with
 `getelementptr` first. A plain struct is a struct of LLVM, so its fields have the places that C gives them on x86-64. A value without data needs no instruction.
 
+LLVM takes a read or a write of the null address for code that never runs, and can then remove the test before it. So a function that uses the memory of C has the
+attribute `null_pointer_is_valid`, and a caller gets it with a copy of the function. The run then ends at the read or the write, with the outcome `crashed`.
+
 Each of `unsafe_load`, `unsafe_store!` and `unsafe_string` has a slot with its own name, such as `unsafe_load`, which counts as the slot of a C function without the pure
 declaration ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 The code of a function that uses one of them marks its slot at the start of the function, before the first loop. So a loop of reads holds no

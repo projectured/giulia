@@ -13,6 +13,20 @@ function is_memory_read(slot::Int)
     return is_memory_slot(slot) && slot != NAME_UNSAFE_STORE
 end
 
+# The attribute of the code of a function that uses the memory of C. Without it, LLVM takes a read or a write of the null address for code that never runs, and
+# can remove the test before it. A copy of the function in a caller gives the caller this attribute.
+const MEMORY_ATTRIBUTE = "null_pointer_is_valid "
+
+# Whether a function whose code calls some slots uses the memory of C.
+function uses_memory(slots::Vector{Int})
+    for slot in slots
+        if is_memory_slot(slot)
+            return true
+        end
+    end
+    return false
+end
+
 # The value of a function for the memory of C. The reader already counted its arguments.
 function find_memory_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names

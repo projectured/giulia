@@ -1921,6 +1921,22 @@ end
         function run_wrong_text(text::String)
             return unsafe_string(Ptr{UInt8}(C_NULL + 1))
         end
+        # The write to the null address is a write, so the test before it stays, also in a caller that holds a copy of the function.
+        function write_when(is_wrong::Bool)
+            if is_wrong
+                unsafe_store!(Ptr{Int}(C_NULL), 1)
+            end
+            return 1
+        end
+        function run_rare_write(text::String)
+            return make_number_text(write_when(text == "write"))
+        end
+        function run_rare_read(text::String)
+            if text == "read"
+                return make_number_text(unsafe_load(Ptr{Int}(C_NULL)))
+            end
+            return "1"
+        end
         # A value without data needs no memory. The run reaches the read and the write, so it marks them.
         function run_empty(text::String)
             unsafe_store!(Ptr{Mark}(C_NULL + 8), Mark(), 2)
@@ -1940,9 +1956,12 @@ end
             return text
         end
         """
+    rare_calls = ["run_rare_write" => "write", "run_rare_read" => "read", "run_rare_write" => "", "run_rare_read" => ""]
     calls = ["run_wrong_read" => "", "run_wrong_write" => "", "run_wrong_text" => "", "run_empty" => "", "run_long_text" => "", "run_long_text" => "long", "run_none" => ""]
     for copy_limit in (Compiler.COPY_LIMIT, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        @test [(result.outcome, result.text) for result in run_calls(program, rare_calls)] == [fill((Giulia.crashed, "signal 11"), 2); fill((Giulia.passed, "1"), 2)]
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
               [fill((Giulia.crashed, "signal 11"), 3); (Giulia.passed, "same"); fill((Giulia.stopped, "the run used 1073741824 bytes of memory"), 2); (Giulia.passed, "")]
         @test [sort!(filter(startswith("unsafe_"), collect(result.used_slots))) for result in results[4:7]] ==
