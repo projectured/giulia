@@ -59,15 +59,23 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
         write_key!(writer, "passed_in")
         append_text!(writer.bytes, "null")
         write_run!(writer, bound, report)
-        close_object!(writer)
-        return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+        return end_explanation(writer, show_names(bound, make_text(writer.bytes)), report)
     end
     report = compare_runs(store, get_text(names, test), result, [make_traced_program(passed.bound, passed.result.used), new_program])
     write_number_field!(writer, "passed_in", passed.number)
     write_difference!(writer, new_program, report)
     write_run!(writer, bound, report)
+    return end_explanation(writer, write_stored_names(passed.bound, write_names(bound, make_text(writer.bytes))), report)
+end
+
+# The answer of an explanation from its text with the names that the agent sees. The output comes after it, because it is a text of the program and not one with
+# names.
+function end_explanation(writer::JsonWriter, shown::String, report::RunReport)
+    writer.bytes = UInt8[]
+    append_text!(writer.bytes, shown)
+    write_output_field!(writer, report.output)
     close_object!(writer)
-    return make_shown_answer(write_stored_names(passed.bound, write_names(bound, make_text(writer.bytes))))
+    return make_shown_answer(make_text(writer.bytes))
 end
 
 function make_shown_answer(text::String)
@@ -142,7 +150,7 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
     end
     # The descriptions and the blocks of methods that the code of the functions that ran can read.
     data = String[]
-    for slot in find_reached_slots(bound.program, used)
+    for slot in find_reached_slots(bound.program, ASK_CODE, used)
         if is_data_slot(bound.program.names, slot)
             push!(data, get_text(bound.program.names, slot))
         end
@@ -321,6 +329,7 @@ struct RunReport
     difference_calls::CallList
     fault_calls::CallList
     last_calls::CallList
+    output::ProgramOutput                    # what the test printed in the new program
 end
 
 # Run a test in the program where it fails, which is the last one, and side by side in the one where it passed, when there is one.
@@ -404,8 +413,14 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     if result.outcome == OUTCOME_FAILED
         has_no_result = 0
     end
+    # The run of a test that can print goes on to its end for the text.
+    summary = read_summary(find_question_text!(new_program.bound.program, ASK_SUMMARY, get_slot_name(new_program, test)))
+    can_print = 1
+    if summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_YES
+        can_print = 0
+    end
     bytes = UInt8[]
-    for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result]
+    for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result, can_print]
         append_word!(bytes, word)
     end
     append_bytes!(bytes, request)
@@ -424,7 +439,11 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     new_value = read_answer_text!(reader)
     difference_calls = read_calls!(reader, new_program.bound.program)
     fault_calls = read_calls!(reader, new_program.bound.program)
-    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, read_calls!(reader, new_program.bound.program))
+    last_calls = read_calls!(reader, new_program.bound.program)
+    output_size = read_answer_word!(reader)
+    output_start = read_answer_text!(reader)
+    output = ProgramOutput(output_size, output_start, read_answer_text!(reader))
+    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, last_calls, output)
 end
 
 function has_one_value(values::Vector{Int})
@@ -822,7 +841,7 @@ end
 
 # A call with the values of its arguments, as the program wrote it.
 function describe_call(bound::BoundProgram, call::TracedCall)
-    return combine_texts([get_called_name(get_text(bound.program.names, call.slot)), call.arguments])
+    return show_call(get_text(bound.program.names, call.slot), call.arguments)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first

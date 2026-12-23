@@ -1256,6 +1256,71 @@ function run_c_arrays(text::String)
     return join_texts(parts, ",")
 end
 
+# The memory of C: a read and a write of each type of numbers, of an address, and of a struct with a struct in it, at a place that counts the values.
+struct Marks
+end
+
+struct Corner
+    side::Int8
+    pixel::Pixel
+    marks::Marks
+    size::Float32
+end
+
+function make_room(size::Int)
+    return ccall((:calloc, LIBC), Ptr{Cvoid}, (Csize_t, Csize_t), Csize_t(1), Csize_t(size))
+end
+
+function run_c_memory(text::String)
+    room = make_room(256)
+    unsafe_store!(Ptr{UInt8}(room), UInt8(200))
+    unsafe_store!(Ptr{Int8}(room), Int8(-2), 2)
+    unsafe_store!(Ptr{UInt16}(room), UInt16(65535), 2)
+    unsafe_store!(Ptr{Int16}(room), Int16(-300), 3)
+    unsafe_store!(Ptr{UInt32}(room), UInt32(4294967295), 2 + ncodeunits(text))
+    unsafe_store!(Ptr{Int32}(room + 1), Int32(-7), 3)
+    unsafe_store!(Ptr{UInt64}(room), UInt64(5), 3)
+    unsafe_store!(Ptr{Int}(room), -9223372036854775807, 4)
+    unsafe_store!(Ptr{Float32}(room), 1.5f0, 9)
+    unsafe_store!(Ptr{Float64}(room), -0.25, 6)
+    unsafe_store!(Ptr{Ptr{Cvoid}}(room), room + 8, 7)
+    bytes = Ptr{UInt8}(room)
+    sum = 0
+    for place in 1:48
+        sum = rem(sum * 31 + Int(unsafe_load(bytes, place)), 1000003)
+    end
+    corners = Ptr{Corner}(room + 64)
+    pixel = Pixel(UInt8(1), Int16(-2), Int32(3), Ptr{Pixel}(room), Ptr{Ptr{UInt32}}(C_NULL))
+    unsafe_store!(corners, Corner(Int8(-5), pixel, Marks(), 2.5f0), 3)
+    unsafe_store!(Ptr{Marks}(room), Marks(), 100)
+    corner = unsafe_load(corners, 3)
+    parts = [describe(sum), describe(unsafe_load(bytes)), describe(unsafe_load(Ptr{Int8}(room), 2)), describe(unsafe_load(Ptr{Int32}(room + 1), 3)),
+             describe(unsafe_load(Ptr{Int}(room), 4)), describe(unsafe_load(Ptr{Float32}(room), 9)), describe(unsafe_load(Ptr{Float64}(room), 6)),
+             describe(unsafe_load(Ptr{Ptr{Cvoid}}(room), 7) == room + 8), describe(corner.side), describe(corner.pixel === pixel), describe(corner.size),
+             describe(unsafe_load(corners) === unsafe_load(corners, 2)), describe(unsafe_load(Ptr{Pixel}(room + 64 + 2 * 40 + 8)).height),
+             describe(unsafe_load(Ptr{Marks}(room), 5) === corner.marks)]
+    ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), room)
+    return join_texts(parts, ",")
+end
+
+# `unsafe_string` copies the bytes at an address: a text has them after the memory of C is free.
+function run_c_texts(text::String)
+    room = Ptr{UInt8}(make_room(32))
+    word = "wörd"
+    for place in 1:ncodeunits(word)
+        unsafe_store!(room, codeunit(word, place), place)
+    end
+    unsafe_store!(room, UInt8(65), 8)
+    parts = [unsafe_string(room), unsafe_string(room + 1), unsafe_string(Ptr{Cchar}(room), 1), unsafe_string(room, 8), unsafe_string(room, 0), unsafe_string(room + 6)]
+    for place in 1:8
+        unsafe_store!(room, UInt8(66), place)
+    end
+    push!(parts, unsafe_string(room))
+    ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), Ptr{Cvoid}(room))
+    push!(parts, describe(ncodeunits(parts[4])))
+    return join_texts(parts, "|")
+end
+
 # A method that makes the value with `new` stands inside its struct, and the struct has no default constructor then.
 struct Count
     value::Int
@@ -3113,6 +3178,10 @@ function cause_fault(text::String)::Any
         return ccall((:missing_function, FAULT_LIBRARY), Int, ())
     elseif text == "library"
         return ccall((:other_function, MISSING_LIBRARY), Int, ())
+    elseif text == "null"
+        return unsafe_string(Ptr{UInt8}(C_NULL))
+    elseif text == "count"
+        return unsafe_string(Ptr{Cchar}(C_NULL), count)
     elseif text == "error"
         error("a reason")
     elseif text == "requires"

@@ -144,7 +144,10 @@ function read_answer(questions::Questions, slot::String)
     return endswith(slot, ')') ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) : Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
 end
 
-is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
+"The slots of the functions for the memory of C, such as `unsafe_load`. Each one counts as a C function without the pure declaration."
+const MEMORY_SLOTS = split(Compiler.FIXED_NAMES)[Compiler.NAME_UNSAFE_LOAD:Compiler.NAME_UNSAFE_STRING]
+
+is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START) || slot in MEMORY_SLOTS
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
 
 """

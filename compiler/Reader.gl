@@ -478,7 +478,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !takes_methods(name)
+    if !takes_methods(name) || name == NAME_DECLARE
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -491,6 +491,10 @@ const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, 
 # A method of a function of the language accepts only structs and abstract types of the program at one place or more. So no edit changes what a
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`.
 function check_language_method!(reading::Reading, node::Node)
+    if node.name == NAME_DECLARE
+        check_value_method!(reading, node)
+        return
+    end
     names = reading.names
     parameters = get_type_parameters(node)
     has_own_place = false
@@ -517,6 +521,29 @@ function check_language_method!(reading::Reading, node::Node)
     elseif node.name == NAME_SETINDEX && count == 1
         add_error!(reading, node.line, "a method of `Base.setindex!` has the object, the new value and then the parts of the index")
     end
+end
+
+# A method of the call of a value belongs to one struct or to one abstract type of the program. So no edit changes what a call of another value means, and
+# a closure and a function with a name keep the meaning of their call. Julia takes no union and no type parameter there.
+function check_value_method!(reading::Reading, node::Node)
+    called = node.children[1].children[1]
+    type = make_node(NODE_NONE, 0, Node[])
+    if called.kind == NODE_TYPED_NAME
+        type = called.children[1]
+    end
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[]) ||
+       has_named_node(get_type_parameters(node), type.name)
+        add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
+    end
+end
+
+function has_named_node(nodes::Vector{Node}, name::Int)
+    for node in nodes
+        if node.name == name
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a written type is a struct or an abstract type of the program, also with braces, or a union of such types. A type parameter is one when its limit
@@ -565,13 +592,13 @@ function is_operator_count(name::Int, count::Int)
     return count == 2 || name == NAME_MINUS && count == 1
 end
 
-# Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, and of each function
-# that computes a value from its arguments.
+# Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, of each function
+# that computes a value from its arguments, and of `::`, the function that the call of a value calls. The value is the first argument of `::`.
 function takes_methods(name::Int)
     if name > LAST_SIGN
         return false
     elseif name >= FIRST_SIGN
-        return name == NAME_NOT || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
+        return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS
@@ -1715,10 +1742,25 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         if length(node.children) > 1
             add_code_error!(reader.reading, node, "`GC.gc` needs 0 or 1 values")
         end
+    elseif is_memory_slot(node.name)
+        check_memory_call!(reader, node, name)
     elseif count != 0 && count != length(node.children)
         add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", make_number_text(count), " values"]))
     elseif node.name > NAME_POINTER && node.name <= LAST_TYPE && node.name != NAME_VAL
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
+    end
+end
+
+# A function for the memory of C has one value more than it needs when a place or a count is there.
+function check_memory_call!(reader::PathReader, node::Node, name::String)
+    count = 1
+    values = "1 or 2"
+    if node.name == NAME_UNSAFE_STORE
+        count = 2
+        values = "2 or 3"
+    end
+    if length(node.children) != count && length(node.children) != count + 1
+        add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", values, " values"]))
     end
 end
 

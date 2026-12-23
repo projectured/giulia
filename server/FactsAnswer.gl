@@ -73,6 +73,9 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         if fact == FACT_THROWS_NOTHING && length(summary.thrown) > 0
             write_texts_field!(writer, "types", summary.thrown)
         end
+        if fact == FACT_KEEPS_NOTHING && value == FACT_NO
+            write_texts_field!(writer, "keeps", list_keepers(program, slot, summary))
+        end
         if value == FACT_YES && summary.promises[fact] != 0
             write_text_field!(writer, "from", "a promise in what the method calls")
         end
@@ -88,10 +91,42 @@ end
 function get_fact_value_name(value::Int)
     if value == FACT_YES || value == FACT_DECLARED_YES
         return "yes"
-    elseif value == FACT_NO || value == FACT_DECLARED_NO
+    elseif value == FACT_NO || value == FACT_DECLARED_NO || value == FACT_ONLY_PRINTS
         return "no"
     end
     return "unknown"
+end
+
+# Who keeps an object of an argument after a call, for a person, as "the result keeps title" and "groups keeps group".
+function list_keepers(program::Program, slot::Int, summary::Summary)
+    texts = String[]
+    add_kept_texts!(texts, program, slot, "the result", summary.given | summary.held)
+    for index in 1:length(summary.keepers)
+        keeper = summary.keepers[index]
+        if keeper == KEEPER_C
+            add_kept_texts!(texts, program, slot, "C", summary.kept_objects[index])
+        else
+            # What an argument keeps of its own objects is no new reference to an argument.
+            own = get_bits_of_argument(get_keeper_argument(keeper))
+            name = list_changed_arguments(program, slot, get_object_bit(keeper))[1]
+            add_kept_texts!(texts, program, slot, name, summary.kept_objects[index] - (summary.kept_objects[index] & own))
+        end
+    end
+    return texts
+end
+
+# The argument that has an object as itself or as its parts.
+function get_keeper_argument(object::Int)
+    if object > ARGUMENT_LIMIT
+        return object - ARGUMENT_LIMIT
+    end
+    return object
+end
+
+function add_kept_texts!(texts::Vector{String}, program::Program, slot::Int, keeper::String, objects::Int)
+    for name in list_changed_arguments(program, slot, objects)
+        push!(texts, combine_texts([keeper, " keeps ", name]))
+    end
 end
 
 # The arguments of the method in a slot of which some objects are the object or the parts: the name of an argument for its object, and

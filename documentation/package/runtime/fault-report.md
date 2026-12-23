@@ -25,6 +25,7 @@ A test that fails says only that it fails. The report says which call gives anot
 | `callers` | the calls that wait for it, the innermost one first, with the expression that each one computes. The list ends after some calls, and `more_callers` is the number of the others. |
 | `ended` | where the run ended, when it gave no result, with the reason, and with the type of the exception in the field `exception`. A fault in a condition names this condition. |
 | `last_calls` | the calls of the test itself with their results, when no call in the test differs or the test never passed |
+| `output` | what the test printed in the program of now, when it printed something. A text of more than 10,000 bytes shows its start and its end ([instance.md](instance.md#what-a-request-prints)). |
 | `note` | why there is no difference, such as a C function that can give something else each time |
 
 ## How the report is made
@@ -52,6 +53,8 @@ table and memory of its own.
 - **When two runs do not do the same**, each one goes on to the end of the innermost common call. If this call gives the same, the
   difference has no effect.
 - **The second pass** uses all traced code, stops at the call that the first pass found, and writes down the calls that wait there.
+- **The output** is that of the last run of the program of now. A comparison can stop a run at the difference that it found. When the test can print, which its fact `no_outside_effect`
+  says, this run goes on to its end after the report is complete, so the text is that of the whole test.
 - **A run without an end** stops when it uses much more time or memory than the old run until the same call.
 
 ## Values of open types and calls that select their method

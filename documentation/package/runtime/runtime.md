@@ -18,6 +18,7 @@ The first argument selects the form. [Main.c](../../../runtime/Main.c) reads it.
 | `giulia run-tests <code file>` | a server | runs each test of a request in a copy of itself |
 | `giulia run-functions <code file>` | the tests of the compiler | runs functions that get a text and give a text, each in a copy of itself |
 | `giulia compare-test-runs <code file>` | a server, for `explain` | runs a test in two programs side by side ([fault-report.md](fault-report.md)) |
+| `giulia run-profile <code file>` | a server, for `profile` | runs a function again and again, and takes samples of the calls that wait ([profile.md](profile.md)) |
 | `giulia run-instance <code file>` | the server in the language | an instance, which keeps variables between its requests ([instance.md](instance.md)) |
 | `giulia runtime-version` | a server | prints the hash of the sources of the program and of the options of its build |
 
@@ -30,6 +31,22 @@ The code of a program can call a C function that writes to the standard output o
 answers or the request. So the forms that answer through the output move the answers to another file number before the first call:
 `take_answer_file` in [Process.c](../../../runtime/Process.c) gives the new number and points the standard output to `/dev/null`. The copy
 that runs a test closes the new number. A test and an instance also have an empty standard input. The text that a test writes is lost.
+
+### The output of a program
+
+`print` and `println` do not use the standard output of the process. The entry `print_parts` of the machine gives each text to the function that the form named with `set_output`:
+
+| Form | What the function does with the text |
+| --- | --- |
+| `run-tests`, `run-functions` | the form names no function, so the text goes nowhere |
+| `compare-test-runs` | keeps the start and the end of the text of the run in the program of now ([fault-report.md](fault-report.md)) |
+| `run-instance` | keeps the start and the end of the text of the request ([instance.md](instance.md#what-a-request-prints)) |
+| `run` | prints a line for the text ([below](#a-program-that-runs)) |
+| an executable | writes the text to the standard output ([executable.md](executable.md#the-output)) |
+
+`KeptOutput` of [Runtime.h](../../../runtime/Runtime.h) holds the first 5,050 bytes and the last 4,950 bytes, in memory that a copy of the process shares. So a program can print
+without end, and the text of a run that crashed is still there. The server cuts a text of more than 10,000 bytes as it cuts the value of a request
+(`write_output_field!` in [ProgramOutput.gl](../../../server/ProgramOutput.gl)).
 
 ## The client
 
@@ -97,7 +114,8 @@ address of the block of `methods` of the call and the type at each place, and it
 process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the run stops with a reason that
 names the call and the methods. Without a winner, these are the first two methods that fit and that no other method that fits beats, as
-the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
+the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
+([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
@@ -153,7 +171,7 @@ outcomes:
 | `stack_full` | The program calls too deep, and no `catch` takes the `StackOverflowError`. Each test has a stack of 8 MB. |
 | `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
 | `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, the reason of the fault for an exception of a fault, and the print of another value. The answer of a server has the type of the exception in the field `exception`, such as `BoundsError`; a limit of the language and a broken condition have none. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
-| `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
+| `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function, or the program used a wrong address in the memory of C. |
 
 The marks lie in memory that the copy shares with the run process, so they are known after each outcome. Each new row of the table of selections
 of the copy lies in such memory too. A test that needs more than 1,048,576 numbers for its rows stops.
@@ -219,6 +237,7 @@ of JSON for each of these events:
 {"program": 2, "changed": ["advance(State)", "make_state()", "wrap(Int)"]}
 {"step": 0, "state": {"position": 0, "speed": 2}}
 {"step": 1, "state": {"position": 2, "speed": 2}}
+{"step": 2, "output": "wrap 4\n"}                            the program printed this text in the step 2
 {"program": 3, "changed": ["wrap(Int)"]}                     it took an edit; an empty list is an edit that it does not use
 {"program": 4, "refused": "State, or a struct in it, changed; the program runs with the old one"}
 {"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again
@@ -272,9 +291,11 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
-| [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended |
+| [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended, and that of the calls that wait at a sample |
+| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
+| [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |

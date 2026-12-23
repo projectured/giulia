@@ -2,7 +2,7 @@
 
 using Giulia: run_branch_tests!
 
-load_helpers("Example", "NamedProgram", "QuestionComparison", "ServerUse")
+load_helpers("Example", "KeptObjects", "NamedProgram", "QuestionComparison", "ServerUse")
 
 "What a change made the system do: the functions that it analysed and compiled, and the tests that it ran."
 function run_change!(change, server)
