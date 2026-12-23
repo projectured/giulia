@@ -468,7 +468,7 @@ function list_tuple_questions(generator, make_value_part)
     types = unique(filter(is_tuple, generator.types))
     ask(form, asked) = isempty(asked) || push!(questions, () -> (type = choose(generator, asked); form(type, () -> make_value_part(type))))
     ask((_, part) -> "($(part()) $(choose(generator, ("==", "!="))) $(part()))", filter(type -> !holds_open_values(type) && can_compare((one, other) -> can_be_same(generator, one, other), generator, "==", type, type), types))
-    ask((_, part) -> "($(part()) $(choose(generator, ("===", "!=="))) $(part()))", filter(type -> !has_float(generator, type) && has_identity(generator, type), types))
+    ask((_, part) -> "($(part()) $(choose(generator, ("===", "!=="))) $(part()))", filter(type -> !has_parameter(type) && !has_float(generator, type) && has_identity(generator, type), types))
     ask((type, part) -> "($(part()) isa $(choose(generator, types)))", types)
     ask((type, part) -> "(typeof($(part())) === $(choose(generator, filter(is_exact, types))))", filter(is_exact, types))
     return questions
@@ -901,7 +901,8 @@ function list_open_fields(generator, variables; is_write = false)
         owners = [find_struct_of(generator, member) for member in list_types_below(generator, type)]
         (isempty(owners) || any(isnothing, owners) || is_write && !all(owner -> owner.is_mutable, owners)) && continue
         for place in 1:minimum(owner -> length(owner.field_types), owners)
-            field_types = unique(owner.field_types[place] for owner in owners)
+            field_types = unique(is_abstract(type) ? find_general_type(generator, owner, place) : owner.field_types[place] for owner in owners)
+            ("" in field_types || is_write && is_abstract(type) && any(owner -> find_general_type(generator, owner, place) != owner.field_types[place], owners)) && continue
             is_write && length(field_types) > 1 && continue
             foreach(type -> all(other -> has_values_of(type, other), field_types) && push!(uses, ("$name.x$place", type)), field_types)
         end

@@ -106,7 +106,7 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
         answer = ask("explain", "test_default()")
         @test contains(answer, "\"exception\": \"MethodError\", \"reason\": \"$NO_ORDER\"") && contains(answer, "\"call\": \"get_largest([Label(3), Label(3)])\", \"expression\": \"largest < item\"")
         @test contains(answer, "{\"call\": \"use_default()\", \"expression\": \"repeat_pick(Label(3))\"}")
-        @test contains(ask("explain", "test_empty()"), "the caller broke `length(items) > 0` of `get_largest(Vector)`") && contains(ask("explain", "test_number()"), "passed")
+        @test contains(ask("explain", "test_empty()"), "the caller broke `length(items) > 0` of `get_largest(Vector{T}) with T = Int`") && contains(ask("explain", "test_number()"), "passed")
         # A method for the type takes the warnings away, and they come back without it.
         answer = ask("set"; input = "function Base.isless(a::Label, b::Label)\n    return a.size < b.size\nend")
         @test get_warnings(answer) == [] && contains(answer, "\"passed\": 4")
@@ -227,7 +227,7 @@ const QUEUE_PROGRAM = """
                            "function get_size(size::Int, item::T) where {T}\n    provides(result -> is_small(size))\n    return get_other(size)\nend\nfunction use_size()\n    return get_size(3, \"a\")\nend")
         @test find_users("is_small(Int)") == ["get_size(Int, Any)"] && find_users("is_small(String)") == []
         # The explanations have the names of the program.
-        @test holds(ask("explain", "test_empty()"), "the caller broke `length(queue.values) > 0` of `take!(Queue)`", "\"expression\": \"take!(Queue{Label}(\\\"abc\\\"))\"")
+        @test holds(ask("explain", "test_empty()"), "the caller broke `length(queue.values) > 0` of `take!(Queue{T}) with T = Label`", "\"expression\": \"take!(Queue{Label}(\\\"abc\\\"))\"")
         @test holds(ask("explain", "test_order()"), "\"exception\": \"MethodError\", \"reason\": \"$NO_ORDER\"", "\"call\": \"Queue{Label}([Label(1), Label(2)], Label(2))\"")
         @test holds(ask("explain", "test_use()"), "passed")
         # An edit with another name of the type parameter changes the same method.

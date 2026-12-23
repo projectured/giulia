@@ -90,6 +90,15 @@ function describe_exact_slot(program::Program, slot::Int)
     return combine_texts([get_text(names, name), "(", join_texts(texts, ", "), ") ", describe_exact_types(program, slot)])
 end
 
+# The method of a code as the reason of a run names it. The body of a method with keywords has a slot of its own, and the reason names the method.
+function describe_run_method(program::Program, slot::Int)
+    names = program.names
+    if is_exact_slot(names, slot)
+        return describe_exact_slot(program, slot)
+    end
+    return get_text(names, get_shown_method(names, get_positional_slot(names, slot)))
+end
+
 # The types of an exact code: `with T = Label`.
 function describe_exact_types(program::Program, slot::Int)
     names = program.names

@@ -20,10 +20,20 @@ get_braces_depth(type) = maximum(cumsum([(letter == '{') - (letter == '}') for l
 function match_pattern!(names, pattern, type)
     is_parameter(pattern) && return get!(names, pattern, type) == type
     has_parameter(pattern) || return pattern == type
+    if is_named_tuple(pattern)
+        return is_named_tuple(type) && get_part_names(pattern) == get_part_names(type) && all(splat((part, other) -> match_pattern!(names, part, other)), zip(get_parts(pattern), get_parts(type)))
+    end
     startswith(type, first(split(pattern, '{')) * "{") || return false
     parts, types = get_braces_parts(pattern), get_braces_parts(type)
     return length(parts) == length(types) && all(((part, other),) -> match_pattern!(names, part, other), zip(parts, types))
 end
+
+"""
+The tuples with names whose types have the type parameter `T`, for a program that has tuples with names. A method with one of them takes only an exact type for `T`: the value
+`(a = 1,)` is no `@NamedTuple{a}`, and the language refuses `@NamedTuple{a::Tuple{Any,Int}}`.
+"""
+list_named_patterns(generator) = any(is_named_tuple, generator.types) ? ["@NamedTuple{a::T}", "@NamedTuple{b::T,c::Int}"] : String[]
+has_named_pattern(callee) = any(type -> is_named_tuple(type) && has_parameter(type), [callee.argument_types; callee.result_type])
 
 "The struct of a type in braces, or `nothing`. The parts can be type parameters, as in the body of a method."
 function make_struct_of(generator, type)
@@ -32,6 +42,16 @@ function make_struct_of(generator, type)
     (; parameters, is_mutable, field_types, supertypes) = generator.parameter_structs[index]
     names = Dict(zip(parameters, get_braces_parts(type)))
     return LanguageStruct(type, is_mutable, [put_types(field, names) for field in field_types], supertypes)
+end
+
+"""
+The type of a field of a struct when the value can be each type of the struct in braces, as a value of the type `A1` with `P1{T} <: A1`: `Any` for a field of the type `T`, and "" for
+another type with a type parameter, which is no type of the generator.
+"""
+function find_general_type(generator, owner, place)
+    index = findfirst(other -> startswith(owner.name, other.name * "{"), generator.parameter_structs)
+    type = index === nothing ? owner.field_types[place] : generator.parameter_structs[index].field_types[place]
+    return is_parameter(type) ? "Any" : has_parameter(type) ? "" : type
 end
 
 "Add a type to the program, with each type that the description of its values needs."
@@ -72,7 +92,8 @@ function make_selected_methods!(generator, name)
     limits = ["", "", "<:Real", "<:Integer", ("<:$abstract" for abstract in sort!(collect(keys(generator.abstracts))))...]
     patterns = [[("T", limit) for limit in limits[3:end]]; [("Vector{T}", limit) for limit in limits[2:end]]; ("Vector{Vector{T}}", ""); ("Int", ""); ("Vector{Int}", "");
                 [(owner.name, "") for owner in generator.structs];
-                [("$(owner.name){$(join(parts, ","))}", "") for owner in generator.parameter_structs for parts in unique((owner.parameters, fill("T", length(owner.parameters))))]]
+                [("$(owner.name){$(join(parts, ","))}", "") for owner in generator.parameter_structs for parts in unique((owner.parameters, fill("T", length(owner.parameters))))];
+                [(pattern, "") for pattern in list_named_patterns(generator)]]
     patterns = [shuffle(generator.random, patterns)[1:choose(generator, 1:3)]; ("T", "")]
     result_type = choose(generator, generator.types)
     extra = [choose_exact_type(generator) for _ in 1:choose(generator, 0:2)]
@@ -91,6 +112,7 @@ end
 "A function whose result has a type parameter in its type, such as `v1(a1::T, a2::Vector{T}, a3::Int)::T where {T}`."
 function make_parameter_function!(generator, name)
     owned = ["$(owner.name){$(join(fill("T", length(owner.parameters)), ","))}" for owner in generator.parameter_structs]
+    append!(owned, list_named_patterns(generator))
     arguments = [choose(generator, ["T", "T", "Vector{T}", owned...]) for _ in 1:choose(generator, 1:3)]
     extra = [choose_exact_type(generator) for _ in 1:choose(generator, 0:2)]
     default_count = isempty(extra) || !has_chance(generator, 0.3) ? 0 : choose(generator, 1:length(extra))
@@ -109,6 +131,7 @@ end
 function list_body_types(generator, callee)
     callee.parameters == "" && return String[]
     owned = ["$(owner.name){$(join(fill("T", length(owner.parameters)), ","))}" for owner in generator.parameter_structs]
+    has_named_pattern(callee) && append!(owned, list_named_patterns(generator))
     return [repeat(["T", "Vector{T}", owned...], 3); occursin("S", callee.parameters) ? ["S", "S", "Vector{S}"] : String[]]
 end
 
@@ -118,7 +141,7 @@ fits_limit(generator, type, limit) = limit == "Real" ? type in REAL_TYPES : limi
 """
 A function with type parameters with the types of one call in their place, or `nothing` when no call of it gives the result type `type`. With the type "", the call can
 give each type. In a body, a value of the type `T` can be a value of an open type, and a call with an open value selects no method with type parameters yet. An argument
-of the type `T` always has an exact type.
+of the type `T` always has an exact type, and so has a part of the type `T` in a tuple with names.
 """
 function choose_exact_callee(generator, variables, callee, type = "")
     callee.parameters == "" && return type == "" || callee.result_type == type ? callee : nothing
@@ -128,12 +151,12 @@ function choose_exact_callee(generator, variables, callee, type = "")
     exact_names = [other for (name, other) in variables if startswith(name, 'a') && is_parameter(other)]
     for name in ("T", "S")
         occursin(Regex("\\b$name\\b"), callee.parameters) || continue
-        is_argument = name in callee.argument_types
+        needs_exact = name in callee.argument_types || has_named_pattern(callee)
         limit = match(Regex("\\b$name<:(\\w+)"), callee.parameters)
-        possible = filter(other -> (is_exact(other) || !is_argument) && (limit === nothing || fits_limit(generator, other, limit[1])), pool)
+        possible = filter(other -> (is_exact(other) || !needs_exact) && (limit === nothing || fits_limit(generator, other, limit[1])), pool)
         isempty(possible) && return nothing
         found = get!(() -> choose(generator, possible), names, name)
-        is_argument && !(is_exact(found) && (!has_parameter(found) || found in exact_names)) && return nothing
+        needs_exact && !(is_exact(found) && (!has_parameter(found) || found in exact_names)) && return nothing
         # The types in a body do not grow with each call.
         (has_parameter(found) && !is_parameter(found) || get_braces_depth(found) > 2) && return nothing
     end

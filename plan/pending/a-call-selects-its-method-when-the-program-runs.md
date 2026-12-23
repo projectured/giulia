@@ -2239,12 +2239,21 @@ the last kind, question kinds 44 and 45 with their place in `list_row_constants(
 - *The exceptions of an exact code.* A read of a field that the value does not have throws the `FieldError` of Julia now, and the call of a value that is no function throws the `MethodError`. Only an array, a
   tuple and a tuple with names still stop the run at a missing field, as in the base.
 
+- *The conditions and the declarations.* The reason of a broken one names the method with the types of its exact code: ``the caller broke `length(queue.values) > 0` of `take!(Queue{T}) with T = Label` ``. Both
+  servers use the function `describe_run_method` for it. Stock Julia makes the text of a condition at its definition, so the package names the method without the types: `take!(Queue{T})`.
+
 **A limit that this merge did not change:** the result type of a closure needs the check of the whole method around it. So `call(1, (value::Int) -> value)` with `call(value::T, action::S) where {T, S}` needs a written
 result type of `call`, and the message says so. With `action` without a type parameter, the call gives `Any` and needs none.
 
 **The checks of this merge,** on 2026-12-23: 22 test files of the types, the checker, the readers and the servers pass, and 8 rounds of `type-parameters` have no difference. The random types and methods of this
 comparison have tuples with names now. `test/TypeParameterFormTest.jl` compares the reads and the writes of open fields, the tuples with names and the calls of values with stock Julia. The large rounds and the other
-test files did not run yet.
+test files did not run yet. The check of the objects in stock Julia, which the base brought (`test/KeptObjects.jl`), reads the exact codes too: it makes the slot from the types that Julia gives to the type parameters. An
+error of the check itself is a fault of the round now, and no result of the program. `compile_program` of the tests refuses a program with an error in an exact code.
+
+**What the rounds found after the merge:** a call that left out a value was refused without a message, when the default value has no method for the exact type, as `added::Int = measure(texts[1])` for a
+`Vector{Float64}`. `stops_by_own_error` asked about the slot `default count_all(Vector)`, which has no text of its own, and took its answer for an error of the method. It asks about the method now, and the run
+stops with the `MethodError` of Julia. The random methods have tuples with names in the types of their arguments and results now. The generator knows that a field `x::T` of a value of the type `A1` has the type
+`Any`, because each `P1{T}` can be below `A1`.
 
 **The documents at the last merge,** from the session "Giulia coordinator" on 2026-12-23: `README.md` is the one of `main`, without the line of this branch. The state of the plan stands only in
 `documentation/requirement/delivery-roadmap.md`. The section "The language" of `documentation/guide/agent-guide.md` says that there are no type parameters; one or two sentences there say what works. `KeptAnswerTest`

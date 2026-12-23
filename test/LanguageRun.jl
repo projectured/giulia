@@ -91,6 +91,23 @@ function append_block!(file, llvm_text, get_block = make_stored_block)
     return offset
 end
 
+"""
+A slot without code is a method with type parameters, which has only exact codes, or a function that calls an exact code with an error. This error is not among those of
+the definitions. Stop with the error of an exact code or with the name of the obstacle, or give the exact codes that the slot calls.
+"""
+function find_hidden_error(program, slot)
+    number = Compiler.get_number!(program.names, slot)
+    text = get_answer(program, Compiler.ASK_FUNCTION, slot)
+    text == "" && return String[]
+    answer = Compiler.read_function_answer(program, text)
+    isempty(answer.error_messages) || error("$slot: ", join(answer.error_messages, '\n'))
+    exact_slots = filter(name -> Compiler.is_exact_slot(program.names, Compiler.get_number!(program.names, name)), program.names.texts[answer.called_slots])
+    # An obstacle needs a reason: an error of an exact code that the slot calls.
+    answer.obstacle == 0 || any(name -> get_answer(program, Compiler.ASK_CODE, name) == "", exact_slots) ||
+        error("$slot has no code, and $(program.names.texts[answer.obstacle]) is the obstacle without an error")
+    return exact_slots
+end
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
 
 """
@@ -112,7 +129,10 @@ function compile_program(get_block::Function, text::String, slot_numbers::Dict{S
         for slot in slots
             kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
             code_text = get_answer(program, kind, slot)
-            code_text == "" && continue                                  # a method with type parameters: only its exact codes run
+            if code_text == ""
+                append!(slots, setdiff(find_hidden_error(program, slot), slots))
+                continue
+            end
             code = Compiler.read_code(program, code_text)
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
@@ -193,7 +213,8 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
     # The text of a closure is a part of the text of its method.
     method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, slot))
     definition = get_answer(program.questions, Compiler.ASK_SOURCE, program.questions.names.texts[method])
-    return Compiler.describe_method_fault(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
+    shown = Compiler.describe_run_method(program.questions, Compiler.get_number!(program.questions.names, slot))
+    return Compiler.describe_method_fault(program.questions, definition, shown, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
 """

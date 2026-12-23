@@ -91,8 +91,7 @@ function stops_by_own_error(program::Program, slot::Int, text::String)
     if length(answer.warning_nodes) == 0
         return false
     end
-    definition = get_general_slot(program.names, get_positional_slot(program.names, slot))
-    text = ask(program, ASK_BODY, definition)
+    text = ask(program, ASK_BODY, find_made_method(program, slot))
     if program.needed != 0
         # When the method waits for this result type, the exact code gives the type that it has.
         return length(program.circle) == 0

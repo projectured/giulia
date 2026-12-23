@@ -351,3 +351,137 @@ end
         @test find_messages(definitions) == [message]
     end
 end
+
+# Each function breaks one condition or one declaration of a method with type parameters. The type of the action is open, so only the run knows what it changes.
+const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Action end
+    struct ReadOnly <: Action end
+    struct Push <: Action end
+    mutable struct Queue{T}
+        values::Vector{T}
+        size::Int
+    end
+    function act!(action::ReadOnly, values::Vector{String})
+        return length(values)
+    end
+    function act!(action::Push, values::Vector{String})
+        push!(values, "new")
+        return length(values)
+    end
+    function find_action(text::String)::Action
+        text == "" && return ReadOnly()
+        return Push()
+    end
+    function take!(queue::Queue{T})::T where {T}
+        requires(length(queue.values) > 0)
+        return popfirst!(queue.values)
+    end
+    function put!(queue::Queue{T}, value::T, count::Int) where {T}
+        requires(length(queue.values) + count <= queue.size)
+        provides(result -> length(result) <= 3)
+        for index in 1:count
+            push!(queue.values, value)
+        end
+        return queue.values
+    end
+    function get_last(values::Vector{T}, index::Int)::T where {T}
+        provides(result -> length(values) == index)
+        return values[index]
+    end
+    function read_all(text::String, values::Vector{String}, value::T) where {T}
+        declares(reads_only)
+        return act!(find_action(text), values)
+    end
+    function change_one!(text::String, values::Vector{String}, others::Vector{T}) where {T}
+        declares(writes, others)
+        push!(others, others[1])
+        return act!(find_action(text), values) + length(others)
+    end
+    function count_down(values::Vector{T}, count::Int)::Int where {T}
+        declares(ends, measure = count)
+        if count == 7
+            return count_down(values, 7)
+        elseif count <= 0
+            return length(values)
+        end
+        return count_down(values, count - 1)
+    end
+    function run_good(text::String)
+        queue, numbers = Queue{String}(String[], 2), Queue{Int}([4], 3)
+        put!(queue, text, 1)
+        put!(queue, "b", 1)
+        put!(numbers, 5, 2)
+        return join_texts([take!(queue), take!(queue), make_number_text(take!(numbers) + take!(numbers)), get_last([text], 1), make_number_text(count_down([1.5], 3))], " ")
+    end
+    function run_empty(text::String)
+        return take!(Queue{String}(String[], 2))
+    end
+    function run_full(text::String)
+        return make_number_text(length(put!(Queue{Int}([1, 2], 2), 3, 1)))
+    end
+    function run_many(text::String)
+        return make_number_text(length(put!(Queue{Int}([1, 2], 9), 3, 2)))
+    end
+    function run_result(text::String)
+        return get_last([text, "b"], 1)
+    end
+    function run_reads(text::String)
+        return make_number_text(read_all(text, [text], 2.5))
+    end
+    function run_writes(text::String)
+        return make_number_text(change_one!(text, [text], [1, 2]))
+    end
+    function run_measure(text::String)
+        return make_number_text(count_down([1, 2], 7))
+    end
+    """
+
+@testset "the conditions and the declarations of a method with type parameters" begin
+    runs = ["run_good" => "abc", "run_reads" => "", "run_writes" => "", "run_empty" => "", "run_full" => "", "run_many" => "", "run_result" => "abc", "run_reads" => "a", "run_writes" => "a",
+            "run_measure" => ""]
+    program = compile_program(CONDITION_PROGRAM; safety_level = 2)
+    @test [result.text for result in run_calls(program, runs)] ==
+          ["abc b 9 abc 1", "1", "4", "the caller broke `length(queue.values) > 0` of `take!(Queue{T}) with T = String`",
+           "the caller broke `length(queue.values) + count <= queue.size` of `put!(Queue{T}, T, Int) with T = Int`",
+           "`put!(Queue{T}, T, Int) with T = Int` broke its `length(result) <= 3`, with result = [1, 2, 3, 3]",
+           "`get_last(Vector{T}, Int) with T = String` broke its `length(values) == index`, with result = \"abc\"",
+           "`read_all(String, Vector{String}, T) with T = Float64` declares `reads_only`, and its run changed the argument `values`",
+           "`change_one!(String, Vector{String}, Vector{T}) with T = Int` declares `writes`, and its run changed the argument `values` at a place that the declaration does not name",
+           "`count_down(Vector{T}, Int) with T = Int` declares `ends`, and its measure is not smaller than the measure of the call of " *
+           "`count_down(Vector{T}, Int) with T = Int` that it runs in"]
+    # Stock Julia names the method without the types.
+    differences = find_differences(program, CONDITION_PROGRAM, runs)
+    @test length(differences) == 7
+    @test all(((_, julia, result),) -> julia == (result.outcome, replace(result.text, r" with T = \w+`" => "`"), result.exception), differences)
+end
+
+# The default value has a call that no method takes for the type of the call. The method has no error, so the run stops there, as in Julia.
+const DEFAULT_PROGRAM = TEXT_FUNCTIONS * """
+    function measure(value::String)::Int
+        return ncodeunits(value)
+    end
+    function count_all(texts::Vector{T}, added::Int = measure(texts[1])) where {T}
+        return length(texts) + added
+    end
+    function count_more(texts::Vector{T}, added::Int = measure(texts[1]); scale::Int = 1) where {T}
+        return scale * (length(texts) + added)
+    end
+    function run_right(text::String)
+        return make_number_text(count_all([text]) + count_more([text], scale = 100))
+    end
+    function run_stop(text::String)
+        return make_number_text(count_all([1.5]))
+    end
+    function run_scaled(text::String)
+        return make_number_text(count_more([1.5], scale = 100))
+    end
+    """
+
+@testset "a default value that no method takes for the type of the call" begin
+    program = compile_program(DEFAULT_PROGRAM)
+    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc"]
+    no_method = "there is no measure(Float64); measure exists as measure(String)"
+    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError")]
+    # Stock Julia throws the same exception. Its text does not name the methods that exist.
+    @test [(call.first, julia[3]) for (call, julia, _) in find_differences(program, DEFAULT_PROGRAM, runs)] == [("run_stop", "MethodError"), ("run_scaled", "MethodError")]
+end
