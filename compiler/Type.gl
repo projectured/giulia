@@ -162,9 +162,68 @@ function make_shared_tree(names::TextTable, type::Int)
     return make_node(NODE_MUTABLE_STRUCT, type, children)
 end
 
+# The start of the slot of a method of the call of a value: `::(AtLeast, Int)` for `function (limit::AtLeast)(value::Int)`. The type of the value is the first one.
+const VALUE_SLOT_START = "::("
+
+# A text in which each slot of a method of the call of a value is as Julia writes it: `(::AtLeast)(Int)` for `::(AtLeast, Int)`. The `::` of a keyword or of a value
+# stands behind a name, so it starts no slot.
+function show_value_slots(text::String)::String
+    index = 1
+    while index <= ncodeunits(text) && !has_text_at(text, index, VALUE_SLOT_START)
+        index = index + 1
+    end
+    if index > ncodeunits(text)
+        return text
+    end
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(text)
+        last = 0
+        if has_text_at(text, index, VALUE_SLOT_START) && (index == 1 || !can_end_value(get_byte(text, index - 1)))
+            last = find_called_type_end(text, index + ncodeunits(VALUE_SLOT_START))
+        end
+        if last == 0
+            append_byte!(bytes, get_byte(text, index))
+            index = index + 1
+        else
+            append_text!(bytes, "(::")
+            append_text!(bytes, show_value_slots(get_text_part(text, index + ncodeunits(VALUE_SLOT_START), last)))
+            append_text!(bytes, ")(")
+            index = last + 1
+            if peek_byte(text, index) == 44
+                index = index + 2
+            end
+        end
+    end
+    return make_text(bytes)
+end
+
+# Whether a byte can be the last one of a name or of another value before a `::`.
+function can_end_value(byte::Int)
+    return is_name_start(byte) || is_digit(byte) || byte == 33 || byte == 41 || byte == 93 || byte == 125
+end
+
+# The last byte of the first type in the slot of a method of a value, or 0 when the text is no slot.
+function find_called_type_end(text::String, first::Int)
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 59 || byte == 41)
+            return index - 1
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return 0
+end
+
 # A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure {1, f(Int)}`, `closure 1 of a request` for a closure of a
-# request, `typeof(width)` for `Typeof {width}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`.
+# request, `typeof(width)` for `Typeof {width}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`. Each slot of a method of a value is as
+# Julia writes it.
 function show_function_types(text::String)
+    text = show_value_slots(text)
     if find_byte(text, 123) == 0
         return text
     end

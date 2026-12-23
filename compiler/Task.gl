@@ -104,7 +104,7 @@ function check_task_function!(checker::FunctionChecker, node::Node, type::Int)
     if type == 0
         return
     end
-    is_good = can_meet(program, type, NAME_FUNCTION_TYPE)
+    is_good = can_be_function(names, type) || can_call_struct(program, type)
     if is_closure_type(names, type)
         closure = find_checked_closure(checker, type)
         slot = closure.slot
@@ -117,11 +117,21 @@ function check_task_function!(checker::FunctionChecker, node::Node, type::Int)
             add_slot!(checker, slot)
         end
     elseif is_function_type(names, type)
-        is_good = has_number(list_call_counts(program, get_named_function(names, type)), 0)
+        is_good = has_number(list_call_counts(program, get_named_function(names, type), Int[]), 0)
     end
     if !is_good
         add_check_error!(checker, node, combine_texts([TASK_FORM, "; ", describe_value(checker, node), " gives ", get_text(names, type)]))
     end
+end
+
+# Whether a value of a type can be a struct with a method of its call that needs no other value, such as `(limit::AtLeast)()`.
+function can_call_struct(program::Program, type::Int)
+    for method in list_methods(program, NAME_DECLARE)
+        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, get_slot_types(program.names, method)[1])
+            return true
+        end
+    end
+    return false
 end
 
 # Check that each keyword of a call has one of some names and a `Bool`.

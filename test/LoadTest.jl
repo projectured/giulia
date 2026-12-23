@@ -167,6 +167,13 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && !contains(ask(other, "show", "main"), "Base.")
             ask(one, "set", "main"; input = "function Base.:<(a::Paint, b::Paint)\n return a.red < b.red\nend")
             @test share()
+            # A method of the call of a struct stands beside the struct, and its line in the file of the numbers has the number of the struct.
+            ask(one, "set", "main"; input = "function (paint::Paint)(factor::Int)\n return paint.red * factor\nend\nfunction (::Paint)()\n return 1\nend\nfunction call(paint::Paint)\n return paint(2)\nend")
+            @test share() && contains(ask(other, "show", "main"), "function (paint::Paint)(factor::Int)") && contains(read(joinpath(folder, "numbers"), String), r"^::\(\d+, Int\) "m)
+            ask(one, "rename", "main", "Paint", "Color"), ask(one, "move", "main", "(::Color)(Int)", "other.gl")
+            @test share() && contains(ask(other, "show", "main"), "function (paint::Color)(factor::Int)")
+            ask(one, "delete", "main", "(::Color)(Int)")
+            @test share() && !contains(ask(other, "show", "main"), "factor")
         end
     end
 

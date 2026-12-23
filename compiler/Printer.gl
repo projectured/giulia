@@ -502,7 +502,11 @@ end
 # Print the head of a method, or that of a closure, which can be without a name.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
-    if node.kind == NODE_FUNCTION
+    if is_value_method(node)
+        print!(printer, "(")
+        print_list!(printer, [node.children[1].children[1]], 1, 0)
+        print!(printer, ")")
+    elseif node.kind == NODE_FUNCTION
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0
         print_name!(printer, node.name)
@@ -537,6 +541,9 @@ end
 # because `((a, b)) -> a` has two arguments in Julia.
 function print_arguments!(printer::Printer, node::Node, rest::Int)
     arguments = node.children[1].children
+    if is_value_method(node)
+        arguments = list_call_values(node.children[1])
+    end
     if node.kind == NODE_CLOSURE && node.name == 0 && length(arguments) == 1 && has_part_names(arguments[1])
         print_list!(printer, arguments, 1, rest + 1)
         print!(printer, ",")

@@ -807,7 +807,7 @@ end
 
 # A call with the values of its arguments, as the program wrote it.
 function describe_call(bound::BoundProgram, call::TracedCall)
-    return combine_texts([get_called_name(get_text(bound.program.names, call.slot)), call.arguments])
+    return show_call(get_text(bound.program.names, call.slot), call.arguments)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first

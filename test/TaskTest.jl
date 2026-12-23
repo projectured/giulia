@@ -1798,6 +1798,27 @@ const FORM_TEXT = """
             return string(exception.type === Task, " ", exception.type === Base.Condition, " ", exception.field === :first)
         end
     end
+    abstract type Step end
+    struct CountBytes <: Step
+        text::String
+    end
+    struct AddSign <: Step
+        text::String
+    end
+    function (step::CountBytes)()::Int
+        yield()
+        return ncodeunits(step.text)
+    end
+    function (step::AddSign)(sign::String = "!")::String
+        return string(step.text, sign)
+    end
+    function run_structs(text::String)
+        steps = Step[CountBytes(text), AddSign(text)]
+        exact = schedule(Task(CountBytes(text)))
+        first = schedule(Task(steps[1]))
+        second = schedule(Task(steps[2]))
+        return string(fetch(first), " ", fetch(second), " ", fetch(exact)::Int)
+    end
     function run_named_parts(text::String)
         task = @async return (count = ncodeunits(text), text = text, half = ncodeunits(text) / 2)
         named = fetch(task)
@@ -1852,7 +1873,7 @@ end
 
     @testset "the other forms of the language in a task" begin
         calls = [String(m.captures[1]) => argument for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, FORM_TEXT) for argument in ("", "a", "abc")]
-        @test length(calls) == 30
+        @test length(calls) == 33
         for safety_level in (1, 2)
             @test find_differences(FORM_TEXT, calls; safety_level) == []
         end
@@ -1976,7 +1997,7 @@ end
         "y = Threads.@spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)", "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
         "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
         "y = Task()" => "`Task()`: $task_form", "y = Task(g, 1)" => "`Task(g, 1)`: $task_form", "y = Task(h)" => "$task_form; h gives Typeof {h}",
-        "y = Task(5)" => "$task_form; the value gives Int", "y = Task(z -> z)" => "$task_form; the value gives Closure {1, f(Int)}",
+        "y = Task(5)" => "$task_form; the value gives Int", "y = Task(z -> z)" => "$task_form; the value gives Closure {1, f(Int)}", "y = Task(Own(1))" => "$task_form; Own gives Own",
         "y = schedule()" => "`schedule()`: $schedule_form", "y = schedule(5)" => "schedule needs Task, the value gives Int", "y = schedule(Task(g); now = true)" => schedule_form,
         "y = schedule(Task(g), 1; error = 5)" => "the keyword error needs Bool, the value gives Int", "yield(1)" => "`yield(1)`: `yield()` takes no value",
         "y = current_task(1)" => "`current_task(1)`: `current_task()` takes no value", "y = Base.Condition(1)" => "`Base.Condition(1)`: `Base.Condition()` takes no value",

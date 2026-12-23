@@ -93,7 +93,10 @@ machine. So a block has the same bytes in each process, and its key can be the h
   the result type `Any` gives the address 0 too, when it passes on such a call in a `return`. So the code compares the address with 0 at each use of the value of a call with this result type, and stops the run there.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. A new
-  closure adds a description, and no list of all closures changes ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
+  closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
+- **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
+  as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
+  ([decision 168](../../design/architecture-decisions.md#168-the-call-of-a-struct-is-a-call-of-a-function-of-the-language-with-the-struct-as-its-first-value)).
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).

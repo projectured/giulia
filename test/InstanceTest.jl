@@ -491,8 +491,8 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
     message = IOBuffer()
     write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., length(type_names)])
     foreach(((number, name),) -> (write(message, Int64(number)); write_instance_text(message, name)), type_names)
-    # The 1 says that a variable can keep a function after the request.
-    write(message, Int64[1, offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
+    # The 0 is the count of the types that a variable can keep in a place of an open type, which only the server reads again.
+    write(message, Int64[0, offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
     for (index, variable) in enumerate(answer.arguments)
         write_instance_text(message, names[variable])
         write_instance_text(message, types[variable])

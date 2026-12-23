@@ -439,6 +439,63 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable calls structs that are functions, and names them in the reason of its end" begin
+        program = """
+            abstract type Step end
+            struct Add <: Step
+                count::Int
+            end
+            struct Times <: Step
+                count::Int
+            end
+            function (add::Add)(value::Int)
+                return value + add.count
+            end
+            function (times::Times)(value::Int)
+                requires(value < 100)
+                return value * times.count
+            end
+            function find_step(name::String)::Any
+                if name == "add"
+                    return Add(3)
+                elseif name == "times"
+                    return Times(5)
+                elseif name == "closure"
+                    return value -> value::Int + 1
+                end
+                return name
+            end
+            function call_all(arguments::Vector{String})::Int
+                total = 1
+                steps = Step[]
+                for name in arguments
+                    step = find_step(name)
+                    total = step(total)::Int
+                    if step isa Step
+                        push!(steps, step)
+                    end
+                end
+                for step in steps
+                    total = step(total)
+                end
+                return total
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "call-all")
+                @test first(send("build", "main", "call_all(Vector{String})", path)) == 0
+                # The total is 1, 4, 20 and 21 for the names, and then 24 and 120 for the kept steps.
+                @test run_file(`$path add times closure`) == (120, "", "")
+                code, output, errors = run_file(`$path none`)
+                @test (code, output) == (1, "") && startswith(errors, "call-all: no method fits the call of a value of the type String, which is no function\n")
+                code, output, errors = run_file(`$path add times times times`)
+                @test (code, output) == (1, "") && contains(errors, "value < 100") && contains(errors, "(::Times)(Int)") && !contains(errors, "::(")
+            end
+        end
+    end
+
     @testset "an executable makes tuples, and shows them in the reason of its end" begin
         program = """
             struct Counter

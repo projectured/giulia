@@ -348,6 +348,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(replace(down, "down(n - 1; total = total + n)" => "down(n - 1)")) ==
               Dict("down(Int)" => [(5, "down(Int) calls itself and has no written result type")])
         @test find_check_errors(replace(down, "total::Int = 0)" => "total::Int = 0)::Int")) == Dict()
+        # After this error, a call that has no fault gives no other error, whatever questions the compiler asked before.
+        again = "function f(boxes::Vector{Shape}, shape::Shape)\n again = f(boxes, shape)\n push!(boxes, shape)\n return again\nend\n"
+        first = "function a(boxes::Vector{Shape}, shape::Shape)\n push!(boxes, shape)\n return 1\nend\n"
+        for text in (again, first * again)
+            @test find_check_errors("abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n" * text) ==
+                  Dict("f(Vector{Shape}, Shape)" => [(2, "f(Vector{Shape}, Shape) calls itself and has no written result type")])
+        end
     end
 
     @testset "a call with keywords can select its method when the program runs" begin
@@ -1192,6 +1199,32 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test find_check_errors(method(word, " return compute(count)")) == Dict("f(Function, Int)" => [(3, keeps(word) * problem)])
         end
         @test_throws "a `keeps` stands only at the start of the body of a method" make_program(method("ends", " read = () -> begin\n  keeps(ends)\n  return 1\n end\n return read()"))
+    end
+
+    @testset "the call of a struct counts for a set as the call of a function, and a value whose type the run finds breaks each word" begin
+        start = "const LIBC = \"libc.so.6\"\nabstract type Test end\nstruct AtLeast <: Test\n bound::Int\nend\nstruct Below <: Test\n bound::Int\nend\n"
+        method(kept, body) = "function (limit::AtLeast)(value::Int)\n$kept$body\nend\nfunction (below::Below)(value::Int)\n return value < below.bound\nend\n"
+        use(type, words) = "function f(test::$type, count::Int)\n keeps($words)\n return test(count)\nend\n"
+        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
+        plain = " return value >= limit.bound"
+        @test find_check_errors(start * method(" keeps($all_words)\n", plain) * use("AtLeast", all_words)) == Dict()
+        outside = " ccall((:getppid, LIBC), Cint, ())\n return value >= limit.bound"
+        effect = "`ccall((:getppid, LIBC))` has an effect outside of the program"
+        @test find_check_errors(start * method("", outside) * use("AtLeast", "no_outside_effect")) ==
+              Dict("f(AtLeast, Int)" => [(3, "`f(AtLeast, Int)` keeps `no_outside_effect`, and this call can have an effect outside of the program: in ::(AtLeast, Int), $effect")])
+        @test find_check_errors(start * method(" keeps(no_outside_effect)\n", outside) * use("AtLeast", "no_outside_effect")) ==
+              Dict("::(AtLeast, Int)" => [(3, "`::(AtLeast, Int)` keeps `no_outside_effect`, and $effect")])
+        # A condition of the method is a throw of its call, and a `declares` is a promise.
+        @test find_check_errors(start * method(" requires(value > 0)\n", plain) * use("AtLeast", "throws_nothing")) ==
+              Dict("f(AtLeast, Int)" => [(3, "`f(AtLeast, Int)` keeps `throws_nothing`, and this call can throw an exception: ::(AtLeast, Int) can throw before its body, as for a broken `requires`")])
+        @test find_check_errors(start * method(" requires(value)\n", plain)) == Dict("::(AtLeast, Int)" => [(2, "`requires` needs Bool, value gives Int")])
+        promised = method(" declares(no_outside_effect)\n", " run = Any[]\n return run[1](value)::Bool")
+        @test find_check_errors(start * promised * use("AtLeast", "no_outside_effect")) ==
+              Dict("f(AtLeast, Int)" => [(3, "`f(AtLeast, Int)` keeps `no_outside_effect`, and this call keeps it only by a promise: ::(AtLeast, Int) declares `no_outside_effect`")])
+        for (type, found) in ("Test" => "it selects its method when the program runs", "Any" => "it is the call of a value, whose code the run finds")
+            @test find_check_errors(start * method("", plain) * use(type, "reads_only")) ==
+                  Dict("f($type, Int)" => [(3, "`f($type, Int)` keeps `reads_only`, and the compiler can not say what this call changes: $found")])
+        end
     end
 
     @testset "a method declares that it has no effect outside of the program, and a test declares it without a statement" begin
