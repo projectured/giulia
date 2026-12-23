@@ -796,7 +796,7 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     end
     message = describe_unchecked_type(names, type)
     if message != ""
-        add_check_error!(checker, node, message)
+        add_sure_error!(checker, node, message)
         return 0
     elseif is_address_type(names, type)
         fault = describe_address_fault(program, type)

@@ -195,6 +195,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             end
         end
         @test definition_errors(box * "function f(x)\n function g(y)::Val{1}\n  return y\n end\n return g(x)\nend")["f(Any)"] == [(2, "the type Val{1}")]
+        # The error stands at the method, and each caller waits for the method.
+        @test definition_errors(box * "function f(::Type{T}, x) where {T}\n return T(x)\nend\nfunction g()\n return f(Box, 3)\nend") ==
+              Dict("f(Type, Any)" => [(1, "the type Type{T}")], "f(Type, Any) where {}" => "f(Type, Any)", "g()" => "f(Type, Any)")
         for (value, type) in ("Val(:a)" => "Val", "Val{:a}()" => "Val{:a}", "typeof(x) === Val{1}" => "Val{1}", "f(Val(:a))" => "Val")
             @test definition_errors(box * "function f(x)\n return $value\nend") == Dict("f(Any)" => [(2, "the type $type")])
         end
@@ -279,6 +282,68 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test limited("function f(items::Vector{Union{Nothing,T}}) where {T} return T[] end", "f(Vector{Union{Nothing,#1}})") == lost
         @test limited("function f(items::Vector{Union{Nothing,Vector{T}}}) where {T} return T[] end", "f(Vector{Union{Nothing,Vector{#1}}})") == []
         @test limited("function f(item::Union{Nothing,T}) where {T} return item end", "f(Any)") == []
+    end
+
+    @testset "a method of a type in braces" begin
+        definitions = """
+            abstract type Item end
+            struct Label <: Item size::Int end
+            struct Box{T} value::T end
+            struct Bag{T<:Item} item::T end
+            struct Two{A,B} first::A; second::B end
+            struct Short{T} value::T; function Short(value::T) where {T} return new{T}(value) end end
+            struct Kept{T} value::T; function Kept{T}(value, count::Int) where {T} return new(value::T) end end
+            struct Made{P,Q<:Vector{P}} first::Q end
+            abstract type Shape{T} end
+            function area(x::Int) return x end
+            """
+        find_messages(text) = Dict(slot => [message for (_, message) in errors] for (slot, errors) in find_check_errors(definitions * text))
+        @test find_messages("") == Dict()
+        same_values(method, name) = "$method takes the same values as the default constructor of $name; this method makes the value with `new`"
+        # The braces behind the name of the method.
+        for (text, slot, message) in (
+                ("function Label{T}(x::Int) where {T} return 1 end", "Label{#1}(Int)", "Label has no type parameters, so nothing stands in braces behind it"),
+                ("function Box{T,S}(x::T) where {T,S} return 1 end", "Box{#1,#2}(#1)", "Box takes 1 type in its braces, and not 2"),
+                ("function area{T}(x) where {T} return 1 end", "area{#1}(Any)", "area is no type, so nothing stands in braces behind the name of its method"),
+                ("function Gone{T}(x) where {T} return 1 end", "Gone{#1}(Any)", "there is no type Gone"),
+                ("function Bag{Int}(x::Int) return 1 end", "Bag{Int}(Int)", "T of Bag takes only a type below Item, and not Int"),
+                # No program of Julia can have a second method with the types of a default constructor.
+                ("function Box{T}(x) where {T} return Box{T}(x::T) end", "Box{#1}(Any)", same_values("Box{#1}(Any)", "Box")),
+                ("function Box(x::T) where {T} return Box{T}(x) end", "Box(Any)", same_values("Box(Any)", "Box")),
+                ("function Two{A,B}(a, b) where {A,B} return 1 end", "Two{#1,#2}(Any, Any)", same_values("Two{#1,#2}(Any, Any)", "Two")),
+                ("function Bag{T}(x) where {T<:Item} return 1 end", "Bag{#1<:Item}(Any)", same_values("Bag{#1<:Item}(Any)", "Bag")))
+            @test find_messages(text) == Dict(slot => [message])
+        end
+        for text in ("function Shape{T}(x::T) where {T} return Box{T}(x) end\nfunction f() return Shape{Int}(3).value + 1 end", "function Bag{T}(x) where {T} return 1 end", "function Box{T}(x::T) where {T} return 1 end",
+                     "function Box{Int}(x::String) return Box{Int}(ncodeunits(x)) end\nfunction f() return Box{Int}(\"a\").value + 1 end", "function Two{A}(a::A) where {A} return Two{A,Int}(a, 3) end\nfunction f() return Two{String}(\"a\").second + 1 end",
+                     "function Kept{T}(value::T) where {T} return Kept{T}(value, 1) end\nfunction f() return Kept{Int}(3).value + 1 end")
+            @test find_messages(text) == Dict()
+        end
+        # The default constructor of a type has the limits of the struct, so it accepts no more types than a method without them.
+        @test find_messages("function Bag{T}(x::T, y::Int = 2) where {T} return Bag{T}(x) end\nfunction f() return Bag{Label}(Label(3)) end") ==
+            Dict("f()" => ["the call Bag{Label}(Label) fits Bag{#1}(#1) and Bag{Label}(Label), and none of them accepts fewer types; Bag{Label}(Label) is the default constructor, " *
+                           "so write the limits of Bag in the other method too: `where {T<:Item}`"])
+        # The calls: `Box(3)` reaches no method of `Box{T}`, and `Short{Int}(3)` no method of `Short`.
+        methods = "function Box{T}(x::T, y::T) where {T} return Box{T}(y) end\nfunction Bag{T}() where {T<:Item} return Bag{T}(T(4)) end\n"
+        for (call, message) in (
+                "Box{Int}(3, 4)" => "", "Box{Int}(3)" => "", "Short(3)" => "", "Kept{Int}(3, 4)" => "", "Bag{Label}()" => "", "Made{Int,Vector{Int}}([3])" => "",
+                "Box(3, 4)" => "there is no Box(Int, Int); Box exists as Box(Any)", "Box{Int}(\"a\")" => "field value needs Int, the value gives String",
+                "Box{Int}(3, 4.0)" => "there is no Box{Int}(Int, Float64); Box{Int} exists as Box{#1}(#1, #1), Box{Int}(Int)", "Box{Int}()" => "there is no Box{Int}(); Box{Int} exists as Box{#1}(#1, #1), Box{Int}(Int)",
+                "Short{Int}(3)" => "there is no Short{Int}(Int); Short exists as Short(Any)", "Kept{Int}(3)" => "there is no Kept{Int}(Int); Kept{Int} exists as Kept{#1}(Any, Int)",
+                "Kept(3)" => "there is no Kept(Int); Kept exists as Kept{#1}(Any, Int)", "Kept(3, 4)" => "there is no Kept(Int, Int); Kept exists as Kept{#1}(Any, Int)",
+                "Bag{Int}()" => "T of Bag takes only a type below Item, and not Int", "Made{Label,Vector{Int}}([3])" => "Q of Made takes only a type below Vector{Label}, and not Vector{Int}",
+                "Two{Int}(3, 4)" => "there is no Two{Int}(Int, Int); Two exists as Two(Any, Any)", "Box{Int}(3, 4; count = 1)" => "Box{#1}(#1, #1) has no keyword count")
+            @test find_messages(methods * "function f() return $call end") == (message == "" ? Dict() : Dict("f()" => [message]))
+        end
+        # A call of a type parameter is a call of its type in each exact code. Where the type can not take the value, the exact code stops, and this is no error.
+        @test find_messages(methods * "function f(x::T) where {T} return T(3) end\nfunction g() return f(1.5) + 0.5 end\nfunction h() return f(Label(2)).size end\nfunction k() return f(\"a\") end") == Dict()
+    end
+
+    @testset "a test whose exact code always stops runs" begin
+        head = "struct Label size::Int end\nfunction get_largest(items::Vector{T}) where {T} if items[1] < items[2] return items[2] end; return items[1] end\n"
+        @test find_check_errors(head * "function test_order()\n return get_largest([Label(1), Label(2)]).size == 2\nend") == Dict()
+        # A test whose code gives no value is an error.
+        @test find_check_errors(head * "function test_order()\n get_largest([1, 2])\n return\nend") == Dict("test_order()" => [(1, "a test gives a Bool, test_order() gives nothing")])
     end
 
     @testset "the errors of a type with type parameters" begin

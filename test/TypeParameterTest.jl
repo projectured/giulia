@@ -701,10 +701,197 @@ const METHOD_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
     end
     """
 
+# Methods of types in braces: with the braces of the struct, with fewer types, with a written type, with a keyword and a default value, as an inner method, for a
+# type with a name of Julia, and called with a type parameter in the braces.
+const MADE_PROGRAM = TEXT_FUNCTIONS * """
+abstract type Item
+end
+struct Label <: Item
+    size::Int
+end
+struct Box{T}
+    value::T
+end
+mutable struct Channel{T}
+    values::Vector{T}
+    size::Int
+    sent::Int
+end
+struct Kept{T}
+    value::T
+    count::Int
+    function Kept{T}(value) where {T}
+        return new(value::T, 1)
+    end
+    function Kept{T}(value, count::Int) where {T}
+        return new{T}(value::T, count * 2)
+    end
+    function Kept(value::T) where {T}
+        return new{T}(value, 7)
+    end
+end
+struct Entry{K,V}
+    key::K
+    value::V
+end
+struct Tagged{T<:Item}
+    item::T
+    tag::String
+end
+struct Two{A,B}
+    first::A
+    second::B
+end
+const IntBox = Box{Int}
+function Channel{T}(size::Int) where {T}
+    return Channel{T}(T[], size, 0)
+end
+function Channel{T}(first::T, others::Vector{T}; size::Int = 9) where {T}
+    channel = Channel{T}(size)
+    put!(channel, first)
+    for other in others
+        put!(channel, other)
+    end
+    return channel
+end
+function put!(channel::Channel{T}, value::T) where {T}
+    push!(channel.values, value)
+    channel.sent = channel.sent + 1
+    return value
+end
+function take!(channel::Channel{T})::T where {T}
+    value = channel.values[1]
+    kept = T[]
+    for place in 2:length(channel.values)
+        push!(kept, channel.values[place])
+    end
+    channel.values = kept
+    return value
+end
+function Box{T}(value::Int, count::Int) where {T}
+    return Box{T}(T(value + count))
+end
+function Box{T}(value::T, other::T) where {T}
+    return Box{T}(other)
+end
+function Box{Int}(text::String)
+    return Box{Int}(ncodeunits(text))
+end
+function Box{Box{T}}(value::T, other::String) where {T}
+    return Box{Box{T}}(Box{T}(value))
+end
+function Box{T}() where {T<:Item}
+    return Box{T}(T(4))
+end
+function Box(value::Int, other::Int)
+    return Box{Float64}(value, other)
+end
+function Entry{K,V}(key::K) where {K,V}
+    return Entry{K,V}(key, V(0))
+end
+function Entry{K,Int}(key::K, value::String) where {K}
+    return Entry{K,Int}(key, ncodeunits(value))
+end
+function Tagged{T}(item::T, count::Int = 2) where {T<:Item}
+    return Tagged{T}(item, make_text(count))
+end
+function make_text(value::Int)
+    return make_number_text(value)
+end
+function make_text(value::String)
+    return value
+end
+function make_text(value::Float64)
+    if value == 7.0
+        return "7.0"
+    elseif value == 0.0
+        return "0.0"
+    end
+    return "a number"
+end
+function make_text(value::Label)
+    return join_texts(["label ", make_text(value.size)], "")
+end
+function make_text(box::Box{T}) where {T}
+    return join_texts(["(", make_text(box.value), ")"], "")
+end
+function make_text(kept::Kept{T}) where {T}
+    return join_texts([make_text(kept.value), make_text(kept.count)], "*")
+end
+function make_text(entry::Entry{K,V}) where {K,V}
+    return join_texts([make_text(entry.key), make_text(entry.value)], "=")
+end
+function convert_number(value::Int, sample::T) where {T}
+    return T(value)
+end
+function wrap_again(value::T) where {T}
+    return Box{Box{T}}(value, "again")
+end
+function Two{A}(first::A) where {A}
+    return Two{A,Int}(first, 3)
+end
+function Two{A}(first::A, second::B) where {A,B}
+    return Two{A,B}(first, second)
+end
+function Two{Int}(first::String)
+    return Two{Int}(ncodeunits(first))
+end
+function Two{A}(first::Box{A}; count::Int = 2) where {A}
+    return Two{A}(first.value, count)
+end
+function Two{A,B}(first::A) where {A,B<:Box}
+    return Two{A,B}(first, B(first))
+end
+function make_text(value::Two{A,B}) where {A,B}
+    return join_texts([make_text(value.first), make_text(value.second)], "-")
+end
+function show_channel(text::String)
+    channel = Channel{String}(3)
+    put!(channel, text)
+    put!(channel, "b")
+    first = take!(channel)
+    numbers = Channel{Int}(ncodeunits(text))
+    put!(numbers, 4)
+    return join_texts([first, take!(channel), make_text(take!(numbers)), make_text(numbers.size), make_text(numbers.sent)], " ")
+end
+function show_channel_values(text::String)
+    channel = Channel{Label}(Label(3), [Label(4), Label(ncodeunits(text))]; size = 2)
+    other = Channel{Label}(Label(3), [Label(4)])
+    return join_texts([make_text(take!(channel)), make_text(take!(channel)), make_text(take!(channel)), make_text(channel.size), make_text(other.size)], " ")
+end
+function show_boxes(text::String)
+    return join_texts([make_text(Box{Float64}(3, 4)), make_text(Box{String}(text, "b")), make_text(Box{Int}(text)), make_text(IntBox("abcd")), make_text(IntBox(5)),
+        make_text(wrap_again(text)), make_text(Box{Label}()), make_text(Box(3, 4)), make_text(Box(text)), make_text(Box{Float64}(0))], " ")
+end
+function show_kept(text::String)
+    return join_texts([make_text(Kept{Int}(3)), make_text(Kept{String}(text, 4)), make_text(Kept(text)), make_text(Kept{Float64}(7.0))], " ")
+end
+function show_entries(text::String)
+    return join_texts([make_text(Entry{String,Int}(text)), make_text(Entry{Int,Float64}(3)), make_text(Entry{String,Int}(text, "abc")), make_text(Entry{Int,String}(4, text)),
+        make_text(Entry(text, 3))], " ")
+end
+function show_tags(text::String)
+    return join_texts([Tagged{Label}(Label(3)).tag, Tagged{Label}(Label(3), 5).tag, Tagged{Label}(Label(3), text).tag, Tagged(Label(3), text).tag], " ")
+end
+function show_numbers(text::String)
+    return join_texts([make_text(convert_number(0, 7.0)), make_text(convert_number(3, 4)), make_text(convert_number(3, Label(4)))], " ")
+end
+function show_two(text::String)
+    return join_texts([make_text(Two{Int}(4)), make_text(Two{Int}(text)), make_text(Two{String}(text)), make_text(Two{String}(text, 5)), make_text(Two{String}(Box(text))),
+        make_text(Two{String}(Box(text); count = 7)), make_text(Two{String,Box{String}}(text))], " ")
+end
+"""
+
 @testset "methods with type parameters" begin
     @test compare_random_selections(Xoshiro(1), 300)[1] == []
     @test compare_random_constructors(Xoshiro(1), 150)[1] == []
     names = ["show_largest", "show_channel", "show_lists", "show_pairs", "show_boxes", "show_keywords", "show_closures", "show_places", "show_tests", "show_tree",
              "throw_exact", "throw_place"]
     @test find_differences(METHOD_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
+end
+
+@testset "methods of types in braces" begin
+    names = [found[1] for found in eachmatch(r"function (show_\w+)", MADE_PROGRAM)]
+    @test length(names) == 8
+    @test find_differences(MADE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
