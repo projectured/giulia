@@ -13,7 +13,8 @@
 # another method says that this method accepts fewer types than that one. The names are those of the call and of each method, with a line end
 # between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
-# `field X` is the slot of a name of a field that the run process looks for. No code reads its entry: the run process keeps the name for its number.
+# `field X` is the slot of a name of a field that the run process looks for. No code reads its entry: the run process keeps the name for its number. No code reads
+# the entry of `ended T` either.
 #
 # The code of these slots for a traced run copies no function, so the method runs its traced code. `select f(T)` then also tells the machine
 # the start and the end of its call, with the pointers that it gets as its arguments.
@@ -29,7 +30,7 @@ function compute_selection_code(program::Program, slot::Int)
         return compute_select_code(program, slot, false, false)
     elseif has_slot_start(names, slot, CALLED_SLOT_START)
         return compute_called_code(program, slot, false)
-    elseif has_slot_start(names, slot, FIELD_SLOT_START)
+    elseif has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, ENDED_SLOT_START) || get_text(names, slot) == CALL_NAMES_SLOT
         return write_code(program, [slot], "@f\$0 = constant i64 0, align 8\n")
     end
     return compute_entry_code(program, slot, false)
@@ -227,17 +228,18 @@ function write_entry_result!(writer::LlvmWriter, entry::String, count::Int, resu
 end
 
 # The callers of the called slots in the code of `select f(T)`, in their order: the trees of comparisons and the methods of direct calls are functions, and
-# the other slots have "".
+# the other slots have "". The values of a comparison are all addresses here, and a method of the program or of the language, such as `write(io::IO, byte::UInt8)`, gets
+# each value in its type.
 function write_slot_callers(checker::FunctionChecker)
     names = checker.program.names
     callers = String[]
     for index in 1:length(checker.called_slots)
         slot = checker.called_slots[index]
         caller = ""
-        if has_slot_start(names, slot, LANGUAGE_SLOT_START)
+        if has_slot_start(names, slot, LANGUAGE_SLOT_START) && get_language_text(names, find_function_name(checker.program, get_inner_slot(names, slot))) == ""
             result = get_llvm_type!(checker, find_tree_result(checker.program, slot))
             caller = write_method_caller(result, make_number_text(index), ["ptr", "ptr"])
-        elseif !has_slot_start(names, slot, METHODS_SLOT_START) && !has_slot_start(names, slot, TYPE_SLOT_START)
+        elseif !has_slot_start(names, slot, METHODS_SLOT_START) && !has_slot_start(names, slot, TYPE_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START)
             caller = write_direct_caller(checker, slot)
         end
         push!(callers, caller)
@@ -711,11 +713,27 @@ function write_wrong_methods!(writer::LlvmWriter, methods::Vector{Int})
     add_line!(writer, ["unreachable"])
 end
 
-# Stop the run at the call of a value that takes no such values.
-function write_call_stop!(writer::LlvmWriter, count::Int)
+# Whether a method accepts a value of each type at each place behind the called value.
+function accepts_each_value(types::Vector{Int}, called_count::Int)
+    for index in (called_count + 1):length(types)
+        if types[index] != NAME_ANY
+            return false
+        end
+    end
+    return true
+end
+
+# Stop the run at the call of a value that takes no such values. The run process gets the address of their count and of the numbers of their types, below 0.
+function write_call_stop!(writer::LlvmWriter, types::String, count::Int)
+    add_line!(writer, ["store i64 ", make_number_text(count), ", ptr ", types])
+    for index in 1:count
+        place = add_value!(writer, ["getelementptr i64, ptr ", types, ", i64 ", make_number_text(index)])
+        add_line!(writer, ["store i64 ", write_value_type_number!(writer, combine_texts(["%a", make_number_text(index + 1)])), ", ptr ", place])
+    end
     called = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_CALL), ", i64 ", called, ", i64 ",
-        make_number_text(count), ")"])
+    address = add_value!(writer, ["ptrtoint ptr ", types, " to i64"])
+    list = add_value!(writer, ["sub i64 0, ", address])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_CALL), ", i64 ", called, ", i64 ", list, ")"])
 end
 
 # The code of `called …` for the code of a closure or for one method. The called value is the first pointer. A closure and a method of a struct get it. The type of a
@@ -746,6 +764,10 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     end
     number = make_label_number!(writer)
     is_good = "true"
+    wrong_types = ""
+    if !accepts_each_value(written, called_count)
+        wrong_types = write_key_memory!(writer, count + 1)
+    end
     for index in 1:count
         type = written[index + called_count]
         if type != NAME_ANY
@@ -756,7 +778,7 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     if is_good != "true"
         add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
         add_label!(writer, "wrong", number)
-        write_call_stop!(writer, 0 - count)
+        write_call_stop!(writer, wrong_types, count)
         add_line!(writer, ["unreachable"])
         add_label!(writer, "fits", number)
     end

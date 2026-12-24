@@ -40,6 +40,7 @@ typedef struct {
     int64_t steps;                      // the values that the print showed
     int64_t time_end;                   // the processor time at which the request has used its time
     bool is_over;                       // the request used its time, and the print stops
+    bool writes_marks;                  // a name of a type is a mark with the number of its slot, as `add_name_mark` of the machine writes it
 } Printer;
 
 static void put_bytes(Printer *printer, const char *bytes, size_t size) {
@@ -85,6 +86,11 @@ static const JuliaPart *get_part(Printer *printer, int64_t type) { return find_j
 static int64_t get_kind(Printer *printer, int64_t type) { return get_part(printer, type)->kind; }
 
 static void put_name(Printer *printer, int64_t type) {
+    if (printer->writes_marks) {
+        char mark[32];
+        put_bytes(printer, mark, (size_t)snprintf(mark, sizeof mark, "\1" "0%" PRId64 "\2", type));
+        return;
+    }
     Text *const *names = ((const Machine *)printer->table[0])->names;
     const Text *name = names ? names[type] : NULL;
     if (!name) fail("the print meets a type that has no name in the program");
@@ -254,18 +260,6 @@ static void push_shown(Printer *printer, int64_t type, const char *value) {
     printer->shown[printer->shown_count++] = (Shown){type, value};
 }
 
-// Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
-static bool is_implicit(Printer *printer, int64_t type) {
-    const JuliaPart *part = get_part(printer, type);
-    if (part->kind == VALUE_TUPLE || part->kind == VALUE_NAMED_TUPLE) {
-        for (int64_t index = 0; index < part->count; index++)
-            if (!is_implicit(printer, get_field_type(part, index))) return false;
-        return true;
-    }
-    return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT ||
-           part->kind == VALUE_NOTHING || (part->kind == VALUE_STRUCT && part->count == 0) || (part->kind == VALUE_ARRAY && is_implicit(printer, part->count));
-}
-
 static void show_elements(Printer *printer, int64_t type, const Array *array, const char *open, const char *close, int64_t first,
                           int64_t last, int64_t typeinfo) {
     put(printer, open);
@@ -287,7 +281,7 @@ static void show_array(Printer *printer, int64_t type, const Array *array, int64
     int64_t known_element = typeinfo == type ? element : 0;
     int64_t element_typeinfo = element;
     if (element == known_element) {
-    } else if (array->count > 0 && is_implicit(printer, element)) element_typeinfo = typeinfo;
+    } else if (array->count > 0 && is_implicit_type(printer->table, element)) element_typeinfo = typeinfo;
     else put_name(printer, element);
     if (array->count > 20) {
         show_elements(printer, type, array, "[", "", 0, 9, element_typeinfo);
@@ -484,7 +478,7 @@ static bool is_in_ranges(const uint32_t (*ranges)[2], int64_t count, uint32_t co
 
 #define IS_IN_RANGES(ranges, code_point) is_in_ranges(ranges, sizeof ranges / sizeof ranges[0], code_point)
 
-static bool is_printable(uint32_t code_point) { return IS_IN_RANGES(printable_ranges, code_point); }
+bool is_printable(uint32_t code_point) { return IS_IN_RANGES(printable_ranges, code_point); }
 
 // `isvalid` of a `Char` in Julia, which compares the bits of the characters.
 static bool is_valid_character(uint32_t u) {
@@ -687,6 +681,9 @@ char *make_symbol_text(const Text *symbol, size_t *size) {
 
 // ----------------------------------------------------------------------------------------------------------------------- the print
 
+// Whether a `Bool` or a `Float32` stands where its type is known, also as `Union{Nothing,Bool}`. An array and a tuple need exactly their type.
+static bool is_known_type(Printer *printer, int64_t type, int64_t typeinfo) { return typeinfo && find_needed_type(printer->table, typeinfo) == type; }
+
 static void show(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
     if (printer->is_over) return;
     if (printer->is_answer && ++printer->steps % STEPS_BETWEEN_CLOCKS == 0 && read_processor_time() >= printer->time_end) {
@@ -727,7 +724,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         break;
     }
     case VALUE_BOOL:
-        if (typeinfo == type) put(printer, *value & 1 ? "1" : "0");
+        if (is_known_type(printer, type, typeinfo)) put(printer, *value & 1 ? "1" : "0");
         else put(printer, *value & 1 ? "true" : "false");
         break;
     case VALUE_UINT8: put_format(printer, "0x%0*" PRIx64, *(const uint8_t *)value, 2); break;
@@ -755,7 +752,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         float number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, true, typeinfo != type, 'f'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f'));
         break;
     }
     case VALUE_POINTER:
@@ -794,28 +791,35 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
 }
 
-// Prints the value whose address is in a place of an open type, as a whole.
-void print_open_value(char **table, const char *place, char **text, size_t *size) {
+// Prints a value of an open type, as a whole.
+void print_open_value(char **table, const char *address, char **text, size_t *size) {
     Printer printer = {.table = table};
     const char *value;
-    int64_t type = read_open_value(&printer, place, &value);
+    int64_t type = read_open_value(&printer, (const char *)&address, &value);
     show(&printer, type, value, 0);
     free(printer.shown);
     *text = printer.text;
     *size = printer.size;
 }
 
-char *make_type_name(char **table, const char *value) {
-    Printer printer = {.table = table};
-    Text *const *names = ((const Machine *)table[0])->names;
+static char *write_type(char **table, const char *value, bool writes_marks) {
+    Printer printer = {.table = table, .writes_marks = writes_marks};
     int64_t type = *(const int32_t *)(value - HEADER_SIZE);
-    bool is_tuple = get_kind(&printer, type) == VALUE_OPEN_TUPLE;
-    if (!names || (!is_tuple && !names[type])) return NULL;
-    if (is_tuple) put_tuple_type(&printer, type, (const Tuple *)value);
+    if (get_kind(&printer, type) == VALUE_OPEN_TUPLE) put_tuple_type(&printer, type, (const Tuple *)value);
     else put_name(&printer, type);
     put_bytes(&printer, "", 1);
     return printer.text;
 }
+
+char *make_type_name(char **table, const char *value) {
+    Text *const *names = ((const Machine *)table[0])->names;
+    int64_t type = *(const int32_t *)(value - HEADER_SIZE);
+    Printer printer = {.table = table};
+    if (!names || (get_kind(&printer, type) != VALUE_OPEN_TUPLE && !names[type])) return NULL;
+    return write_type(table, value, false);
+}
+
+char *make_type_mark(char **table, const char *value) { return write_type(table, value, true); }
 
 // Prints a value for the answer of a request. Returns false when the request used its time before the print ended. `time_end` is the processor
 // time at which it has used its time.

@@ -44,7 +44,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
-[the budget](#the-budget-of-all-test-files), 180 s and 3,500 MB. `KeptAnswerTest` can use 4,500 MB, because it holds the program of the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
+[the budget](#the-budget-of-all-test-files), 180 s and 3,500 MB. `KeptAnswerTest` and `SelfCompileTest` can use 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
@@ -88,13 +88,13 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Thirteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
+Fourteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
 
 | File | What it checks | Run it here by its name before a land |
 |---|---|---|
 | `CloneTest` | the seed in git starts a clone of this commit | when the branch changes the compiler, the server or the seed. Run `SeedTest` too. |
-| `TestProgramTest` | [the tests of the compiler in Giulia](#the-tests-in-giulia) | when the branch changes the compiler or one of these tests |
+| `TestProgramTest`, `ReaderProgramTest` | [the tests of the compiler in Giulia](#the-tests-in-giulia) | when the branch changes the compiler or one of these tests |
 | `LanguageProgramTest` | [the tests of the language and of a full stack in Giulia](#the-tests-in-giulia) | when the branch changes the machine code of a form of the language, the run process, or one of these tests |
 | `BuildTest` | an executable gives the output and the end of the same call in a test, and a build with kept code gives the same bytes | when the branch changes `server/Build.gl`, `runtime/Executable.c`, `runtime/ExecutableMain.c`, `runtime/ExecutableBytes.S` or `runtime/compile.sh`. Such branches come often. |
 | `ProfileTest` | the answers of `giulia profile`, and the list of the calls that wait after each instruction | when the branch changes `server/Profile.gl`, `runtime/ProfileRun.c` or `runtime/Samples.c`, or how the machine code uses the stack |
@@ -250,7 +250,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomTypeParameter.jl` | the structs and methods with type parameters of `RandomLanguageProgram.jl` |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
-| `LanguageComparison.jl`, `TypeParameterComparison.jl`, `OperationComparison.jl`, `LibraryComparison.jl`, `ScopedComparison.jl`, `TaskComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `GitBranchComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl`, `SmallMergeComparison.jl`, `ProgramMergeComparison.jl`, `GitMergeComparison.jl`, `FormComparison.jl` | the random comparisons: of the language, of the types and the methods with type parameters, of the functions of the library, of the scoped values, of the tasks, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of a git branch with the moves of the branch that it follows, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, of the instances with the REPL of Julia, and of the computed tables that a server makes again |
+| `LanguageComparison.jl`, `TypeParameterComparison.jl`, `PrintComparison.jl`, `OperationComparison.jl`, `LibraryComparison.jl`, `ScopedComparison.jl`, `TaskComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `GitBranchComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl`, `SmallMergeComparison.jl`, `ProgramMergeComparison.jl`, `GitMergeComparison.jl`, `FormComparison.jl` | the random comparisons: of the language, of the types and the methods with type parameters, of the functions of the library, of the scoped values, of the tasks, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of a git branch with the moves of the branch that it follows, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, of the instances with the REPL of Julia, and of the computed tables that a server makes again |
 | `AgentTasks.jl` | the tasks for agents: the start of each one, a solution, and the check of what an agent made |
 | `LargeProgram.jl` | the large program of these tasks: it writes 66 areas of a company around the shop, from a table and the text of their functions |
 | `AgentRuns.jl`, `ScriptedAgent.jl` | a run of an agent: its folder, its sandbox, its start from a prepared store and the count of what it did; the script that takes the place of a model |
@@ -261,6 +261,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
 | `make-symbol-text.jl` | writes `runtime/SymbolText.h`, the tables of the print of a symbol, from the parser of the version of Julia that the tests compare with, and checks the list of operators against it |
+| `make-character-classes.jl` | writes `compiler/CharacterClass.gl`, the same tables for the print in the language, from `runtime/SymbolText.h` |
 
 **A signal of a test goes only to a process that the test started.** A script can lose its parent before it starts. Then `$PPID` is the service manager of the user, and a
 `kill` of it ends each job and each program of the user. So a script looks for a mark of its test in the environment of the process first, as `stop_parent` in
@@ -285,7 +286,10 @@ There are three programs of tests. Each one has its own branch, and a file that 
   `Reading.gl`.
 - [TestProgramTest.jl](../../test/TestProgramTest.jl) gives the first program to its branch in a server with an empty store, runs `giulia test`, and checks that
   each test passed. For each test that does not pass, it prints the answer of `giulia explain`. [LanguageProgramTest.jl](../../test/LanguageProgramTest.jl)
-  does this with the two other programs, at the same time. So each file needs less than one file can use.
+  does this with the two other programs, at the same time.
+- [ReaderProgramTest.jl](../../test/ReaderProgramTest.jl) runs the tests of the reader, the printer and the names of the first program, and `TestProgramTest.jl` leaves
+  these files out. So each file needs less than one file can use. Both have the compiler and all helpers. A new file with tests of the reader, the printer or the names
+  goes into `READER_TEST_FILES` in [TestPrograms.jl](../../test/TestPrograms.jl). No file with tests uses another file with tests, because the two can be in different parts.
 - The files of the compiler go into the branch in one edit, and then each other file goes in with an edit of its own. So a file of the tests uses only the files before it
   in the list.
 - An edit must give no error: both files check that the field `errors` of its answer is empty, and print the answer when it is not. A test with an
@@ -459,7 +463,7 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
   files runs two of them again. The last line says how many of the found faults end at a broken condition of the compiler, and where this condition
   is: in the function with the fault, in one that calls it, in one that it calls, or in another one. The files get a fault in the order of the command, and the
   first one that finds it ends its tests. So the line of a later file also has the numbers of its faults, which each file before it missed.
-- **`random 200 --in Reader -- TestProgramTest`** gives the faults to the tests in Giulia, as the next paragraphs say.
+- **`random 200 --in Reader -- TestProgramTest`** gives the faults to all tests in Giulia, also those of `ReaderProgramTest`, as the next paragraphs say.
 - **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
   gets a copy of the project, which is built. A test file that starts a server builds it in each copy, so a copy without a fault gives the limits of the files here.
   Such a file needs more than the 3,000 MB that the command allows, so give it `--memory 6000` and one process.

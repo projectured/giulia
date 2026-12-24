@@ -1,0 +1,497 @@
+# A print of values in Giulia, for the design of part 4.4 of plan/pending/the-language-gets-the-values-of-julia.md. `print-in-giulia.sh` builds and
+# measures it beside the print of the run process. It has the kinds of values that need the most code: a text, a symbol, a list, and structs with fields of
+# exact and of open types. `print-in-giulia-tables.py` makes the constants of the characters and the operators.
+const CHARACTER_CLASSES = "##'b##'k##)C##*L##+:##..##.X##.a##.m##1a##5n##6)##6U##6Y##6e##6p##7'##77##78##7G##7P##7[##7j##7q##8(##83##8;##8K##8P##8]##8f##8n##8y##9;##9G##;~##<)##?U##?[##qS##q[##qh##qz##r?##rQ##sP##sz##u<##vp##v|##w=##wF##x3##x<##xG##xP##xg##xy##zH#%+p#%,F#%,Q#%,a#%,z#%-E#%-Q#%-V#%.(#%.=#%.K#%.Q#%.k#%.z#%/##%/3#%1B#%1Q#%:d#%:p#%JH#%K3#%^V#%^f#%bu#%c)#%c;#%cz#%hO#%hf#%i8#%iH#%nE#%nR#%nY#%ng#%nx#%o*#%o;#%oH#%oa#%pG#%sB#%sp#%t;#%tL#%vE#%vz#%w'#%w=#%wR#%xd#%xk#%xx#%y=#%~*#&%F#&&O#&&z#&'4#&'=#&2;#&2G#&2R#&38#&3G#&3R#&43#&4H#&4[#&4g#&53#&5F#&6Q#&71#&8a#&8z#&9*#&93#&<R#&?L#&?f#&I]#&Jp#&Ju#&LP#&M[#&Q>#&R=#&RY#&Rz#&S##&S>#&SG#&V*#&VQ#&V]#&W[#&Wg#&X)#&X4#&Xa#&Xx#&ZV#&Zf#&^R#&^k#&_'#&_.#&_=#&`L#&a)#&ce#&cp#&dV#&eH#&fG#&k*#&ma#&mq#&qQ#&wR#&wp#&w{#&yz#&z*#&zp#&{{#&|1#&|F#&}O#&}[#'#H#'#a#'#p#'%a#'%z#'&.#'&G#'(k#'(z#')a#')p#')u#'*=#'*a#'*{#'+)#'+4#'+u#',4#',B#',]#',z#'-##'-{#'.##'.Q#'.a#'.p#'/4#'/B#'/Z#'0f#'12#'1p#'21#'2>#'2B#'2]#'2u#'3)#'3a#'43#'4B#'4[#'7##'73#'7u#'8)#'88#'8G#'8V#'8f#'8u#'94#'98#'9H#'9u#':H#':V#':q#';.#';R#';V#'<G#'<k#'<z#'=##'=o#'>{#'?3#'?R#'?Y#'?a#'@q#'A.#'A=#'B8#'BG#'Ba#'Bp#'E8#'EG#'F.#'F=#'FL#'F[#'G.#'GH#'GQ#'G]#'HL#'H]#'Hu#'I*#'IB#'I[#'Ia#'KG#'K]#'Kk#'L(#'M1#'M=#'MB#'N3#'N>#'Nu#'O*#'OB#'OQ#'PB#'P[#'Pk#'Q)#'SL#'S[#'TB#'TQ#'Ta#'Tp#'UB#'U]#'Uf#'Uq#'VV#'Vq#'W##'W>#'WV#'X4#'Xa#'Y3#'YB#'YQ#'Yq#'Z##'Z<#'[G#'[Z#']8#'^H#'^Q#'^V#'^f#'_B#'_f#'`##'`3#'`V#'`z#'a.#'a=#'aB#'aQ#'aa#'b)#'b8#'b[#'bu#'c=#'dV#'e*#'eV#'e{#'f8#'fH#'fk#'g)#'g.#'gq#'gu#'iP#'jz#'kk#'lH#'lz#'mk#'mz#'n8#'nG#'pu#'q)#'rk#'s*#'s3#'s>#'t##'t4#'tL#'t]#'u##'uq#'v##'v3#'vL#'v[#'vk#'w)#'w>#'wL#'we#'xk#'yY#'ye#'zQ#'zg#'{'#'{3#'|##'|3#'|L#'|[#(#.#(#=#(%B#(%Q#(&##(&>#(&G#(&R#('8#('H#('a#('q#((8#()*#()8#()p#(*.#(*=#(*R#(*a#(*y#(,##(,3#(,H#(,L#(-q#(.=#(/8#(/G#(/a#(/p#(4H#(4[#(4g#(5L#(5]#(5u#(6*#(6Q#(6a#(73#(7R#(7Z#(8G#(8g#(8u#(92#(;=#(<##(<4#(<L#(<[#(>V#(>z#(AV#(Af#(Ba#(Bp#(Bu#(C3#(Cu#(D>#(DB#(Dq#(EL#(E]#(Ea#(Eq#(Fa#(GF#(HL#(Hg#(Hx#(I##(JG#(Og#(Op#(P*#(Pk#(Q=#(R4#(S'#(S2#(T;#(TL#(X[#(Xk#(Xz#(Y##(Y3#(Ya#(Yp#(]L#(][#(]a#(]p#(^{#(_)#(_>#(`=#(`B#(`[#(a.#(a=#(aB#(aR#(b8#(bF#(cL#(cf#(d.#(gf#(h1#(ip#(ix#(j)#(jH#(j[#(k<#(mQ#(m]#(mf#(mq#(mz#(n*#(n1#(n]#(np#(oa#(op#(sk#(t>#(vO#(v]#(vp#(wH#(xV#(xg#(|a#(|p#(}g#(}p#(~L#(~[#(~n#)#G#)#n#)%##))3#)-{#)03#)0<#)1E#)2)#)2g#)33#)3]#)3z#)4*#)4G#)4]#)5G#)5g#)63#)7]#)8z#)9*#)92#):>#):f#)?.#)?=#)?B#)?z#)@##)@=#)E'#)E3#)k.#)k=#)ka#)kz#)la#)lp#)lu#)m)#)mL#)mf#)r8#)rG#)rk#)s)#)va#)vp#)w8#)wQ#)x8#)xG#)xL#)x[#)y##)y=#)zu#){)#*&B#*&Q#*&u#*'3#*.V#*.q#*/1#*02#*2B#*2f#*5V#*6=#*?k#*@)#*@a#*@x#*A)#+,'#+,3#+.'#+.3#+1'#+18#+1[#+9x#+:=#+;L#+<=#+>>#+>a#+?f#+Aq#+B1#+BB#+CG#+EH#+EV#+Fz#+HB#+HQ#+Hk#+H{#+I.#+JQ#+P>#+Sn#+T3#+T;#+T[#+Tq#+Tu#+U2#+V8#+Vy#+X##+Xd#+Y{#+Z8#+ZH#+ZP#+[V#+]=#+g.#+gz#+hR#+hf#+lR#+l[#+la#+m=#+u##+v3#+yV#+yg#+{##+{R#+|k#+}=#+}B#+}d#+}y#,#)#,'B#,'[#,(.#,)G#,.8#,.f#,1V#,2<#,3L#,3p#,:4#,:a#,:x#,;3#,A*#,B.#,B>#,EL#,Eg#,Eo#,Fu#,GZ#,Ha#,IE#,J3#,J;#,Ju#,K4#,RB#,T*#,T[#,Yq#,[f#,]V#,]d#,]y#,_'#,_p#,`{#,az#,bx#,c>#,c[#,f{#,hG#,hZ#,if#,n]#,p.#,q'#,qQ#,uR#,wa#,x'#,xZ#,ya#,z)#,zF#,{Q#-#O#-#f#-%u#-&Q#-+8#-+Q#-+n#-,a#--]#--x#-.*#-0G#-0q#-0z#-1]#-1f#-1{#-2=#-2B#-2z#-7r#-7z#-8+#-83#-8?#-8Q#-8^#-9Q#-9^#-9f#-9r#-:Q#-:^#-:f#-:r#-;3#-;?#-;G#-;S#-;[#-;h#-;z#-<+#-<3#-<S#-<p#-=+#-=3#-=?#->p#-D?#-DG#-Dh#-Dp#-E?#-EQ#-E|#-F)#-FS#-F[#-Fh#-Fp#-GI#-GQ#-Gh#-Gp#-H5#-H>#-OG#-o8#-oQ#-p.#-pG#-tV#-tp#-uL#-uf#-vV#-vf#-vk#-vz#-w##-w3#-w8#-wG#-zk#-{)#.%u#.&)#.&o#.&z#.'(#.'G#.'a#.'p#.(Z#.(z#.)B#.)[#.*8#.*F#.*f#.,2#.,L#.,f#.-##.-3#.-y#...#..;#./L#.0'#.2T#.2Y#.2a#.3O#.3q#.4O#.5<#.5O#.7Z#.7d#.7{#.8'#.8_#.8d#.8u#.:g#.:r#.:u#.;4#.;r#.<R#.=^#.>3#.>?#.@)#.D.#.EH#.I##.Jf#.S-#.S3#.SZ#.UG#.Yy#.Z)#.Z8#.Zj#.[;#.[t#.]E#.]U#.]Y#.]j#.^'#.^7#.^;#.^U#.^x#._-#._1#._~#.`1#.`K#.`n#.a-#.a;#.aU#.aY#.aj#.ax#.b-#.b1#.bA#.bx#.c-#.c1#.cA#.cE#.c~#.dE#.d`#.dd#.dt#.dx#.ft#.h3#.h;#.hG#.i-#.if#.j7#.jO#.jj#.kQ#.l'#.l7#.lz#.mx#.nA#.nO#.n`#.nn#.n~#.o3#.oA#.qT#.qj#.wd#.wt#.yY#.yj#.zG#.zY#.z~#.{'#.{A#.{E#.{U#.{Y#.{j#.|Y#.|~#.}=#.}~#.~E#.~U#/#d#/#t#/'_#/(-#/)[#/*O#/*z#/-1#/-G#/.1#/.G#/0`#/0f#/7E#/7Q#/:n#/=[#/B'#/Bf#/Ja#/M3#/NB#/Pe#/WG#/a(#/cQ#/wt#/wz#/xx#/y)#0Lx#0NP#0Qp#0V~#0W'#0WU#0Wn#0X`#0Xn#0Y-#0YG#0YY#0]-#0];#0]`#0]x#0^-#0^p#0{A#0~'#0~U#0~x#1't#1,n#1-U#1-Y#1-t#1-x#11Q#14E#14`#14n#157#15;#15K#15n#19A#19E#19U#19n#1;K#1;O#1;`#1;n#1<-#1<;#1<f#1=U#1=f#1?;#1?f#1?~#1@'#1@7#1@;#1@U#1Ax#1B-#1CY#1Ct#1DO#1D~#1FY#1Fj#1Gn#1H-#1H;#1HU#1I_#1Ij#1Tx#1U-#1U1#1Vj#1Vx#1X7#1XY#1Y3#1_U#1ap#1b-#1bf#1g##1g=#2)I#2)[#264#26Q#26a#27;#27e#27n#28)#2<8#2<G#2<L#2=)#2=.#2=G#2CV#2DG#2DO#2DV#2F4#2F=#2Hk#2Ip#2JV#2Jf#2KL#2K[#2LB#2LQ#2M8#2MG#2N.#2N=#2O##2O3#2Ou#2P)#2Pk#2P{#2TO#2Yf#2Yn#2^G#2^Y#2_u#2`1#2`V#2cf#2fV#2ff#2pV#2qz#3.a#31[#33E#33p#34;#35G#35Y#36z#38*#38d#38p#3:1#3:=#3:L#3:[#3D.#3DH#3D[#3E1#3E=#3O;#3OG#3Ok#3PG#3U.#3U=#3`a#3`p#3a(#3aQ#3jB#3kG#3pa#3po#3qz#3u<#3v3#3v<#3wz#3{P#3|[#4%y#4'[#X#V#X#z#X+##X,)#X11#X1G#XO;#XO[#XQF#XRQ#XRa#XTz#XZ4#XZY#XZg#X[n#X[z#X`H#X`[#XiR#Xid#XjB#Xk<#Xmp#Xn?#Xn[#Xno#Xo)#XzP#Xzf#Y(u#Y)G#Y)L#Y+)#Y,{#Y-)#Y-H#Y-Q#Y-{#Y.)#Y0]#Y13#Y1]#Y1a#Y2(#Y2f#Y3.#Y3p#Y9Y#Y:##Y:{#Y;3#Y@g#YBa#YCY#YCo#YDu#YE]#YG[#YH;#YH[#YHd#YHp#YI*#YI2#YJ=#YMH#YN;#YNQ#YQ*#YRL#YSd#YSp#YW##YWH#YWp#Y^*#Y_Y#Ya##Ya3#Ya<#YbB#Ybn#Yc)#Yc]#Ycf#Ydo#Yez#YfL#Yf[#Yk4#Yla#Ymf#Yn*#Yn3#Yo*#Yo8#YoP#YpV#Ypn#Yq=#Yt>#Yt[#Yz4#Yz=#YzH#Yzf#Yz{#Y{3#Y{g#Y{z#Y|*#Y|3#Y|8#Y~z#Z#;#Z#Q#Z%g#Z&;#Z&Q#Z&q#Z'##Z(3#Z(k#Z))#Z)a#Z)z#Z*V#Z+[#Z,B#Z,Q#Z-8#Z-G#Z22#Z2=#Z3o#Z4)#Z48#Z4Q#ZA>#ZB1#ZB>#ZBL#ZBe#ZCk#ZDQ#i1k#i33#i5a#i63#i;V#scf#t1B#t1[#t=B#tA[#tBB#tCf#tD8#tDp#tD{#tE)#tF1#tF=#tGa#tGp#tHB#tHQ#tHV#tHf#tHu#tI)#tI8#tIG#tUF#tW=#u'E#u'[#u7V#u;3#u<{#u>d#u?k#u@R#uB;#uBZ#uBn#uEP#uEn#uF.#uF;#uHB#uHO#uH[#uHd#uHu#uIG#uIu#uJ)#uY##uYO#uYp#uYx#u[2#u];#u^)#u`x#ua<#ua[#udO#uef#uoV#uoz#upV#upp#uqL#uqf#urB#ur[#uru#us=#usO#usZ#usf#ut##ut3#utA#utf#utu#uvE#uvV#uvp#ux.#ux=#u{.#u{=#u}B#u}Q#u}a#u}p#v#L#v#f#v&8#v*)#v7a#v8;#v8V#v9(#v>##v>G#vE<#vEf#vGZ#vGp#vH.#vH=#vIa#vJ)#vJ.#vOG#vTH#vTL#vcz#vg.#vgQ#vlu#vn]#vne#vqa#vr3#vue#vv.#vw3#vzL#v{)#w#>#w#k#w%G#w(a#w(n#w(z#w,u#w-G#w.;#w.G#w.u#w3[#wE.#wEF#wFL#wG3#wK.#wK[#wOV#wP)#wTL#wUG#w[.#w]E#w]Q#w^a#w^p#w`L#w`[#waB#waQ#waa#wap#wc##wc3#wdk#wdz#wea#wep#wf##wfG#wl.#wmQ#x5##x6)#x8L#x9[#x:L#x=3#x=k#x=z#xBV#xBf#xD8#xKG#xL##xL=#xLB#xLQ#xQB#xQQ#xQa#xR)#xR.#xRG#xTu#xU'#xU2#xV)#xXo#xY[#x^##x^y#x_u#xe=#xgB#xgQ#xga#xh<#xhp#xk<#xku#xl;#xlG#xo8#xon#xoz#xrk#xw)#x}8#x}e#x}z#x~2#y#u#y%2#y*=#y*H#y*a#y*q#y+##y+]#y,)#y,L#y,[#y,u#y-)#y08#y0R#y0k#y1>#y1F#y2B#y31#y4.#y4z#y82#y8E#y8Q#y;e#y<##y?[#yCg#yCu#yDF#yDx#yEa#yFf#yLa#yM'#yMp#yP8#yPP#yQG#ySL#yT(#yTz#yVu#yWd#yX.#yYP#yZ8#yd3#yl8#yrG#yx##yyQ#z#.#z#y#z%[#z)]#z*##z*y#z,##z,e#z-p#z0u#z1>#z1n#z1z#z4L#z5E#z5V#zLe#zP.#zP=#zTu#zU*#zU;#zUB#zU[#zUk#zW[#zX8#zXF#zX]#zY1#zY=#z]V#z]g#z_Q#zbe#zcp#zcu#zdp#zg>#zhP#zhx#ziL#zkz#zm{#znE#znk#zs)#zuF#zv.#zxG#zzu#z{{#z|=#{'4#{(n#{)V#{*(#{-H#{-Q#{-g#{-z#{.##{/*#{/Q#{4R#{5d#{5u#{6'#{6R#{6V#{8)#{:k#{;Z#{<a#{=H#{=f#{Ag#{C8#{CF#{DO#{Dz#{E*#{E=#{EB#{F=#{J4#{J;#{JQ#{JV#{K]#{Kz#{Q>#{Rp#{S;#{Sg#{T1#{T>#{TP#{U[#{Ud#{Up#{Ux#{V8#{VF#{XV#{Yp#{[k#{[z#{_g#{a'#{ag#{ap#{b*#{b.#{i)#{ik#{iz#{j##{j3#{jV#{jf#{lB#{lQ#{mY#{ma#{nG#{s]#{tu#{uP#{vV#{w>#{wa#{wp#{xa#{xz#{y.#{yG#{{k#{{z#{|a#{|p#{}##{}3#{}a#{}q#{~)#{~4#{~u#|#4#|#B#|#]#|#u#|%3#|%8#|%{#|&##|&[#|'4#|'B#|']#|(B#|(g#|)8#|*Q#|+V#|+f#|+k#|,)#|,.#|,=#|0L#|0[#|0g#|1a#|1q#|1u#|24#|28#|2H#|2k#|2{#|3Q#|3]#|3f#|3n#|4##|41#|4B#|5>#|5L#|8f#|>]#|@[#|A'#|AZ#|Bd#|Bu#|C'#|C4#|C=#|CV#|Fz#|L>#|NQ#|Nd#|Np#|Nu#|Oo#|Pu#|dG#|i]#|jB#|j]#|kY#|n3#|n]#|nk#|r[#|w{#|yn#|z3#|z8#|{P#||V#|};#|~a#}%p#}*]#},)#},1#},8#},y#}.##}.e#}0u#}4)#}7##}7>#}8u#}9F#}:d#};)#};u#}PQ#}UH#}W'#}W.#}c=#}jF#}lL#}mp#}na#}nz#}o##}o=#}p.#}p=#}pL#}p[#}s>#}su#}t*#}t8#}tR#}tz#}u*#}u3#}u>#}uO#}uk#}vo#}wu#~#f#~%V#~%p#~*4#~*u#~+4#~+z#~,'#~,3#~,>#~,B#~/G#~/R#~0[#~5*#~5p#~5{#~6E#~7>#~7B#~8=#~8H#~9[#~>g#~@O#~@p#~@x#~AL#~Bz#~K##~Kn#~Lz#~M##~VR#~WB#~b3#~en#~eu#~gP#~hV#~i=#~j8#~jG#~nR#~oB#~oR#~pG#~pO#~q##~r2#~uB#~ud#~uz#~y8#~yR#~{u#~|*#~}V%#*f%#+L%#+[%#+k%#+z%#04%#0k%#14%#18%#1H%#1V%#1g%#2Q%#2]%#2a%#3Z%#4a%#5G%#6#%#63%#6B%#6Q%#:*%#:V%#:g%#:u%#;*%#;[%#;a%#<P%#=V%#>=%#C.%#CZ%#Da%#EH%#EQ%#EV%#a)%#c4%#cY%#ck%#d]%#dp%#d{%#e)%#fL%#f[%#jH%#k.%#kR%#l'%#mP%#n]%#na%#x3%#x8%#yy%#|=%%#L%%%x%%&)%&2L%&=p%&J;%&Jp%&bk%&d3%'+a%)yf%*)O%*)a%*+3%+H8%+J*%+J3%+Jq%+LL%+M[%0GL%0H)%1.k%9Vz%9Z>%9]<%9^B%;k)%<O8%<P)%<SL%<SZ%<Ta%<U1%<UG%<_.%<_<%<`B%<a)%<dB%<d]%<e1%<e8%<fG%<kg%<lO%<m)%<mx%<n)%<n.%<o<%<pB%<pP%<q8%<qG%<sa%<t=%<vB%=KG%=PE%=Pe%=Qk%=hp%=oy%=rO%=ru%=sQ%=v8%=vQ%=y8%=~3%>+L%>+{%>,)%>,4%>28%>3*%>3Q%>4u%><)%><;%><G%><R%><V%>=q%>>)%>>V%>?[%GJB%GNG%GR.%G]f%GjL%Gkz%HwL%Hy)%H~a%RR=%RRa%RRp%RSV%RSf%RSu%RT)%Rv#%Rw)%Rw.%RzG%Rza%Rzz%R{#%R|[%R}.%R}z%SNu%VAG%VM8%VMp%VO8%VO[%VPV%VQG%VRL%VRf%VRq%VS'%VS.%[FQ%[b2%[c=%[cV%[cz%]9B%]:)%]<V%]<f%]=#%]=x%]>=%]@'%]AV%]Aq%]Fu%]G4%]Ia%]Jf%]WV%]_=%]zV%]{f%^%*%^%=%^+{%^,Q%^,q%^-L%^.H%^/=%^/R%^0=%^3]%^4)%^DR%^Dp%^Du%^F*%^FG%^G>%^GQ%^Gg%^Gp%^KH%^KV%^RP%^Ta%^V(%^X8%^Y[%^d8%^e<%^h#%^w)%_%L%_%[%_-L%_-[%_-k%_.)%_..%_.G%_.V%_.p%_/8%_/G%_0a%_0p%_0u%_1)%_1k%_1z%_9.%_9=%_9a%_9z%_:k%_:z%_;a%_;p%_>u%_?)%_?L%_?[%_@.%_@=%_@B%_@f%_AL%_A[%_hL%_h[%`.#%`.=%`0P%`3p%`mg%`sp%`t>%`yp%`zg%`zp%`|H%`|Q%`|d%`}8%`~{%a#L%a#]%a&8%a/1%a2B%bFz%bUB%bVz%bWa%b^f%b_+%b_3%bdH%be.%be>%bg.%bgH%bh.%bh>%bhL%bh]%bi.%bif%bpV%bt>%btB%c%p%c*k%c+4%c+z%c,a%c,y%c.#%c.Q%c.a%cR=%cU]%cUa%cW[%c]R%c]y%c_#%c_[%c_a%d8=%d;H%d;o%d<u%dTf%dX*%dX=%dXF%dYL%dYx%dZ#%dpG%dsk%dsz%dt>%dtG%dt]%dtf%duR%duf%dv>%dvB%dw=%dwL%e5G%e6.%e6=%e6a%e6p%e7#%e73%e8k%e8z%eNk%eO(%eP*%ePk%eUG%e]{%e^f%e^k%e_<%e`B%e`n%ea#%f^<%fdp%fdy%fe=%feF%fek%fn<%fs=%fsF%fu#%g/[%g0#%g03%g3.%g3=%g3L%g3[%g3a%g3z%g4#%g43%g58%g5G%g5k%g5z%g6#%g63%g68%g6z%g7#%g7Q%g7V%g7f%g7k%g7z%g8#%g83%g8L%g8[%g8k%g8z%g9#%g9=%g9B%g9Q%g9V%g9f%g9k%g9z%g:#%g:3%g:8%g:G%g:V%g:f%g:k%g;)%g;L%g;[%g<B%g<Q%g<u%g=)%g=L%g=[%g=a%g=p%g>u%g?)%g@u%gAQ%gAk%gAz%gBL%gB[%gDL%gJ;%gJL%giQ%gnB%gnp%gyu%g{=%g|u%g}3%g~k%g~z%h%V%h%f%h)k%h*y%h,G%h>B%hDQ%hGa%hI3%hN#%hNQ%hOL%hP=%hPL%hR)%hRa%hdp%i%e%i&=%ixB%ix[%izL%izp%i|8%i|[%j:#%j:Q%j;k%j<=%j?B%j?p%jF#%jFz%jH#%jHf%jM.%jN)%jQB%jQ[%jRu%jSG%jSV%jU1%jV.%jZQ%k&a%k'[%k).%k)G%k*k%k+3%k3#%k33%k38%k3[%k5V%k5f%k7.%k7Q%k8k%k9G%kIa%kIp%kT(%kU3%kU8%ln[&FV8&FYp&L#k&L#z&S0L&S0f&]E#&]Ff&^1k&a5p&as#&cfG&io.&iof&t@#'JMp'XLL0Y'H0YB#"
+const CLASS_MASKS = "0238:;>?Hh"
+const OPERATORS = "\n!+\n!=+\n!==+\n\$-\n\$=-\n%+\n%=-\n&+\n&&-\n&=-\n'-\n*+\n*%+\n*%=-\n*=-\n++\n+%+\n+%=-\n+++\n+=-\n-+\n-%+\n-%=-\n-->+\n-=-\n->-\n.-\n..-\n...-\n.<:+\n.>:+\n/+\n//+\n//=-\n/=-\n:-\n::-\n:=-\n<+\n<--+\n<-->+\n<:-\n<<+\n<<=-\n<=+\n<|+\n=-\n==+\n===+\n=>+\n>+\n>:-\n>=+\n>>+\n>>=-\n>>>+\n>>>=-\n?-\n\\+\n\\=-\n^+\n^=-\n|+\n|=-\n|>+\n||-\n~-\n÷=-\n−%=-\n⊻=-\n"
+const PLAIN_OPERATORS = "\n\$\n\$=\n->\n:\n::\n:=\n?\n"
+
+abstract type Stream end
+
+mutable struct TextStream <: Stream
+    bytes::Vector{UInt8}
+end
+
+struct Label
+    number::Int
+    name::String
+end
+
+struct Pair
+    first::Any
+    second::Any
+end
+
+function write_text(io::TextStream, text::String)
+    for index in 1:ncodeunits(text)
+        push!(io.bytes, codeunit(text, index))
+    end
+end
+
+function write_part(io::TextStream, text::String, first::Int, last::Int)
+    for index in first:last
+        push!(io.bytes, codeunit(text, index))
+    end
+end
+
+function take_text(io::TextStream)
+    return String(copy(io.bytes))
+end
+
+function show_value(io::Stream, value::Int)
+    write_text(io, string(value))
+end
+
+function show_value(io::Stream, value::Float64)
+    write_text(io, string(value))
+end
+
+function show_value(io::Stream, value::Bool)
+    write_text(io, string(value))
+end
+
+function show_value(io::Stream, value::Nothing)
+    write_text(io, "nothing")
+end
+
+function write_hex(io::Stream, number::Int, width::Int)
+    digits = ""
+    rest = number
+    while rest > 0 || ncodeunits(digits) < width
+        digit = rem(rest, 16)
+        if digit < 10
+            digits = string(Char(48 + digit), digits)
+        else
+            digits = string(Char(87 + digit), digits)
+        end
+        rest = div(rest, 16)
+    end
+    write_text(io, digits)
+end
+
+function is_hex_digit(text::String, place::Int)
+    if place > ncodeunits(text)
+        return false
+    end
+    byte = Int(codeunit(text, place))
+    return byte >= 48 && byte <= 57 || byte >= 97 && byte <= 102 || byte >= 65 && byte <= 70
+end
+
+function show_control(io::Stream, text::String, place::Int, byte::Int)
+    if byte == 0
+        if place < ncodeunits(text) && Int(codeunit(text, place + 1)) >= 48 && Int(codeunit(text, place + 1)) <= 55
+            write_text(io, "\\x00")
+        else
+            write_text(io, "\\0")
+        end
+    elseif byte == 27
+        write_text(io, "\\e")
+    elseif byte >= 7 && byte <= 13
+        write_text(io, "\\")
+        write_part(io, "abtnvfr", byte - 6, byte - 6)
+    else
+        write_text(io, "\\x")
+        write_hex(io, byte, 2)
+    end
+end
+
+function show_value(io::Stream, value::String)
+    write_text(io, "\"")
+    start = 1
+    place = 1
+    count = ncodeunits(value)
+    while place <= count
+        byte = Int(codeunit(value, place))
+        if byte >= 32 && byte < 127 && byte != 34 && byte != 36 && byte != 92
+            place = place + 1
+            continue
+        end
+        write_part(io, value, start, place - 1)
+        if byte == 34 || byte == 36 || byte == 92
+            write_text(io, "\\")
+            write_part(io, value, place, place)
+            place = place + 1
+        elseif byte < 128
+            show_control(io, value, place, byte)
+            place = place + 1
+        else
+            place = show_wide_character(io, value, place)
+        end
+        start = place
+    end
+    write_part(io, value, start, count)
+    write_text(io, "\"")
+end
+
+function count_character_bytes(byte::Int)
+    if byte >= 240 && byte < 248
+        return 4
+    elseif byte >= 224
+        return 3
+    elseif byte >= 192
+        return 2
+    end
+    return 1
+end
+
+function show_wide_character(io::Stream, text::String, place::Int)
+    byte = Int(codeunit(text, place))
+    size = count_character_bytes(byte)
+    code = rem(byte, 2 ^ (7 - size))
+    next = place + 1
+    while next < place + size && next <= ncodeunits(text) && div(Int(codeunit(text, next)), 64) == 2
+        code = 64 * code + rem(Int(codeunit(text, next)), 64)
+        next = next + 1
+    end
+    if size == 1 || next < place + size || code < 128
+        for index in place:(next - 1)
+            write_text(io, "\\x")
+            write_hex(io, Int(codeunit(text, index)), 2)
+        end
+    elseif has_class(code, 8)
+        write_part(io, text, place, next - 1)
+    else
+        width = 2
+        if code <= 65535
+            write_text(io, "\\u")
+        else
+            write_text(io, "\\U")
+        end
+        if is_hex_digit(text, next)
+            width = 4
+            if code > 65535
+                width = 8
+            end
+        end
+        write_hex(io, code, width)
+    end
+    return next
+end
+
+function read_code(text::String, place::Int)
+    byte = Int(codeunit(text, place))
+    if byte < 128
+        return byte
+    end
+    size = count_character_bytes(byte)
+    code = rem(byte, 2 ^ (7 - size))
+    for index in (place + 1):(place + size - 1)
+        if index <= ncodeunits(text)
+            code = 64 * code + rem(Int(codeunit(text, index)), 64)
+        end
+    end
+    return code
+end
+
+function has_part_at(text::String, part::String, last::Int, place::Int)
+    if place + last - 1 > ncodeunits(text)
+        return false
+    end
+    for index in 1:last
+        if codeunit(text, place + index - 1) != codeunit(part, index)
+            return false
+        end
+    end
+    return true
+end
+
+# The classes of a code point: 1 starts a name, 2 is in a name, 4 follows an operator, 8 is printable, 16 is an operator, 32 is an operator that takes a suffix.
+function find_classes(code::Int)
+    low = 0
+    high = div(ncodeunits(CHARACTER_CLASSES), 4)
+    while low < high
+        middle = div(low + high + 1, 2)
+        if div(read_border(middle), 10) <= code
+            low = middle
+        else
+            high = middle - 1
+        end
+    end
+    if low == 0
+        return 0
+    end
+    return Int(codeunit(CLASS_MASKS, rem(read_border(low), 10) + 1)) - 48
+end
+
+function read_border(number::Int)
+    place = 4 * number - 3
+    border = 0
+    for index in place:(place + 3)
+        byte = Int(codeunit(CHARACTER_CLASSES, index))
+        digit = byte - 35
+        if byte > 92
+            digit = digit - 2
+        elseif byte > 36
+            digit = digit - 1
+        end
+        border = 90 * border + digit
+    end
+    return border
+end
+
+function has_class(code::Int, class::Int)
+    return find_classes(code) & class != 0
+end
+
+function is_identifier(name::String)
+    if name == "" || name == "true" || name == "false"
+        return false
+    end
+    place = 1
+    while place <= ncodeunits(name)
+        byte = Int(codeunit(name, place))
+        if byte >= 97 && byte <= 122 || byte >= 65 && byte <= 90 || byte == 95 || place > 1 && (byte >= 48 && byte <= 57 || byte == 33)
+            place = place + 1
+            continue
+        elseif byte < 128
+            return false
+        end
+        class = 2
+        if place == 1
+            class = 1
+        end
+        if !has_class(read_code(name, place), class)
+            return false
+        end
+        place = place + count_character_bytes(byte)
+    end
+    return true
+end
+
+function has_line(lines::String, line::String, size::Int, mark::String)
+    place = 2
+    while place <= ncodeunits(lines)
+        if has_part_at(lines, line, size, place) && has_part_at(lines, mark, ncodeunits(mark), place + size)
+            return true
+        end
+        while Int(codeunit(lines, place)) != 10
+            place = place + 1
+        end
+        place = place + 1
+    end
+    return false
+end
+
+# Whether the first bytes of a name are an operator, or one that takes a suffix.
+function is_known_operator(name::String, size::Int, takes_suffix::Bool)
+    if size == 0
+        return false
+    elseif has_line(OPERATORS, name, size, "+\n") || !takes_suffix && has_line(OPERATORS, name, size, "-\n")
+        return true
+    end
+    first = Int(codeunit(name, 1))
+    class = 16
+    if takes_suffix
+        class = 32
+    end
+    if first >= 128 && size == count_character_bytes(first)
+        return has_class(read_code(name, 1), class)
+    elseif first == 46 && size > 1
+        return is_operator_with_dot(name, size, takes_suffix)
+    end
+    return false
+end
+
+function is_operator_with_dot(name::String, size::Int, takes_suffix::Bool)::Bool
+    bytes = UInt8[]
+    for index in 2:size
+        push!(bytes, codeunit(name, index))
+    end
+    rest = String(copy(bytes))
+    return !has_line(PLAIN_OPERATORS, rest, size - 1, "\n") && codeunit(rest, 1) != codeunit(".", 1) && is_known_operator(rest, size - 1, takes_suffix)
+end
+
+function is_operator(name::String)
+    place = 1
+    while place <= ncodeunits(name)
+        code = read_code(name, place)
+        if code >= 161 && has_class(code, 4)
+            break
+        end
+        place = place + count_character_bytes(Int(codeunit(name, place)))
+    end
+    if place > ncodeunits(name) || place == 1
+        return is_known_operator(name, ncodeunits(name), false)
+    end
+    return is_known_operator(name, place - 1, true)
+end
+
+function show_value(io::Stream, value::Symbol)
+    name = string(value)
+    if name == ":" || name == "::" || name == ":=" || name == "=" || name == "==" || name == "===" || name == "=>"
+        write_text(io, ":(")
+        write_text(io, name)
+        write_text(io, ")")
+    elseif is_identifier(name) || name != "'" && is_operator(name)
+        write_text(io, ":")
+        write_text(io, name)
+    else
+        write_text(io, "Symbol(")
+        show_value(io, name)
+        write_text(io, ")")
+    end
+end
+
+function show_value(io::Stream, value::Vector{Any})
+    write_text(io, "Any[")
+    index = 1
+    while index <= length(value)
+        if index > 1
+            write_text(io, ", ")
+        end
+        show_value(io, value[index])
+        index = index + 1
+    end
+    write_text(io, "]")
+end
+
+function show_value(io::Stream, value::Vector{Int})
+    write_text(io, "[")
+    index = 1
+    while index <= length(value)
+        if index > 1
+            write_text(io, ", ")
+        end
+        show_value(io, value[index])
+        index = index + 1
+    end
+    write_text(io, "]")
+end
+
+function show_value(io::Stream, value::Pair)
+    write_text(io, "Pair(")
+    show_value(io, value.first)
+    write_text(io, ", ")
+    show_value(io, value.second)
+    write_text(io, ")")
+end
+
+function show_value(io::Stream, value::Label)
+    write_text(io, "Label(")
+    show_value(io, value.number)
+    write_text(io, ", ")
+    show_value(io, value.name)
+    write_text(io, ")")
+end
+
+function make_shown_text(value::Any)
+    io = TextStream(UInt8[])
+    show_value(io, value)
+    return take_text(io)
+end
+
+function print_nothing_at_all()
+    return 0
+end
+
+function print_text()
+    println("The cart costs 16.")
+    return 0
+end
+
+function print_any_value(arguments::Vector{String})
+    values = Any[length(arguments), "a\n", :size, Pair(1, nothing), Label(2, "x")]
+    println(make_shown_text(values))
+    return 0
+end
+
+function make_values(kind::String, count::Int)
+    values = Any[]
+    for index in 1:count
+        if kind == "number"
+            push!(values, index)
+        elseif kind == "label"
+            push!(values, Label(index, "abc"))
+        elseif kind == "symbol"
+            push!(values, :size)
+        elseif kind == "text"
+            push!(values, "a text of 24 characters.")
+        elseif kind == "pair"
+            push!(values, Pair(index, "abc"))
+        end
+    end
+    return values
+end
+
+function measure_print(arguments::Vector{String})
+    values = make_values(arguments[1], 1000000)
+    for round in 1:5
+        started = time_ns()
+        size = ncodeunits(make_shown_text(values))
+        println(arguments[1], " ", size, " bytes, ", Int(time_ns() - started) / 1000000, " ns for each value")
+    end
+    return 0
+end
+
+function make_value(kind::String, index::Int)::Any
+    if kind == "number"
+        return index
+    elseif kind == "label"
+        return Label(index, "abc")
+    elseif kind == "symbol"
+        return :size
+    elseif kind == "text"
+        return "a text of 24 characters."
+    end
+    return Pair(index, "abc")
+end
+
+function make_nested(kind::String, depth::Int)::Any
+    values = Any[]
+    for index in 1:20
+        if depth == 1
+            push!(values, make_value(kind, 1000000 + index))
+        else
+            push!(values, make_nested(kind, depth - 1))
+        end
+    end
+    return values
+end
+
+function print_nested(arguments::Vector{String})
+    values = make_nested(arguments[1], 5)
+    started = time_ns()
+    if arguments[2] == "c"
+        throw(values)
+    elseif arguments[2] == "giulia"
+        size = ncodeunits(make_shown_text(values))
+        println(arguments[1], " ", size, " bytes, ", Int(time_ns() - started) / 3200000, " ns for each value")
+    end
+    return 0
+end
+
+function print_label(arguments::Vector{String})
+    io = TextStream(UInt8[])
+    show_value(io, Label(length(arguments), "x"))
+    println(take_text(io))
+    return 0
+end
+
+function print_number_label(arguments::Vector{String})
+    io = TextStream(UInt8[])
+    write_text(io, "Point(")
+    show_value(io, length(arguments))
+    write_text(io, ")")
+    println(take_text(io))
+    return 0
+end
+
+function throw_label(arguments::Vector{String})
+    throw(Label(length(arguments), "x"))
+end
+
+function throw_message(arguments::Vector{String})
+    error("the disk is too large")
+end
+
+function print_values(arguments::Vector{String})
+    for argument in arguments
+        io = TextStream(UInt8[])
+        show_value(io, Symbol(argument))
+        write_text(io, " ")
+        show_value(io, argument)
+        println(take_text(io))
+    end
+    return 0
+end
+

@@ -6,7 +6,10 @@
 #   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, the size of the conditions, the numbers of the types of the
-#                     arguments, and the instruction sets of the processor that the code is for; then a slot and a place for each block
+#                     arguments, the number of the functions for the texts of values, and the instruction sets of the processor that the code is for; then a slot
+#                     and a place for each block
+#   the texts         for each function that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and
+#                     the slot of the function
 #   the names         the names of the types and of the blocks of methods that the function reaches, as the program of the build shows them, for the texts
 #                     of the run
 #   the source        lines with the branch, the number of the program, the start function, the version of LLVM, the safety level and
@@ -126,7 +129,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    reached = find_reached_slots(program, ASK_DIRECT_CODE, starts)
+    slots = find_executable_slots(program, starts)
+    reached = slots.reached
+    ended = slots.ended
     target = get_local_target(program.store.store)
     instruction_sets = 0
     if options.is_general
@@ -156,14 +161,23 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 12 * 8 + 16 * length(image.numbers) + length(slot_names) + ncodeunits(source) + length(conditions))
+    code_place = round_to_page(list_place + 13 * 8 + 16 * (length(image.numbers) + length(ended)) + length(slot_names) + ncodeunits(source) + length(conditions))
     for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions), text_type, array_type, instruction_sets]
+                 length(conditions), text_type, array_type, length(ended), instruction_sets]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
         append_word!(bytes, image.numbers[index])
         append_word!(bytes, image.offsets[index])
+    end
+    for slot in ended
+        type = get_inner_slot(names, slot)
+        if type == NAME_ANY
+            append_word!(bytes, 0)
+        else
+            append_word!(bytes, find_slot_number(image.slot_numbers, reached, get_type_slot(names, type)))
+        end
+        append_word!(bytes, find_slot_number(image.slot_numbers, reached, get_end_text_slot(names, slot)))
     end
     append_bytes!(bytes, slot_names)
     append_text!(bytes, source)
@@ -175,6 +189,43 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
+end
+
+# The slots of an executable: `reached` holds all of them, and `ended` those that stand for the values whose text can be in the reason of the end of the run.
+struct ExecutableSlots
+    reached::Vector{Int}
+    ended::Vector{Int}
+end
+
+# The slots that an executable needs when its run starts with some slots. A slot `ended NoLabel` stands for the values of a type that can end the run, and
+# `ended Any` for each value. The function for the text of such a value is in the executable too, and it can throw values of other types, so the search
+# goes on from it.
+function find_executable_slots(program::Program, starts::Vector{Int})
+    names = program.names
+    known = make_number_map()
+    reached = Int[]
+    ended = Int[]
+    added = starts
+    index = 1
+    has_any = false
+    while length(added) > 0
+        add_reached_slots!(program, ASK_DIRECT_CODE, added, known, reached)
+        added = Int[]
+        while index <= length(reached)
+            slot = reached[index]
+            if !has_any && has_slot_start(names, slot, ENDED_SLOT_START)
+                if get_inner_slot(names, slot) == NAME_ANY
+                    has_any = true
+                    ended = Int[]
+                    added = Int[]
+                end
+                push!(ended, slot)
+                push!(added, get_end_text_slot(names, slot))
+            end
+            index = index + 1
+        end
+    end
+    return ExecutableSlots(reached, ended)
 end
 
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the

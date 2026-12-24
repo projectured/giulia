@@ -441,7 +441,7 @@ name with other letters, or `in` as a name.
 - **Why:** the compiler can not use the parser of Julia when no Julia process runs. A rule for the letters of all
   languages needs large tables, and the sources of projectured use other letters nearly only for operators.
 - **Rejected:** a copy of the parser of Julia. It uses many features that the language does not have.
-- **Open:** operators such as `÷`, which the editor uses.
+- **Two operators are no letters of ASCII:** `÷` ([decision 185](#185-the-signs-of-div-and-rem-are-other-names-of-these-functions)) and `∘` ([decision 189](#189-two-signs-are-operators-without-a-meaning-in-the-language)).
 - **Shown by:** [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 31. Each request has a task of its own, and one lock guards the store
@@ -846,12 +846,20 @@ mean it.
 
 ## 54. A field as a value is its name
 
-**Planned** in the same plan. **The owner.** `getfield(x, name)`, `hasfield` and `fieldnames` work as in Julia. A name that stands beside its struct in the program holds the number, and
-the compiler puts the name of now into the code. The answer to a new name lists each text and each symbol that is equal to the old one.
+**Built in [FieldName.gl](../../compiler/FieldName.gl) and [Machine.c](../../runtime/Machine.c)** by step 3 of [the same plan](../../plan/pending/a-field-is-found-by-its-name.md#16-the-design-of-step-3); the answer to a new name is step 5.
+**The owner.** `getfield(x, name)`, `hasfield` and `fieldnames` work as in Julia. A name that stands beside its struct in the program holds the number. The answer to a new name lists each text and each symbol that is equal to the old one.
 
 - **Why:** most names of fields in the paths of projectured stand there without a struct, and code compares them by name.
 - **Rejected:** the number of the field as the value. It belongs to one struct.
 - **Limit:** a name that code makes from parts is in no list. A running program keeps the old names in its data.
+- **The run gets the names, and no code has them.** `fieldnames(Label)` asks the run process too. So a new name of a field compiles nothing, and repeats the tests that looked for the name or asked for all names. **Rejected: the names of now in
+  the code of `fieldnames(Label)`.** Each function with such a call then compiles after a new name.
+- **`hasfield(Label, :depth)` is `false`, and a deleted field is an error there.** The first one asks for a name that `Label` never had. The second one holds the number of a field that is gone, so the program means something that does not exist.
+- **`fieldnames(typeof(x))` has the type `Any` when only the run knows the type of `x`. The owner, 2026-12-23.** The value is the tuple of Julia, and a `for` over the call gets symbols. **Rejected: an array of symbols.** It is not equal to the
+  tuple of Julia. **Rejected: no such call.** Most loops of the editor over the fields of a value have this form.
+- **`setfield!` changes no number,** as in Julia. **Rejected: the change of `x.size = 1.0`.** The program would then get another result than in Julia.
+- **Where Julia has other fields than the language, the functions refuse the type:** a `Task`, a `Base.Condition`, and for `fieldtype` an exception of the language.
+- **Shown by:** [FieldNameTest.jl](../../test/FieldNameTest.jl) with stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store and each kind of run, and the random comparisons `language` and `proof`.
 
 ## 55. A struct can say what its fields give
 
@@ -2149,10 +2157,8 @@ plan.
   after the table entries, as a count, then the slot, the size and the bytes of each name. Each run process gets them: the instance with each
   request, for the types that the code of the request reaches; a run of tests, a traced run and a run of a program with their entries; an
   executable and the seed of the server in their files.
-- **Which names:** the server shows the output of the instance, of a run of tests and of a traced run with `show_names`, which changes each
-  long number of a thing into its name of now. So these run processes get the names with the long numbers of the store. A rename changes no
-  long number, so `update` gives no names, and a kept test result stays right. The run of a program, an executable and the seed print for the
-  person, so they get the names that the person sees.
+- **Which names:** each run process gets the names of now, because the print of a program writes them into a text that the program can read
+  ([decision 181](#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)). An `update` gives an instance the names that changed, and a kept test result has the names that its run wrote in its key.
 - **A broken `provides`** gives the address of the result as a value of an open type, and a method without a result gives that of `nothing`. The print reads
   the value through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
 - **The print** reads the descriptions through the program table, and the names through the machine at the start of the table. It reads the
@@ -3337,10 +3343,11 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   minutes, and 326 of them were random comparisons and runs with faults.
 - **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
   changes the budget.
-- **Thirteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+- **Fourteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
   `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
-  `FaultsTest`, `LanguageProgramTest`, `BuildTest` and `ProfileTest`. **The owner**, on
-  2026-12-23, for the first ten, and on 2026-12-24 for the last three. The budget does not count them, and the check of each day also gives the share of all files.
+  `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest` and `ReaderProgramTest`. **The owner**, on
+  2026-12-23, for the first ten, and on 2026-12-24 for the last four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`. The budget does not count these files, and the
+  check of each day also gives the share of all files.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
 - **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
@@ -3633,8 +3640,8 @@ end
 ```
 
 - **`string` is a function of the language, with its code in C.** A function in Giulia needs `f(items...)` and type parameters, which do not exist yet.
-- **A value is a number, a `Bool`, a `Char`, a `String`, a `Symbol` or `nothing`, with an exact type.** The text of a struct, an array or a type holds names of the program. So a
-  rename would change the result of a test, and the store keeps this result for the same content of the code. Another value is an error of the edit.
+- **The run process joins a number, a `Bool`, a `Char`, a `String`, a `Symbol` and `nothing`, with an exact type.** The print of each other value is code of the language, which gives a text
+  ([decision 181](#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)).
 - **The tree keeps `"$a: $b"` as an own node, and not as a call of `string`.** So the printer gives back the form that the agent wrote. The children of the node are
   a text, a value, a text, and so on, with an empty text where two values meet. The checker and the writer of the code have one function for the node and the call.
 - **A name in a text is a use as each other one.** So `rename`, `uses`, a merge and the code of a request need no rule for it. The text of a request gets `$(var"…")` in the
@@ -4342,6 +4349,66 @@ end
   effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
   For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
 
+## 181. One function writes the bytes, and its methods are code of the language
+
+**Built** in step 1 of [the design of part 4.4](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-part-44) ([LanguageText.gl](../../compiler/LanguageText.gl), [Checker.gl](../../compiler/Checker.gl),
+[Selection.gl](../../compiler/Selection.gl)). **The owner** approved the design on 2026-12-23, with the rule that the print belongs to the language and not to the library. The other points are proposals of the assistant.
+[language.md](../package/compiler/language.md#an-output) has the forms.
+
+- **`write(io, text)` is the one function that writes the bytes of a print.** `print(io, a, b)` and `println(io, a, b)` are one call of it, with the text of all their values. So an own type of `IO` needs a method of `write` and nothing more.
+- **The methods of the language for `write` stand beside those of the program.** A call selects one of all, by the rule of each other call, and an own method wins when it takes fewer types. The slot of a method of the language is
+  `language write(IOBuffer, String)`, so the record of a test names it. A program can write methods with a type of its own, as for [an operation](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs).
+- **Their code is a text in Giulia,** which the compiler carries as a constant. The compiler reads and checks a method when a program reaches it, as each other method. So a new method of the language needs no rule in the checker, in the facts and
+  in the machine code.
+- **A type with a method for a byte takes each text,** because the method of the language for an `IO` goes byte for byte, as in Julia.
+- **An `IOBuffer` is a struct with an array of bytes.** Only the code of the language reads its field. A program gets the bytes with `Base.take!`. The name has the `Base.`, so a library can have a function `take!` for its own types.
+- **`return print(…)` is a print and then the end of the function.** The editor has this form in many methods of `show`. A print still gives no value, so `x = print(…)` is an error.
+- **Rejected:** a call of `write` for each value of a print, as in Julia. It costs a call and a copy for each value, and only an own method of `write` sees the difference.
+- **Rejected:** an address and a count as the values of the one function, as `unsafe_write` in Julia. An address comes only from C ([decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+- **Cost:** `IO`, `IOBuffer` and `write` are names of the language, so a program can not have a struct or a function with such a name. The checker does not assume that the first value of `write` is an `IO`, because a path can stand there later.
+- **Shown by:** [WriteTest.jl](../../test/WriteTest.jl), which compares each form with stock Julia, and has the errors, the facts, the tests that an edit repeats and the answer of `explain`.
+
+**The print of each value,** in step 2 of the same design ([LanguagePrint.gl](../../compiler/LanguagePrint.gl), [ShownValue.h](../../runtime/ShownValue.h)). **The owner** approved it with the design: the print is code of the language, and a new name repeats the
+tests that wrote it. The other points are proposals of the assistant. [language.md](../package/compiler/language.md#the-print-of-a-value) has the rules, and [machine-code.md](../package/compiler/machine-code.md#the-print-of-a-value) the parts.
+
+- **An own `show` or `print` is one more method of a call.** So the facts of a method, an exception, a task and the search for free memory need no rule for it. **Rejected:** a print in C that calls own methods in the middle of its work.
+- **An own method takes two arguments, and only types of the program at the second place.** So no program changes the print of a number or of an array. `Function` is no such type here, in contrast to the methods of an operation: the print of a function is its name.
+- **The answer of `evaluate` and of `explain` keeps the print in C** ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). It shows each field, and no code of the program runs for it.
+- **A run process gets the names of now,** and not the long numbers of the store, because a program can compare and cut a text with a name in it. An `update` gives an instance each name of a type that changed.
+- **The record of a test names each thing whose name is in a text,** as `name Box`, and its key is the name of now. So a new name repeats exactly these tests. The row is in the record of the selections, one time for each type.
+  **Rejected:** a second bit in the mark of the slot. The answer of a run lists the marked slots, and it has no place for this bit.
+- **An own type of `IO` gets a text of the language as one `String`,** and in an `IOContext` byte for byte, as in Julia.
+- **A struct below `Integer`, `AbstractString` or `AbstractChar` has the print of a struct.** The print of stock Julia stops there. **Rejected:** an error of the checker, because only the run knows the type of a value in an `Any`.
+- **Cost:** `show` and `repr` are names of the language. The compiler has about 1,000 lines more, and a program that prints a value of an open type has the code of the whole print.
+- **Shown by:** [ShowTest.jl](../../test/ShowTest.jl) with each kind of value and with the names in both servers, and the comparison `prints` with random structs, own methods and values against stock Julia.
+
+**The texts of the exceptions,** in step 3 of the same design ([LanguagePrint.gl](../../compiler/LanguagePrint.gl), [output.gl](../../library/library/output.gl)). **The owner** approved with the design that `showerror` writes the text of Julia, and that `sprint`
+and `take!` belong to the library. The other points are proposals of the assistant. [language.md](../package/compiler/language.md#the-text-of-an-exception) has the rules.
+
+- **`showerror` is a function with a list of methods, as `show` is.** Its texts for the exceptions of the language are code of the language. Only two of them need the run process: the types of a `MethodError` and the two numbers of an `InexactError` are known there
+  at the throw, and the exception keeps them in a field that no program can read.
+- **The text of a `MethodError` keeps marks and no names.** `showerror` puts the names of now in when it writes the text. **Rejected:** the names at the throw. Then each run needs the names of all methods, and the record of a test depended on the
+  other tests of the same run, because the run process makes the text of a call one time.
+- **A list of calls in a text has only the names of the methods.** A method has no file and no line. **Rejected:** the expression of each call, as in the answer to an agent. The run process does not have the text of the program, and a test would depend on this text.
+- **Only a run whose code can write the name of a call gets these names.** The code marks this with a slot in its record. **Rejected:** the names with each run, because most tests write no such text and the count of the names is that of all methods.
+- **A list has at most 20 calls,** the first 15 and the last 5, as [the answer to an agent](../package/runtime/runtime.md#the-calls-that-waited). Julia joins calls that repeat. This would need the whole list, and the run process keeps only these 20.
+- **`Base.get` and `Base.take!` are the names of the language,** so the library has `get` and `take!` with methods for dictionaries and channels too.
+- **`:key => value` stands only in the brackets of an `IOContext`,** until the language has pairs as values.
+- **What is shorter than in Julia:** the list of the fields in a `FieldError`, and the methods that Julia proposes behind a `MethodError`. An agent gets both from the compiler, with the names of now.
+- **Cost:** `showerror`, `IOContext`, `Base.get` and three names with a `%` are names of the language. An exception of a call that finds no method has one text more in memory.
+- **Shown by:** [ShowErrorTest.jl](../../test/ShowErrorTest.jl), with 151 exceptions, 62 uses of an output and its keys and 9 lists of calls against stock Julia or against their exact texts, and with the names in both servers.
+
+**The end of an executable,** in step 4 of the same design ([Build.gl](../../server/Build.gl), [Executable.c](../../runtime/Executable.c)). **The owner** approved with the design that an executable shows the text of its own `showerror`, and that the print in C stays in
+`giulia` for now. The other points are proposals of the assistant. [executable.md](../package/runtime/executable.md#the-text-of-a-value-that-ends-the-run) has the parts.
+
+- **An executable has no print of a value in C.** Its small run process has 37,584 bytes less, and each file has only the print that its values need.
+- **The code that can end a run with a value names the type of this value,** and the build adds the function for its text. **Rejected:** a `try` around the start function. It takes each fault too, and then each file has the print of every value.
+- **A test compiles nothing more for it,** because the slot has no code of its own, and `giulia` prints the value in C. So a new `showerror` repeats no test that only throws the exception.
+- **The run process calls the function where the value was thrown,** and not after the end of the run, because the value is still in memory there. So a search for free memory in the `showerror` works as in each other call.
+- **When `showerror` throws, the reason has the name of the type,** and the name of the type of the second exception. No second text is tried.
+- **Cost:** a file that throws a value whose type only the run knows has the texts of all exceptions: 254,808 bytes, against 226,913 for a file that only prints such a value.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl), with ten ends of a run and the sizes of the files, and the comparison `prints`, which holds the print in C and the print in the language equal.
+
 ## 182. An executable keeps its output in the buffer of the C library
 
 **Built in [Executable.c](../../runtime/Executable.c)** for [section 23.1](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#231-a-buffer-for-the-output-of-an-executable)
@@ -4375,6 +4442,23 @@ x86-64 processor.
 - **Rejected:** a comparison of the names of the processors, because a newer processor has another name and runs the code. **Rejected:** both codes in one file, because each file gets larger.
 - **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
 - **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
+
+## 185. The signs of `div` and `rem` are other names of these functions
+
+**Built** in step 1 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([FixedNames.gl](../../compiler/FixedNames.gl), [Reader.gl](../../compiler/Reader.gl),
+[Printer.gl](../../compiler/Printer.gl)). **The owner** approved the design on 2026-12-23: the store shows `a ÷ b` for `div(a, b)` and `a % b` for `rem(a, b)`, and `x % UInt8` stays out of the plan. The other points are
+proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-signs-of-div-and-rem) has the forms.
+
+- **The tree has only the function,** because `(÷) === div` and `(%) === rem` in Julia. So the checker, the code, the summaries and the own methods of a program need no rule for the signs, and one meaning has one text.
+- **The reader gives a sign its function where the name of a C type gets its meaning:** at a value and at a call, and not in the parser. So each place that wants a new name refuses `÷` as it refuses `+`. A probe with the change in the
+  parser took `÷(a, b) = a` for a local function `div`, and Julia refuses this text.
+- **A variable with the name `div` or `rem` hides only the name,** and not the sign. The printer has no text for the function as a value beside such a variable, so there `÷` as a value is an error. Julia takes it.
+- **The printer writes the sign only for a call with two values and no keyword.** A sign counts as one letter in the width of a line, though `÷` has two bytes.
+- **Rejected:** functions of their own in the library for the two signs. A method `Base.div(a::Money, b::Int)` would then not hold for `a ÷ b`. Also rejected: a tree that keeps the form of the agent, because each part that asks for
+  `div` must then know both.
+- **Cost:** a definition that an older version stored has the old text in the store. `show` and `save` write the new one, but `load` refuses files that an older version saved with `div(a, b)`
+  ([git.md](../package/server/git.md#limits-of-today)). The names behind `%=` in the table of the fixed names have new numbers.
+- **Shown by:** [SignTest.jl](../../test/SignTest.jl) with both readers, the printer and runs against stock Julia, and the comparisons `reader`, `printer`, `language`, `operations` and `numbers`, which write both forms.
 
 ## 186. A condition and a test keep a set of the language
 
@@ -4435,6 +4519,23 @@ build it is a choice of the assistant. In the process of a request, a search tha
 - **The measures** ([run-measures.jl](../../test/run-measures.jl)) keep the usual limits, so their numbers do not depend on the free memory.
 - **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
   [HolderTest.jl](../../test/HolderTest.jl).
+
+## 189. Two signs are operators without a meaning in the language
+
+**Built** in step 2 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl),
+[OpenOperation.gl](../../compiler/OpenOperation.gl)). **The owner** approved the design on 2026-12-23, also that the language takes `|>`, and ordered the step on 2026-12-24. The other points are proposals of the assistant in the
+work on the step. [language.md](../package/compiler/language.md#the-signs-without-a-meaning) has the forms.
+
+- **`f ∘ g` and `x |> f` are calls of methods of the program,** with the rule of `==(x)` in [decision 177](#177-a-comparison-with-one-value-and-the-opposite-of-a-function-are-calls-of-methods-of-the-program): a method can take
+  each type, and no edit changes what the language means. One function, `needs_program_method`, has the rule for the three forms.
+- **The library has the method of `|>`** in the group `library/function.gl`. The method of `∘` needs a struct with the types of its two functions, so it waits for the type parameters.
+- **`x |> f` can be a statement,** because it is a call of `f`, as `f(x)` is. `f ∘ g` as a statement makes a function that nothing uses, so it is an error.
+- **At run time, a call without a method ends the run** as each operation that only Julia has, and no `catch` takes it. Julia has a method for all values, so a `MethodError` would send the program another way.
+- **Rejected:** the reader makes `f(x)` of `x |> f`. Julia computes `x` first and then `f`, and the call `f(x)` computes `f` first. Also rejected: a thing of the program with the name `∘`, because a sign is no name, and a
+  program with `Base.:∘` from Julia then needs one more rule.
+- **Cost:** `x |> f` has a result of the type `Any`, also when `f` has one type of a result. The numbers of the comparisons of open values and of the names behind `÷` moved, so the code of such comparisons has other bytes.
+- **Shown by:** [SignTest.jl](../../test/SignTest.jl) with both readers, the printer, the messages, and runs in which stock Julia uses its own `∘` and `|>`; [OperationServerTest.jl](../../test/OperationServerTest.jl) for the edit
+  of a method; and the comparisons `reader`, `printer`, `language` and `operations`, whose programs have own methods of both signs.
 
 ## 191. A method declares how deep its calls go, and how many bytes a call makes
 

@@ -28,9 +28,9 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
 field that a use finds by its name, when a write finds a field of a struct that can not change, when a value does not fit into the type of a field, when a condition gets a
-value that is no `Bool`, or when a value does not have the type behind it, as in `f(x)::Int`.
+value that is no `Bool`, when a value does not have the type behind it, as in `f(x)::Int`, or when an index is outside of a text or an array.
 """
-function run_tests_in_julia(program, tests)
+function run_tests_in_julia(program, tests; get_shown_name = identity)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
     function start_call(slot)
         push!(used_slots, slot)
@@ -38,7 +38,7 @@ function run_tests_in_julia(program, tests)
         (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
         return nothing
     end
-    julia_module = load_in_julia(program; is_interpreted = true, start_call)
+    julia_module = load_in_julia(program; is_interpreted = true, start_call, get_shown_name)
     return Dict(test => begin
                     empty!(used_slots)
                     call_count[] = 0
@@ -47,7 +47,7 @@ function run_tests_in_julia(program, tests)
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
                         # These stop the run, as in the language.
-                        is_stop = exception isa Union{MethodError,FieldError,InexactError} ||
+                        is_stop = exception isa Union{MethodError,FieldError,InexactError,BoundsError} ||
                                   exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct") ||
                                   exception isa TypeError && exception.func in (:setfield!, :if, :typeassert)
                         is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
@@ -105,6 +105,8 @@ end
 
 # The chance that a function of a random program is an own method of an operator or of a function of the language.
 const OPERATION_CHANCE = 0.25
+# The chance that a struct of a random program has an own `show`. The program also has functions that read the text of a value.
+const PRINT_CHANCE = 0.4
 
 """
 A generator for a new text of a program. It knows the types of some definitions, and it calls only the given functions, also those with a name
@@ -158,6 +160,47 @@ const OPEN_WRITE_PROGRAM = """
     end
     function test_put_5()
         return put_first(W1(3), W1(4)) == 0
+    end
+    """
+
+# A name that is a value finds a field, and `fieldnames` gives the names of now. The other functions here have a symbol, which stands for a field beside its struct.
+const FIELD_NAME_PROGRAM = """
+    function take_named(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function find_name(type::DataType, name::Symbol)
+        place = 1
+        for other in fieldnames(type)
+            if other === name
+                return place
+            end
+            place = place + 1
+        end
+        return 0
+    end
+    function change_second!(holder::W2, value::Int)
+        setfield!(holder, :x2, value)
+        return getfield(holder, :x2) + 1
+    end
+    function test_name_1()
+        return take_named(W2(1, 2), :x2) === 2
+    end
+    function test_name_2()
+        return find_name(typeof(W3(1, W1(2))), :x1) == 2
+    end
+    function test_name_3()
+        return change_second!(W2(1, 2), 5) == 6 && hasfield(W2, :x2) && fieldtype(W2, :x2) === Int
+    end
+    function test_name_4()
+        holder = W3(1, W1(2))
+        setfield!(holder, Symbol("x1"), W1(4))
+        return take_named(holder, :x1) === W1(4)
+    end
+    function test_name_5()
+        return isdefined(W1(3), Symbol("x1")) && !hasfield(typeof(W1(3)), Symbol("x2")) && fieldcount(typeof(W3(1, W1(2)))) == 2
+    end
+    function test_name_6()
+        return setfield!(W2(1, 2), Symbol("x2"), W1(3)) === W1(3)
     end
     """
 
@@ -304,7 +347,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     get_checked(branch) = get_branch_state!(server, branch).checked
     get_definitions(branch) = make_named_program(get_checked(branch)).definitions
     branches = ["main", "agent-a", "agent-b"]
-    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE) * "\n" * OPEN_WRITE_PROGRAM)
+    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE) * "\n" * OPEN_WRITE_PROGRAM * FIELD_NAME_PROGRAM)
     foreach(branch -> ask("branch", branch, "main"), branches[2:end])
     old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
     while counts[:edits] < edit_count
@@ -377,17 +420,21 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         new_checks, exact_program = check_program(new_program), make_julia_program(after)
         slots = collect(String, keys(after.checks))
         exact_slots = Dict(zip(show_names(after, slots), make_exact_slots(after, slots)))
-        julia_outcomes = run_tests_in_julia(exact_program, [exact_slots[test] for test in keys(outcomes)])
+        # The program for Julia has the exact names, and a text can hold the name of a struct.
+        shown_names = Dict(exact => shown for (shown, exact) in exact_slots)
+        julia_outcomes = run_tests_in_julia(exact_program, [exact_slots[test] for test in keys(outcomes)]; get_shown_name = name -> get(shown_names, name, name))
         definitions = Set(show_slot.(keys(exact_program.definitions)))
-        is_equal &= all(outcomes) do (test, (outcome, used_slots))
+        differences = filter(collect(outcomes)) do (test, (outcome, used_slots))
             julia_outcome = julia_outcomes[exact_slots[test]]
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
             ran = intersect!(Set(show_slot(exact_slots[slot]) for slot in used_slots), definitions)
             julia_ran = Set(show_slot.(last(julia_outcome)))
-            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)
+            return !(outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran))
         end
-        is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
+        is_equal &= isempty(differences)
+        with_julia = [(test, first(outcome), julia_outcomes[exact_slots[test]]) for (test, outcome) in first(differences, 3)]
+        is_equal || @error "the three systems do not agree" with_julia counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
 
         counts[:outcomes] += length(outcomes)
@@ -503,7 +550,7 @@ end
 
 "A random program with a state. `advance` puts the results of random functions into the next state."
 function make_random_steps(random)
-    text = make_random_program(random; function_count = 12, operation_chance = OPERATION_CHANCE)
+    text = make_random_program(random; function_count = 12, operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE)
     program = make_program(text)
     # A state holds values of exact types only, so `advance` calls the functions whose types are exact.
     is_state_type(type) = type in ("Int", "Bool") ||
@@ -595,7 +642,7 @@ function compare_with_twin(random, command_count)
             compare_results("in the answer to $(join(arguments, ' '))", remove_work(answer.text), remove_work(expected.text)) || (counts.different[] += 1)
             return answer
         end
-        ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE))
+        ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE))
         branches = ["main"]
         for index in 1:command_count
             branch, choice = rand(random, branches), rand(random)
@@ -701,7 +748,7 @@ Compare the answers with those of a server that gets the commands of one agent a
 differ, how many faults the code file has, and how many edits went back because of tests without an end.
 """
 function compare_agents(random, agent_count, edit_count)
-    text = make_tested_program(random; operation_chance = OPERATION_CHANCE)
+    text = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE)
     definitions = make_program(text).definitions
     agents = [make_agent_commands(random, "agent-$index", definitions, edit_count) for index in 1:agent_count]
     other_edits = filter(((arguments, _),) -> arguments[1] in ("branch", "set"), make_agent_commands(random, "other", definitions, 4))

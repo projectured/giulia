@@ -10,10 +10,13 @@ get_address(object) = UInt(ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), object))
 # Julia has only one empty text.
 is_object(value) = Giulia.is_content_object(value) || value isa String && !isempty(value)
 
+"Whether a value has no part that can be an object."
+is_plain_value(value) = value isa Union{String,Symbol,Type,Module} || isprimitivetype(typeof(value)) || nfields(value) == 0
+
 "Give the object that a value is to `action`, or each object that a struct holds which can not change."
 function visit_objects(action, value)
     is_object(value) && return action(value)
-    (value isa Union{String,Symbol,Type,Module} || isprimitivetype(typeof(value))) && return nothing
+    is_plain_value(value) && return nothing
     foreach(index -> isdefined(value, index) && visit_objects(action, getfield(value, index)), 1:nfields(value))
 end
 
@@ -40,12 +43,12 @@ struct CallStart
 end
 
 """
-The check of the calls of a program: the summary of each method, whether its result has an open type, the objects of the constants, which each method
-reaches without its arguments, the texts that a literal gave, the faults, and what the check saw. `calls` has the calls of each method that the check read.
+The check of the calls of a program: the summary of each method, the objects of a result, the objects of the constants, which each method reaches without its
+arguments, the texts that a literal gave, the faults, and what the check saw. `calls` has the calls of each method that the check read.
 """
 mutable struct KeptCheck
     find_summary::Any
-    is_open_result::Any
+    list_results::Any
     const summaries::Dict{String,Any}
     const constants::Set{UInt}
     const literals::Dict{UInt,String}
@@ -58,10 +61,10 @@ end
 
 const KEPT_CHECK = KeptCheck(nothing, nothing, Dict{String,Any}(), Set{UInt}(), Dict{UInt,String}(), String[], Dict{String,Int}(), 0, 0, 0)
 
-"Start the check of a program. `find_summary` gives the summary of a slot, and `is_open_result` whether its result has an open type."
-function start_kept_check!(find_summary, is_open_result)
+"Start the check of a program. `find_summary` gives the summary of a slot, and `list_results` the objects of a result of a slot, as `list_result_objects`."
+function start_kept_check!(find_summary, list_results)
     foreach(empty!, (KEPT_CHECK.summaries, KEPT_CHECK.constants, KEPT_CHECK.literals, KEPT_CHECK.faults, KEPT_CHECK.calls))
-    KEPT_CHECK.find_summary, KEPT_CHECK.is_open_result = find_summary, is_open_result
+    KEPT_CHECK.find_summary, KEPT_CHECK.list_results = find_summary, list_results
     KEPT_CHECK.kept = KEPT_CHECK.results = KEPT_CHECK.fresh = 0
     return KEPT_CHECK
 end
@@ -256,12 +259,10 @@ end
 check_kept_call(::Nothing, result) = nothing
 
 """
-Check a result that the compiler finds fresh: each object that it gives is new and no text of the program, and after the call only the result refers to it. A
-struct that can not change lies in a box when its place has an open type. The box is then the object, which stock Julia does not show, so the check reads no such result.
+Check a result that the compiler finds fresh: each object that it gives is new and no text of the program, and after the call only the result refers to it.
 """
 function check_fresh_result!(start::CallStart, summary, result)
-    is_object(result) || !KEPT_CHECK.is_open_result(start.slot) || return nothing
-    objects = list_objects(visit_objects, result)
+    objects = KEPT_CHECK.list_results(start.slot, result)
     isempty(objects) && return nothing
     KEPT_CHECK.fresh += 1
     addresses = map(get_address, objects)
@@ -281,8 +282,22 @@ function check_fresh_result!(start::CallStart, summary, result)
     return nothing
 end
 
-"Whether the result of a method of a program has an open type, so that a value of it lies in a box."
-is_open_result(program, slot) = Compiler.is_open_type(program, Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).result_type)
+"The objects of a result of the method in a slot of a program."
+list_result_objects(program, slot, result) =
+    list_placed_objects(program, Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).result_type, result)
+
+"""
+The object that a value is in a place of a type, or the objects that it holds when it can not change. A struct or a tuple that can not change lies in a box when
+its place has an open type. The box is then the object, which stock Julia does not show, so the list has nothing of this value.
+"""
+function list_placed_objects(program, type, value)
+    is_object(value) && return Any[value]
+    (is_plain_value(value) || Compiler.is_open_type(program, type)) && return Any[]
+    types = Compiler.ask_layout(program, type).field_types
+    # A struct of the language can have other fields in Julia.
+    length(types) == nfields(value) || return list_objects(visit_objects, value)
+    return Any[object for (index, part) in enumerate(types) for object in list_placed_objects(program, part, getfield(value, index))]
+end
 
 function add_kept_fault!(start::CallStart, summary, text, addresses)
     names = [object > Compiler.ARGUMENT_LIMIT ? "a part of the argument $(object - Compiler.ARGUMENT_LIMIT)" : "the argument $object"
@@ -321,12 +336,12 @@ function declare_made_bytes(program, text; change = identity)
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
-const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|take_part|take_named_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
+const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|take_part|take_named_part|list_field_names|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
 # The constant of a box, such as that of a number of the text, in a place of an open type.
 has_constant_box(text) = contains(text, r"^@b\$0_"m)
 # These take memory only for a value that needs a box, for a number that changes, or for the last index of a value of an open type, which the code does not say.
 # The run at level 2 checks a method that has one and makes nothing.
-const FIELD_CALL = r"call [^\n]*@(read_field|write_field|convert_value|compute_operation)\("
+const FIELD_CALL = r"call [^\n]*@(read_field|write_field|take_called_field|write_called_field|convert_value|compute_operation)\("
 
 "The bytes and the alignment of a value of a type of LLVM, as `{ i64, [2 x i32], ptr }`, from the place in the text on, and the next place."
 function read_type_size(text, place = 1)
@@ -655,7 +670,7 @@ function compare_kept_objects(random, count; change! = identity)
         program = ask_about(text)
         errors = find_errors(program)
         isempty(errors) || error("$(join(errors, '\n')) in the program:\n$text")
-        check = start_kept_check!(slot -> is_open_result(program, slot)) do slot
+        check = start_kept_check!((slot, result) -> list_result_objects(program, slot, result)) do slot
             summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
             change!(summary)
             return summary

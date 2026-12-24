@@ -31,12 +31,9 @@ function get_address(bytes::Vector{UInt8})
     return ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Ptr{UInt8}, Int), bytes, bytes, 0)
 end
 
+# An array with bytes that are 0.
 function make_bytes(count::Int)
-    bytes = UInt8[]
-    for index in 1:count
-        push!(bytes, UInt8(0))
-    end
-    return bytes
+    return Vector{UInt8}(undef, count)
 end
 
 # The text with some bytes of the memory.

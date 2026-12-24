@@ -81,14 +81,15 @@ function find_methods(bound::BoundProgram, name::String)
 end
 
 # The reference to a method of a function of the language in the form of its slot: `length(Stack)` for `Base.length(Stack)`, `==(Color, Color)` for
-# `Base.:(==)(Color, Color)`, and `::(AtLeast, Int)` for `(::AtLeast)(Int)`. Each other reference stays.
+# `Base.:(==)(Color, Color)`, and `::(AtLeast, Int)` for `(::AtLeast)(Int)`. The signs `÷` and `%` mean `div` and `rem`. Each other reference stays.
 function get_slot_reference(names::TextTable, reference::String)
     if starts_with(reference, "(::")
         return get_value_slot_reference(reference)
-    elseif !starts_with(reference, "Base.")
-        return reference
     end
-    name = get_text_part(reference, 6, ncodeunits(reference))
+    name = reference
+    if starts_with(reference, "Base.")
+        name = get_text_part(reference, 6, ncodeunits(reference))
+    end
     if starts_with(name, ":(") && find_byte(name, 41) != 0
         last = find_byte(name, 41)
         name = combine_texts([get_text_part(name, 3, last - 1), get_text_part(name, last + 1, ncodeunits(name))])
@@ -99,7 +100,10 @@ function get_slot_reference(names::TextTable, reference::String)
     if last < 0
         last = ncodeunits(name)
     end
-    if takes_methods(find_number(names, get_text_part(name, 1, last)))
+    number = find_number(names, get_text_part(name, 1, last))
+    if get_sign_function(number) != number
+        return combine_texts([get_text(names, get_sign_function(number)), get_text_part(name, last + 1, ncodeunits(name))])
+    elseif takes_methods(number)
         return name
     end
     return reference

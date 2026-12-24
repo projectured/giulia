@@ -1038,7 +1038,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             """
         start = "show_sums(Vector{String})"
         # The place of the word with the instruction sets that the code of a file can use, from the start of the file.
-        find_set_word(bytes) = only(reinterpret(Int64, bytes[end-15:end-8])) + 11 * 8
+        find_set_word(bytes) = only(reinterpret(Int64, bytes[end-15:end-8])) + 12 * 8
         read_sets(bytes) = only(reinterpret(Int64, bytes[find_set_word(bytes)+1:find_set_word(bytes)+8]))
         read_source_line(bytes, head) = match(Regex("\n$head (.*)\n"), String(copy(bytes)))[1]
         mktempdir() do folder
@@ -1343,6 +1343,132 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     # Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a search starts
     # after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has
     # a number of its own, so the exit code says that no search changed one of them.
+    @testset "a run that ends with a value gives the text of its `showerror`, and a file has the print only of the values that can end it" begin
+        program = """
+            struct NoLabel <: Exception
+                name::String
+            end
+            function Base.showerror(io::IO, exception::NoLabel)
+                print(io, "there is no label ", exception.name)
+            end
+            struct Label
+                number::Int
+            end
+            function Base.show(io::IO, label::Label)
+                print(io, "label ", label.number)
+            end
+            struct Broken <: Exception
+                code::Int
+            end
+            function Base.showerror(io::IO, exception::Broken)
+                print(io, "broken")
+                throw(DomainError(exception.code, "no text"))
+            end
+            struct Deep <: Exception
+                inner::Any
+            end
+            function Base.showerror(io::IO, exception::Deep)
+                print(io, "deep: ")
+                showerror(io, exception.inner)
+            end
+            function hide(value::Any)::Any
+                return value
+            end
+            function make_label(number::Int)
+                provides(label -> label.number < 3)
+                return Label(number)
+            end
+            function throw_label()
+                throw(NoLabel("b"))
+            end
+            function throw_error()
+                error("the disk is too large")
+            end
+            function get_number(label::Label)
+                return label.number
+            end
+            function call_method()
+                return invoke(get_number, Tuple{Label}, hide(nothing))
+            end
+            function print_label()
+                io = IOBuffer()
+                show(io, Label(5))
+                print(hide(io), " of ", hide(Label(6)))
+                println(String(Base.take!(io)))
+            end
+            function end_run(arguments::Vector{String})
+                kind = arguments[1]
+                if kind == "open"
+                    throw(hide(NoLabel("open")))
+                elseif kind == "deep"
+                    throw(hide(Deep(NoLabel("inner"))))
+                elseif kind == "failing text"
+                    throw(Broken(3))
+                elseif kind == "argument"
+                    throw(ArgumentError("x is wrong"))
+                elseif kind == "number"
+                    throw(UInt8(7))
+                elseif kind == "again"
+                    try
+                        println(hide([1, 2])[5])
+                    catch exception
+                        throw(exception)
+                    end
+                elseif kind == "condition"
+                    make_label(7)
+                elseif kind == "index"
+                    println(hide([1, 2])[hide(Label(3))])
+                elseif kind == "task"
+                    wait(@async throw(NoLabel("task")))
+                elseif kind == "monitor"
+                    task = errormonitor(@async throw(NoLabel("monitor")))
+                    try
+                        wait(task)
+                    catch
+                        println("the task failed")
+                    end
+                end
+                return 0
+            end
+            """
+        ends = ["open" => "there is no label open", "deep" => "deep: there is no label inner", "failing text" => "Broken, and its text failed with DomainError",
+                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "again" => "the index 5 is outside, the number of elements is 2",
+                "condition" => "`make_label(Int)` broke its `label.number < 3`, with label = label 7", "index" => "invalid index: label 3 of type Label",
+                "task" => "there is no label task"]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                function build(call)
+                    code, answer = send("build", "main", call, joinpath(folder, "ends"))
+                    @test code == 0
+                    return answer
+                end
+                build("end_run(Vector{String})")
+                path = joinpath(folder, "ends")
+                for (kind, text) in ends
+                    @test run_file(`$path $kind`) == (1, "", "ends: $text\nends: made from program 2 of main\n")
+                end
+                @test run_file(`$path monitor`) == (0, "the task failed\n", "UNHANDLED TASK ERROR: there is no label monitor\n")
+                bytes = read(path)
+                @test first(send("collect")) == 0
+                @test read_number_field(build("end_run(Vector{String})"), "compiled") == 0
+                @test read(path) == bytes
+                build("throw_label()")
+                @test run_file(`$path`) == (1, "", "ends: there is no label b\nends: made from program 2 of main\n")
+                label_size = filesize(path)
+                # The machine writes the text of `error` itself, so this file has no print of a value.
+                @test read_number_field(build("throw_error()"), "functions") < 10
+                @test run_file(`$path`) == (1, "", "ends: the disk is too large\nends: made from program 2 of main\n")
+                @test filesize(path) < label_size < length(bytes) - 30000
+                # The code of an `invoke` throws this value itself, and no `throw` of the program names its type.
+                build("call_method()")
+                @test run_file(`$path`) == (1, "", "ends: TypeError: in invoke: argument type error, expected Label, got a value of type Nothing\nends: made from program 2 of main\n")
+                build("print_label()")
+                @test run_file(`$path`) == (0, "label 5 of label 6\n", "")
+            end
+        end
+    end
+
     @testset "the limit of a search follows the values that live" begin
         program = """
             function run_blocks(arguments::Vector{String})::Int

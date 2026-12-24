@@ -1,6 +1,6 @@
 // Starts an executable: the small run process with a program of the language behind the end of its file, which `giulia build`
 // (`server/Build.gl`) writes. The last 16 bytes of the file are the place of the list and the mark. The list has the header, a slot and a
-// place for each block, the names of the types and of the blocks of methods for the texts of the run, the source, and the conditions that the
+// place for each block, the functions for the texts of values, the names of the types and of the blocks of methods for the texts of the run, the source, and the conditions that the
 // code checks. The code starts at a full page. A file without the mark has no program.
 
 #include "Runtime.h"
@@ -30,8 +30,14 @@ typedef struct {
     int64_t source_size;
     int64_t condition_size;             // the bytes of the conditions, behind the source
     int64_t text_type, array_type;      // the numbers of the types of the arguments, or 0 when the function takes none
+    int64_t end_text_count;             // the functions for the texts of values
     int64_t instruction_sets;           // those of the processor that the code is for, or 0 for the code of each x86-64 processor
 } ExecutableHeader;
+
+// The function of the program that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and the slot.
+typedef struct {
+    int64_t type, slot;
+} EndText;
 
 // A condition or a declaration that the code checks, as the build writes it: the kind of its fault, its first number, and the sizes of the
 // reason and of the name of the result, which follow it. The reason of a declaration ends before the name of the C function.
@@ -44,6 +50,8 @@ static struct {
     const char *name;
     int file;
     int64_t source_place, source_size;
+    EndText *end_texts;
+    int64_t end_text_count;
 } executable;
 
 static void read_at(int file, void *bytes, size_t size, int64_t place) {
@@ -225,6 +233,24 @@ static void prepare_output(void) {
     }
 }
 
+// Gives the text of a value with the function of the program for its type, which calls `showerror`. The build finds the types of the values that a run can need. For
+// another one, such as an exception of the language in a field of a task, the text is the name of the type.
+static void write_end_text(char **table, const char *value, char **text, size_t *size) {
+    finish_output(false);               // the function can end the process, and then the text of the program is out
+    int64_t type = *(const int32_t *)(value - HEADER_SIZE);
+    for (int64_t index = 0; index < executable.end_text_count; index++) {
+        const EndText *end_text = &executable.end_texts[index];
+        if (end_text->type != type && end_text->type != 0) continue;
+        const Text *made = ((const Text *(*)(char **, const char *))table[end_text->slot])(table, value);
+        *size = (size_t)made->count;
+        *text = reallocate(NULL, *size + 1);
+        memcpy(*text, made->bytes, *size + 1);
+        return;
+    }
+    *text = make_type_name(table, value);
+    *size = *text ? strlen(*text) : 0;
+}
+
 // The reason of a broken condition or of a broken declaration with the names of the program of the build, from the conditions of the file: as
 // the server writes it, for a `provides` or the condition of a struct with a value, with the name of this value, and for a declaration that a call of a
 // function broke, with the name of this function. NULL when the fault is none of these that the file has.
@@ -290,7 +316,11 @@ void run_executable(int argument_count, char **arguments) {
         program.table[slot] = (char *)program.code + place;
     }
     free(entries);
-    if (lseek(file, list + sizeof header + header.entry_count * 2 * sizeof(int64_t), SEEK_SET) < 0) fail("cannot read the program of this executable");
+    int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * 2 * (int64_t)sizeof(int64_t);
+    executable.end_text_count = header.end_text_count;
+    executable.end_texts = allocate(header.end_text_count + 1, sizeof(EndText));
+    read_at(file, executable.end_texts, header.end_text_count * sizeof(EndText), texts_place);
+    if (lseek(file, texts_place + header.end_text_count * (int64_t)sizeof(EndText), SEEK_SET) < 0) fail("cannot read the program of this executable");
     read_names(&program, file);
     executable.name = strrchr(arguments[0], '/') ? strrchr(arguments[0], '/') + 1 : arguments[0];
     executable.file = file;
@@ -299,6 +329,7 @@ void run_executable(int argument_count, char **arguments) {
     check_processor(header.instruction_sets);
     prepare_calls(find_region_size());
     prepare_output();
+    set_value_print(write_end_text);
     take_interrupts();
     atexit(report_searches);
 

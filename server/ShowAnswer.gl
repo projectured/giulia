@@ -158,7 +158,7 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
         slot = pop!(waiting)
         is_made = has_made_code(names, slot)
         if is_made
-            called_slots = read_code(program, find_question_text!(program, ASK_CODE, slot)).slots
+            called_slots = read_code_slots(program, find_question_text!(program, ASK_CODE, slot))
         else
             called_slots = read_reached_slots(program, find_question_text!(program, ASK_FUNCTION, slot))
         end

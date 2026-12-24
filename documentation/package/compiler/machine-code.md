@@ -157,7 +157,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 140 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 157 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -175,6 +175,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
 | `print_parts` | gives the text of some values to the output of the process ([A text from values](#a-text-from-values)) |
+| `append_text` | adds the bytes of a text to an array of bytes, for `write` into an `IOBuffer` ([A text from values](#a-text-from-values)) |
 | `parse_number` | writes the number in a text to the frame of the caller. Without such a number it throws the exception of `parse`, or says so to a `tryparse` ([A number from a text](#a-number-from-a-text)) |
 | `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
@@ -185,6 +186,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_object_number` | for `objectid` of a value that can change |
 | `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
+| `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield`, for `setfield!`, for `hasfield`, `isdefined`, `fieldtype` and `fieldcount`, and for `fieldnames` ([A name that is a value](#a-name-that-is-a-value)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
@@ -228,6 +230,21 @@ meaning. The run process keeps the name of the field for it ([runtime.md](../run
 
 For a use that holds the number of a field, with an object of `Union{Nothing,Label}`, the code tests the type of the value itself. It calls `find_field` only for a value of
 another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the `FieldError`.
+
+### A name that is a value
+
+The functions of [FieldName.gl](../../../compiler/FieldName.gl) find a field by a name. With a known struct and a symbol in the text, the code needs no entry: `getfield(label, :size)` is the read of a field, and `hasfield(Label, :size)` is a
+constant. Else the code calls an entry with the number of a slot and with the symbol:
+
+| Entry | What it gives |
+| --- | --- |
+| `take_called_field` | the address of the field when all fields that the run can find have one exact type, and else the field as a value of an open type |
+| `write_called_field` | nothing after a write, or the type of the field when the new value does not fit. The code then throws the `TypeError`. |
+| `ask_fields` | the answer to the question that a number names: whether a type or a value has the field, the description of the type of the field, or the count of the fields |
+| `list_field_names` | the open tuple with a symbol for each field |
+
+A symbol in the text without a known struct has the slot `field size`, as `item.size` has it, and the entry gets no symbol. A name that is a value has the slot `field ()`, which names no field. It says that the run needs the names of the fields.
+A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box.
 
 ## The entries of the machine
 
@@ -443,6 +460,9 @@ end
 - **The check of a call first computes the condition with a handler of its own,** because the method can break a value that it does not give. When the condition is false or throws, `is_given` walks through the
   arguments, as `compute_content` does. It looks for the object, or for a struct that can not change with the same parts. Only then the condition runs again without the handler, and the run ends with its
   exception or with the fault. The walk needs time only while a condition is broken. `count_memory` leaves out the bytes of an exception that the handler took.
+- **The code of the language makes no such check,** because a method such as `language show(IO, List)` changes no struct of the program, and an own method that it calls checks its own values. So a program can print a
+  value whose condition is broken, also as the reason of the end of an executable. The code of a check names the type of its value for this text, as a `throw` does
+  ([executable.md](../runtime/executable.md#the-text-of-a-value-that-ends-the-run)).
 - **The end of a method checks each value that is newer than its start,** and takes it out of the list. The numbers of the entries say which ones are newer. So the values that an exception left stay as they are while a
   `finally` runs, also when the `finally` calls a method that touches values.
 - **A value has the address of `mark`,** which lies in the frame of the method. So a `catch` knows the values of the calls that the exception left: they are newer than its `try`, and their addresses lie
@@ -559,6 +579,32 @@ of the machine, which computes the size, takes the memory and writes the bytes.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
   makes no value and starts no search. This holds for `println("line $index")` too: the row has the parts of the text, and no `String` is made. All values run before the call, so an exception in one
   of them leaves nothing of the line. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
+- **A `print` with an `IO` as its first value** has no code of its own. The checker makes it a call of `write(io, text)`, where `text` is the text of the other values. The method of the language for an `IOBuffer` calls the entry
+  `append_text`, which adds all bytes in one step.
+- **A value of another type** becomes a call of `%text(value)`, a function that prints the value into an `IOBuffer` and gives its text.
+
+### The print of a value
+
+The print of a struct, an array, a tuple or a value of an open type is code of the language in [LanguagePrint.gl](../../../compiler/LanguagePrint.gl). A name with a `%` at its start is one that no program can write.
+
+- **A call of `show` or `print` selects its method** as each other call does. Without an own method, it is `language show(IO, Label)` for an exact type, and `language show(IO, Any)` for an open one. An own method of `show` is also the `print` of the value.
+- **The compiler makes the tree of `language show(IO, Label)`** from the type (`make_print_tree`). It is one `write` with the name and the plain fields, and a call of `show` for each other field. So a program holds only the print of the types that it prints.
+- **`language show(IO, Any)` asks the run process about the value:** `%ask(question, value, index)` gives its form, the count of its parts and three more facts, `%part(value, index)` a field, and `%part_type(type, index)` the type that an array gives its elements. They are the
+  entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h).
+- **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_parts` puts the name of now in its place. In a test it also writes a row for the name
+  into the record ([store.md](../server/store.md#what-both-forms-share)).
+- **An `IOContext`** holds what a print must know of the values around it: the values that are not finished yet, for a value that holds itself, and the known type of the elements of an array. A print makes one only where the print of a part can depend on it.
+  Each key of a program is one `IOContext` more, with the output, the context before it, the key and the value, so `Base.get` goes from one to the next. `IOContext(io, other)` is `%take_keys(io, other)`, which keeps the chain of `other`.
+- **`showerror` selects its method as `show` does.** Its methods for the exceptions of the language stand in the same file. With a third value, `language showerror(IO, Label, Any)` calls the one with two and then `%show_backtrace`.
+- **A list of calls holds the slots of its methods,** and `%call_name(number)` is a part of a text with the name of the method with this slot. A text of a `MethodError` comes from the run process and not from the code: it is the first line of Julia, with a mark in the
+  place of each name, and `%call_name(text)` puts the names of now in. So a program that takes a `MethodError` and writes no text of it has no name in its record. The run process also gives an `InexactError` the end of its text, such as `UInt8, 300`: the
+  second number of the fault has the kind of the change and both types. For a float the code writes the end itself, from the value.
+- **The names of all methods are many,** so a run gets them only when its code can write one. The code with a `%call_name` marks its function with the slot `names of calls`, and the server sends the names when a run reaches this function. An instance gets them
+  also when it reaches the type of the value of `catch_backtrace()` or a `MethodError`, because a later request can write what an earlier one kept.
+- **`%end_text(value)` is the text of a value that ends an executable.** It calls `showerror` with a buffer in a `try`. No code calls it: a function whose value can end the run has the slot `ended Label` in its list, whose code is always empty, and the build adds the
+  function from it ([executable.md](../runtime/executable.md#the-text-of-a-value-that-ends-the-run)). It gets its value as one of an open type, so the run process calls each one in the same way.
+- **The classes of the characters are one text** of 3,331 bytes, in [CharacterClass.gl](../../../compiler/CharacterClass.gl). Most borders between two classes have one byte, the distance from the border before. A second text has a start for each 64 borders, so the
+  search for a character reads about 32 of them.
 
 ## A number from a text
 

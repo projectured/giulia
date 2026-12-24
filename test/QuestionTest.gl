@@ -3177,7 +3177,7 @@ function describe_answer(program::Program, number::Int, key::String, waiting::Ve
     end
     is_current = get_question_state(program, number) == STATE_VALID && (question.is_in_circle || matches)
     if question.kind == ASK_CODE
-        for slot in read_code(program, answer).slots
+        for slot in read_code_slots(program, answer)
             if !is_c_slot(program.names, slot)
                 called = get_question!(program, ASK_CODE, slot)
                 find_answer!(program, called)

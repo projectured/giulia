@@ -160,6 +160,11 @@ The same is so for a write into a struct that can not change, for a value that d
 The variables that a closure uses are names of fields with this mark, because Julia keeps them so. A read of the value of a `WeakRef` ends the run when a method declares
 `same_result`, as the code of a method does when it knows the type.
 
+`getfield`, `setfield!`, `hasfield` and the other functions that take a name read the same names, in `find_called_entry` and `read_field_names`. For a name that is a value, the key of the row has the symbol, and the slot is `field ()`. The
+record of a test then holds the type and the bytes of the name, because a symbol is an address of this process: `found size(Label)`. A name that the struct does not have is in the record too, so a field with this name repeats the test.
+`fieldnames` and `fieldcount` put the type alone into the record: `found (Label)`, whose key is the list of all names. A mark before each name says that a type of the language, such as `ArgumentError`, can have other types of its fields in Julia,
+so `fieldtype` ends the run there. Another mark, without a name, stands for a field that only the language has, as the text of a `MethodError` for `showerror`: no name finds it, and `fieldcount` does not count it.
+
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.
 
@@ -176,6 +181,7 @@ its text, and it doubles its room when it is half full.
 [Print.c](../../../runtime/Print.c) prints a symbol as `repr` of Julia does: `:size` for a name, `:(==)` and `:+` for an operator, and
 `Symbol("a b")` for each other text. The rules of a name and the list of the operators are the tables of
 [SymbolText.h](../../../runtime/SymbolText.h), which [make-symbol-text.jl](../../../test/make-symbol-text.jl) makes from the parser of Julia.
+The print of a program has the same rules in the language ([machine-code.md](../compiler/machine-code.md#the-print-of-a-value)), so an executable has no `Print.c`.
 
 ## The run of a test
 
@@ -230,8 +236,10 @@ function check(x::Int)                      "calls": [{"method": "check(Int)", "
 - **How the walk works.** The code of a call does nothing for the list. [WaitingCalls.c](../../../runtime/WaitingCalls.c) starts with a place in the code and the stack pointer there: that of the last entry of
   the machine, or that of the signal of a full stack. The [table of the block](../compiler/machine-code.md#the-table-of-the-calls) says where the frame ends. The word there is the place in the
   function before it, and so on until the start of the run.
-- **The run process knows no name.** It gives each call as two numbers: the slot of the method, and the place of the call among the calls of the method. The server asks the compiler for the expression
+- **The list has no name.** It gives each call as two numbers: the slot of the method, and the place of the call among the calls of the method. The server asks the compiler for the expression
   only when it writes an answer (`ASK_CALL_NODES`).
+- **A program can write the list into a text,** with [`showerror`](../compiler/language.md#the-text-of-an-exception). A run whose code can do this gets the names of the methods from the server
+  ([machine-code.md](../compiler/machine-code.md#the-print-of-a-value)). The text has the names and no expressions.
 - **When each task waits for another one,** no throw is the cause, so the answer of `test` and `explain` has a list for each task in the field `tasks`: first the task of the test, and then the others, the oldest one
   first. Of more than 20 tasks, it has the first 20, and `more_tasks` is the number of the others:
 
@@ -250,7 +258,7 @@ function check(x::Int)                      "calls": [{"method": "check(Int)", "
 - **No list** has a run that ends in another way: at a limit of the language, a broken declaration, the time limit or a crash. A full stack in a function of a C library has none either, because the
   walk knows no frame of such a function.
 - **A call can be missing.** The call at the end of a function can be a jump, and then the function does not wait any more. The code of a request is in no list, because it is no method.
-- **An executable and the server itself** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
+- **An executable, the server itself and a run for `explain`** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
   does not have the code of the walk, because only `open_program` of the code file of a store names it.
 
 ## A program that runs
@@ -333,7 +341,8 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [FloatText.c](../../../runtime/FloatText.c) | the shortest text of a float that reads back as the same float, as `show` and `string` of Julia write it; the first 64 bits of a power of five |
 | [NumberText.c](../../../runtime/NumberText.c) | reads the number in a text, for `parse` and `tryparse`, and makes the messages of the exceptions of Julia |
 | [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
-| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value of a broken `provides`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
+| [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
+| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
 | [SymbolText.h](../../../runtime/SymbolText.h) | the characters that start a name and that continue it, the characters that end an operator, and the operators of the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
