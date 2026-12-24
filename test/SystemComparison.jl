@@ -645,6 +645,13 @@ function compare_with_twin(random, command_count)
     return map(getindex, counts)
 end
 
+# A test without an end uses the whole time or the whole stack of a test, and the server keeps no result of it. So a program with some of them makes each
+# request slow.
+const ENDLESS_TEST_LIMIT = 2
+
+"Whether the answer of an edit has so many tests without an end that a random comparison takes the edit back."
+has_endless_tests(answer) = count(r"\"outcome\": \"(time_over|stack_full)\"", answer) > ENDLESS_TEST_LIMIT
+
 # Many agents at the same time.
 
 "The commands of an agent: edits of its branch with a test after each one, and a merge. Each command has its arguments and its input."
@@ -661,24 +668,51 @@ have the order of the long numbers of a store, so they are sorted.
 remove_order(text) = sort_selection_names(replace(hide_numbers(remove_work(text)), r"(# |\")program\"?:? \d+" => ""))
 
 """
+Send the commands of an agent to a server. Each edit that makes tests without an end goes back with one more command. Return all commands, their
+answers, and how many edits went back.
+"""
+function run_agent_commands(server, commands)
+    sent, answers, taken_back = eltype(commands)[], String[], 0
+    function ask((arguments, input))
+        push!(sent, (arguments, input))
+        push!(answers, ask_server(server, arguments...; input).text)
+        return last(answers)
+    end
+    for command in commands
+        name, branch = first(command)
+        before = name == "set" ? ask_server(server, "show", branch).text : ""
+        answer = ask(command)
+        if name == "set" && has_endless_tests(answer)
+            ask((["set", branch, "--whole"], before))
+            taken_back += 1
+        end
+    end
+    return (; sent, answers, taken_back)
+end
+
+"""
 Start agents that work at the same time, each in its own branch, while another one sends `collect` again and again.
 Compare the answers with those of a server that gets the commands of one agent after the other. Return how many answers
-differ, and how many faults the code file has.
+differ, how many faults the code file has, and how many edits went back because of tests without an end.
 """
 function compare_agents(random, agent_count, edit_count)
     text = make_tested_program(random; operation_chance = OPERATION_CHANCE)
     definitions = make_program(text).definitions
     agents = [make_agent_commands(random, "agent-$index", definitions, edit_count) for index in 1:agent_count]
     other_edits = filter(((arguments, _),) -> arguments[1] in ("branch", "set"), make_agent_commands(random, "other", definitions, 4))
-    commands = [(["set", "main"], text); other_edits]
+    alone, other = with_server() do server
+        ask_server(server, "set", "main"; input = text)
+        other = run_agent_commands(server, other_edits)
+        [run_agent_commands(server, commands) for commands in agents], other
+    end
     mktempdir() do folder
         answers = with_server_process(folder) do send
-            foreach(((arguments, input),) -> send(arguments...; input), commands)
+            foreach(((arguments, input),) -> send(arguments...; input), [(["set", "main"], text); other.sent])
             is_done = Ref(false)
             collecting = @async while !is_done[]
                 first(send("collect")) == 0 || error("`collect` failed")
             end
-            answers = asyncmap(commands -> [last(send(arguments...; input)) for (arguments, input) in commands], agents; ntasks = agent_count)
+            answers = asyncmap(run -> [last(send(arguments...; input)) for (arguments, input) in run.sent], alone; ntasks = agent_count)
             is_done[] = true
             wait(collecting)
             answers
@@ -686,15 +720,11 @@ function compare_agents(random, agent_count, edit_count)
         store = open_store(folder)
         faults = find_code_faults(store)
         close_store!(store)
-        with_server() do server
-            ask(commands) = [ask_server(server, arguments...; input).text for (arguments, input) in commands]
-            ask(commands)
-            different = 0
-            for (commands, agent_answers) in zip(agents, answers), ((arguments, _), answer, expected) in zip(commands, agent_answers, ask(commands))
-                different += !compare_results("in the answer to $(join(arguments, ' '))", remove_order(answer), remove_order(expected))
-            end
-            compare_results("in the code file", faults, [])
-            return (; different, faults = length(faults))
+        different = 0
+        for (run, agent_answers) in zip(alone, answers), ((arguments, _), answer, expected) in zip(run.sent, agent_answers, run.answers)
+            different += !compare_results("in the answer to $(join(arguments, ' '))", remove_order(answer), remove_order(expected))
         end
+        compare_results("in the code file", faults, [])
+        return (; different, faults = length(faults), taken_back = other.taken_back + sum(run -> run.taken_back, alone))
     end
 end

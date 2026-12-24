@@ -84,7 +84,7 @@ jobs:
           if [ "$KIND" = faults ]; then
             julia --project test/run-faults.jl report "${COUNT:-20}" --seed "$SEED" --limit 360 --memory 3500 2>&1 | tee output.txt
           else
-            julia --project test/run-comparisons.jl "$KIND" ${COUNT:---night} --seed "$SEED" --limit 360 --time 2700 2>&1 | tee output.txt
+            julia --project test/run-comparisons.jl "$KIND" ${COUNT:---night} --seed "$SEED" --limit 360 --time 2700 --full 2>&1 | tee output.txt
           fi
       - name: The summary
         if: ${{ !cancelled() }}

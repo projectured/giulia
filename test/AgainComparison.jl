@@ -42,10 +42,11 @@ random safety level, four things must hold:
 3. After it, `test` gives the right outcome of each test that ran again.
 4. With no wrong row left, `test` gives each test the outcome that it had.
 
-One edit in ten also deletes the old code of the store, so the tests that run again need a compile. Return what happened.
+One edit in ten also deletes the old code of the store, so the tests that run again need a compile. An edit that makes tests without an end goes back.
+Return what happened.
 """
 function compare_again(random, edit_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :kept, :wrong, :found, :collected))
+    counts = Dict(name => 0 for name in (:different, :edits, :taken_back, :outcomes, :kept, :wrong, :found, :collected))
     folder = mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -61,7 +62,11 @@ function compare_again(random, edit_count)
             branch = rand(random, ("main", "other"))
             input, arguments = make_condition_edit(random, branch, read_shown_program(last(send("show", branch))))
             arguments === nothing && continue
-            send(arguments...; input)
+            before = last(send("show", branch))
+            if has_endless_tests(last(send(arguments..., "--all"; input)))
+                send("set", branch, "--whole"; input = before)
+                counts[:taken_back] += 1
+            end
             counts[:edits] += 1
             if rand(random) < 0.1
                 send("collect")
