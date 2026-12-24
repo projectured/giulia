@@ -13,6 +13,7 @@
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
 # each place. Then for each method a row of bits, one number for each 64 methods: the bit of another method says that this method accepts fewer types than that one.
+# With `HIDDEN_WINNER_MARK`, the same rows come one more time, and the bit of another method says that this method surely does not win against that one in Julia.
 # The names are those of the call and of each method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
 # `field X` is the slot of a name of a field that the run process looks for. No code reads its entry: the run process keeps the name for its number. No code reads
@@ -30,6 +31,8 @@ const MADE_MARK = 34359738368
 
 # The bit there when the block has the types of its methods as forms.
 const FORMS_MARK = 8589934592
+# The bit there, when Julia can have a winner for two methods where none accepts fewer types than the other (`loses_surely`).
+const HIDDEN_WINNER_MARK = 68719476736
 
 # The kinds of a form, which is the type of a place of a method as a list of numbers: the kind, and then what `runtime/TypeMatch.h` says for each one.
 const TYPE_FORM_KNOWN = 0
@@ -919,6 +922,54 @@ function list_block_types(program::Program, types::Vector{Int}, method::Int)
     return found
 end
 
+# For each method of a list, whether the method at a place accepts fewer types.
+function list_beaten_methods(program::Program, signatures::Vector{MethodSignature}, place::Int)
+    found = Bool[]
+    for other in 1:length(signatures)
+        push!(found, other != place && accepts_fewer_types(program, signatures[place], signatures[other]))
+    end
+    return found
+end
+
+# For each method of a list, whether the method at a place surely does not win against it in Julia.
+function list_sure_losses(program::Program, signatures::Vector{MethodSignature}, place::Int)
+    found = Bool[]
+    for other in 1:length(signatures)
+        push!(found, other != place && loses_surely(program, signatures[place], signatures[other]))
+    end
+    return found
+end
+
+# Whether two methods of a list have no order here, and Julia can have one for them. `orders` has the answers of `list_beaten_methods`.
+function hides_winner(program::Program, signatures::Vector{MethodSignature}, orders::Vector{Vector{Bool}})
+    for index in 1:length(signatures)
+        for later in (index + 1):length(signatures)
+            if !orders[index][later] && !orders[later][index] &&
+               !(loses_surely(program, signatures[index], signatures[later]) && loses_surely(program, signatures[later], signatures[index]))
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Add the rows of a block that have one bit for each method, and one number for each 64 methods.
+function append_bit_rows!(words::Vector{String}, rows::Vector{Vector{Bool}})
+    for row in rows
+        bits = 0
+        for index in 1:length(row)
+            place = rem(index - 1, 64)
+            if row[index]
+                bits = bits | (1 << place)
+            end
+            if place == 63 || index == length(row)
+                push!(words, make_number_text(bits))
+                bits = 0
+            end
+        end
+    end
+end
+
 # The block of `methods f(T)` or of `has f(T)`, which the run process reads when the table of selections has no row for the types of the
 # open values. A `hasmethod` calls no method, so its block needs no result type. The same is true for a call that no method takes, whose block has the names of the call.
 function compute_methods_block(program::Program, slot::Int)
@@ -973,19 +1024,19 @@ function compute_methods_block(program::Program, slot::Int)
             end
         end
     end
-    row_size = div(length(methods) + 63, 64)
     signatures = list_compared_signatures(program, methods)
-    for index in 1:length(methods)
-        for word in 1:row_size
-            bits = 0
-            for bit in 1:64
-                other = 64 * (word - 1) + bit
-                if other <= length(methods) && other != index && accepts_fewer_types(program, signatures[index], signatures[other])
-                    bits = bits | (1 << (bit - 1))
-                end
-            end
-            push!(words, make_number_text(bits))
+    orders = Vector{Bool}[]
+    for place in 1:length(signatures)
+        push!(orders, list_beaten_methods(program, signatures, place))
+    end
+    append_bit_rows!(words, orders)
+    if hides_winner(program, signatures, orders)
+        words[1] = make_number_text(count + HIDDEN_WINNER_MARK)
+        losses = Vector{Bool}[]
+        for place in 1:length(signatures)
+            push!(losses, list_sure_losses(program, signatures, place))
         end
+        append_bit_rows!(words, losses)
     end
     words[3] = make_number_text(8 * length(words))
     values = String[]

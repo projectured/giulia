@@ -4201,8 +4201,8 @@ end
 
 # `hasmethod(f, Tuple{T...})` asks whether one method of `f` takes each value of the types `T` and wins, as in Julia: the answer of
 # `ASK_SELECTION` for `f(T...)` has one line. The compiler answers when it knows each type. With `typeof(x)` of a value of an open type, the run
-# process answers from the block of `has f(T)`, which the node targets. Two methods without a winner are an error, because Julia finds a
-# winner for some of them.
+# process answers from the block of `has f(T)`, which the node targets. Two methods without a winner are an error for
+# known types, because Julia finds a winner for some of them.
 function find_question_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     name = node.children[1].name

@@ -399,8 +399,6 @@ function make_run_families(random, count)
         name = "f$number"
         argument_count = rand(random, 1:3)
         heads = [make_random_method(random, name, argument_count) for _ in 1:rand(random, 1:4)]
-        # The language has no selection by the types of the parts of a tuple yet.
-        any(head -> any(type -> occursin(r"Tuple\{", replace(type, r"^(Vector|Box|Holder|Slot|NamedHolder)\{.*" => "")), list_argument_types(head)), heads) && continue
         # Two texts of one method are no test of the selection. Some types of Julia have two slots.
         slots = String[]
         for head in heads
@@ -409,6 +407,9 @@ function make_run_families(random, count)
             isempty(reading.error_messages) || error(reading.error_messages[1])
             push!(slots, program.names.texts[reading.definitions[1].slot])
         end
+        # The language has no selection by the types of the parts of a tuple yet. A slot has the limit of a type parameter at its only place, as `Union{Int,Tuple{#1}}`.
+        list_slot_types(slot) = split_parts(replace(match(r"\((.*)\)", slot)[1], ", " => ","))
+        any(slot -> any(type -> occursin(r"Tuple\{", replace(type, r"^(Vector|Box|Holder|Slot|NamedHolder)\{.*" => "")), list_slot_types(slot)), slots) && continue
         if allunique(slots) && length(methods(Core.eval(program_module, Symbol(name)))) == length(slots)
             families[name] = heads
         end
@@ -416,8 +417,8 @@ function make_run_families(random, count)
 end
 
 """
-The random calls with values of the type `Any` for which the run process selects another method than stock Julia. A method gives its number. The run finds no method where the
-compiler has an error for the call with exact types, because no method accepts fewer types than the others, and it stops where only the parts of a tuple say which method fits.
+The random calls with values of the type `Any` for which the run process selects another method than stock Julia. A method gives its number. The run stops where no method
+accepts fewer types than the others and Julia can prefer one of them, and where only the parts of a tuple say which method fits.
 """
 function compare_run_selections(random, count)
     families = make_run_families(random, count)
@@ -432,8 +433,8 @@ function compare_run_selections(random, count)
             types = [rand(random, 1:5) == 1 ? make_random_value_type(random, 3) : make_fitting_type(random, type, names) for type in list_argument_types(rand(random, heads))]
             length(types) > 1 && rand(random, 1:4) == 1 && (types[end] = types[1])
             values = make_fitting_value.(types)
-            # `ItemBox{Any}` is no type.
-            any(value -> occursin("ItemBox{Any}", value), values) && continue
+            # `ItemBox{Any}` is no type. The language changes no part of a tuple for a field, as from `@NamedTuple{a::Int}` to `@NamedTuple{a::Any}`, and Julia does.
+            any(value -> occursin("ItemBox{Any}", value) || occursin(r"\{Tuple\{.*@NamedTuple", value), values) && continue
             push!(calls, "$name($(join(values, ", ")))")
             text *= "function run_$(length(calls))(text::String)\n try\n  return $name($(join(("hide($value)" for value in values), ", ")))\n catch exception\n" *
                     "  if exception isa MethodError\n   return \"no method\"\n  end\n  return \"another\"\n end\nend\n"
@@ -447,7 +448,7 @@ function compare_run_selections(random, count)
     counts = Dict("a call" => length(calls), "no winner" => 0, "a tuple" => 0)
     for ((name, _), (_, expected, _), result) in find_differences(text, ["run_$index" => "" for index in eachindex(calls)])
         index = parse(Int, chopprefix(name, "run_"))
-        if result.text == "no method" && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
+        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one") && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
             counts["no winner"] += 1
         elseif contains(result.text, "by the types in a tuple") && contains(calls[index], r"[(]\(|, \(|= ")
             counts["a tuple"] += 1
@@ -575,6 +576,44 @@ function compare_method_orders(heads)
         expected == found || push!(differences, "$head beside $other_head: Julia has $expected, and the compiler $found")
     end
     return differences, order_count
+end
+
+"""
+The pairs of random methods for which the compiler says that the first one surely does not win against the second one, and stock Julia lets it win. The other values are the counts of
+the pairs without an order in the compiler: where it says that none of the two wins, and where Julia has a winner.
+"""
+function compare_sure_losses(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    differences, sure_count, winner_count = String[], 0, 0
+    for index in 1:count
+        argument_count = rand(random, 1:3)
+        heads, methods, julia_signatures = String[], Int[], Any[]
+        for _ in 1:12
+            head = make_random_method(random, "f$index", argument_count)
+            reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), program.names)
+            isempty(reading.error_messages) || error(string(head, reading.error_messages))
+            slot = reading.definitions[1].slot
+            slot in methods && continue
+            Compiler.set_definition!(program, slot, Compiler.get_read_definition_text(reading, 1))
+            parameters = match(r" where .*$", head)
+            push!(heads, head)
+            push!(methods, slot)
+            push!(julia_signatures, Core.eval(program_module, Meta.parse(string("Tuple{", join(list_argument_types(head), ","), "}", isnothing(parameters) ? "" : parameters.match))))
+        end
+        Compiler.update_program!(program)
+        signatures = Compiler.list_compared_signatures(program, methods)
+        for place in eachindex(heads), other in eachindex(heads)
+            place == other && continue
+            wins = Base.morespecific(julia_signatures[place], julia_signatures[other])
+            loses = Compiler.loses_surely(program, signatures[place], signatures[other])
+            wins && loses && push!(differences, "$(heads[place]) wins against $(heads[other]) in Julia")
+            (place > other || Compiler.accepts_fewer_types(program, signatures[place], signatures[other]) || Compiler.accepts_fewer_types(program, signatures[other], signatures[place])) && continue
+            sure_count += loses && Compiler.loses_surely(program, signatures[other], signatures[place])
+            winner_count += wins || Base.morespecific(julia_signatures[other], julia_signatures[place])
+        end
+    end
+    return differences, sure_count, winner_count
 end
 
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],
@@ -779,10 +818,11 @@ function compare_type_parameters(random, count)
     test_differences = compare_random_tests(random, count, count)
     run_differences, run_selections = compare_run_selections(random, count ÷ 5)
     run_type_differences, run_types = compare_made_types(random, count ÷ 3)
-    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; run_type_differences])
+    sure_differences, sure_count, _ = compare_sure_losses(random, count)
+    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; run_type_differences; sure_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], selected_in_run = run_selections["a call"],
-            made_in_run = run_types)
+            made_in_run = run_types, sure_without_winner = sure_count)
 end

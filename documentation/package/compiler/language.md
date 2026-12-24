@@ -1673,7 +1673,7 @@ Each of them has a plan:
   [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) gives both.
 - The value of a keyword gives a type parameter no type. In Julia it does.
 - The types of an exact code have at most 5 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.
-- For some pairs of methods where neither accepts fewer types, Julia finds a winner. Giulia then gives the error for two methods without a winner.
+- For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for `Union{Int,Nothing}` beside `Integer`. A known call is then an error. An open call ends the run, and no `catch` takes this end.
 - A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
 - `hasmethod` and `invoke` take no type in braces as the function.
 - The two ends of a range and a text with values need values of exact types.
@@ -1737,8 +1737,8 @@ Each of them has a plan:
 - `unsafe_store!` gives no value and needs a value of the exact type. Julia gives the address back and converts the value. `unsafe_load` of a `Ptr{Cvoid}`
   is refused, where Julia gives `nothing`. `unsafe_string` with a count that no run has room for ends the run as a full memory does, where Julia throws an
   `OutOfMemoryError`.
-- `hasmethod` stops the run for two methods without a winner, where Julia gives `false`. The rule of the language finds no winner for some pairs
-  where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
+- `hasmethod` ends the run for two methods without a winner where Julia can have one. For other pairs, it gives `false` as in Julia. With written types, the compiler refuses each question
+  that two methods fit without a winner.
 - `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.
 - A `hasmethod` or an `invoke` with `typeof` of a value of an open type takes no union at another place.
 - `invoke` of a struct with the default constructor is refused.

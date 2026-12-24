@@ -2704,7 +2704,9 @@ What the language has for open values then does the work: a field by its name, a
   - *The match in the run process has the rules of `TypeMatch.gl`,* as a C file of its own. Random methods and values compare it with stock Julia.
   - *The list of the types* that the match found comes with step 3.3, because nothing reads it before.
   - *A selection by the types in a tuple* stays "not in the language yet", as for a method without type parameters.
-  - *Two methods where none accepts fewer types* give a `MethodError` in the run, also where stock Julia prefers one of them. The compiler refuses the same call with exact types.
+  - *Two methods where none accepts fewer types* give a `MethodError` in the run only when it is sure that stock Julia prefers none of them. Else the run ends, and no `catch` takes this end. The
+    compiler refuses the same call with exact types. This is fault 24, which the session "Giulia adversarial" found: the `MethodError` went into a `catch`, and the program ran on with a wrong result.
+    The rule and its table with 2,090,532 pairs are in decision 106. The bit 36 of the first word of a block belongs to this rule.
   - *A tuple as the value of a type parameter* stops the run only when its types decide: `f(x::T, y::T)` with two tuples. A tuple and a number are never one type, so this call needs no stop.
   - *An error in a general code is a stop too:* `values[1]` with `values::Vector{T}` has an array of open elements, which step 3.4 brings. The message is that of the checker for the open type.
   - *The random programs* give a method with type parameters only values of exact types until step 3.3, because their bodies use `T` as a type.

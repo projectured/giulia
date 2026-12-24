@@ -1076,6 +1076,48 @@ function accepts_fewer_types(program::Program, signature::MethodSignature, other
     return is_covered(program, signature, other) && !is_covered(program, other, signature)
 end
 
+# Whether the method with a signature surely does not win in Julia against the one with the signature `other`, which has the same number of arguments. Julia has an order
+# also for some types where none is below the other, such as `Union{Int,Nothing}` beside `Integer`. A place decides in two cases. The type of the method is above that of
+# the other one, and none of them names a type parameter. Or Julia compares the two types only by their names and by the types above them, and that of the method is not
+# below the other one.
+function loses_surely(program::Program, signature::MethodSignature, other::MethodSignature)
+    for index in 1:length(signature.types)
+        type = signature.types[index]
+        other_type = other.types[index]
+        has_names = (is_single_name(program, type, signature) || is_single_name(program, other_type, other)) && has_one_name(program, type, signature) &&
+                    has_one_name(program, other_type, other)
+        is_closed = !uses_own_parameter(program, type, signature) && !uses_own_parameter(program, other_type, other)
+        if (has_names || is_closed && is_subtype(program, other_type, type)) && !is_subtype(program, type, other_type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type of a signature names a type parameter of its method.
+function uses_own_parameter(program::Program, type::Int, signature::MethodSignature)
+    for parameter in signature.parameters
+        if count_uses(program.names, type, parameter.name, USE_AT_EACH_PLACE) > 0
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type of a signature is a name with nothing in braces and without an open type parameter, such as `Int`, `Item` and `typeof(work)`.
+function is_single_name(program::Program, type::Int, signature::MethodSignature)
+    names = program.names
+    return !has_braces(names, type) && !is_family_name(type) && !holds_tuples(names, type) && type != NAME_NAMED_TUPLE && !leaves_part_open(program, type) &&
+           has_one_name(program, type, signature)
+end
+
+# Whether a type of a signature has one name, also with types in braces: it is no union, no part that repeats and no type parameter. A `Type{T}` has rules of its own in Julia.
+function has_one_name(program::Program, type::Int, signature::MethodSignature)
+    names = program.names
+    return !is_union_type(names, type) && !is_repeated_part(names, type) && get_type_name(names, type) != NAME_TYPE_TYPE &&
+           !has_number(list_node_names(signature.parameters), type)
+end
+
 # The signatures of some methods for `accepts_fewer_types`. A comparison of each pair of the methods makes them only one time.
 function list_compared_signatures(program::Program, methods::Vector{Int})
     signatures = MethodSignature[]

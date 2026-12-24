@@ -2008,6 +2008,8 @@ static const int64_t LANGUAGE_MARK = (int64_t)1 << 32;
 static const int64_t FORMS_MARK = (int64_t)1 << 33;
 // The bit for the call of a struct, whose first value is this struct and no argument.
 static const int64_t CALLED_MARK = (int64_t)1 << 34;
+// The bit there when Julia can have a winner for two methods where none accepts fewer types. The block then has the rows of the sure losses behind those of the order.
+static const int64_t HIDDEN_WINNER_MARK = (int64_t)1 << 36;
 // The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
 static const int64_t MADE_MARK = (int64_t)1 << 35;
 
@@ -2373,9 +2375,28 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
     selection_record[0] = used + 2 + count;
 }
 
+// The bit of another method in the row of a method.
+static bool has_method_bit(const int64_t *rows, int64_t row_size, int64_t method, int64_t other) {
+    return (uint64_t)rows[method * row_size + other / 64] >> (other % 64) & 1;
+}
+
+// Whether Julia has no winner either, when two methods fit and none of them wins here: each method that fits surely does not win against another one that fits.
+static bool lacks_winner(const int64_t *rows, int64_t method_count, int64_t row_size, const bool *fits) {
+    const int64_t *losses = rows + method_count * row_size;
+    for (int64_t method = 0; method < method_count; method++) {
+        if (!fits[method]) continue;
+        bool loses = false;
+        for (int64_t other = 0; other < method_count; other++)
+            loses |= other != method && fits[other] && (has_method_bit(rows, row_size, other, method) || has_method_bit(losses, row_size, method, other));
+        if (!loses) return false;
+    }
+    return true;
+}
+
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
 // gives -1 when no method fits, and -2 with the text of the reason when two fit and none of them wins. The text then names the first two methods that fit
-// and that no other method that fits beats, as the compiler names them for exact types. `winner` gets the word of the block after the entry of the method.
+// and that no other method that fits beats, as the compiler names them for exact types. When Julia can have a winner there, the run ends, and no `catch` takes
+// this end. `winner` gets the word of the block after the entry of the method.
 static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry, const int64_t **winner) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
@@ -2406,8 +2427,8 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         bool wins = true, loses = false;
         for (int64_t other = 0; other < method_count; other++) {
             if (other == method || !fits[other]) continue;
-            if (!((uint64_t)rows[method * row_size + other / 64] >> (other % 64) & 1)) wins = false;
-            if ((uint64_t)rows[other * row_size + method / 64] >> (method % 64) & 1) loses = true;
+            if (!has_method_bit(rows, row_size, method, other)) wins = false;
+            if (has_method_bit(rows, row_size, other, method)) loses = true;
         }
         if (wins) {
             *entry = entries[method];
@@ -2420,6 +2441,11 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     }
     if (first < 0) return -1;
     write_selection_reason(table, methods_slot, types, count, first, second);
+    if (methods[0] & HIDDEN_WINNER_MARK && !lacks_winner(rows, method_count, row_size, fits)) {
+        size_t size = strlen(fault_text);
+        snprintf(fault_text + size, sizeof fault_text - size, "; Julia can prefer one of them, and the language does not know which one");
+        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    }
     return -2;
 }
 
@@ -2643,10 +2669,10 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
     return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
 }
 
+// Without a winner, `hasmethod` gives false, as in Julia.
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const Selection *row = select_row(table, select_slot, methods_slot, types, count, false);
-    if (row->entry == NO_WINNER) refuse_values(table, 0, 0, NULL);
-    return row->entry != 0;
+    return row->entry > 0;
 }
 // ---------------------------------------------------------------------------------------------- the fields that a run finds by their names
 //

@@ -516,7 +516,7 @@ function compare_instances(random, count)
                     expected.outcome == "passed" && expected.text isa LongPrint && (counts["long_prints"] += 1)
                     if outcome == "time_over" && expected.outcome == "passed" && expected.text isa LongPrint
                         # The print of the value did not end in the time of the request, and the request took no effect.
-                    elseif outcome == "stopped" && is_no_winner(model.program, get(answer, "reason", ""))
+                    elseif outcome == "stopped" && is_no_winner(get(answer, "reason", ""))
                         # Only Julia finds a winner for the call, so its request can go on.
                         counts["no_winner"] += 1
                         is_before || push!(problems, "the request stopped, and the variables or the program are not those from before it")

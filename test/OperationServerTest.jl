@@ -308,13 +308,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             end
             function test_question()
                 value = open_value(1)
-                has_winner = false
-                try
-                    has_winner = hasmethod(add_part, Tuple{typeof(value),typeof(value)})
-                catch
-                    has_winner = false
-                end
-                return !has_winner
+                return !hasmethod(add_part, Tuple{typeof(value),typeof(value)})
             end
             """
         first_methods = "function add_part(first::Int, second)\n    return 1\nend\nfunction add_part(first, second::Int)\n    return 2\nend\n"

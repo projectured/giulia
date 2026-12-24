@@ -112,13 +112,13 @@ end
 
 @testset "a call with values of open types selects a method with type parameters" begin
     differences = find_call_differences(GENERAL_PROGRAM, GENERAL_CALLS)
-    # For some lists of types, stock Julia prefers one of two methods where none accepts fewer types. The compiler refuses the call with exact types, and the run finds no method.
+    # For some lists of types, stock Julia prefers one of two methods where none accepts fewer types. The compiler refuses the call with exact types, and the run stops there.
     places = [(value, other) for value in GENERAL_VALUES for other in GENERAL_VALUES]
     exact = GENERAL_PROGRAM * join(["function exact_$index()\n return pair($value, $other)\nend\n" for (index, (value, other)) in enumerate(places)])
     refused = Dict(slot => message for (slot, _, message) in find_errors(ask_about(exact)))
     @test all(contains("none of them accepts fewer types"), values(refused))
     @test issubset(first.(differences), ["pair(hide($value), hide($other))" for (index, (value, other)) in enumerate(places) if haskey(refused, "exact_$index()")])
-    @test unique(last.(differences)) == ["no method"]
+    @test !isempty(differences) && all(endswith("none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"), last.(differences))
 end
 
 # Methods with type parameters for the operations of the language, for the call of a struct value, and beside methods for one value.
@@ -198,9 +198,11 @@ const GENERAL_OPERATION_CALLS = [["$name(hide($value), hide($other))" for value 
                                                                                    for other in OPERATION_VALUES]]
 
 @testset "an operation, and the call of a struct value, select a method with type parameters" begin
-    # Julia has some operations that Giulia does not have, such as `[1] + [1]`. For two values of `Box{Any}`, it prefers one of two methods where none accepts fewer types.
+    # Julia has some operations that Giulia does not have, such as `[1] + [1]`. For two values of `Box{Any}`, it prefers one of two methods where none accepts fewer types,
+    # so the run stops.
     differences = filter(!startswith("Giulia has no ") ∘ last, find_call_differences(GENERAL_OPERATIONS, GENERAL_OPERATION_CALLS))
-    @test differences == ["add(hide(Box{Any}(1)), hide(Box{Any}(1)))" => "no method"]
+    @test first.(differences) == ["add(hide(Box{Any}(1)), hide(Box{Any}(1)))"]
+    @test endswith(last(only(differences)), "none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one")
 end
 
 # In Julia, these methods would replace those of Base in the process of the test, so no comparison runs them there.

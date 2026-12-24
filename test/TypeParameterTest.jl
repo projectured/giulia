@@ -560,6 +560,13 @@ end
     @test order_count > 60
 end
 
+# Without a winner here, an open call throws a `MethodError` only when each of the two methods surely does not win in stock Julia.
+@testset "a method that surely does not win against another one does not win in Julia" begin
+    differences, sure_count, winner_count = compare_sure_losses(Xoshiro(1), 100)
+    @test differences == []
+    @test sure_count > 1000 && winner_count > 100
+end
+
 # A call of `new` with types in braces names one type for each type parameter of the struct, and each type fits its limit.
 @testset "the types in the braces of new fit the struct" begin
     has_no_parameters = "Box has no type parameters, so nothing stands in braces behind it"
