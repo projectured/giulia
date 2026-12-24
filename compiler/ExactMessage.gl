@@ -1,5 +1,5 @@
-# What a server says about the exact codes of the methods with type parameters. An exact code has no text of its own, so each message about it stands at a definition:
-# a warning about a place where the run stops stands at the call that leads there, and an error stands in the method.
+# What a server says about the exact codes of the methods with type parameters, and about the calls that leave out default values. The code of both has no text of its
+# own, so each message about it stands at a definition: a warning about a place where the run stops stands at the call that leads there, and an error in the method.
 
 struct ExactMessage
     slot::Int                                # of the definition
@@ -115,6 +115,37 @@ function describe_exact_types(program::Program, slot::Int)
     return combine_texts(["with ", join_texts(texts, ", ")])
 end
 
+# Whether a slot that the compiler makes has errors that no definition has: those that its types bring to an exact code, and that of the call at the end of
+# `default f(Shape)`, which can fit two methods. When the method with the default values has an error, the errors of `default f(Shape)` count as those of the method.
+function has_own_errors(program::Program, slot::Int)
+    if is_exact_slot(program.names, slot)
+        return true
+    elseif !has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        return false
+    end
+    answer = read_function_answer(program, ask(program, ASK_FUNCTION, find_made_definition(program, slot)))
+    return length(answer.error_nodes) == 0
+end
+
+# The arguments that a call of `default f(Shape)` leaves out: `without scale`.
+function describe_default_call(program::Program, slot::Int)
+    names = program.names
+    call = get_positional_slot(names, slot)
+    count = length(get_slot_types(names, get_inner_slot(names, call)))
+    texts = String[]
+    place = 0
+    tree = ask_tree(program, find_default_method(program, call))
+    for argument in tree.children[1].children
+        if argument.kind != NODE_KEYWORD
+            place = place + 1
+            if place > count
+                push!(texts, get_text(names, argument.name))
+            end
+        end
+    end
+    return combine_texts(["without ", join_texts(texts, " and ")])
+end
+
 # The definition where the errors and the warnings of an exact code stand. It is the method, also for the small code that computes the default values and calls the method.
 function find_message_definition(program::Program, slot::Int)
     definition = find_code_definition(program, slot)
@@ -161,8 +192,8 @@ function list_exact_warnings(bound::BoundProgram, slot::Int)
     return messages
 end
 
-# The errors of an exact code that a definition leads to, in the text of its method.
-function list_exact_errors(bound::BoundProgram, slot::Int)
+# The errors of a slot for which `has_own_errors` holds, in the text of its method. The list is empty when no definition leads to the slot.
+function list_made_errors(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
     answer = read_function_answer(program, ask(program, ASK_FUNCTION, slot))
@@ -171,9 +202,14 @@ function list_exact_errors(bound::BoundProgram, slot::Int)
     end
     definition = find_message_definition(program, slot)
     lines = find_message_lines(bound, slot, answer.error_nodes)
+    reason = ""
+    if is_exact_slot(program.names, slot)
+        reason = describe_exact_types(program, slot)
+    else
+        reason = describe_default_call(program, slot)
+    end
     for index in 1:length(lines)
-        push!(messages, ExactMessage(definition, lines[index],
-                                     combine_texts([describe_exact_types(program, slot), ": ", answer.error_messages[index]])))
+        push!(messages, ExactMessage(definition, lines[index], combine_texts([reason, ": ", answer.error_messages[index]])))
     end
     return messages
 end

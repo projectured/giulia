@@ -307,6 +307,11 @@ function count_required_arguments(tree::Node)
     return count
 end
 
+# Whether a call can leave out the last argument of a method, because it has a default value.
+function has_default_values(tree::Node)
+    return length(list_argument_nodes(tree)) > count_required_arguments(tree)
+end
+
 function copy_first_types(types::Vector{Int}, count::Int)
     first = Int[]
     for index in 1:count

@@ -1000,9 +1000,12 @@ end
 The parser knows the syntax of Julia so far that it finds the end of each construct. So a construct outside the language gives a message at its
 place, and the definitions after it are read. An error belongs to one definition. A definition that needs one with an error is *blocked*: it has
 no error of its own, and it can not run. A call of a method with keywords or default values goes to a slot that the compiler makes from the
-definition, and a function that makes such a call is blocked by the definition of the method. In the same way, a function whose call can select the
-default constructor of a struct with an error is blocked by the struct. A function that has `f` as a value is blocked by each method of `f` with an error. An error in
-`(::AtLeast)(Int)` blocks each function that puts an `AtLeast`, or a value that holds one such as a `Vector{AtLeast}`, into a place of an open type, because a call of the value there can reach the method.
+definition, and a function that makes such a call is blocked by the definition of the method. A call that leaves out a default value can fit two
+methods when the value is there. This error stands at the first line of the method with the default value, as `without scale: the call …`, and only
+when a call leaves the value out. In the same way, a function whose call can select the default constructor of a struct with an error is blocked by
+the struct. A function that has `f` as a value is blocked by each method of `f` with an error. An error in `(::AtLeast)(Int)` blocks each function
+that puts an `AtLeast`, or a value that holds one such as a `Vector{AtLeast}`, into a place of an open type, because a call of the value there can
+reach the method.
 
 | Message | When |
 | --- | --- |

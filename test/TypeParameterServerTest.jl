@@ -427,3 +427,23 @@ end
         @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"slot\": \"label(Box)\", \"line\": 2")
     end
 end
+
+@testset "a call that fits two methods with its default value gives an error in the method with this value, in both servers" begin
+    methods = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nfunction measure(shape::Box, count::Int = 2, scale::Any = 1; mark::Int = 3)\n    return mark\nend\n" *
+              "function measure(shape::Shape, count::Int, scale::Int; mark::Int = 3)\n    return mark\nend\n"
+    error(names) = "\"line\": 1, \"message\": \"without $names: the call measure(Box, Int, Int) fits measure("
+    with_both_servers() do ask
+        # Without a call that leaves out the scale, both methods are good.
+        @test contains(ask("set"; input = methods), "\"errors\": [], \"blocked_count\": 0, ")
+        for (call, names) in (("measure(shape)", "count and scale"), ("measure(shape, 1)", "scale"), ("measure(shape, 1; mark = 4)", "scale"))
+            answer = ask("set"; input = "function label(shape::Box)\n    return $call\nend")
+            @test contains(answer, "\"errors\": [{\"slot\": \"measure(Box, Int, Any)\", $(error(names))")
+            @test contains(answer, "\"}], \"blocked_count\": 1, ")
+            @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": [{$(error(names))")
+            @test contains(ask("show", "measure(Shape, Int, Int)"), "\"errors\": []")
+            @test contains(ask("show", "label"), "\"errors\": [], \"blocked_by\": \"measure(Box, Int, Any)\"")
+        end
+        @test contains(ask("set"; input = "function label(shape::Box)\n    return measure(shape, 1, true)\nend"), "\"errors\": [], \"blocked_count\": 0, ")
+        @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": []")
+    end
+end
