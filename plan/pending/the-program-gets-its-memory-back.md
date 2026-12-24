@@ -1331,6 +1331,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       program got an error about another type. Only a variable with a name takes its type from the pass before now.
     - **The merge with the tuples whose count only the run knows** ([decision 194](../../documentation/design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)):
       an own `iterate` can give such a tuple, and `iterate` of the language takes one. A program with a tuple of one part showed that the loop read the state after the body, and Julia reads it before. The state has a hidden variable now.
+  - **The checks before the land of these two parts,** on 2026-12-24, in one entry with the type parameters and the functions of arrays and texts. A complete run at `e5812f06`: 94 of 96 files pass in both rounds. The two others had
+    no difference between the systems, and both pass now:
+    - `ProofTest` did not reach each case any more, because the random programs use `isequal` now. It has another seed, 3337.
+    - `KeptAnswerTest` used more than its 4,500 MB. The program of the compiler grew by about 50 MB, and the rest is the chance of the random edits. A round has nine edits in place of ten and starts again at 768 MB,
+      and the limit is 5,000 MB. The file needs up to 4,600 MB and 12.1 % of the budget.
+    - The comparisons found two faults of the random programs, and none of the language: a request with a struct that its program does not have, and a new method of `iterate` without `Base.`.
+  - **The local test files need 159.2 % of the budget** at this commit, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
+  - **The costs** are in the reasons of [record.tsv](../../measure/record.tsv). For a fixed source, the compiler needs 0.1 % more. The rows grow with the source of the compiler, and each executable has one or two pages more. The two rows of the memory of
+    16 programs move by up to 50 kB from run to run, because they are the maximum of 16 processes. Three rounds show no increase from these two parts, so their records stay.
   - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
