@@ -1643,6 +1643,23 @@ seed has the code of 4,305 functions in 4,101,614 bytes. What the merges needed:
   seed 1000.
 - **`small-entry-compiler` 5fe00d89 brings only records, plans and the plan map.** The code of the program is the same with it and without it. 20 near test files pass at 1024f325 with 25,730 checks.
 
+**The checks after the last merge, at 83ff6dfb:** all 70 local test files pass with 35,262 checks and use 125.1 % of the budget. The 14 files that run only on GitHub pass too, `CloneTest` with 12.0 % and `KeptAnswerTest` with
+10.1 %. 21 kinds of random comparisons have no difference, each from the seed 1000: `language` 16 rounds, `prints` 24, `operations` 16, `structs` 16, `conditions` 8, `texts` 200, `loads` 200, `binder` 8, `servers` 8, `store` 8,
+`numbers` 24, `library` 16, `programs` 24, `proof` 8, `memory` 16, `merges` 16, `collect` 24, `type-parameters` 16, `builds` 20, `executables` 8 and `questions` 16. GitHub runs all 39 kinds with the land.
+
+**The exact measures of 83ff6dfb against `small-entry-compiler` 006da017,** which has `later-search`. Only the rows that the table above does not show in this form:
+
+| Row | Before | After | Change | Cause |
+|---|---|---|---|---|
+| a build of the compiler without an edit | 692 M instructions | 871 M | +25.9 % | 124 M from the 30 functions for the texts at the end of a run, which each build checks again, and 55 M from the larger compiler. The base got faster, and this part did not. |
+| a build of the compiler after an edit of one function | 788 M | 968 M | +22.7 % | the same |
+| the seed in git | 3,893,747 bytes | 4,101,614 | +5.3 % | the compiler has 2,467 functions in place of 2,275. The table above lacks this row, because the script that compared the versions left it out by its name. |
+| the compiler as a program, one round | 11.73 G instructions | 12.70 G | +8.3 % | its source is larger. The table above lacks this row for the same reason. |
+| from the edit to its results, 10,000 functions, `advance` reaches all | 280.3 M | 286.5 M | +2.2 % | the compiler has more functions |
+| from an edit of an older program to its results, two rows | 250.8 M and 251.2 M | 256.5 M and 256.9 M | +2.2 and +2.3 % | the same |
+
+The file of a small program with `--small` has 196,699 bytes, one page more than in the table above, and 7.7 % less than before this branch. Each other row of the table above changed by less than 2 %.
+
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
@@ -1650,7 +1667,8 @@ seed has the code of 4,305 functions in 4,101,614 bytes. What the merges needed:
 - [x] The merge with the small entry (c), 5ee773ec and 3dcd7f58, with `operation-value-errors` 1d4354ae, and with `small-entry-compiler` 5fe00d89.
 - [x] The merge with the last commit of `later-search`, 5bc118e4, about the answer of `profile`. It changes only the run process in C, and not the seed. `own-show` enters the queue only when `later-search` is on `main`.
 - [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
-- [ ] After the last merge: all test files, all random comparisons, and the exact measures against the table above.
+- [x] After the last merge: all test files, 21 kinds of random comparisons, and the exact measures against the table above.
+- [ ] The word of the owner for the new values, and then their records.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
