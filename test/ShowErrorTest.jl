@@ -276,13 +276,51 @@ const STOP_TYPES = string(CALL_TYPES, """
     function call_type_alone(value::T) where {T}
         return T()
     end
+
+    function compare_less(value::T, other::S) where {T,S}
+        return value < other
+    end
+
+    function compare_at_most(value::T, other::S) where {T,S}
+        return value <= other
+    end
+
+    function compare_at_least(value::T, other::S) where {T,S}
+        return value >= other
+    end
+
+    function store_first(items::T, value::S) where {T,S}
+        items[1] = value
+        return 1
+    end
+
+    function store_last(items::T, value::S) where {T,S}
+        items[end] = value
+        return 1
+    end
+
+    struct Price
+        value::Int
+    end
+
+    function Base.round(price::Price)
+        return price.value
+    end
+
+    function round_both(value::T, other::S) where {T,S}
+        return round(value, other)
+    end
     """)
 const STOP_CODE = [
     "measure(1)", "measure(\"a\")", "measure_later(1)", "compare(nothing, nothing)", "add(1, \"a\")", "add(\"a\", \"b\")", "store_number(\"a\")", "store_number(nothing)",
     "make_point(\"a\")", "put([1], \"a\")", "read_first(nothing)", "read_first(Point(1, 2))", "read_at(nothing, 1)", "read_at(Point(1, 2), \"a\")", "count_items(nothing)",
     "call_value(3)", "call_value(Point(1, 2))", "call_value(Adder(1))", "read_last(nothing)", "read_last(Point(1, 2))", "read_inner_last(Point(1, 2))", "list_numbers(\"a\")",
     "set_depth(\"a\")", "call_with_depth(3)", "call_with_depth(Adder(1))", "call_type([1], 2)", "call_type([\"a\"], \"a\")", "call_type(1, \"a\")", "call_type_alone(1)",
-    "call_type(make_holder(1), \"a\")", "call_type([make_holder(1)], 2)", "call_type_alone(make_holder(1))"]
+    "call_type(make_holder(1), \"a\")", "call_type([make_holder(1)], 2)", "call_type_alone(make_holder(1))",
+    "compare_less(1, \"a\")", "compare_less(nothing, nothing)", "compare_less(Point(1, 2), 1)", "compare_at_most(1, \"a\")", "compare_at_most(nothing, 1)", "compare_at_least(1, \"a\")",
+    "store_first(\"abc\", \"a\")", "store_first(\"abc\", 'x')", "store_first((1, \"a\"), \"a\")", "store_first(nothing, 1)", "store_first(:a, 1)", "store_first(Point(1, 2), 1)",
+    "store_first(5, 1)", "store_first([1], \"a\")", "store_last(\"abc\", 'x')", "store_last((1, 2), 3)", "store_last(nothing, 1)", "store_last(:a, 1)", "round_both(Price(1), 1)",
+    "round_both(Point(1, 2), 1)"]
 
 make_statement(code) = startswith(code, r"throw|error") ? code : startswith(code, r"if|push!") ? string(code, "\n    return nothing") : string("return ", code)
 

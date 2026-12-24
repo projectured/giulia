@@ -910,6 +910,8 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         if length(statement.children) > 0
             add_value_steps!(facts, checker, statement.children[1])
         end
+    elseif kind == NODE_RETURN && length(statement.children) > 0 && statement.children[1].kind == NODE_STOP
+        add_value_steps!(facts, checker, statement.children[1])
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])

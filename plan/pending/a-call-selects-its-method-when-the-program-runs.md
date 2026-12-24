@@ -2408,8 +2408,22 @@ many small programs found the others:
 - **Six stops say now that Julia throws a `MethodError`:** a value of a `with` and an element of `Int[value]` that has no change to the type of the place, a call of a value that is no function in `with` and in
   `disable_sigint`, and a call of a type of the language with a wrong count of values.
 
-A table of about 110 forms in `test/TypeParameterFormTest.jl` puts a stop into each form of the language and compares with stock Julia. It fails when a new kind of node or a new function of the language has no form
+A table of about 135 forms in `test/TypeParameterFormTest.jl` puts a stop into each form of the language and compares with stock Julia. It fails when a new kind of node or a new function of the language has no form
 in it, so each new form gets its test.
+
+**Seven faults after the merge with the tuples,** on 2026-12-24, on the branch `exact-codes-land`. `KeptAnswerTest`, the matrix of operations and types, the new forms in the two tables, and the tests of
+`CheckerTest.gl` found them:
+
+- **An index whose object has an error of its own stopped the compiler,** such as `T(other)[1]`. The object has no type then, so the search for its last index gives no answer (`lacks_methods`).
+- **An assignment to an element of a value that is no array** gave the text of `convert`, or a message that no `catch` takes. It is now a `MethodError` of `setindex!`, as in Julia, also for a text, a tuple and a
+  number (`has_no_element_change`).
+- **`[1, 2][end] = "a"` stopped the compiler.** The `end` asks for the object of the index, and the stop of an assignment did not keep it. Julia computes such an object before the new element, and each other one
+  after it. `list_strict_parts` has both orders now, so the calls before a stop are those of Julia.
+- **`a < b` and `a <= b` name `isless`** in the text of the error, as in Julia. Before, only `a > b` and `a >= b` did.
+- **`round(value, other)` without a type as its first value** lost this value in the text of the error.
+- **The `return` of a stop behind a call without a value stopped the compiler,** as in `return push!(nothing, 1)[1]`. The facts of the method read the slot in the stop as a type.
+- **An argument whose type is not in the language, such as `x::Type{Int}`,** blocked no caller any more, because an exact code with an error answers for itself. But this error is one of the definition in each of its
+  codes, so `find_blocking_method` gives the definition for it (`names_unchecked_argument`).
 
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
 number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
