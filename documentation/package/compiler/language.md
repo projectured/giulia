@@ -1219,7 +1219,7 @@ end
 | a number, `Bool`, `Char`, an address of C, a tuple or a struct with only these | 0, `false`, `'\0'` | `true` |
 | a union of `Nothing` with types that hold only numbers, such as `Union{Nothing,Int}` | `nothing` | `true` |
 | each type that is or holds an address, such as `String`, `Any`, `Union{Nothing,String}`, an array, a struct that can change, or a tuple with one of these | throws an `UndefRefError` | `false` |
-| a union of numbers without `Nothing`, such as `Union{Int,Float64}`, and a struct with such a field | throws an `UndefRefError` | `false` |
+| a union of numbers without `Nothing`, such as `Union{Int,Float64}`, and a struct or a tuple with a field that is a union of numbers, also with `Nothing` | throws an `UndefRefError` | `false` |
 
 - **Two rows differ from Julia.** Julia gives any bits for a number that nobody wrote, and the language gives 0, as for [an element of a new array](#the-cases-where-the-result-of-julia-needs-care). For the last row, Julia
   gives a value with any bits, and `isdefined` is `true`.
@@ -1722,6 +1722,7 @@ Each of them has a plan:
 - `a <= b` of two values of one type below `Real` needs an own method, also when `<` and `==` have one. Julia then takes `(a == b) | (a < b)`.
 - An own method for a struct below a type such as `Number` takes no union. In Julia, such a method can win over the one of Julia.
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
+- A default value of a method in a struct can call `new`, as in `Row(size::Int, other = new(size))`. Julia throws an `UndefVarError` when the program needs this value.
 - `==(x)` without a second value, `!test` of a function and `f ∘ g` need a method of the program, which Julia has in `Base`. `x |> f` needs the one of the library. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
   throws an `ArgumentError` there.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
