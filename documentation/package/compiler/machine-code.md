@@ -192,6 +192,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `refuse_call` | gives the function that throws the `MethodError` of a call and gets its values: for the call of a value that is no function, for a keyword that a method does not have, and for a call that no method takes. The code gives the slot of the name of the function, and the text of `showerror` gets the types from the values |
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
 | `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield`, for `setfield!`, for `hasfield`, `isdefined`, `fieldtype` and `fieldcount`, and for `fieldnames` ([A name that is a value](#a-name-that-is-a-value)) |
+| `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
@@ -254,6 +255,32 @@ constant. Else the code calls an entry with the number of a slot and with the sy
 
 A symbol in the text without a known struct has the slot `field size`, as `item.size` has it, and the entry gets no symbol. A name that is a value has the slot `field ()`, which names no field. It says that the run needs the names of the fields.
 A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box.
+
+### A question about a type
+
+[TypeQuestion.gl](../../../compiler/TypeQuestion.gl) has the check and the code of the [questions about a type](language.md#the-questions-about-a-type), and [TypeQuestion.h](../../../runtime/TypeQuestion.h) has the
+part of the run process. The answer about a type that the compiler knows is a constant, but no code holds a name. So a new name of a type compiles nothing.
+
+| Entry | What it gives |
+| --- | --- |
+| `ask_type` | the answer to the question that a number names, about one type or about two types for `<:`. It reads the description of the type, which has the types above it. For a name, it reads the names of now beside the program table, and puts the row `name Label` into the record of the test. |
+| `list_types` | a new array with the types of a list, in the order of their names of now. It marks the slot of the list and the name of each type for the record of the test. |
+
+A list of types is the entry of a slot that only the run process reads, as the block `methods width(Item)` is:
+
+| Slot | The list |
+| --- | --- |
+| `below Item` | the types whose definition names `Item` as the type above, for `subtypes(Item)` |
+| `below Any` | only the abstract types of the program without another type above them. No program can ask for this list. It is the start of the way to a type that only the run knows. |
+| `arguments get_extensions(1)` | the types that the methods of `get_extensions` have at the place 1 |
+
+The list starts with the count of its types. Each type has two numbers:
+
+- the slot of the type; below 0 for a type that is no value of the language, such as `Box`; and 0 for a type with a type parameter of a method. The run ends when it reaches one of the last two.
+- the slot of the list below it, when it is an abstract type without braces or a family of abstract types such as `Holder`, and else 0.
+
+A caller holds only the number of the slot. So a new struct below `Item` compiles the list `below Item` again, and no caller. For a type that only the run knows, the code names the slot `below Any`. The process then goes from list
+to list, along the types above the asked one in its description. The record of the test gets each list on this way.
 
 ## The entries of the machine
 

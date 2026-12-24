@@ -4912,6 +4912,29 @@ the owner approved the design on 2026-12-22, and asked for the loop on 2026-12-2
 - **Shown by:** [IterateTest.jl](../../test/IterateTest.jl), in both kinds of code against stock Julia. "an edit of `iterate` runs the tests with a loop over its values" in [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits. A part of
   the loops in the random programs of the comparisons calls `iterate`.
 
+## 216. A question about a type has the answer of Julia, and the run process has the names and the lists
+
+**Built** on 2026-12-24 in step 6 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types)
+([TypeQuestion.gl](../../compiler/TypeQuestion.gl), [TypeQuestion.h](../../runtime/TypeQuestion.h)). **The owner** approved the functions with the plan, chose `list_argument_types` as one function that gives the types with a method, and
+ordered this part on 2026-12-24. The points below are proposals of the assistant. [language.md](../package/compiler/language.md#the-questions-about-a-type) has the rules for a program, and
+[machine-code.md](../package/compiler/machine-code.md#a-question-about-a-type) the code.
+
+- **The compiler answers for a type that it knows,** and the run process reads the description of each other type. So a branch such as `if T <: Number` is no code in an exact code of another type.
+- **No block of code holds a name.** `nameof(Label)` asks the run process too, which has the names of now, and the record of a test gets the row `name Label`. So a new name compiles nothing, and repeats the tests that asked for it.
+- **A list of types is a slot that only the run process reads,** `below Item` or `arguments get_extensions(1)`, as the block `methods width(Item)` is. A caller holds only the number of the slot. So a new type or a new method compiles its own
+  code and the list, and no caller, and it repeats the tests that read the list.
+- **A new input of the compiler, `ASK_SUBTYPES`,** has the types whose definition names a type as the one above it. Without it, the list `below Item` needs a search in all types, and each new struct computes each list again.
+- **A type that only the run knows** has no slot in the code. The process goes to its list from `below Any`, along the types above it. A list names the lists of the abstract types in it, so the code needs no table of all types.
+- **The order is the one of the names,** as in Julia. The process sorts, because it has the names of now, and a list in the store has none.
+- **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
+- **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
+  `supertype(Vector{Int})`.
+- **One answer of the values stays wrong:** `NamedTuple isa DataType` is `true`, because the language has no type `UnionAll`. The questions about a type have the answer of Julia for `NamedTuple`.
+- **Rejected:** a constant list in the code of each caller. Then each new type compiles the callers of `subtypes`.
+- **Rejected:** a search in the program table by the run process. It would find types that the program does not have any more, and the record of a test could not say what it read.
+- **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
+  [TypeQuestionServerTest.jl](../../test/TypeQuestionServerTest.jl) counts the blocks and the tests of each edit in both servers, and asks in an instance and in an executable. The comparison `prints` asks about pairs of random types.
+
 ## Open decisions
 
 | Question | Used now |

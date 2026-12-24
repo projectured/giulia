@@ -105,6 +105,25 @@ end
     end
 end
 
+# The types right below a type are an input of the compiler. A compiler from before `subtypes` did not give it.
+@testset "a check by another compiler finds the types below each type again" begin
+    mktempdir() do folder
+        with_new_server(folder; seed = 1) do send
+            @test contains(last(send("set", "main"; input = TYPE_STORE_PROGRAM)), "\"passed\": 10,")
+        end
+        database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+        try
+            Giulia.run_query!(database, "DELETE FROM states WHERE question % 64 = ?", Giulia.CompilerInJulia.ASK_SUBTYPES)
+        finally
+            Giulia.close_database!(database)
+        end
+        with_new_server(folder; seed = 1, settings = "copy limit=0") do send
+            answer = last(send("set", "main"; input = "struct XmlFormat <: Format end\n"))
+            @test contains(answer, "\"errors\": []") && find_work(answer)[3] == ["test_found_subtypes", "test_subtypes"]
+        end
+    end
+end
+
 const TYPE_RUN_PROGRAM = """
     abstract type Format end
     struct JsonFormat <: Format end
