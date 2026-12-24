@@ -169,7 +169,8 @@ end
 
 """
 The names that a run process needs to find a field by its name, each with its number in the request: the name of now of the field of each slot
-`field X`, and with the number `-n` the names of the fields of the type with the slot number `n`. A run without a slot `field X` needs none. The
+`field X`, and with the number `-n` the names of the fields of the type with the slot number `n`, or of the types that the run makes with the block `forms Box` of this
+number. A run without a slot `field X` needs none. The
 caller holds the lock of the compiler.
 """
 function find_field_names(program::Compiler.Program, slot_numbers::Dict{String,Int})
@@ -178,7 +179,8 @@ function find_field_names(program::Compiler.Program, slot_numbers::Dict{String,I
     get_name(text) = Compiler.get_number!(program.names, String(text))
     fields = [slot_numbers[slot] => Compiler.find_slot_field_name(program, get_name(slot)) for slot in field_slots]
     types = [-number => Compiler.make_field_names(program, get_name(chopprefix(slot, Compiler.TYPE_SLOT_START))) for (slot, number) in slot_numbers if is_type_slot(slot)]
-    return Pair{Int,String}[fields; types]
+    blocks = [-number => Compiler.make_made_field_names(program, get_name(slot)) for (slot, number) in slot_numbers if startswith(slot, Compiler.FORMS_SLOT_START)]
+    return Pair{Int,String}[fields; types; blocks]
 end
 
 """

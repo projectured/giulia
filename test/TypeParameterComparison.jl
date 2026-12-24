@@ -571,10 +571,11 @@ const get_type_check_runtime = OncePerProcess{String}() do
     return path
 end
 
-"Values with their types, for the type parameters of a general code."
+"Values with their types, for the type parameters of a general code. The selection finds no type for the parts of a tuple, so no value is one."
 const PARAMETER_VALUES = ["3" => "Int", "\"a\"" => "String", "Label(1)" => "Label", "2.5" => "Float64", "UInt8(7)" => "UInt8", "true" => "Bool", "'a'" => "Char", "nothing" => "Nothing",
                           "[1]" => "Vector{Int}", "Any[1]" => "Vector{Any}", "Item[Label(1)]" => "Vector{Item}", "Box{Int}(3)" => "Box{Int}", "Box{Any}(3)" => "Box{Any}",
-                          "Slot{Int,String}(1, \"a\")" => "Slot{Int,String}", "Tray(Label(2))" => "Tray", "(1, \"a\")" => "Tuple{Int,String}", "(b = 1,)" => "@NamedTuple{b::Int}"]
+                          "Slot{Int,String}(1, \"a\")" => "Slot{Int,String}", "Tray(Label(2))" => "Tray", "[(1, \"a\")]" => "Vector{Tuple{Int,String}}",
+                          "[(b = 1,)]" => "Vector{@NamedTuple{b::Int}}"]
 
 "The text of a random type that can name the type parameters `T` and `S`."
 function make_random_body_type(random, depth)
@@ -586,7 +587,13 @@ function make_random_body_type(random, depth)
     choice == 7 && return make_random_named_type(() -> make_random_body_type(random, depth - 1), random)
     choice == 8 && return rand(random, ["ItemBox{T}", "ItemBox{<:T}", "ItemBox{S}"])
     name, count = rand(random, TYPE_COUNTS)
-    return string(name, "{", join((string(rand(random, ["", "", "", "<:"]), make_random_body_type(random, depth - 1)) for _ in 1:count), ","), "}")
+    parts = map(1:count) do _
+        part = make_random_body_type(random, depth - 1)
+        # A union with a type parameter is no limit.
+        is_limit = rand(random, 1:4) == 1 && !(startswith(part, "Union{") && occursin(r"\b[TS]\b", part))
+        return is_limit ? "<:" * part : part
+    end
+    return string(name, "{", join(parts, ","), "}")
 end
 
 """

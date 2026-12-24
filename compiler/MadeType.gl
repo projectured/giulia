@@ -62,6 +62,17 @@ function compute_forms_block(program::Program, slot::Int)
     return write_code(program, slots, combine_texts(["; how a type with the name ", get_text(names, type), " looks\n@f\$0 = constant ", write_words(words), ", align 8\n"]))
 end
 
+# The fields of each type that a run makes with a block `forms Box`, in the form of `make_field_names`: their names of now.
+function make_made_field_names(program::Program, slot::Int)
+    texts = String[]
+    for field in ask_tree(program, get_inner_slot(program.names, slot)).children
+        if field.kind == NODE_TYPED_NAME
+            push!(texts, combine_texts([READ_FIELD_MARK, ask_shown_name(program, field.name)]))
+        end
+    end
+    return join_texts(texts, "\n")
+end
+
 # Type parameters with the names of unknown types, so that a form can name them.
 function make_parameter_nodes(types::Vector{Int})
     nodes = Node[]
@@ -140,6 +151,23 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     return open_code_type(checker, type)
 end
 
+# Whether only the run knows the type of an array such as `[a, b]`: a value in a general code can have an open type, where the exact code has the type of the value.
+function is_run_array(checker::FunctionChecker, types::Vector{Int})
+    return is_general_code(checker.program.names, checker.closure_method) && !has_number(types, 0) && has_open_type(checker.program, types)
+end
+
+# The type of such an array for the checker: `Vector{<:Item}` for values of the type `Item`.
+function find_run_array_type(program::Program, types::Vector{Int})
+    element = types[1]
+    for type in types
+        element = join_types(program, element, type)
+    end
+    if element == 0
+        element = NAME_ANY
+    end
+    return open_unknown_type(program.names, get_vector_type(program.names, make_unknown_type(program.names, make_number_text(1), element)))
+end
+
 # The unknown types of the code of a method with type parameters, in the order of the type parameters.
 function list_code_parameters(program::Program, slot::Int)
     names = program.names
@@ -211,11 +239,14 @@ function write_run_conversion!(writer::LlvmWriter, value::String, node::Node)
     return write_converted!(writer, changed, NAME_ANY, node.type)
 end
 
-# `T[a, b]`.
+# `T[a, b]`, and `[a, b]`, whose type the run process finds from the values.
 function write_run_array!(writer::LlvmWriter, node::Node)
     values = write_open_values!(writer, node.children)
     note_node!(writer, node)
-    number = write_type_number!(writer, get_vector_type(writer.checker.program.names, node.name))
+    number = "0"
+    if node.kind == NODE_TYPED_ARRAY
+        number = write_type_number!(writer, get_vector_type(writer.checker.program.names, node.name))
+    end
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ",
         make_number_text(length(node.children)), ", ptr ", write_language_types!(writer), ")"])
 end

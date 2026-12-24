@@ -73,8 +73,8 @@ end
 
 # The names of some slots, which a run process keeps beside its table: the number of each slot in the table, and its name. The name of a type is the one
 # that Julia prints. The name of a block `methods f(T)` holds the names of the call and of its methods, for the text of a selection that stops. The name
-# of a slot `field X` is the name of now of the field, and the number `-n` stands for the names of the fields of the type with the slot number `n`: the
-# run looks for the one name in the others.
+# of a slot `field X` is the name of now of the field, and the number `-n` stands for the names of the fields of the type with the slot number `n`, or
+# of the types that the run makes with the block `forms Box` of this number: the run looks for the one name in the others.
 struct SlotNames
     numbers::Vector{Int}
     texts::Vector{String}
@@ -88,12 +88,15 @@ function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Ve
     numbers = Int[]
     texts = String[]
     types = Int[]
+    blocks = Int[]
     finds_fields = false
     for index in 1:length(reached)
         if is_type_slot(program.names, reached[index])
             push!(types, index)
             push!(numbers, slot_numbers[index])
             push!(texts, get_julia_type_name(program, get_slot_type(program.names, reached[index])))
+        elseif has_slot_start(program.names, reached[index], FORMS_SLOT_START)
+            push!(blocks, index)
         elseif has_slot_start(program.names, reached[index], FIELD_SLOT_START)
             finds_fields = true
             push!(numbers, slot_numbers[index])
@@ -107,6 +110,10 @@ function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Ve
                 push!(numbers, 0 - slot_numbers[index])
                 push!(texts, make_field_names(program, type))
             end
+        end
+        for index in blocks
+            push!(numbers, 0 - slot_numbers[index])
+            push!(texts, make_made_field_names(program, reached[index]))
         end
     end
     return SlotNames(numbers, texts)

@@ -18,6 +18,9 @@
 
 enum { FORM_MADE = 8, FORM_MADE_TUPLE };
 
+// The type of a type parameter whose value is a tuple in the place of an open type. The value has the types of its parts, and the selection only finds `Tuple`.
+enum { TUPLE_IN_RUN = -1 };
+
 // A type in braces or a type of a field. As an open type it stands for each type below it, as `Item` in `Vector{<:Item}`.
 typedef struct {
     int64_t is_open, type;
@@ -354,6 +357,7 @@ static FormType read_form(char **table, const int64_t **form, const FormType *ty
     if (kind == FORM_PARAMETER) {
         FormType type = types[*(*form)++];
         if (!type.type) stop_match(table, "a type parameter that the call leaves without a type");
+        if (type.type == TUPLE_IN_RUN) stop_match(table, "a type parameter as a type, when its value is a tuple in the place of an open type,");
         return type;
     }
     if (kind == FORM_ADDRESS) stop_match(table, "the type of an address with a type that only the run knows");
@@ -487,31 +491,22 @@ static int read_type_letter(const Text *name, int64_t *place) {
     return (unsigned char)*letter;
 }
 
-static int compare_names(const void *first, const void *second) {
+// Whether a member stands before another one in a union of the compiler: `Nothing` is the first member, and the others have the order of their names.
+static bool is_member_before(const Text *name, const Text *other_name) {
+    if (has_text(name, "Nothing") || has_text(other_name, "Nothing")) return !has_text(other_name, "Nothing");
     int64_t place = 0, other_place = 0;
     while (true) {
-        int letter = read_type_letter(*(Text *const *)first, &place), other = read_type_letter(*(Text *const *)second, &other_place);
-        if (letter != other || letter < 0) return letter - other;
+        int letter = read_type_letter(name, &place), other = read_type_letter(other_name, &other_place);
+        if (letter != other || letter < 0) return letter < other;
     }
 }
 
-static void append_part_names(TypeKey *bytes, Text *const *names, const FormTypes *parts, int64_t count, bool is_union) {
-    const Text *texts[count + 1];
-    for (int64_t index = 0; index < count; index++) texts[index] = names[parts->items[index].type];
-    // As in the compiler, `Nothing` is the first member of a union, and the others have the order of their names.
-    int64_t first = 0;
-    for (int64_t index = 0; is_union && index < count; index++) {
-        if (!has_text(texts[index], "Nothing")) continue;
-        const Text *nothing = texts[index];
-        texts[index] = texts[0];
-        texts[0] = nothing;
-        first = 1;
-    }
-    if (is_union) qsort(texts + first, count - first, sizeof *texts, compare_names);
+static void append_part_names(TypeKey *bytes, Text *const *names, const FormTypes *parts, int64_t count) {
     for (int64_t index = 0; index < count; index++) {
+        const Text *name = names[parts->items[index].type];
         if (index > 0) append_name(bytes, ", ", 2);
-        if (!is_union && parts->items[index].is_open) append_name(bytes, "<:", 2);
-        append_name(bytes, texts[index]->bytes, texts[index]->count);
+        if (parts->items[index].is_open) append_name(bytes, "<:", 2);
+        append_name(bytes, name->bytes, name->count);
     }
 }
 
@@ -540,25 +535,41 @@ static void name_made_parts(Text **names, const FormTypes *parts) {
         if (!names[parts->items[index].type]) names[parts->items[index].type] = write_made_name(names, get_made_type(parts->items[index].type));
 }
 
+static bool is_union(const MadeType *type) { return type->kind == VALUE_OPEN && type->parts.count == 0; }
+
+// Gives the members of a union the order that they have in the name and in the description.
+static void sort_members(Text **names, const MadeType *type) {
+    if (!is_union(type)) return;
+    name_made_parts(names, &type->above);
+    FormType *members = type->above.items;
+    for (int64_t index = 1; index < type->above.count; index++) {
+        FormType member = members[index];
+        int64_t place = index;
+        for (; place > 0 && is_member_before(names[member.type], names[members[place - 1].type]); place--) members[place] = members[place - 1];
+        members[place] = member;
+    }
+}
+
 // The name that `get_julia_type_name` of the compiler gives a type.
 static Text *write_made_name(Text **names, const MadeType *type) {
     check_stack();
-    bool is_union = type->kind == VALUE_OPEN && type->parts.count == 0, is_tuple = is_inline_tuple_kind(type->kind);
-    const FormTypes *parts = is_union ? &type->above : is_tuple || type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
+    sort_members(names, type);
+    bool has_members = is_union(type), is_tuple = is_inline_tuple_kind(type->kind);
+    const FormTypes *parts = has_members ? &type->above : is_tuple || type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
     name_made_parts(names, parts);
     TypeKey bytes = {0};
     const Text *family = type->family ? names[type->family] : NULL;
     if (type->kind == VALUE_NAMED_TUPLE) append_name(&bytes, "@NamedTuple{", 12);
     else if (is_tuple) append_name(&bytes, "Tuple{", 6);
-    else if (is_union) append_name(&bytes, "Union{", 6);
+    else if (has_members) append_name(&bytes, "Union{", 6);
     else append_name(&bytes, family ? family->bytes : "Vector", family ? family->count : 6);
     // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none.
     int64_t count = parts->count;
-    while (type->kind == VALUE_OPEN && !is_union && count > 0 && parts->items[count - 1].is_open && has_text(names[parts->items[count - 1].type], "Any")) count--;
+    while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open && has_text(names[parts->items[count - 1].type], "Any")) count--;
     if (count > 0 || is_tuple) {
-        if (!is_tuple && !is_union) append_name(&bytes, "{", 1);
+        if (!is_tuple && !has_members) append_name(&bytes, "{", 1);
         if (type->kind == VALUE_NAMED_TUPLE) append_named_parts(&bytes, names, type);
-        else append_part_names(&bytes, names, parts, count, is_union);
+        else append_part_names(&bytes, names, parts, count);
         append_name(&bytes, "}", 1);
     }
     Text *name = allocate(1, sizeof *name + bytes.count + 1);
@@ -571,11 +582,12 @@ static Text *write_made_name(Text **names, const MadeType *type) {
 // The words of the description of a made type, in the order of `compute_description` of the compiler.
 static void write_description_words(char **table, int64_t number, const MadeType *type, TypeKey *words) {
     static TypeKey places, parts;
+    sort_members(get_machine(table)->names, type);
     places.count = parts.count = words->count = 0;
     int64_t size = 0, alignment = 1, kind = DESCRIPTION_STRUCT, count = type->fields.count;
     int64_t offsets[count > 0 ? count : 1];
     if (type->kind == VALUE_OPEN) {
-        kind = type->parts.count == 0 ? DESCRIPTION_UNION : DESCRIPTION_ABSTRACT;
+        kind = is_union(type) ? DESCRIPTION_UNION : DESCRIPTION_ABSTRACT;
     } else if (type->kind == VALUE_ARRAY) {
         kind = DESCRIPTION_ARRAY;
         size = add_value_places(table, type->fields.items[0].type, 0, &places, &parts);
@@ -734,7 +746,10 @@ static void complete_new_types(char **table) {
 // The number of the type of a form in which the type parameters have some types.
 static int64_t make_type(char **table, const int64_t *form, const int64_t *types) {
     FormType filled[PARAMETER_LIMIT];
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) filled[index] = (FormType){false, types[index]};
+    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) {
+        bool is_tuple = types[index] && ((const TypeDescription *)table[types[index]])->kind == DESCRIPTION_TUPLE;
+        filled[index] = (FormType){false, is_tuple ? TUPLE_IN_RUN : types[index]};
+    }
     int64_t type = read_form(table, &form, filled).type;
     if (ready_count < made_count) complete_new_types(table);
     return type;
@@ -779,8 +794,31 @@ static Array *make_array(char **table, int64_t type, int64_t count, const char *
     return make_undefined_array(table, type, count, description->size, starts_with_filler ? filler : NULL);
 }
 
-// An array of a type with some values, which it converts as `Item[a, b]` of Julia does.
+// The type of the array `[a, b]` with some values: Julia changes numbers to one type, and each other array here has values of one type.
+static int64_t find_collected_type(char **table, char *const *values, int64_t count, const int64_t *types) {
+    int64_t type = 0, kind = 0;
+    for (int64_t index = 0; index < count; index++) {
+        Operand value = read_operand(table, values[index]);
+        if (is_open_tuple_kind(value.kind)) stop_match(table, "an array of tuples whose types only the run knows");
+        if (index == 0) {
+            type = value.type;
+            kind = value.kind;
+        }
+        if (value.type == type) continue;
+        if (!is_number_kind(kind) || !is_number_kind(value.kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
+        kind = find_common_kind(kind, value.kind);
+        type = types[number_kinds[kind].type];
+    }
+    FormTypes parts = {0};
+    add_form_type(&parts, false, type);
+    int64_t vector = find_braces_type(table, 0, 0, &parts, false).type;
+    if (ready_count < made_count) complete_new_types(table);
+    return vector;
+}
+
+// An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it.
 static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
+    if (!type) type = find_collected_type(table, values, count, types);
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     char *converted[count + 1];

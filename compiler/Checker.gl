@@ -2511,41 +2511,45 @@ end
 # has when it runs. Two functions have two types, and an array of them is a `Vector{Function}`. An array of more than one kind of number has the type to
 # which an operation changes them.
 function find_array_type!(checker::FunctionChecker, node::Node)
-    type = find_value_type!(checker, node.children[1])
-    if type != 0 && is_function_type(checker.program.names, type)
-        for index in 2:length(node.children)
-            other = find_value_type!(checker, node.children[index])
-            if other == 0 || !is_function_type(checker.program.names, other)
+    program = checker.program
+    names = program.names
+    types = find_argument_types!(checker, node)
+    type = types[1]
+    if type != 0 && is_function_type(names, type)
+        for index in 2:length(types)
+            other = types[index]
+            if other == 0 || !is_function_type(names, other)
                 if other != 0
                     add_check_error!(checker, node.children[index], combine_texts(["this array needs a function, ",
-                        describe_value(checker, node.children[index]), " gives ", get_text(checker.program.names, other)]))
+                        describe_value(checker, node.children[index]), " gives ", get_text(names, other)]))
                 end
                 type = 0
             elseif type != 0
-                type = join_types(checker.program, type, other)
+                type = join_types(program, type, other)
             end
         end
         if type == 0
             return 0
         end
-        return get_vector_type(checker.program.names, type)
-    elseif type != 0 && !is_exact_type(checker.program, type)
+        return get_vector_type(names, type)
+    elseif is_run_array(checker, types)
+        return find_run_array_type(program, types)
+    elseif type != 0 && !is_exact_type(program, type)
         add_check_error!(checker, node, combine_texts(["an array takes the type of its values, ", describe_value(checker, node.children[1]), " gives the open type ",
-            get_text(checker.program.names, type), "; write `", get_text(checker.program.names, type), "[]` and `push!`"]))
+            get_text(names, type), "; write `", get_text(names, type), "[]` and `push!`"]))
         type = 0
     end
-    for index in 2:length(node.children)
-        found = find_value_type!(checker, node.children[index])
-        if type != 0 && is_real_type(type) && is_real_type(found)
-            type = find_common_number_type(type, found)
+    for index in 2:length(types)
+        if type != 0 && is_real_type(type) && is_real_type(types[index])
+            type = find_common_number_type(type, types[index])
         elseif type != 0
-            check_found_type!(checker, node.children[index], found, type, "this array")
+            check_found_type!(checker, node.children[index], types[index], type, "this array")
         end
     end
     if type == 0
         return 0
     end
-    return get_vector_type(checker.program.names, type)
+    return get_vector_type(names, type)
 end
 
 # ------------------------------------------------------------------------------------------------------ the calls of the functions of the language

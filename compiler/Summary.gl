@@ -1809,7 +1809,7 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_held_value!(facts, checker, part, value, part.type, node)
         end
         return value
-    elseif node.kind == NODE_TYPED_ARRAY && is_run_type(checker, node.name)
+    elseif node.kind == NODE_TYPED_ARRAY && is_run_type(checker, node.name) || node.kind == NODE_ARRAY && is_open_type(checker.program, node.type)
         return add_run_value_steps!(facts, checker, node)
     elseif is_open_type(checker.program, node.type)
         # `T[]`
