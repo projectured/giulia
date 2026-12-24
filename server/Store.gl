@@ -243,10 +243,12 @@ mutable struct Store
     code_files::Vector{Int}
     new_libraries::Vector{LibraryVersion}    # the versions that this process computed and the table `libraries` does not have yet
     move::BranchMove                         # what the request knows about the move of its branch
+    agent_folder::String                     # the working folder of the agent, where a relative path of a test starts
+    input_keys::NumberMap                    # the number of the key of each input of a test that the request looked at, plus 1, by the number of its name
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move())
+    return Store(0, 0, Int[], 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", make_number_map())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -265,7 +267,7 @@ function connect_to_store()
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
     return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
-                 make_branch_move())
+                 make_branch_move(), "/", make_number_map())
 end
 
 # Close the connection of this process, with each statement that is still open, also after a request that did not end its work. A holder keeps no connection

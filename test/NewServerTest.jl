@@ -3211,6 +3211,20 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 end
                 return true
             end
+            function read_counters(counters::Tuple{Vararg{Source}}, others::Tuple)
+                declares(writes, others)
+                return length(others) + read_total(counters[1])
+            end
+            function test_counters()
+                return read_counters((Counter(1), Counter(2)), (Counter(3), 1)) == 4
+            end
+            function test_thrown()
+                items = make_items(1)
+                if length(items) == 1
+                    throw(items[1])
+                end
+                return true
+            end
             """
         added_text = "function swap(pair::Tuple{Counter,Int})::Tuple{Int,Counter}\n    return (pair[2], pair[1])\nend\nfunction test_swap()\n    return swap((Counter(1), 3))[1] == 3\nend"
         # The same program with names of the parts. An argument converts nothing, so a function gives the tuple with a part of the type `Source`.
@@ -3285,7 +3299,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             ask("set", "main"; input = program)
             ask("test", "main")
             foreach(thing -> ask("uses", "main", thing), ("Counter", "Counter.total"))
-            foreach(test -> ask("explain", "main", test), ("test_limit", "test_pair", "test_items", "test_throw"))
+            foreach(test -> ask("explain", "main", test), [test for test in ("test_limit", "test_pair", "test_items", "test_throw", "test_counters", "test_thrown") if contains(program, "function $test()")])
             # One branch gives the struct another name, and the other one uses it in a new tuple type.
             ask("branch", "agent", "main")
             ask("rename", "main", "Counter", "Tally")
@@ -3316,6 +3330,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                       """"reason": "`read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""",
                       """its run changed the argument `items` at a place that the declaration does not name", "call": "read_items([(Counter(2), 2)], (Counter(4), 1))\"""",
                       """"reason": "Problem((1, (Counter(1), 2), ()))\"""", """"reason": "Problem((1, (Tally(1), 2), ()))\"""",
+                      """its run changed the argument `counters` at a place that the declaration does not name", "call": "read_counters((Counter(2), Counter(2)), (Counter(3), 1))\"""",
+                      """"exception": "Tuple{Counter, Int64}", "reason": "(Counter(1), 2)\"""", """"exception": "Tuple{Tally, Int64}", "reason": "(Tally(1), 2)\"""",
                       # A new name compiles nothing, and the merge gives it to the types in the tuple types.
                       "function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}"]),
                  (named_tuple_program, added_named_text, [
@@ -3517,6 +3533,44 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             finally
                 kill(process, Base.SIGKILL)
                 wait(process)
+            end
+        end
+    end
+
+    # An older version of Giulia could store a program with one field in two structs. A test of it read the field of one struct with the type of the other one, so its
+    # run could end with signal 11.
+    @testset "a stored program with one field in two structs has errors, runs no test, and one definition repairs it" begin
+        make_struct(name, type) = "struct $name\n    size::$type\nend"
+        reader = "function count_size(value)\n    return ncodeunits(value.size)\nend\nfunction test_size()\n    return count_size(Bag(\"abc\")) == 3\nend"
+        errors = r"\{\"slot\": \"(Bag|Box)\", \"line\": 2, \"message\": \"size is a field of (Bag|Box) too; define (Bag|Box) or (Bag|Box) again, and it gets a field of its own\"\}"
+        list_structs(answer) = sort!([found.captures for found in eachmatch(errors, answer)])
+        expected = [["Bag", "Box", "Bag", "Box"], ["Box", "Bag", "Box", "Bag"]]
+        mktempdir() do folder
+            files = joinpath(folder, "files")
+            mkdir(files), git(files, "init", "-q", "-b", "main")
+            with_new_server(folder; seed = 1) do send
+                ask(arguments...; input = "") = last(send(arguments...; input))
+                ask("set", "main"; input = join((make_struct("Box", "Int"), make_struct("Bag", "String"), reader), "\n")), ask("save", "main", files)
+                path = joinpath(files, "main.gl")
+                box_field, bag_field = (found.match for found in eachmatch(r"\bsize[₀-₉]+(?=::)", read(path, String)))
+                write(path, replace(read(path, String), bag_field => box_field))
+                # No definition has the old field of `Bag` now, so it has no line in the file `numbers`.
+                number, numbers = map(digit -> '0' + (digit - '₀'), match(r"[₀-₉]+", bag_field).match), joinpath(files, "numbers")
+                write(numbers, join(line for line in eachline(numbers; keep = true) if !startswith(line, "$number "))), write_hash(files), commit_folder(files)
+                @test list_structs(ask("load", files, "again")) == expected
+                @test startswith(ask("test", "again", "--safety", "2"), "{\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_size()\"")
+            end
+            # A check by another compiler finds the two structs again.
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                run_query!(database, "DELETE FROM states WHERE question % 64 = ?", Giulia.CompilerInJulia.ASK_SHARED_FIELDS)
+            finally
+                Giulia.close_database!(database)
+            end
+            with_new_server(folder; seed = 1, settings = "copy limit=0") do send
+                @test list_structs(last(send("set", "again"; input = "function other()\n    return 1\nend"))) == expected
+                answer = last(send("set", "again"; input = make_struct("Bag", "String")))
+                @test isempty(list_structs(answer)) && contains(answer, "\"errors\": [") && contains(last(send("show", "again")), make_struct("Bag", "String"))
             end
         end
     end

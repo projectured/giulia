@@ -5,12 +5,12 @@ function Base.:(|>)(value, f)
     return f(value)
 end
 
-function identity₅₈₀₂(value)
+function identity₆₈₇₂(value)
     return value
 end
 
 # Whether the test is `true` for an item of the array. The items after the first one of them get no test.
-function any₅₈₀₃(test::F, items::Vector{T})::Bool where {F, T}
+function any₆₈₇₃(test::F, items::Vector{T})::Bool where {F, T}
     for item in items
         if test(item)
             return true
@@ -19,7 +19,7 @@ function any₅₈₀₃(test::F, items::Vector{T})::Bool where {F, T}
     return false
 end
 
-function foreach₅₈₀₄(action::F, items::Vector{T})::Nothing where {F, T}
+function foreach₆₈₇₄(action::F, items::Vector{T})::Nothing where {F, T}
     for item in items
         action(item)
     end
@@ -27,7 +27,7 @@ function foreach₅₈₀₄(action::F, items::Vector{T})::Nothing where {F, T}
 end
 
 # The place of the first item for which the test is `true`, or `nothing`.
-function findfirst₅₈₀₅(test::F, items::Vector{T})::Union{Nothing,Int} where {F<:Function, T}
+function findfirst₆₈₇₅(test::F, items::Vector{T})::Union{Nothing,Int} where {F<:Function, T}
     for place in eachindex(items)
         if test(items[place])
             return place

@@ -206,7 +206,7 @@ the machine code. A bound of time or memory needs a bound for each loop, so most
 has no shared state when fact 2 says that it changes no argument, and no C function with state is in its reach. The tasks of
 [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) add the values that two tasks hold. *Declaration:* yes.
 *Level 2:* the check of fact 2, and the check of fact 5 for C. *Proof:* no path changes a value that another task holds. *Use:* the start of a
-background task warns about a method with shared state. This step comes after the tasks.
+background task warns about a method with shared state. **Moved on 2026-12-24:** this fact is a part of step 5 of the plan for tasks (step 11 of section 9).
 
 **Fact 9: an invariant of a struct.** A struct declares an invariant, such as `count <= length(items)`. It is a part of the thing of the struct, as
 the conditions are parts of a method. The compiler finds each method that can break it: each method that makes a value of the struct, and each method
@@ -263,8 +263,8 @@ plan comes last.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
 - [ ] **Step 10: fact 7, bounds.** The design is in [section 24](#24-step-10-the-design), and the owner approved it on 2026-12-24. Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
-- [ ] **Step 11: fact 8, no shared state.** It needs the tasks of plan E, so it comes last.
-  *Done when* the start of a background task with a method that has shared state gives a warning.
+- **Step 11: fact 8, no shared state: moved on 2026-12-24** into step 5 of [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md), with the word of the owner. All tasks run on one thread until
+  that step, and `@spawn` and the atomic values come there. So the fact has little use before, and its rules need the atomic values.
 - [ ] **Step 12: the proof and the measures.** Section 10, with a report in this plan.
 
 ## 10. The proof and the measures
@@ -2003,7 +2003,10 @@ make_list() = List(Int[], 0)                      # it makes a value
 - **An entry has a number of its own for the whole run.** Before this part, a new entry got the number of the newest entry plus 1. After the run took equal entries out, a called method could then give its value a number that its
   own check did not read.
 - **A `ConditionError` can hold a broken value,** and the walk does not look into it. The random programs showed the need: `describe(exception)` in a `catch` got the same fault again.
-- **After a `catch` in the method itself, the value waits for its check again.** The method can go on, so its end checks the value a second time.
+- **After a `catch` in the method itself, the value waits for its check again.** The method can go on, so its end checks the value a second time. This changed on 2026-12-24. When a called method broke the value and
+  the `catch` took its error, the end of the calling method named the value again and gave itself the fault. The owner decided that a `catch` ends the error about its value, for each method that waits ([decision
+  175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). The model of the comparison `structs` has the same rule: 16 rounds
+  give no difference, and the model from before finds the change in 200 programs.
 - **The run writes each touched value into a list of the machine,** before the step. An entry has the value, the slot of its condition, the method, and an address in the frame of the method. The frames of the methods that
   a method called lie below this address, so the end of a method takes its own entries and those that such a call left. **Rejected:** one hidden variable for each step in the text. A loop can touch many lists, one after another, and all of
   them must keep the condition only at the end. **Rejected:** a check directly after each step, because `push!` and the new count are two steps.
@@ -2291,6 +2294,17 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **Six faults by hand,** five in `runtime/Machine.c` and one in the search of `compiler/Bound.gl`. The tests find all six, but at first four of them had no test that could find them:
     - The tests start a search after each 100 values, and with this setting no array grows in its place. LanguageTest now also has the settings of a normal start.
     - `explain` runs a test again only when it failed. So the test of a run that keeps its history has a wrong test now, whose methods make exactly the bytes that they declare.
+  - **A fault that the session of the SDL2 work found in this step, repaired in 2bb2207b:** `explain` gave no first difference when only one of the two programs dropped the first elements of an array. A traced run now gives an array the same
+    room as another run, and this room depends on the number of the dropped elements. So after a changed call, the comparison of the two runs gives both arrays the smaller number of them, as it does for the room. ExplanationTest has
+    the check, and nobody ran this file after the change of the machine. **Rejected: a room that does not depend on the dropped elements in a traced run,** because an array then grows at other calls than in another run, and its method counts
+    other bytes also when no changed function used the array. One limit remains: an array that a changed function left with another room can grow earlier in the report.
+  - **A fault that an adversarial test found, older than this step:** a call of a struct without the braces of its type parameters, such as `Box(counter)`, gave no step to the summary, because the question was about the name in the
+    text, and `Box` alone has no layout. So a method that writes through the new value kept `reads_only`, a condition could change the program, and the bytes of a new object that can change were 0. Now `makes_struct` in
+    `compiler/Selection.gl` asks for the type of the call, as the writer of the machine code does, and the steps of a function and the checks of a `maintains` both use it.
+    - **The machine code of step 9 was wrong too.** At level 2, a function that gives the array of a struct to a method checks its `maintains` only when the facts say that the method can change the array. The run missed the check when the method changed the
+      array through `Boxed(items)`. StructCheckTest has this case. The machine code of step 10 reads no computed fact.
+    - The random programs of the held objects had no struct with type parameters, so `language` could not find this. They have one now, and LanguageTest finds the fault.
+    - **Rejected: a question about the type family of the name.** A name can also be a constant such as `const Other = Box`, or a slot in a made tree.
 
 **The proof.**
 

@@ -10,7 +10,7 @@ const KIND_OPEN = 20                         # `Any`, an abstract type and a uni
 const KIND_DATA_TYPE = 21
 const KIND_FUNCTION = 22                     # a struct with the variables of a closure, whose print is only its name
 const KIND_TUPLE = 23                        # a struct with the parts of a tuple, whose names are 1, 2 and so on
-const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple in a place of an open type
+const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple in a place of an open type, and a type such as `Tuple{Vararg{Int}}`
 const KIND_NAMED_TUPLE = 25                  # a struct with the parts of a tuple with names
 const KIND_OPEN_NAMED_TUPLE = 26             # `NamedTuple`, the type of each tuple with names in a place of an open type
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
@@ -95,7 +95,7 @@ function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestRes
     write_text_field!(writer, "outcome", get_outcome_name(result.outcome))
     if result.outcome == OUTCOME_STOPPED
         fault = result.fault
-        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot), describe_run_fault(bound, fault))
+        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot, fault.place, fault.text), describe_run_fault(bound, fault))
     elseif result.outcome == OUTCOME_CRASHED
         write_number_field!(writer, "signal", result.signal)
     end
@@ -114,7 +114,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0)))
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0)))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
@@ -366,7 +366,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
         for index in 1:length(programs)
             program = programs[index]
             # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal
-            # code is another one. One that only one program has keeps its normal code there.
+            # code is another one.
             reached = program.slots
             if result.outcome == OUTCOME_FAILED
                 reached = find_traced_slots(program, changed, test)
@@ -377,13 +377,15 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
                     push!(traced, slot)
                 end
             end
-            # Data has only normal code.
+            # Data has only normal code. Each other function that only one program ran keeps its normal code there. Such a function can run without a call of a
+            # changed one: a changed value in the memory can lead to it.
+            traced_places = make_place_map(program, traced)
             normal_slots = String[]
             for slot in normal
                 push!(normal_slots, slot)
             end
             for slot in program.slots
-                if starts_with(slot, SELECT_SLOT_START) && !is_used_in_each(programs, slot)
+                if !is_used_in_each(programs, slot) && find_value(traced_places, get_slot_name(program, slot)) == 0
                     push!(normal_slots, slot)
                 end
             end
@@ -404,7 +406,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             push!(files, normal_use.file)
             push!(files, traced_use.file)
             start_writing!(store)
-            write_traced_program!(request, programs, program, traced, make_place_map(program, normal_slots), normal_use, make_place_map(program, traced), traced_use,
+            write_traced_program!(request, programs, program, traced, make_place_map(program, normal_slots), normal_use, traced_places, traced_use,
                                   make_place_map(program, changed))
             end_writing!(store)
         end
@@ -436,7 +438,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
         append_word!(bytes, Int(declares_outside_effect(program.bound.program, get_slot_name(program, test))))
     end
     append_bytes!(bytes, request)
-    ending = run_program([read_link("/proc/self/exe"), "compare-test-runs", make_code_path(files[1])], bytes)
+    ending = run_program([read_link("/proc/self/exe"), "compare-test-runs", make_code_path(files[1]), store.agent_folder], bytes)
     if ending.code != 0
         error(combine_texts(["the run process stopped with ", describe_process_end(ending.code), ": ", ending.message]))
     end
@@ -687,7 +689,11 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
         text = get_text(names, type)
         append_word!(bytes, get_type_slot_number!(program, type))
         append_sized_text!(bytes, write_plain_names(programs, text))
-        if is_open_type(program, type) && type != NAME_NAMED_TUPLE
+        if is_open_tuple_type(names, type)
+            append_word!(bytes, KIND_OPEN_TUPLE)
+            append_word!(bytes, 0)
+            append_word!(bytes, 0)
+        elseif is_open_type(program, type) && type != NAME_NAMED_TUPLE
             append_word!(bytes, KIND_OPEN)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
@@ -805,8 +811,6 @@ function get_type_kind(type::String)
         return 1
     elseif type == "DataType"
         return KIND_DATA_TYPE
-    elseif type == "Tuple"
-        return KIND_OPEN_TUPLE
     elseif type == "NamedTuple"
         return KIND_OPEN_NAMED_TUPLE
     end
@@ -1100,7 +1104,7 @@ function write_run!(writer::JsonWriter, bound::BoundProgram, report::RunReport)
         write_key!(writer, "ended")
         open_object!(writer)
         fault = report.fault
-        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot), describe_end_of_run(bound, fault, call))
+        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot, fault.place, fault.text), describe_end_of_run(bound, fault, call))
         write_text_field!(writer, "call", describe_call(bound, call))
         write_open_field!(writer, "expression", get_expression(bound, call))
         write_callers!(writer, bound, report.fault_calls, last)

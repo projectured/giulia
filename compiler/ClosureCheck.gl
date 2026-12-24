@@ -306,6 +306,8 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         node.children = [node.children[1], call]
         if is_shown_name(call.name)
             return keep_call_type!(call, find_shown_value_type!(checker, call))
+        elseif is_vector_type(names, call.name)
+            return find_array_type_call!(checker, call)
         elseif !is_method_operator(call.name)
             return keep_call_type!(call, find_call_type!(checker, call))
         elseif is_operator_count(call.name, length(call.children))
@@ -350,6 +352,15 @@ function find_shown_value_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return find_print_method_type!(checker, node, types)
+end
+
+# The call of an array type as a value, such as `T(1)` in an exact code. The call by the name is another one: `Vector{Int}(undef, count)`.
+function find_array_type_call!(checker::FunctionChecker, node::Node)
+    if !has_number(find_argument_types!(checker, node), 0)
+        add_check_error!(checker, node, combine_texts(["a call of ", get_text(checker.program.names, node.name),
+            " as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy"]))
+    end
+    return 0
 end
 
 # Whether a value of a type can be a closure or a function with a name. A struct below `Function` is none of the two.

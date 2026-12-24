@@ -390,9 +390,10 @@ function count_sets(program)
 end
 
 """
-The text of a program without a `keeps`, and with a `declares` for each word that a method keeps and that the run checks at level 2: each word but `ends`, which
+The text of a program whose methods have no `keeps`, and a `declares` for each word that a method keeps and that the run checks at level 2: each word but `ends`, which
 needs a measure, and `exact_types`, `keeps_nothing` and `fresh_result`, which no method declares. A word whose fact the method declares already stays away, and so does `same_result` in a method that declares
-`outside_effect`: the checker refuses both words together, and a method whose body has no effect can keep `same_result` beside this declaration.
+`outside_effect`: the checker refuses both words together, and a method whose body has no effect can keep `same_result` beside this declaration. The line of a function stays, because a condition with a call that
+selects its method is valid only with the set of the function.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
@@ -408,7 +409,7 @@ function declare_restrictions(text)
         return join([head; side_statements; ["    declares($word)" for word in words if !(word in ("ends", "exact_types", "keeps_nothing", "fresh_result")) && !(word in declared)]; body], '\n')
     end
     # An empty line is between two definitions, and none is in one.
-    return join((replace(declare_words(String(definition)), r"^keeps\(([\w!]+), .*\)$"m => s"function \1 end") for definition in split(text, "\n\n")), "\n\n")
+    return join((declare_words(String(definition)) for definition in split(text, "\n\n")), "\n\n")
 end
 
 """

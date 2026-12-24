@@ -248,6 +248,7 @@ place of an open type is an address also, and a number there gets a box
 | a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
 | the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
 | random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `Random.seed!(number)` ([below](#random-numbers)) |
+| a function of Linux for files | `call_system(:mkdir, path, mode)` ([below](#a-call-of-the-system)). A program uses the functions of the library, such as `mkdir(path)`. |
 | a call that a stop does not end | `disable_sigint(f)` and `disable_sigint() do … end` ([below](#the-stop-by-a-person)) |
 | a condition on which tasks wait | `Base.Condition()`, `wait(condition)`, `notify(condition)`, `Base.isempty(condition)` |
 | the end of another task | `errormonitor(task)`, `Base._wait2(task, waiter)` ([below](#tasks)) |
@@ -554,7 +555,6 @@ Stacktrace:
 | a `MethodError` | has only its first line: `MethodError: no method matching area(::Float64)`. The methods with a similar name, and the reason why they do not fit, are not in it. |
 | a tuple in the text of a `MethodError` | is `::Tuple` or `::NamedTuple`, without the types of its parts, when only the run knows its type |
 | a type in the text of a `MethodError` | is `::DataType`, where Julia writes `::Type{Int64}` |
-| a value that takes another count of values | `area(…) with 2 values`, without the types of the values |
 | a closure | has the name that each answer gives it, such as `closure 1 of run(String)` |
 | two equal calls that follow each other in a list | each one has its line, where Julia writes one line with a count |
 
@@ -620,6 +620,8 @@ end
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
 - **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>` and `in`
   ([the signs without a meaning](#the-signs-without-a-meaning)).
+- **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
+  text and for bytes.
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of
@@ -866,7 +868,8 @@ end
 
 ## Tuples
 
-A tuple has a known number of parts, and each part has its own type
+A tuple is a list of values that can not change, and each part has its own type. Most often, the text says how many parts a tuple has.
+[Tuples of each length](#tuples-of-each-length) has the types of the others
 ([part 6 of the plan of the values](../../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples)).
 
 | Construct | Form |
@@ -892,14 +895,53 @@ A tuple has a known number of parts, and each part has its own type
 - **In the place of a value of an open type,** a tuple keeps the types of its parts. `value isa Tuple{Int,String}` tests them, and then `value` is a tuple with these types.
 - **`((a, b)) -> a` has two arguments,** as in Julia, and `((a, b),) -> a` has one. `function ((a, b))` … `end` has one, as in Julia too. An argument that is taken apart needs its type.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.
-- **Not in the language yet:** `...` in a tuple or on the left side of `=`, the type `Tuple` without braces, names in names on the left side,
-  and an argument of a method that is taken apart. A call selects no method by the types in a tuple that only the run knows: `use(value)` with `value::Any` is refused when a method of `use` has a
+- **Not in the language yet:** `...` on the left side of `=`, names in names on the left side, and an argument of a method that is taken apart. A call selects no method by the types in a tuple that only the run knows: `use(value)` with `value::Any` is refused when a method of `use` has a
   tuple type at this place. With a keyword, as in `use(value; size = 2)`, only the methods that have a keyword count. `typeof` of such a tuple is refused too, and `typeof` of a value of an open
   type stops the run when the value is a tuple.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
   program runs, and throw a `TypeError` for another value.
-- **Four small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
-  `Union{Tuple{Int},Tuple{Nothing}}`. A run that `throw((1, "a"))` ends has the exception `Tuple` in the answer, and Julia names the type `Tuple{Int64, String}`. A thrown tuple with names has the exception `NamedTuple`.
+- **Three small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
+  `Union{Tuple{Int},Tuple{Nothing}}`.
+- **A program can throw a tuple.** A run that `throw((1, "a"))` ends has the exception `Tuple{Int64, String}` in the answer, and `throw((width = 1,))` gives `@NamedTuple{width::Int64}`.
+
+### Tuples of each length
+
+Only the run knows how many parts some tuples have. A path that grows by one step at each level is one of them
+([decision 194](../../design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)):
+
+```julia
+struct Path
+    steps::Tuple{Vararg{String}}
+end
+function add_step(path::Path, step::String)
+    return Path((path.steps..., step))
+end
+```
+
+| Construct | Form |
+| --- | --- |
+| the type of each tuple without names | `Tuple` |
+| the type of a tuple whose parts all have one type | `Tuple{Vararg{Int}}`, and `NTuple{N,Int}` with `where {N}` when nothing else uses `N` |
+| the type of a tuple with some first parts | `Tuple{Int,Vararg{String}}`, and `Tuple{Int,Vararg}` when each type can follow |
+| a tuple with the elements of a list | `(steps..., step)`, `(1, steps..., names...)`, and `(steps...,)`, which needs its `,` |
+| a read | `steps[2]`, `steps[place]`, `steps[end]`, `length(steps)`, `for step in steps`, `first, second = steps` |
+| a comparison | `==`, `!=`, `===`, `!==`, `value isa Tuple`, `value isa Tuple{Vararg{Int}}`, `objectid(steps)` |
+
+- **These types are open types.** `Tuple{Int,Int}` is below `Tuple{Vararg{Int}}`, and each tuple type is below `Tuple`. A tuple with names is not below `Tuple`, as in Julia.
+- **One type has one text.** `Tuple{Vararg{Any}}` is `Tuple`, and `Tuple{Vararg{Int,2}}` is `Tuple{Int,Int}`.
+- **A list in a tuple is a tuple, a tuple with names, or an array.** The code computes all values from left to right, and then it reads the lists. So `(items..., push!(items, 2))` has the new element, as in Julia.
+- **When the text gives the count of each list,** the result is a tuple with a known number of parts. So `(pair..., 'c')` with `pair::Tuple{Int,String}` has the type `Tuple{Int,String,Char}`.
+- **Else the parts from the first such list on have one type together:** the type that is above all others, or `Any`. `(steps..., walk)` with `steps::Tuple{Vararg{Step}}` and a struct `Walk <: Step` has the
+  type `Tuple{Vararg{Step}}`. With a `String` in the place of `walk`, the type is `Tuple`.
+- **`steps[2]` has the type of this part** when the type says it, as the `Int` of `Tuple{Int,Vararg{String}}[1]`. `steps[place]` and the variable of a loop have the type that all parts have, or `Any`.
+- **An index outside of the tuple** throws a `BoundsError` with the tuple and the number, and so does `first, second = steps` with too few parts.
+- **A variable can get tuples with different counts.** `()` and then `(steps..., 1)` give it the type `Tuple{Vararg{Int}}`, because all parts have one type. `(1, name)` and `(name,)` give it the type `Tuple`.
+- **A field, an element and a result with such a type take each tuple that fits,** and change no part. For `(1, 2.0)` in a field of the type `Tuple{Vararg{Int}}`, which Julia changes into `(1, 2)`, the run ends, and no
+  `catch` takes this end.
+- **A method can have the type `Tuple`,** as `pick(steps::Tuple)`, beside `pick(options::NamedTuple)` and `pick(value)`.
+- **`==` of two such tuples** needs one exact type for all parts, as in `Tuple{Vararg{Int}}`. It is an operation with values of open types, so an own `==` that calls it needs a written result type. `===` takes each tuple.
+- **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with a text or a number `name` is
+  refused, and Julia takes the characters of the text, or the number as one element.
 
 ## Tuples with names
 
@@ -1053,6 +1095,41 @@ Random.seed!(1234)   # starts the numbers again, and gives no value
 - **The facts of a method.** A random number is no effect outside of the program. But each one is another one, so a method with `rand` or `Random.seed!` can keep neither `reads_only` nor `same_result`.
 
 **Differences from Julia.** The numbers of a range have the type `Int`, and the range has no step. There is no `rand(Bool)`, `randn`, `shuffle` or `Xoshiro`, and `Random.seed!` needs a number. A program writes no `using Random`.
+
+### A call of the system
+
+```julia
+result = call_system(:mkdir, "results", 511)     # 0, or -17 when something with this name exists
+bytes = Vector{UInt8}(undef, 4096)
+count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements after it
+```
+
+`call_system` calls a function of Linux for files and folders. A program does not need it: [the library](../library/library.md#files) has `mkdir`, `read`, `readdir` and the other functions of Julia, which are made from it. Julia has no such function
+([decision 192](../../design/architecture-decisions.md#192-one-function-of-the-language-calls-the-system-for-files)).
+
+- **The first value is the name of the function,** written as a symbol. The other values have these types:
+
+| Name | Values |
+| --- | --- |
+| `:open` | the path, the flags and the mode of a new file. The result is the number of the open file. |
+| `:close`, `:futimens`, `:ftruncate` | the number of the file, and for `:ftruncate` the new size. `:futimens` gives the file the time of now. |
+| `:pread`, `:pwrite` | the number of the file, a `Vector{UInt8}`, and a place in the file, where the first byte has the place 0. A place below 0 means the place where the file stands. `:pwrite` also takes a `String`. |
+| `:stat`, `:lstat`, `:fstat` | the path or the number of the file, and a `Vector{Int}` with room for 14 numbers: the device, the inode, the mode, the links, the user, the group, the device of a device file, the size, the size of a block, the blocks, and the seconds and the nanoseconds of the last change of the file and of its status |
+| `:scandir`, `:readlink`, `:realpath`, `:getcwd` | the path, but not for `:getcwd`, and a `Vector{UInt8}` for the answer. `:scandir` gives the names in a folder in the order of their bytes, each one with a byte 0 after it. |
+| `:openread` | the path of a file that the program only reads. The result is the number of the open file. |
+| `:getmode`, `:getlinkmode`, `:getsize` | the path. The result is the mode, the mode of a link itself, or the size: one part of what `:stat` and `:lstat` give. A test that asks for one part [does not depend on the others](../library/library.md#the-files-of-the-machine-in-a-test). |
+| `:mkdir`, `:chmod` | the path and the mode |
+| `:rmdir`, `:unlink`, `:rename`, `:symlink` | the path, or the two paths |
+| `:mkdtemp` | a path that ends with `XXXXXX`, and a `Vector{UInt8}` for the name of the new folder |
+| `:getrandom` | a `Vector{UInt8}`, which gets random bytes of the system |
+| `:tempdir` | a `Vector{UInt8}` for the name of the folder for files that nobody needs later: the value of the first environment variable of `TMPDIR`, `TMP`, `TEMP` and `TEMPDIR` that exists, or `/tmp` |
+
+- **The result** is a number that is not negative, or the number of an error of Linux below 0, such as -2 for a path that does not exist. A path with a byte 0 gives -4096.
+- **An array for an answer** has exactly the bytes of the answer after the call. When it is too small, it does not change, and the result is the number of bytes that the answer needs.
+- **A signal can end a call** that waits, with the result -4. The library then calls again.
+- **The facts of a method.** Each call can give another result each time. A call that changes files or folders is an effect outside of the program. A call that only reads them is no such effect, but it changes the memory of the run, as a read of the
+  clock does: `:openread`, `:close`, `:pread`, `:stat`, `:lstat`, `:fstat`, `:getmode`, `:getlinkmode`, `:getsize`, `:scandir`, `:readlink`, `:realpath`, `:getcwd`, `:getrandom` and `:tempdir`.
+- **A test needs no statement for a call,** as for a print. It has [files of its own](../library/library.md#the-files-of-a-test), and what it reads from the machine is [an input of its result](../library/library.md#the-files-of-the-machine-in-a-test).
 
 ### The stop by a person
 
@@ -1238,17 +1315,18 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 
 | Fault | Exception | Fields |
 | --- | --- | --- |
-| an index outside of an array or of a text | `BoundsError` | `a` is the array or the text |
+| an index outside of an array, of a tuple or of a text | `BoundsError` | `a` is the array, the tuple or the text; `i` is `(6,)` for an array, and `6` for a tuple or a text |
 | an index in the middle of a character | `StringIndexError` | `string`, `index` |
 | a division by zero, and the smallest number divided by -1 | `DivideError` | |
-| a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8` |
+| a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8`; `args`: the type and the number, such as `(Int8, 300)` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
 | `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0, a loop with the step 0, a new array with a negative count, `fieldnames` and `fieldcount` of an abstract type | `ArgumentError` | `msg` |
 | a read of an element without a value, in an array that `Vector{T}(undef, count)` made | `UndefRefError` | |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
-| a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | |
-| a call of a value that is no function, or of a function that does not take these values | `MethodError` | |
+| a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | `args`: the values of the call |
+| a call of a value that is no function, or of a function that does not take these values | `MethodError` | `args`: the values of the call |
+| a value that does not change into the type of its place | `MethodError` | `args`: the type of the place and the value, such as `(Int64, "a")` |
 | `value::Type` with a value of another type | `TypeError` | `func` is `:typeassert`, `context` is `""` |
 | a `setfield!` with a value that has not the type of the field | `TypeError` | `func` is `:setfield!`, `context` is `""` |
 | a value of a keyword that does not fit the type of the keyword | `TypeError` | `func` is `Symbol("keyword argument")`, `context` is the name of the keyword |
@@ -1261,10 +1339,16 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a call that needs more than the stack of 8 MB | `StackOverflowError` | |
 | a broken `requires` or `provides`, or a value of a struct that breaks its `maintains` | `ConditionError`, a type of the language that stock Julia does not have | `kind`: `:requires` when the caller is wrong, `:provides` when the method is wrong, `:maintains` when a method leaves a broken value; `value`: what the method gave when the condition names it, the broken value for `:maintains`, else `nothing` |
 
-- **Some fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, `f` of a
-  `MethodError` can be a type, which is no value of its own yet, and `expected` and `got` of a `TypeError` hold tuples for an `invoke`. The compiler refuses to
-  read them and names the plan that gives them. A program can not make a value of the first three types itself. The print of such an exception shows what the
-  field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`. The print of a `MethodError` is `MethodError()`. `showerror` writes [the text of Julia](#the-text-of-an-exception) for all of them.
+- **`i` and `args` hold the values of the program with their types:** `Int8(UInt32(300))` gives `(Int8, 0x0000012c)`. `a > b` gives `(b, a)`, because Julia calls `isless(b, a)`. So does `a >= b`.
+- **Where `i` and `args` differ from Julia:**
+  - The index of a text is always an `Int`. `text[0x09]` gives `9`, and Julia gives `0x09`.
+  - A call with keywords gives the values before the `;`. `draw(1; size = 2)` gives `(1,)`, and Julia gives `((size = 2,), draw, 1)`.
+  - `round`, `div`, `fld` and `cld` give the values of the program. Julia adds a `RoundingMode`.
+  - A value of an open type for a place of the type `Union{Nothing,Int,String}` gives this type, and Julia gives `Union{Int64, String}`. A place of the type `Union{Nothing,Int}` gives `Int64`, as in Julia.
+- **Some fields are not in the language yet:** `f` and `world` of a `MethodError`, because the exception does not hold the called function, and `expected` and `got` of a `TypeError`, which hold tuples for an
+  `invoke`. The compiler refuses to read them. The print of a `MethodError` shows only `args`: `MethodError((1, "a"))`. `showerror` writes
+  [the text of Julia](#the-text-of-an-exception) for all exceptions.
+- **A program can make a `BoundsError`,** such as `BoundsError(items, (5,))`. It can not make an `InexactError`, whose method takes any number of values, or a `MethodError`.
 - **The print of a `TypeError` can name the types of a `Union` in another order than Julia,** and it keeps a type below another one of them. The order of Julia depends on the names and the
   fields of the types, and a server shows a kept result with the names of now.
 - **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, a use
@@ -1310,10 +1394,13 @@ end
 - **Each other step** is one of those that [`explain --facts`](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct) gives. The check runs at the end of the method with the step.
   A step through [a field that the run finds](#a-field-of-a-value-of-an-open-type), as `value.count = 5` with `value::Any`, counts too, for each struct whose condition reads a field with this name. A method that
   only gets the array, as `clear!(list.items)`, has no check, and the method that gave the array to it has one.
-- **A call of a method also checks the values that the method before it changed,** because a method gets no value with a broken condition. In `add!`, a call `show(list)` between the two steps ends the run: the
-  value is broken there. The same holds for a call that gets the list inside another value, as `show((1, list))` or a closure that uses the list. A call that gets only `list.items` or another list can stand there, and so can an
-  operation that the language computes, as `push!(lists, list)`.
+- **A call of a method also checks the values that the method before it changed,** because a method gets no value with a broken condition before the run named it. In `add!`, a call `show(list)` between the two
+  steps ends the run: the value is broken there. The same holds for a call that gets the list inside another value, as `show((1, list))` or a closure that uses the list. A call that gets only `list.items` or
+  another list can stand there, and so can an operation that the language computes, as `push!(lists, list)`.
 - **A `catch` checks the values of the methods that the exception left,** because the program can still use them. A `finally` lets the exception through and checks nothing, so it can make a condition true again.
+- **A `catch` ends the error about its value.** The run names a broken value one time. After a `catch` took the error, no later call and no end of a method says it again, until a method changes the value again. So
+  a method can then get this value while its condition is false. A change counts when the method assigns a field of the value or reads the array from it again, as in `pop!(list.items)`. A change through a variable
+  that got the array before the `catch` does not count.
 - **A task checks its own values,** each at the end of its method. When an exception leaves the function of a task, the run checks the values as a `catch` does. A method that waits, as with `yield()`, `wait` or `fetch`,
   checks nothing there, and neither does the start of a task. So another task can read a value whose condition is false: a method must not wait while it breaks the condition of a value that another task uses.
 - **The exception** is a `ConditionError` with the kind `:maintains` and the broken value. An exception of the condition itself, such as the `BoundsError` of `queue.items[queue.first] > 0`, goes out of the method as it is.
@@ -1470,8 +1557,8 @@ reach the method.
 | ``` `catch_backtrace()` is only in a `catch` block``` | `catch_backtrace()` outside of a `catch`, where Julia gives an empty vector |
 | ``` `catch_backtrace` takes no value``` | `catch_backtrace(value)` |
 | ``ErrorException is a type of the language`` | a definition with the name of a type of the language, such as `Exception`, `Int` or `Cint`, and a variable with a name of C such as `Cint` |
-| ``the field i of BoundsError is not in the language yet, because …`` | a read of a field of an exception that needs a tuple or a function as a value |
-| ``BoundsError takes no values yet: the field i …`` | `BoundsError(…)`, `InexactError(…)` or `MethodError(…)`, whose values need these fields |
+| ``the field f of MethodError is not in the language yet, because …`` | a read of a field of an exception that the language does not have |
+| ``InexactError takes no values yet: …`` | `InexactError(…)` and `MethodError(…)` |
 | ``the operators are `+`, `-`, …`` | another operator |
 | ``length is a function of the language; a method of it for a struct has the name `Base.length` `` | a definition with the name of a function, an operator or a type of the language, without `Base.` |
 | ``write a method of a function of the language as `function Base.length(argument::Type)`, …`` | another form after `function Base.`, such as `Base.:==`, which Julia does not read either, or a function without a method |
@@ -1516,6 +1603,7 @@ reach the method.
 | ``write `schedule(task)`, …``, ``write `notify(condition)` or …`` | another number of values, or a keyword that Julia does not have there |
 | ``write `errormonitor(task)` ``, ``write `Base.isempty(condition)` ``, ``write `Base._wait2(task, waiter)` `` | another number of values, or a keyword |
 | ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is no number |
+| ``write `call_system(:name, values...)` with a function of Linux for files, …`` | another name, or a first value that is no written symbol |
 | ``write `rand()`, `rand(count)`, …``, ``write `Random.seed!(number)` `` | another number of values, a keyword, or a range with a step |
 | ``rand needs an array, …`` | a `rand` of a text, of a type, or of a count with a second count |
 | ``write `disable_sigint() do … end` or `disable_sigint(f)` `` | a `disable_sigint` without a function, or with two values |
@@ -1523,7 +1611,9 @@ reach the method.
 | ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``` `eachindex(items)` with one array stands only behind the `in` of a `for`, …``` | another use of `eachindex`, such as `places = eachindex(items)` |
-| ``` `...` in a tuple is not in the language yet; …``` | `(a, items...)`, and `a, rest... = items` |
+| ``` write a list in a tuple with a `,`, …``` | `(items...)`, which has no `,` |
+| ``` `...` in a tuple needs a tuple or an array, …``` | `(name..., 1)`, where `name` is a text or a number |
+| ``` `...` before the `=` is not in the language yet; …``` | `a, rest... = items` |
 | ``each part of a tuple with names has a name, as in `(width = 3, height = 4)`, …`` | `(width = 3, 4)`, `(; f(x))` |
 | ``` `...` and `=>` in a tuple with names are not in the language yet; …``` | `(; options...)`, `(; name => value)` |
 | ``there are two parts with the name width`` | `(width = 3, width = 4)` |
@@ -1612,7 +1702,7 @@ Each of them has a plan:
 | a call that selects a method with type parameters when the program runs, `Type{T}`, `Val{:name}` | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a `getproperty` of the program | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| tuples of each length, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| a call that selects by the types in a tuple, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -1627,7 +1717,7 @@ Each of them has a plan:
 - For some pairs of methods where neither accepts fewer types, Julia finds a winner. Giulia then gives the error for two methods without a winner.
 - A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
 - `hasmethod` and `invoke` take no type in braces as the function.
-- A loop over a value of an open type, the two ends of a range, a text with values and `isa` of a tuple need values of exact types.
+- A loop over a value of an open type, the two ends of a range, and a text with values need values of exact types.
 - A value that Julia changes in a place and that is no number, no `Bool` and no `Char` is refused: a `Vector{Int}` for a field `Vector{Float64}`, a tuple of an `Int` for
   a field `Tuple{Float64}`, `Tuple{UInt8,Int}[(1, 2)]`, and `C_NULL` for a field `Ptr{Int32}`. Only `Ptr{Int32}[C_NULL]` changes an address. `['a', 1]` is refused too, which is a
   `Vector{Any}` in Julia.
@@ -1642,7 +1732,7 @@ Each of them has a plan:
   throws an `ArgumentError` there.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
-- `f(items...)` and `draw(text; options...)` are not in the language yet, because the first one needs tuples of each length, and the second one gives keywords whose names only the run knows.
+- `f(items...)` and `draw(text; options...)` are not in the language yet, because the count of the values of the first one, and the names of the keywords of the second one, are known only when the program runs.
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
   then calls the other method.
 - `round` has no rounding mode and no digits.
@@ -1651,6 +1741,8 @@ Each of them has a plan:
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
 - `end` in an index needs an array or a text. For a struct with a method of `Base.getindex`, Julia calls `lastindex`, which is not in the language.
+- `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
+  element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - `end` in an index in a closure in the same index is not in the language. `first:last` is only in a `for`, so `values[2:end]` is not in the language.
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a

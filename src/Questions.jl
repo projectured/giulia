@@ -252,16 +252,19 @@ the block and the entries behind a call with values of open types.
 """
 function get_made_slots(checks::Dict{String,Check}, slots)
     found = Set{String}()
-    waiting = [called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in check.called_slots if is_made_slot(called_slot)]
+    waiting = [called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in get_needed_made_slots(check)]
     while !isempty(waiting)
         slot = pop!(waiting)
         slot in found && continue
         push!(found, slot)
         check = get(checks, slot, nothing)
-        check isa FunctionCheck && append!(waiting, filter(is_made_slot, check.called_slots))
+        check isa FunctionCheck && append!(waiting, get_needed_made_slots(check))
     end
     return found
 end
+
+"The slots without a definition that a function calls, and the trees of the comparisons that it has as values."
+get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots)]
 
 """
 The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
@@ -317,7 +320,7 @@ function add_made_checks!(checks::Dict{String,Check}, questions::Questions, slot
         haskey(checks, slot) && continue
         check = checks[slot] = make_made_check(questions, slot)
         push!(added, slot)
-        append!(waiting, filter(is_made_slot, check.called_slots))
+        append!(waiting, get_needed_made_slots(check))
     end
     return added
 end

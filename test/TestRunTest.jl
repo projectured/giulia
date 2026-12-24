@@ -304,7 +304,7 @@ end
     @testset "a wrong request is an error, and not a result" begin
         with_store() do store
             run_branch_tests(store, EXAMPLE)
-            run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path`, numbers)
+            run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path /`, numbers)
             header = [2, 1, 1, 0, 1000, 1]
             # After the entries come the names of the types, here none, and then the tests.
             for (request, message) in ([header; 1; 0; 0] => "the request is not complete", [header; 3; 0; 0; 1] => "a slot is outside the table",

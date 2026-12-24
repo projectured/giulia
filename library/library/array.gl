@@ -15,7 +15,7 @@ function Base.in(item::X, items::Vector{T})::Bool where {X, T}
 end
 
 # Remove the last items, so that `count` items stay. Julia also makes an array longer, with items that have no value. This is an error here.
-function resize!₅₈₀₀(items::Vector{T}, count::Int) where {T}
+function resize!₆₈₇₀(items::Vector{T}, count::Int) where {T}
     if count < 0
         throw(ArgumentError("new length must be ≥ 0"))
     elseif count > length(items)
@@ -27,6 +27,6 @@ function resize!₅₈₀₀(items::Vector{T}, count::Int) where {T}
     return items
 end
 
-function empty!₅₈₀₁(items::Vector{T}) where {T}
+function empty!₆₈₇₁(items::Vector{T}) where {T}
     return resize!(items, 0)
 end

@@ -1422,6 +1422,89 @@ function test_question_call_of_a_method_of_a_struct_has_its_facts()
            describe_reads_and_effect(program, "change_checked(Vector{Int})") == describe_numbers([FACT_NO, FACT_YES])
 end
 
+# A call of a struct without the braces of its type parameters has the facts of the call with them
+
+const PARAMETER_STRUCTS_TEXT = """
+struct Box{T}
+    value::T
+end
+mutable struct Holder{T}
+    value::T
+end
+struct Pair{A,B}
+    first::A
+    second::B
+end
+const Other = Box
+mutable struct Counter
+    count::Int
+end
+"""
+
+# A call without braces, the same call with them, the objects that its result holds, and the bytes that it makes.
+struct BraceCase
+    call::String
+    named_call::String
+    held::Int
+    bytes::Int
+end
+
+function list_brace_cases()::Vector{BraceCase}
+    return [BraceCase("Box(counter)", "Box{Counter}(counter)", 1, 0),
+            BraceCase("Other(counter)", "Box{Counter}(counter)", 1, 0),
+            BraceCase("Holder(counter)", "Holder{Counter}(counter)", 1, 16),
+            BraceCase("Holder(1)", "Holder{Int}(1)", 0, 16),
+            BraceCase("Pair(1, counter)", "Pair{Int,Counter}(1, counter)", 1, 0),
+            BraceCase("Box(Box(counter))", "Box{Box{Counter}}(Box{Counter}(counter))", 1, 0),
+            BraceCase("[Box(counter)]", "[Box{Counter}(counter)]", 1, 56),
+            BraceCase("(Holder(counter), 1)", "(Holder{Counter}(counter), 1)", 1, 16),
+            BraceCase("Box(1)", "Box{Int}(1)", 0, 0)]
+end
+
+# What the summary of a method with one argument says about its call: the fact values, and the objects that it changes, gives and holds.
+function describe_call_summary(program::Program, slot::String)::String
+    summary = read_slot_summary(program, slot)
+    return combine_texts([make_flag_text(summary.is_known), " values ", describe_numbers(summary.values), " changed ", make_number_text(summary.changed),
+                          " given ", make_number_text(summary.given), " held ", make_number_text(summary.held)])
+end
+
+# The first call whose summary is not that of the call with braces, or whose held objects are not the expected ones, or "".
+function find_first_wrong_brace_case(cases::Vector{BraceCase})::String
+    for entry in cases
+        program = make_program_of_text(combine_texts([
+            PARAMETER_STRUCTS_TEXT, "function make(counter::Counter)\n return ", entry.call, "\nend\n",
+            "function make_named(counter::Counter)\n return ", entry.named_call, "\nend\n"]))
+        found = describe_call_summary(program, "make(Counter)")
+        if length(list_methods_with_errors(program)) != 0 || found != describe_call_summary(program, "make_named(Counter)")
+            return combine_texts([entry.call, ": ", found])
+        elseif read_slot_summary(program, "make(Counter)").held != entry.held
+            return combine_texts([entry.call, " holds other objects: ", found])
+        end
+        wrong_bytes = find_first_wrong_bytes(program, [BytesCase("make(Counter)", entry.bytes), BytesCase("make_named(Counter)", entry.bytes)])
+        if wrong_bytes != ""
+            return combine_texts([entry.call, ": ", wrong_bytes])
+        end
+    end
+    return ""
+end
+
+function test_question_call_of_a_struct_without_braces_has_the_facts_of_the_call_with_them()
+    return find_first_wrong_brace_case(list_brace_cases()) == ""
+end
+
+# The errors of a condition that changes the counter through the new value.
+function describe_changing_condition()::String
+    program = combine_texts([
+        PARAMETER_STRUCTS_TEXT, "function is_ready(counter::Counter)\n box = Box(counter)\n box.value.count = box.value.count + 1\n return true\nend\n",
+        "function get_count(counter::Counter)\n requires(is_ready(counter))\n return counter.count\nend\n"])
+    return describe_errors_of_slot(find_slot_errors(check_text(program)), "get_count(Counter)")
+end
+
+function test_question_condition_can_not_change_an_argument_through_a_struct_without_braces()
+    return describe_changing_condition() ==
+           "2: a `requires` keeps `reads_only` of `condition`, and this call can change counter: in is_ready(Counter), an assignment changes a value"
+end
+
 # A declaration of an effect
 
 function make_shape_types_text()::String

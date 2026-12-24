@@ -59,6 +59,10 @@ machine. So a block has the same bytes in each process, and its key can be the h
   A part that is a text, an array, a struct that can change or a tuple is an address. No part has an open type, because the form holds the type that the value has. The slot `type Tuple` has a
   description of its own kind, which says only this form, so a new list of types makes nothing that stays in the process. The code makes an open tuple when it knows the type of each part, and
   else `make_tuple` of the machine does. `isa` compares the count and then the types of the parts. `find_part` and `take_part` read a part whose place depends on a type that only the run knows.
+- **Tuples of each length.** A value of `Tuple` or of `Tuple{Int,Vararg{String}}` is always the address of an open tuple
+  ([decision 194](../../design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)). The code reads the count for `length`, for a loop and for the check of an
+  index, and `take_part` gives each part. `(steps..., step)` is one call of `collect_tuple`. The description of `Tuple{Int,Vararg{String}}` has a kind of its own, with the types of its first parts and then the type of the parts
+  that repeat. `holds_value` reads it for `isa` and for the test of a place.
 - **Tuples with names.** The code of a tuple with names is that of its parts. The names are only in its type. In a place of an open type, the first word is the number of the slot `type NamedTuple`, and the
   first part is a symbol with all names ([decision 164](../../design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia)):
 
@@ -185,6 +189,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
 | `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `refuse_call` | gives the function that throws the `MethodError` of a call and gets its values: for the call of a value that is no function, for a keyword that a method does not have, and for a call that no method takes. The code gives the slot of the name of the function, and the text of `showerror` gets the types from the values |
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
 | `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield`, for `setfield!`, for `hasfield`, `isdefined`, `fieldtype` and `fieldcount`, and for `fieldnames` ([A name that is a value](#a-name-that-is-a-value)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
@@ -194,6 +199,8 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_open_object_id` | for `objectid` of a value of an open type |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
+| `collect_tuple` | makes an open tuple from values and from the elements of lists, as in `(steps..., step)` |
+| `holds_value` | says whether a value of an open type is one of a type such as `Tuple{Int,Vararg{String}}` |
 | `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` or `makes` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `touch_value` | puts a value into the list of the values whose conditions wait for a check, and gives the number of its entry ([The condition of a struct](#the-condition-of-a-struct)) |
 | `is_given` | says whether the arguments of a call are or hold a value of this list |
@@ -208,6 +215,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)` and `Base._wait2(seconds, waiter)`, `time()` and `time_ns()` |
 | `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
 | `draw_number`, `fill_array`, `seed_numbers` | gives a random number of a range, from which the code makes the float of `rand()`; writes random elements into a new array; for `Random.seed!(number)` |
+| `call_system` | calls a function of Linux for files, and gives its number or that of its error below 0 |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -318,6 +326,7 @@ The word `active_declaration` of the machine holds the slot of the method whose 
 | a method that declares `no_outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `no_outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
 | `print` and `println` | `print_parts` of the machine reads the word after the code computed the values. When it is above 0, the run ends with the same fault, and nothing goes to the output. |
+| `call_system` | reads the word in the run process. When it is above 0, a call that changes files ends the run with the same fault. A call that only reads files ends it when the word has the number of `same_result`, or when a `reads_only` or `writes` is active. |
 | `unsafe_store!` | `@check_effect` reads this word and the word `active_writes_declaration` ([The memory of C](#the-memory-of-c)) |
 | `unsafe_load` | `@check_read` looks in this word for the number of `same_result` |
 | `objectid` of a value that can change, `unsafe_string` | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
@@ -475,12 +484,13 @@ end
 - **An assignment to a field puts the value into the list at the assignment, and a change of an array at the read of the array from the value.** So nothing follows the array through the variables.
 - **An array that only goes to methods has a flag.** The code reads it from the constant `@g$0`, whose bytes are the answer of `ASK_CHANGED_READS`, and puts the value into the list only when one of the
   methods can change the array.
-- **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes out each entry that is equal to a newer one, and it makes the list longer only when
-  more than half of it is still there. A list of 256 MB ends the run as full memory does.
+- **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes out each entry that is equal to a newer one or that needs no check any
+  more, and it makes the list longer only when more than half of it is still there. A list of 256 MB ends the run as full memory does.
 - **An exception skips the end of a method,** so its values stay in the list. The code of a `catch` checks them after it took the exception. A `finally` checks none, because it throws the exception again.
 - **Each task has a list of its own** ([tasks.md](../runtime/tasks.md#the-switch)), and an exception that leaves the function of a task checks the list as a `catch` does.
-- **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that each other entry of this value which the exception leaves needs no check
-  (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)).
+- **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that no other entry of this value needs a check, also none of a method that still runs
+  (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)). While a check runs, the entry has a mark in the frame of the check. So the machine knows whether the exception left this check, or only a call
+  of the condition with a `catch` of its own. A `catch` takes the entries that need no check out of the end of the list, so a loop with a `catch` does not make the list longer.
 - **The fault `FAULT_MAINTAINS` has two numbers:** the slot of the method with the slot of the condition, and the address of the value. The search for free memory keeps each value of the list alive.
 
 ## Floats
@@ -552,6 +562,8 @@ define i64 @f$0(ptr %table, ptr %numbers, i64 %count) {
 At the safety level 2, the helper `@check_effect` reads the two words of [the active declaration](#the-declaration-that-is-active) before each write. When one
 of them is not 0, it calls the code of the slot `unsafe_store!`, which ends the run with the reason. The helper `@check_read` does this before each `unsafe_load`
 when the declaration `same_result` is active, and `copy_c_text` has this check for `unsafe_string`. A run calls the code of a slot of the memory only there.
+The call in `@check_read` is `noreturn`, because this code tests the same word again and then always ends the run. So LLVM takes the check out of a loop that
+only reads and computes, and the loop has vector instructions at the level 2 too.
 
 ## Symbols
 

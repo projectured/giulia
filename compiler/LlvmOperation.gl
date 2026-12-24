@@ -344,16 +344,23 @@ function write_type_test!(writer::LlvmWriter, value::String, test::Int)::String
     number = write_value_type_number!(writer, value)
     if is_tuple_type(program.names, test)
         return write_open_tuple_test!(writer, number, value, test)
+    elseif test != NAME_TUPLE && is_open_tuple_type(program.names, test)
+        return write_held_test!(writer, value, test)
     end
     return write_number_test!(writer, number, test)
 end
 
-# Whether the number of a type is that of a type which is no union and no tuple, or of a type below it.
+# Whether a value of an open type has a type whose test reads the parts of a tuple, by the run process.
+function write_held_test!(writer::LlvmWriter, value::String, test::Int)
+    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HOLDS_VALUE), "(ptr %table, i64 ", get_type_number!(writer, test), ", ptr ", value, ")"])
+end
+
+# Whether the number of a type is that of a type which is no union, or of a type below it. Of the types of tuples without names, only `Tuple` has a test by a number.
 function write_number_test!(writer::LlvmWriter, number::String, test::Int)
     program = writer.checker.program
     if test == NAME_ANY
         return "true"
-    elseif is_abstract_type(program, test)
+    elseif test != NAME_TUPLE && is_abstract_type(program, test)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_SUPERTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     end
     return add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, test)])
@@ -691,6 +698,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         value = write_value!(writer, node.children[1])
         if is_tuple_type(writer.checker.program.names, node.children[1].type)
             return make_number_text(length(get_part_types(writer.checker.program.names, node.children[1].type)))
+        elseif is_open_tuple_type(writer.checker.program.names, node.children[1].type)
+            return write_part_count!(writer, value)
         end
         return write_length!(writer, value)
     elseif node.name == NAME_PUSH
@@ -736,6 +745,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_task_call!(writer, node)
     elseif is_random_name(node.name)
         return write_random_call!(writer, node)
+    elseif node.name == NAME_CALL_SYSTEM
+        return write_system_call!(writer, node)
     elseif node.name == NAME_SQRT
         return write_sqrt!(writer, node)
     elseif node.name == NAME_ROUND

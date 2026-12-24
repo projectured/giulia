@@ -71,6 +71,8 @@ const NODE_STOP = 55                         # a place where a code stops becaus
 const NODE_BRACES = 56                       # the types in braces behind the name of a method, such as `T` of `function Box{T}(value) where {T}`
 const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
                                              # `NODE_FIELD`
+const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
+const NODE_SPLAT = 60                        # `steps...`: its child is the list
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -100,9 +102,9 @@ function count_nodes(node::Node)::Int
     return count
 end
 
-# The typed name of an argument of a function: the argument itself, or the typed name in a keyword.
+# The typed name of an argument of a function: the argument itself, or the typed name in a keyword. For a part of a tuple, its value or its list.
 function get_argument(node::Node)::Node
-    if node.kind == NODE_KEYWORD
+    if node.kind == NODE_KEYWORD || node.kind == NODE_SPLAT
         return node.children[1]
     end
     return node

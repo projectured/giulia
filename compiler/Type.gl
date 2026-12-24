@@ -340,7 +340,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
         return make_node(NODE_ABSTRACT_TYPE, name, [make_node(NODE_SUPERTYPE, supertype, Node[])])
     elseif name == NAME_BOUNDS_ERROR
         add_field!(children, names, "a", NAME_ANY)
-        add_field!(children, names, "i", NAME_INT)
+        add_field!(children, names, "i", NAME_ANY)
     elseif name == NAME_STRING_INDEX_ERROR
         add_field!(children, names, "string", NAME_STRING)
         add_field!(children, names, "index", NAME_INT)
@@ -354,6 +354,8 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR || name == NAME_OVERFLOW_ERROR
         add_field!(children, names, "msg", NAME_STRING)
     elseif name == NAME_METHOD_ERROR
+        # The first field is the one that a print shows and that a program can read.
+        add_field!(children, names, "args", NAME_ANY)
         add_field!(children, names, "f", NAME_STRING)
         add_field!(children, names, "text", NAME_STRING)
     elseif name == NAME_UNDEF_KEYWORD_ERROR
@@ -392,15 +394,13 @@ end
 const TASK_FIELD_COUNT = 3                    # the first fields of a `Task`, which a program can read: `state`, `result` and `exception`
 
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
-# which names the condition by the slot of its method. The last field of an `InexactError` and of a `MethodError` is a part of the text of `showerror`, and the other
+# which names the condition by the slot of its method. The last field of an `InexactError` and of a `MethodError` is a part of the text of `showerror`, and the second
 # field of a `MethodError` has the reason for the answer of a command, with the long numbers of the things. The field of the value of `catch_backtrace()` names each call by the slot of its method. Two stores
 # give a method different slots, so no program sees these numbers. Of a `Task`, the first field is shown, which is its state, and of a `Base.Condition` none.
 function count_shown_fields(type::Int, count::Int)
     if type == NAME_CONDITION_ERROR || type == NAME_BACKTRACE || type == NAME_INEXACT_ERROR
         return count - 1
-    elseif type == NAME_METHOD_ERROR
-        return 0
-    elseif type == NAME_TASK
+    elseif type == NAME_METHOD_ERROR || type == NAME_TASK
         return 1
     elseif type == NAME_CONDITION
         return 0
@@ -408,14 +408,11 @@ function count_shown_fields(type::Int, count::Int)
     return count
 end
 
-# Why a program can not use a field of a type of the language, or "". Some fields of Julia hold a tuple or a function, which the language does not
-# have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason. A `TypeError` of an `invoke` has
-# the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
+# Why a program can not use a field of a type of the language, or "". The field `f` of a `MethodError` is the called function in Julia, and here the text of the
+# reason. A `TypeError` of an `invoke` has the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
-    if type == NAME_BOUNDS_ERROR && field == "i" || (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "args"
-        return "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-    elseif type == NAME_METHOD_ERROR && (field == "f" || field == "world")
-        return "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it together with `args`"
+    if type == NAME_METHOD_ERROR && (field == "f" || field == "world")
+        return "is not in the language yet, because the exception does not hold the called function"
     elseif type == NAME_TYPE_ERROR && (field == "expected" || field == "got")
         return "is not in the language yet, because it is a tuple for an `invoke`: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
     elseif type == NAME_CONDITION_ERROR && field == "condition"
@@ -441,18 +438,19 @@ function is_hidden_field(type::Int, field::String)
     return (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text"
 end
 
-# The field that keeps a program from a call of an exception type as a constructor, or "".
-function get_missing_field(type::Int)
-    if type == NAME_BOUNDS_ERROR
-        return "i"
-    elseif type == NAME_INEXACT_ERROR
-        return "args"
+# Why a program can not call an exception type as a constructor, or "".
+function describe_missing_constructor(type::Int)
+    field = ""
+    if type == NAME_INEXACT_ERROR
+        return "takes no values yet: Julia takes any number of values for the field args, and such a method is not in the language yet"
     elseif type == NAME_METHOD_ERROR
-        return "f"
+        field = "f"
     elseif type == NAME_CONDITION_ERROR
-        return "condition"
+        field = "condition"
+    else
+        return ""
     end
-    return ""
+    return combine_texts(["takes no values yet: the field ", field, " ", describe_missing_field(type, field)])
 end
 
 # Whether a type has no definition in a program, and no type in it: a type of the language, also `Nothing`, `DataType` and `Any`.
@@ -708,7 +706,7 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
         collect_named_types!(found, names, get_limit_type(names, type))
     elseif has_braces(names, type)
         family = get_type_family(names, type)
-        if !is_language_name(family) && !has_number(found, family)
+        if !is_language_name(family) && !is_repeated_part(names, type) && !has_number(found, family)
             push!(found, family)
         end
         for part in get_type_arguments(names, type)

@@ -177,13 +177,14 @@ end
 """
 Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments. An exception that ends a call
 must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing". `runtime_path` is the run process.
+With `has_test_clock`, each call has the clock, the random numbers and the files of a test.
 """
-function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30, runtime_path = get_runtime_path())
+function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30, runtime_path = get_runtime_path(), has_test_clock = false)
     request = IOBuffer()
     write_number(number) = write(request, Int64(number))
     write_text(text) = (write_number(ncodeunits(text)); write(request, text))
     foreach(write_number, (length(program.slot_numbers), length(program.offsets), length(calls), program.caller_offset,
-                           round(Int, 1e6 * time_limit), memory_limit, program.slot_numbers[TEXT_SLOT]))
+                           round(Int, 1e6 * time_limit), memory_limit, program.slot_numbers[TEXT_SLOT], has_test_clock))
     for (slot, offset) in program.offsets
         write_number(get!(() -> length(program.slot_numbers) + 1, program.slot_numbers, slot))
         write_number(offset)
@@ -209,14 +210,17 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         outcome = Giulia.TestOutcome(read(answer, Int64))
         signal = read(answer, Int64)
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
-        kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
+        kind, number, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
+        # The number of a thrown tuple has the size of the name of its type.
+        first, name_size = kind == Compiler.FAULT_THROWN ? reverse(divrem(number, Compiler.CONDITION_PLACE_UNIT)) : (number, 0)
         waiting_count = read(answer, Int64)
         waiting = [(slots[read(answer, Int64)], read(answer, Int64)) for _ in 1:min(waiting_count, Giulia.WAITING_CALL_LIMIT)]
-        text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
-        exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0)
+        whole_text = String(read(answer, read(answer, Int64)))
+        text = describe_fault(program, slots, kind, first, Compiler.get_fault_reason(kind, name_size, whole_text))
+        exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0, 0, "")
         !is_complete || exception in ("", "StackOverflowError", "InterruptException") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
-        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first, text), used_slots,
+        CallResult(outcome, signal == 0 ? text : "signal $signal", name_size > 0 ? whole_text[1:name_size] : find_exception_name(program, slots, kind, first, text), used_slots,
                    Giulia.WaitingCalls(waiting_count, waiting))
     end
 end
@@ -227,9 +231,14 @@ function find_thrown_types(program, slot)
     return [summary.thrown; summary.start_thrown]
 end
 
-"Whether an exception of a type can leave a call of a function, as the compiler says."
+"""
+Whether an exception of a type can leave a call of a function, as the compiler says. The number of the type of a thrown tuple says only that it is one, so for `Tuple`
+each tuple type of the compiler agrees.
+"""
 function can_throw(program, slot, exception)
     type = Compiler.get_number!(program.names, exception)
+    type in (Compiler.NAME_TUPLE, Compiler.NAME_NAMED_TUPLE) &&
+        any(other -> Compiler.is_subtype(program, Compiler.get_number!(program.names, other), type), find_thrown_types(program, slot)) && return true
     return any(other -> other == exception || Compiler.is_subtype(program, type, Compiler.get_number!(program.names, other)), find_thrown_types(program, slot))
 end
 
@@ -262,7 +271,7 @@ function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
     kind == Compiler.FAULT_DECLARES && return "DeclarationError"
     kind == Compiler.FAULT_LANGUAGE_LIMIT && return startswith(text, "no part of the tuple") ? "FieldError" : "LimitError"
-    exception = Compiler.get_exception_name(names, kind, 0)
+    exception = Compiler.get_exception_name(names, kind, 0, 0, "")
     return isempty(exception) ? "ErrorException" : exception
 end
 
@@ -280,8 +289,7 @@ function run_in_julia(program_module::Module, name, argument)
         while exception isa TaskFailedException
             exception = exception.task.exception
         end
-        # A value of an open type knows only that it is a tuple, so the answer does not name the types of the parts.
-        type = exception isa Tuple ? "Tuple" : exception isa NamedTuple ? "NamedTuple" : replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
+        type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end

@@ -266,6 +266,10 @@ function a new body with the same types, and an edit that breaks the start funct
 memory of a process is up to 3,768 MB in place of 3,573 MB. The comparison finds a planted fault in the first round: a new block of code that lies over kept ones. A kind can
 now name the least mean of a count, and `builds` needs 10 files in a round.
 
+**One fault that the old comparison found is outside the new one.** Seed 202612240266 of `builds` gave the message "the machine code: there is no code" for a program with an error, in
+place of the message that names the error. An own `<` or `<=` has an error, and the program uses `>=` as a value. The new comparison takes a refused edit back and does not read its
+message. So the test of the repair has this program.
+
 **`store` and `forms` have a second job.** The faults of the server came from there: 8 differences in 500 rounds of `store` and `forms`, 1 in 260 rounds of `servers`, and none in 435
 rounds of `loads`, `git-merges` and `exchange`. So these three make 3,500, 330 and 500 rounds in place of 8,100, 700 and 1,100. The night has 40 jobs in place of 38 and needs about 1,650 minutes of
 work in place of 1,630.

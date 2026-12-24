@@ -39,6 +39,14 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
 | | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
 
+| [library/path.gl](../../../library/library/path.gl) | `joinpath` | two to six names, or a `Vector{String}` |
+| | `dirname`, `basename`, `splitdir`, `splitext`, `splitpath`, `normpath`, `isabspath`, `isdirpath` | the name of a file or a folder |
+| [library/file.gl](../../../library/library/file.gl) | `isfile`, `isdir`, `islink`, `ispath`, `filesize`, `filemode`, `mtime`, `ctime`, `stat`, `lstat`, `samefile` | a path, or a `StatStruct` that `stat` gives |
+| | `readdir`, `walkdir`, `realpath`, `readlink`, `pwd`, `abspath`, `relpath` | a path |
+| | `read(path)`, `read(path, String)`, `readlines`, `eachline`, `write(path, text)`, `write(path, bytes)` | a whole file |
+| | `mkdir`, `mkpath`, `rm`, `cp`, `mv`, `rename`, `touch`, `chmod`, `symlink` | the changes of files and folders, with the keywords of Julia |
+| | `tempdir`, `tempname`, `mktempdir` | a file or a folder that nobody needs later |
+
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
 A function throws the exception of Julia in each case where the one of Julia throws. The text of a message can be another one.
@@ -119,6 +127,74 @@ end
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
 
+## Files
+
+The groups `library/path.gl` and `library/file.gl` have the functions of Julia for the names of files and for files. Each one that reaches a file is ordinary code on [`call_system`](../compiler/language.md#a-call-of-the-system):
+
+```julia
+function copy_results(from::String, to::String)
+    mkpath(to)
+    for name in readdir(from)
+        if endswith(name, ".txt") && isfile(joinpath(from, name))
+            cp(joinpath(from, name), joinpath(to, name); force = true)
+        end
+    end
+end
+```
+
+- **An error is the exception of Julia with its text:** `SystemError` for a file that does not open, `IOError` for the other calls, and `ArgumentError` for a name with a byte 0, for a wrong mode, and for a copy onto itself.
+  `IOError` is the `Base.IOError` of Julia. In the text of an error, a byte 0 in a name is `\0`, and another
+  byte that Julia writes as `\x` or `\u` stays as it is.
+- **`readdir` always gives the names in their order,** also with `sort = false`.
+- **`walkdir` and `eachline` give an array** with all values. Julia finds the values while the loop runs, so a program that changes the files in the loop can see another result there.
+  An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
+- **`read(path, String)`** takes no other type than `String`.
+- **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
+- **What is missing:** a file that stays open (`open`, `eof`, `seek`), `cd`, `homedir`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
+  questions with more than one name.
+
+### The files of a test
+
+A test can use files without a statement. It has a folder of its own, and `tempdir()` gives its name, `/tmp/giulia-test`:
+
+```julia
+function test_copy()
+    from = mktempdir()                               # "/tmp/giulia-test/jl_1", in each run
+    to = mktempdir()                                 # "/tmp/giulia-test/jl_2"
+    write(joinpath(from, "a.txt"), "text")
+    copy_results(from, to)
+    return read(joinpath(to, "a.txt"), String) == "text"
+end
+```
+
+- **The folder is empty at the start of the test,** and all in it goes away at the end, however the test ends. Two tests that run at the same time have two folders with one name.
+- **All that a test sees is the same in each run:** the names of `mktempdir` and `tempname`, and what `stat` gives. The times come from [the clock of the test](../runtime/tasks.md#the-line), the inodes are 1, 2 and 3 in the order in
+  which the test asks for them, a folder has 4,096 bytes, and the rights of a new file do not depend on the `umask` of the agent.
+- **A change of another place ends the test,** with a reason that names the function of the system and the path: ``a test has no effect outside of the program unless it declares `outside_effect`, and its run called `mkdir` with the path /home/agent/results``.
+  No `catch` takes this end. A link and a `..` can name another place too.
+- **The folders above,** `/tmp` and `/`, exist for `stat` and its questions, such as `isdir`, and for `realpath`, so that `mkpath` and `cp` work.
+- **A test can write 1 GB,** and the write that comes above it ends the test. The folder can lie in the memory of the machine.
+- **A test that declares `outside_effect`** uses the files of the machine. It runs each time.
+
+### The files of the machine in a test
+
+A test can read each file of the machine, also without a statement:
+
+```julia
+function test_person()
+    return find_name("person.json") == "Ada"         # it runs again when the bytes of person.json change
+end
+```
+
+- **What a test asks about a file is an input of its result,** as the code that ran is. The store keeps each question and a hash of its answer. An old result holds as long as each question has the same answer. So an edit of
+  `person.json` runs `test_person` again, and no other test.
+- **Ask only for what the test needs.** `isfile`, `isdir`, `ispath`, `filesize`, `filemode` and `read` ask for one thing each. `stat` and `mtime` also ask for the time of the file, so such a test runs again after each write of the file, also of
+  the same bytes. `readdir` asks for the names in a folder.
+- **A path that does not start with `/` starts at the folder in which the agent gave the command `giulia`.** Two agents with equal files in two folders share the results. A test that asks for the folder itself, with `pwd()`, `abspath` or
+  `realpath`, has a result for one folder.
+- **A read gives a copy of the file** at the time of its `open`. When another process changes the file while the test runs, the result has two answers for one question, and it holds for no later request.
+- **What ends the test:** a file in `/proc`, `/sys` or `/dev`, a pipe and a socket, because they give something else at each read, and more than 1 GB from all files that it reads.
+
 ## A program takes the library
 
 The library is a branch with the name `library` in a store. Git brings it there, from the folder of a clone of Giulia:
@@ -168,6 +244,8 @@ again and compares the files, and merges the library into a program that has a `
 
 [ArrayLibraryTest.jl](../../../test/ArrayLibraryTest.jl) runs the functions for arrays with random arrays of numbers, texts, symbols, tuples, structs, arrays and open values, in Giulia and in stock Julia with its own functions. It has the
 calls that the cells of the editor make, and functions that change the array while the library reads it.
+
+[FileTest.jl](../../../test/FileTest.jl) compares the group `library/file.gl` in the three ways: random actions change and read a small tree of files in a new folder, and the three logs must be equal, also the texts of the exceptions.
 
 [TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.

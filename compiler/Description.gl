@@ -26,6 +26,7 @@ const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the pla
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
 const DESCRIPTION_UNION = 7                  # a union or `Any`: no value has it
 const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
+const DESCRIPTION_REPEATED = 10              # `Tuple{Int,Vararg{String}}`: no value has it; the types of the parts are in the place of the types above it
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -93,7 +94,7 @@ end
 # a field that is an address needs only the names of its types.
 function is_wrong_type(program::Program, type::Int)
     names = program.names
-    if is_plain_or_address(names, type) || is_union_type(names, type) || get_type_name(names, type) == NAME_VECTOR
+    if is_plain_or_address(names, type) || is_union_type(names, type) || get_type_name(names, type) == NAME_VECTOR || is_open_tuple_type(names, type)
         return false
     end
     return !is_layout_valid(ask_layout(program, type))
@@ -140,6 +141,9 @@ function compute_description(program::Program, slot::Int)
     elseif type == NAME_ANY || is_union_type(names, type)
         kind = DESCRIPTION_UNION
         llvm_type = "{}"
+    elseif is_open_tuple_type(names, type)
+        kind = DESCRIPTION_REPEATED
+        llvm_type = "{}"
     elseif is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
@@ -175,6 +179,10 @@ function compute_description(program::Program, slot::Int)
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, member)]))
+        end
+    elseif is_open_tuple_type(names, type)
+        for part in list_tuple_types(names, type)
+            push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, part)]))
         end
     end
     julia = make_julia_part(program, type, slots, llvm_type)
@@ -458,7 +466,12 @@ function get_call_head(program::Program, slot::Int)
     elseif get_byte(text, 1) == 37
         return get_text_part(text, 2, find_slot_byte(text, 40) - 1)
     end
-    return get_text_part(text, 1, find_slot_byte(text, 40) - 1)
+    head = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
+    name = get_number!(names, head)
+    if is_plain_type(name) || is_vector_type(names, name) || has_braces(names, name) && find_byte(head, UNKNOWN_TYPE_START) == 0
+        return get_julia_type_name(program, name)        # `Int64()` and `Box{Int64}(::String)`
+    end
+    return head
 end
 
 # The slot of the call or of the method behind a slot, such as `area(Any)` behind `methods area(Any)`.
@@ -524,6 +537,8 @@ function get_julia_type_name(program::Program, type::Int)::String
         return combine_texts(["Union{", join_texts(texts, ", "), "}"])
     elseif is_tuple_type(names, type)
         return get_julia_tuple_name(program, type)
+    elseif is_repeated_part(names, type) && get_type_arguments(names, type)[1] == NAME_ANY
+        return "Vararg"
     elseif has_braces(names, type)
         texts = String[]
         for part in get_type_arguments(names, type)

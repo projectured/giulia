@@ -701,6 +701,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
+  [The design](#the-design-of-part-62) of 2026-12-23 has two halves, 6.2a and 6.2b, and only the second one needs part 3 of the type parameters. The owner approved it on the same day.
 - [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
 
@@ -873,6 +874,113 @@ The steps of part 6.3:
   - **A `load` into an empty store needs 1.95 % more, and the code of the server is not the cause.** A profile of both versions gives the server code 0.1 % more. The search of the memory does 0.6 of the 0.7 thousand million more
     instructions.
   - **A process of the comparison `questions` needs up to 4.9 GB** after five rounds, so a runner of GitHub has two of them.
+
+#### The design of part 6.2
+
+Written on 2026-12-23 by the assistant, before the code. The owner approved the design in two halves on the same day. The points are proposals of the assistant that the owner approved with it. The rules follow stock Julia, from a run of 120 forms on this day.
+
+**What the editor uses.** A count with the parser of Julia in its 934 source files:
+
+| Form | Count |
+|---|---|
+| a method with `Tuple` without braces at an argument, as `steps::Tuple` | 66 |
+| a list in a tuple, as `(steps..., step)` | 93 |
+| `Tuple{Vararg{T}}`, each one the type of a field | 3 |
+| functions whose methods differ in a tuple type, so the types in a tuple can select | 3 |
+| `NTuple{N,T} where {N}` | 0 |
+
+**So the part has two halves, and only the second one waits for part 3 of the type parameters.**
+
+| | What it gives | What it needs on `main` |
+|---|---|---|
+| 6.2a | the types, their reads, `(steps..., step)`, and the exceptions | part 2 of the type parameters, because both change the same files |
+| 6.2b | a tuple type that selects a method, and `typeof` | part 3 of the type parameters, which brings the forms of the types and the types that only the run makes |
+
+Part 5 of step 3, a method with a variable number of arguments and the call `f(items...)`, then needs only 6.2a. Its arguments come as one `Tuple{Vararg{Cell}}`, and its call compares the values without a row in the table. Only `cells::T...`
+with `where {T}` needs the type parameters.
+
+**The types of 6.2a.**
+
+- **`Tuple`, `Tuple{Vararg{Item}}` and `Tuple{Int,Vararg{String}}` are open types.** A value is one pointer to the form that a tuple already has in the place of an open type. So the search, `===`, `objectid` and the print
+  of a tuple need no new code.
+- **One type has one text.** `Tuple{Vararg{Any}}` is `Tuple`, `Tuple{Vararg{Int,2}}` is `Tuple{Int,Int}`, and `NTuple{N,Int} where {N}` is `Tuple{Vararg{Int}}` when nothing else uses `N`.
+- **A tuple with names is not below `Tuple`,** as in Julia.
+- **The test of a value** walks over its parts. `value isa Tuple` compares only the type number. A place that converts in Julia, such as a field, tests the parts and converts nothing: a tuple that does not fit is refused, as for the other types.
+- **Two counts join.** `()` and `Tuple{Int}` join to `Tuple{Vararg{Int}}`, because all parts have one type. In each other case they join to `Tuple`. So a loop with `steps = (steps..., i)` has a type, and a loop with `a = (a,)`
+  ends with `Tuple` in place of a type that grows without an end. An array of two counts, `[(1,), (1, 2)]`, stays refused, because its type is visible: Julia gives `Tuple{Int64, Vararg{Int64}}`.
+
+**The forms of 6.2a.**
+
+- **`steps[2]` and `steps[place]`** have the type of the part when each value has one there, else the type that all parts have, or `Any`. An index outside of the tuple throws a `BoundsError`. `length`, a loop, and `a, b = steps` work as for an array.
+- **`(steps..., step)`** computes all parts from left to right, and then reads the lists. So `(items..., push!(items, 2))` sees the new element, as in Julia. When the compiler knows each count, it is a tuple with known parts and
+  calls nothing. Else the run process makes the form in one call.
+- **A list can be a tuple, a tuple with names, or an array.** For another type, the checker gives a message. A value of the type `Any` that is none of them ends the run without a `catch`, until `iterate` is in the language.
+  Julia also takes a text and a number: `(5..., 3)` is `(5, 3)`.
+- **`(steps..., step)` has a function of its own in the run process,** `collect_tuple` in `runtime/OpenOperation.h`, with the entry 179 of the machine. This is a decision of the assistant from 2026-12-24. The function walks
+  over the values and copies each part directly into the new tuple. The plan before this decision was to use `iterate_value` of step 3.4 of
+  [the type parameters](a-call-selects-its-method-when-the-program-runs.md). That function gives one element as a value of its own, and it finds each part of a tuple from the start. So a tuple with 1,000 parts would need about
+  500,000 steps for each new part. The loop over a tuple and `a, b = steps` use `take_part`, which the run process has already, so 6.2a needs nothing of `iterate_value`.
+- **`holds_value` comes from the type parameters,** with its entry 169 and its text. The test for a type such as `Tuple{Int,Vararg{String}}` uses it. The part that comes to `main` first brings it.
+- **The description of a type such as `Tuple{Int,Vararg{String}}`** has the kind 10. It lists the types of the parts in the place of the supertypes, and the last one is that of the part that repeats.
+- **The tree has two new nodes:** `NODE_SPLAT_TUPLE` (59) is a tuple with a list in it, and `NODE_SPLAT` (60) is the list with its `...`. A kind of its own keeps `NODE_TUPLE` a tuple whose parts the text gives.
+- **A method `f(steps::Tuple)` selects by the type number,** as `f(options::NamedTuple)` does. A call whose value can fit two tuple types stays refused until 6.2b.
+- **`==` of two such tuples** needs the operations with values of open types, step 5 of [the operations](an-operation-is-a-call-of-a-function.md). Until then it works when all parts have one exact type.
+- **The exceptions** get the fields of Julia: `i` of a `BoundsError` is `(5,)` for an array, and `5` for a tuple or a text. `args` of an `InexactError` is `(Int8, 300)`, and `args` of a `MethodError` has the values of the call.
+- **`args` of a `MethodError` has the values of the call,** in the order of Julia: `a > b` gives `(b, a)`, because Julia calls `isless(b, a)`, and a value that does not change into the type of its place gives
+  `(Int64, "a")`, because Julia calls `convert(Int64, "a")`. Julia adds values of its own in two cases, and the language gives only those of the program: a call with keywords, which is `Core.kwcall((size = 2,), draw, 1)`
+  in Julia; and `round`, `div`, `fld` and `cld`, which get a `RoundingMode`. The field `f` of a `MethodError` stays refused.
+- **The call itself gives these values to the run process.** `select_method` gives the entry of the method that the code calls. When no method fits, it gives a function of the run process in place of a method. The code
+  calls it with the values, and the function throws the exception. So a call that finds its method runs no new instruction, and the code of a selection gets no new text. The function `refuse_call`, with the entry 180
+  of the machine, gives the same function for the call of a value that is no function, for a stop in an exact code, and for a keyword that a method does not have. This is a decision of the assistant from 2026-12-24.
+- **`BoundsError(items, (5,))`** is a value that a program can make now, because the language has all of its fields. `InexactError(…)` stays refused, because its method takes each number of values.
+- **A thrown tuple that nothing catches** gets the name of Julia in the answer, such as `Tuple{Int64, String}`, and not `Tuple`. The run process writes the name before the print in the text of the fault, and the
+  size of the name stands beside the number of the type. So the numbers between the processes stay the same.
+
+**The rules of 6.2b.**
+
+- **A tuple leaves no row in the table of selections.** This is decision 11. The row of a call holds the methods that are left, and the run process compares the parts with the forms of these methods at each call.
+  So 10,000 lists of types leave nothing.
+- **The form of a tuple type comes from part 3,** with a known count: `FORM_TUPLE` for the selection and `FORM_MADE_TUPLE` for a type that the run makes. This part adds one thing to them: a last part that repeats.
+- **Two methods without a winner,** as `g(::Tuple{Int,Any})` and `g(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
+- **`typeof(steps)`** gives a type that the run process makes and keeps until the process ends, as each other type that only the run makes. With it, a name that no part of a `NamedTuple` has throws a `FieldError`.
+- **A type parameter whose value is such a tuple** gets the same type when the code uses it as a type, such as `T[]` for `value::T`. Part 3 stops the run there with "not in the language yet". A call that only passes the
+  tuple makes no type, so decision 11 holds.
+
+**Not in this part:** `N` as a value in the body, or at two places of a method. The editor has no method with `NTuple{N,T}`. A type parameter that is a number comes with `Val{K}`, in part 4 of the type parameters.
+
+**The functions that take a known count today,** and that 6.2a must change: `is_tuple_type` and the rules of [Tuple.gl](../../compiler/Tuple.gl) on `main`; and `fit_tuple!`, `widen_type`, `open_filled_type`, `grows_with_parts` and `needs_type_form` on
+the branch of the type parameters, as its session says.
+
+**The steps.** Their number is fixed.
+
+- [x] **6.2a, step 1:** the text and the rules of the types. *Done when* the subtype rule and the texts agree with stock Julia for 20,000 random types. Two runs with 20,000 pairs of random types each gave no
+  fault of the compiler. The test `TypeParameterTest` compares 4,000 pairs.
+- [x] **6.2a, step 2:** the checker, the code and the run process. *Done when* each rule above has a test that compares with stock Julia, also with a search for free memory at each check of the code. The test is
+  `OpenTupleTest`, which uses 0.6 % of the budget. In `typeof` and in a print, `Tuple{Int,Vararg}` has the name of Julia, `Tuple{Int64, Vararg}`. A place such as a field of the type `Tuple{Vararg{Int}}` converts
+  nothing: for `(1, 2.0)`, which Julia changes into `(1, 2)`, the run ends and no `catch` takes this end.
+- [x] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers. The test of the exceptions is
+  `ExceptionFieldTest`, which compares 24 calls with stock Julia and uses 1.0 % of the budget. The comparison of two runs gives each type of a tuple of each length the kind of `Tuple`, because a value of it has the same
+  form. The update of an instance walks over the types in the braces of such a type, and `Tuple` can hold each struct, as `NamedTuple` can.
+- [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100. Work of 2026-12-24:
+  - [x] **The documents:** the section "Tuples of each length" of [language.md](../../documentation/package/compiler/language.md), and the decisions 194, 195 and 196.
+  - [x] **The generator of random programs** has these types in 35 % of the programs, with random numbers of its own. So a program without them stays as it was. It found two faults of the steps 2 and 3:
+    `steps[2]` with a written index had the fact "makes nothing", although its code can make a value; and `(steps..., walk)` with a `Walk <: Step` had the type `Tuple` in place of `Tuple{Vararg{Step}}`.
+  - [x] **The comparison of 500 random programs** with stock Julia: 620 programs with these types and 3,714 calls gave no difference. 24 calls used an operation of Julia that the language does not have.
+    194 programs without these types have the same text as before. Two rounds of each of the comparisons `printer`, `memory` and `library` gave no difference.
+  - [x] **The comparisons `instances`, `questions` and `executables`,** which need about 4.3 GB: one round of each with the seed 4100 gave no difference.
+  - [x] **The lists of types:** after 100 lists, 10,000 others let the memory of the process grow by 60 kB. The test is in `OpenTupleTest`, with a limit of 200 kB. Its new calls found a third fault:
+    `way.steps[end]`, an `end` in the index of a field, read a wrong number.
+  - [x] **The trial of the last merge,** 2026-12-24, on the branch `tuples-of-each-length-trial`, with the texts of `showerror`, the depth of the calls, `Ref`, and the files of a test. Its decisions:
+    - A `MethodError` keeps its values first and its function second, because a print and the search of a field by its name read the first fields.
+    - The text of `showerror` for a refused call comes from the values of the call. So the code gives the types of the values no more.
+    - The `showerror` of a `MethodError` that an exact code throws was empty, or it had the text of an earlier exception. Its code now gives the slot of the block `methods f(T)` of the call, for the name of
+      the function, and the types come from the values. The test `ShowErrorTest` has 18 such calls.
+    - A print of an array with elements such as `Tuple{Vararg{Bool}}` gives each part its known type, so `true` is a `1` there, as in Julia.
+    - A stop inside `Any[a, b]` takes the place of the whole array, as a stop inside each other form does.
+  - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it. The owner approved on
+    2026-12-24 one common land of this part with the bounds of the calls and `Ref`, when all checks pass and no measure is more than 2 % worse.
+- [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
+- [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
 ### Part 7: the proof of the step
 
@@ -1627,21 +1735,31 @@ stop at the index 0 of the same text, and the comparison did not count a `Bounds
 
 **`SelfCompileTest` can use 4,500 MB too.** Its peak is 3,483 MB: the program of the compiler with 1,831 MB, its summaries with 848 MB, the answers of two edits with 351 MB, and Julia. All of it is free after the test.
 
-**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c and `four-signs` 6722322b now. The seed in git is still
-that of 6e7da2ef, so `CloneTest` and `SeedTest` are not valid until the new seed comes after the last merge. What the merges needed:
+**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and
+`later-search` ebc2b78d now. The new
+seed has the code of 4,305 functions in 4,101,614 bytes. What the merges needed:
 
 - **`OPERATION_LAST_INDEX` has the number 39,** behind the comparisons, which end with `OPERATION_IS_LESS` = 38. No number is empty between them.
 - **The run process has one `read_count`.** Both sides brought the same function, one for the texts of an error and one for the free memory of the machine.
 - **The two memory limits are one list.** `KeptAnswerTest` and `SelfCompileTest` can use 4,500 MB.
 - **Fourteen test files run only on GitHub:** `ReaderProgramTest` and the 13 of `main`, now with `BuildTest`, `ProfileTest` and `LanguageProgramTest`.
 - **The near test files:** 21 files pass with 2,940 checks, with the tests of the compiler in Giulia among them. They ran at 02c1f27a. The later commits changed only documents.
+- **The one walk of a build reads only the heads of the code texts.** `later-search` has `read_code_slots`, which reads the slots of a code and not its machine code, and `add_reached_slots!` uses it. On its base, a build of
+  the compiler without an edit needs 691 M instructions in place of 1,296 M. So the rows of the builds in the table above get new values, and the exact run after the last merge gives them.
+- **The near test files with `later-search`:** 13 files pass at ef540879 with 2,319 checks, with `BuildTest`, `HolderTest`, `CollectTest`, `QuestionTest`, `SmallFormTest` and `TestProgramTest` among them. The later commits changed only documents.
+- **Three small repairs land inside this branch,** each with the word of the owner in the session that made it: `load` accepts each file that `save` wrote (5ee773ec), `items[own, end]` works as in Julia (3dcd7f58),
+  and the answer about a function with a comparison as a value names the own comparison that has the error (1d4354ae). Their near test files pass, and so do 40 rounds of `texts`, 40 of `loads` and 2 of `binder` from the
+  seed 1000.
+- **`small-entry-compiler` 5fe00d89 brings only records, plans and the plan map.** The code of the program is the same with it and without it. 20 near test files pass at 1024f325 with 25,730 checks.
 
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
-- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c and `four-signs` 6722322b.
-- [ ] The merge with the last commits of `later-search` and of the small entries (b) and (c). `later-search` makes a build cheaper, so `server/Build.gl` and `server/TestRun.gl` need a look there.
-- [ ] After the last merge: the new seed, all test files, all random comparisons, and the exact measures against the table above.
+- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and `later-search` ebc2b78d.
+- [x] The merge with the small entry (c), 5ee773ec and 3dcd7f58, with `operation-value-errors` 1d4354ae, and with `small-entry-compiler` 5fe00d89.
+- [x] The merge with the last commit of `later-search`, 5bc118e4, about the answer of `profile`. It changes only the run process in C, and not the seed. `own-show` enters the queue only when `later-search` is on `main`.
+- [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
+- [ ] After the last merge: all test files, all random comparisons, and the exact measures against the table above.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.

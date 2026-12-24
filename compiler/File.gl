@@ -1,0 +1,160 @@
+# `call_system(:mkdir, path, mode)`: a call of a function of Linux for files and folders. The library makes `open`, `read`, `readdir` and the other functions
+# of Julia from it, and `runtime/File.c` makes the calls.
+#
+# The first value is the name of the function as a written symbol, so the compiler knows the types of the other values. The call gives a number that is not
+# negative, or the number of an error below 0. A function that gives bytes or numbers writes them into the array that the program gives it.
+#
+# A call that changes files is an effect outside of the program, and only in a test it is none, because each test has files of its own. A call that only reads is
+# no such effect. Each call can give another result each time.
+
+const SYSTEM_FORM = "write `call_system(:name, values...)` with a function of Linux for files, such as `:open`, `:stat` or `:mkdir`"
+
+# The functions, and the type of each value: `T` a text, `B` an array of bytes, `N` an array of numbers of the type `Int`, and `I` an `Int`. The place of a
+# line is the number of the function in `runtime/File.c`. A function that takes two types at a place has two lines.
+function list_system_calls()
+    return ["open TII", "close I", "pread IBI", "pwrite ITI", "pwrite IBI", "ftruncate II", "futimens I", "stat TN", "lstat TN", "fstat IN", "scandir TB",
+            "readlink TB", "realpath TB", "getcwd B", "mkdir TI", "rmdir T", "unlink T", "rename TT", "symlink TT", "chmod TI", "mkdtemp TB",
+            "getrandom B", "tempdir B", "getmode T", "getlinkmode T", "getsize T", "openread T"]
+end
+
+# The functions that change no file and no folder, as `is_reading_call` in `runtime/File.c`. An open file is a part of the memory of the run, so a `close` and a read that moves its place change this memory.
+const READING_CALLS = " close pread stat lstat fstat scandir readlink realpath getcwd getrandom tempdir getmode getlinkmode getsize openread "
+
+function is_reading_call(names::TextTable, node::Node)
+    return find_part(READING_CALLS, combine_texts([" ", get_text(names, node.children[1].name), " "]), 1) != 0
+end
+
+# The type of the value at a place of a line of the list, where the first place is that of the symbol. It is 0 behind the last one.
+function get_system_type(names::TextTable, line::String, name::String, place::Int)
+    index = ncodeunits(name) + place
+    if index > ncodeunits(line)
+        return 0
+    end
+    letter = get_byte(line, index)
+    if letter == 84
+        return NAME_STRING
+    elseif letter == 66
+        return get_vector_type(names, NAME_UINT8)
+    elseif letter == 78
+        return get_vector_type(names, NAME_INT)
+    end
+    return NAME_INT
+end
+
+# The number of the function of a call, or 0. Of two lines with the name, it is the one that fits the type of the third value. `types` has the types of the
+# values behind the symbol, and it is empty before the check found them.
+function find_system_call(names::TextTable, node::Node, types::Vector{Int})
+    name = get_text(names, node.children[1].name)
+    lines = list_system_calls()
+    found = 0
+    for index in 1:length(lines)
+        if starts_with(lines[index], combine_texts([name, " "])) && (found == 0 || length(types) > 1 && get_system_type(names, lines[index], name, 3) == types[2])
+            found = index
+        end
+    end
+    return found
+end
+
+# Whether a function of the system changes the array that it gets.
+function fills_array(names::TextTable, node::Node)
+    return get_text(names, node.children[1].name) != "pwrite"
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check
+
+function check_system_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    names = reader.reading.names
+    number = 0
+    if length(node.children) > 0 && node.children[1].kind == NODE_SYMBOL
+        number = find_system_call(names, node, Int[])
+    end
+    if number == 0
+        add_code_error!(reader.reading, node, SYSTEM_FORM)
+        return
+    end
+    line = list_system_calls()[number]
+    name = get_text(names, node.children[1].name)
+    count = ncodeunits(line) - ncodeunits(name) - 1
+    if length(node.children) != count + 1
+        add_code_error!(reader.reading, node, combine_texts(["`call_system(:", name, ", …)` takes ", make_number_text(count), " values behind the name"]))
+        return
+    end
+    for index in 2:length(node.children)
+        if node.children[index].kind == NODE_KEYWORD
+            add_code_error!(reader.reading, node, "`call_system` takes no keyword")
+            return
+        end
+        check_expression!(reader, node.children[index], assigned)
+    end
+end
+
+function find_system_type!(checker::FunctionChecker, node::Node)::Int
+    names = checker.program.names
+    types = Int[]
+    for index in 2:length(node.children)
+        push!(types, find_value_type!(checker, node.children[index]))
+    end
+    line = list_system_calls()[find_system_call(names, node, types)]
+    name = get_text(names, node.children[1].name)
+    for index in 2:length(node.children)
+        check_found_type!(checker, node.children[index], types[index - 1], get_system_type(names, line, name, index), combine_texts(["`call_system(:", name, ", …)`"]))
+    end
+    return NAME_INT
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the facts
+
+function add_system_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    names = checker.program.names
+    arrays = Int[]
+    for index in 2:length(node.children)
+        value = add_value_steps!(facts, checker, node.children[index])
+        if value != 0 && is_vector_type(names, node.children[index].type) && fills_array(names, node)
+            push!(arrays, value)
+        end
+    end
+    add_step!(facts, STEP_EFFECT, Int(is_reading_call(names, node)), node.name, node)
+    for array in arrays
+        add_step!(facts, STEP_STORE, array, 0, node)
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the code
+
+# The run process gets the number of the function, its texts and arrays in their order, and its numbers in their order.
+function write_system_call!(writer::LlvmWriter, node::Node)::String
+    names = writer.checker.program.names
+    addresses = String[]
+    numbers = String[]
+    types = Int[]
+    array = ""
+    array_type = 0
+    for index in 2:length(node.children)
+        child = node.children[index]
+        value = write_value!(writer, child)
+        push!(types, child.type)
+        if child.type == NAME_INT
+            push!(numbers, value)
+        else
+            push!(addresses, value)
+        end
+        if is_vector_type(names, child.type) && fills_array(names, node)
+            array = value
+            array_type = child.type
+        end
+    end
+    while length(addresses) < 2
+        push!(addresses, "null")
+    end
+    while length(numbers) < 2
+        push!(numbers, "0")
+    end
+    note_node!(writer, node)
+    result = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_CALL_SYSTEM), "(ptr %table, i64 ", make_number_text(find_system_call(names, node, types)),
+        ", ptr ", addresses[1], ", ptr ", addresses[2], ", i64 ", numbers[1], ", i64 ", numbers[2], ")"])
+    if array_type != 0
+        note_write!(writer, array_type, array, "-1")
+    end
+    return result
+end

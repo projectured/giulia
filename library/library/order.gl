@@ -1,17 +1,17 @@
 # Functions for the order of items, with the names and the results of Julia.
 
 # Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
-function sort!₅₈₀₇(items::Vector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
+function sort!₆₈₇₇(items::Vector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
     if rev
         return sort_part!(items, copy(items), 1, length(items), (a, b) -> lt(by(b), by(a))::Bool)
     end
     return sort_part!(items, copy(items), 1, length(items), (a, b) -> lt(by(a), by(b))::Bool)
 end
 
-const SHORT_PART₅₈₀₈ = 20
+const SHORT_PART₆₈₇₈ = 20
 
 # Sort a part of an array: a short one by a move of each item to its place, and a long one in two halves. `spare` has room for each item.
-function sort_part!₅₈₀₉(items::Vector{T}, spare::Vector{T}, first::Int, last::Int,
+function sort_part!₆₈₇₉(items::Vector{T}, spare::Vector{T}, first::Int, last::Int,
                         is_less::F)::Vector{T} where {T, F}
     if last - first < SHORT_PART
         for index in (first + 1):last
@@ -35,7 +35,7 @@ function sort_part!₅₈₀₉(items::Vector{T}, spare::Vector{T}, first::Int, 
 end
 
 # Merge two sorted parts of an array that stand one after the other. The items of the first part move to `spare` before.
-function merge_halves!₅₈₁₀(items::Vector{T}, spare::Vector{T}, first::Int, middle::Int, last::Int,
+function merge_halves!₆₈₈₀(items::Vector{T}, spare::Vector{T}, first::Int, middle::Int, last::Int,
                            is_less::F) where {T, F}
     for place in first:middle
         spare[place] = items[place]

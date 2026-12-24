@@ -58,7 +58,7 @@ runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
 | Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition, also the `maintains` of each struct | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when such a method, but not a test, reaches a `print`, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, when more calls of a method than the depth of its `ends` wait inside each other, when an exception leaves a method whose `throws_nothing` or `throws` does not have its type, and when a method comes back that declares `makes_nothing` and made a value, or that made more bytes than its `makes` says | the default of each run |
+| 2 | each condition, also the `maintains` of each struct | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when such a method, but not a test, reaches a `print` or a function that changes files, when a method that declares `same_result` reaches such a function, a read of a file, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, when more calls of a method than the depth of its `ends` wait inside each other, when an exception leaves a method whose `throws_nothing` or `throws` does not have its type, and when a method comes back that declares `makes_nothing` and made a value, or that made more bytes than its `makes` says | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 
@@ -105,7 +105,7 @@ Do not use the command `strip` for this: it removes the program from the file. O
 
 ## The tests that run each time
 
-`giulia test` runs only the tests without a kept result. A test that declares `outside_effect` has the clock of the machine and can reach what the store does not see, so it runs each time. The answer has the number of these tests
+`giulia test` runs only the tests without a kept result. A result holds as long as the code that ran is the same and [each file that the test read](../package/library/library.md#the-files-of-the-machine-in-a-test) has the same bytes. A test that declares `outside_effect` has the clock of the machine and can reach what the store does not see, so it runs each time. The answer has the number of these tests
 after `passed`, when it is not 0: `{"passed": 31, "outside_count": 2, "problems": [], …}`. Each other test has a clock of its own
 ([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 
@@ -153,7 +153,8 @@ history of the branch. When another agent changed the same part of a definition,
 ```
 
 `from` is what the request wants, and `into` is what program 14 has. Both texts have the names of program 14, so the agent can change one of them and send it with
-`--from 14`. `null` is a definition that is deleted. When an edit gives more than one thing the same name, the answer lists them under `same_names`.
+`--from 14`. `null` is a definition that is deleted. `part` says what the two sides changed: `name`, `place`, `content`, `requires`, `provides`, `declares` or `keeps`. With the part `struct`, the two
+sides have one field in two structs, and the texts are those of the structs ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). When an edit gives more than one thing the same name, the answer lists them under `same_names`.
 
 ## A git branch that follows
 
