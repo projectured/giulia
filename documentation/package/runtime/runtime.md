@@ -236,6 +236,8 @@ test sees.
 - **The number of an open file** is the first free one from 3 on, of the test alone. So a test can not reach the files of the run process.
 - **A small process deletes the folder.** It is a copy of the run process, and it waits at a pipe that closes when the run process ends in any way: also at a crash, at the time limit and at a kill. It ignores the signals
   that ask a group of processes to end, such as that of Ctrl+C. Only an end of the machine or a `SIGKILL` of all processes at one time leaves the folder.
+- **The deletion has two folders open at a time,** for any depth, because a service can often have only 1,024 open files. A folder that is not empty moves up into the real folder, gets a number as its name, and waits there for
+  its own turn. The work ends when a round takes nothing away, and each thing goes one time.
 - **A change of another place, and more than 1 GB,** end the run with the fault `FAULT_FILE`, whose text the run process writes. It is no exception, so no `catch` takes it.
 - **The traced run of a report** gives each of its two runs a folder of its own, and a new one for each pass. The report [compares the two folders](fault-report.md#a-test-with-files).
 - **An executable has no code for this.** `Main.c` puts the function into `call_test_files`, and the start of an executable does not.

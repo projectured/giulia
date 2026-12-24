@@ -141,6 +141,31 @@ const FOLDER_TEXT = """
         return bytes
     end
 
+    # Makes folders inside each other, with a file in the last one. Each step puts the folder `top` into a new one, so no path is long.
+    function make_deep_folders(text::String)::String
+        top = joinpath(tempdir(), "top")
+        next = joinpath(tempdir(), "next")
+        mkdir(top)
+        write(joinpath(top, "a.txt"), text)
+        for step in 1:parse(Int, text)
+            mkdir(next)
+            call_system(:rename, top, joinpath(next, "a"))
+            call_system(:rename, next, top)
+        end
+        return string(isdir(joinpath(top, "a")), " ", isfile(joinpath(top, "a.txt")))
+    end
+
+    # Makes many folders in one folder, each with a folder without rights that has a file.
+    function make_many_folders(text::String)::String
+        for index in 1:parse(Int, text)
+            inner = joinpath(tempdir(), "wide", string(index), "a")
+            mkpath(inner)
+            write(joinpath(inner, "b"), "text")
+            chmod(inner, 0)
+        end
+        return string(length(readdir(joinpath(tempdir(), "wide"))))
+    end
+
     # Leaves a tree with a folder without rights, and ends in one of a few ways.
     function leave_files(text::String)::String
         inner = joinpath(mktempdir(), "a", "b")
@@ -233,6 +258,28 @@ end
     end
 end
 
+"Call a function while this process, and each process that it starts, can have only a count of open files, as under a service."
+function with_open_file_limit(action, count)
+    set_limit(limit) = run(`prlimit --pid $(getpid()) --nofile=$limit:`)
+    old_limit = strip(read(`prlimit --pid $(getpid()) --nofile --output SOFT --noheadings`, String))
+    set_limit(count)
+    try
+        return action()
+    finally
+        set_limit(old_limit)
+    end
+end
+
+@testset "the files of a test go away at any depth and in any number, with few open files" begin
+    for (name, argument, expected) in (("make_deep_folders", "1100", "true false"), ("make_deep_folders", "5000", "true false"), ("make_many_folders", "2000", "2000"))
+        mktempdir() do folder
+            result = with_open_file_limit(() -> withenv(() -> run_with_files(name, argument), "TMPDIR" => folder), 256)
+            @test (name, result.outcome, result.text) == (name, Giulia.passed, expected)
+            @test (name, read_names_after(folder)) == (name, [])
+        end
+    end
+end
+
 @testset "`tempdir` is that of stock Julia for the same variables" begin
     for variables in (("TMPDIR" => "/var/tmp/", "TMP" => "/usr"), ("TMPDIR" => nothing, "TMP" => "/usr"), ("TMPDIR" => "/",), ("TMPDIR" => "/usr//",),
                       ("TMPDIR" => nothing, "TMP" => nothing, "TEMP" => nothing, "TEMPDIR" => nothing))
@@ -278,6 +325,55 @@ const SAVE_PROGRAM = """
     # The statement of a test with files says that it means the files of the machine.
     @test warnings_of("function test_f()\n declares(outside_effect)\n println(1)\n return save_names(\"/tmp\", String[]) == 0\nend") == []
     @test warnings_of("function test_f()\n return save_names(\"/tmp\", String[]) == 0\nend") == []
+end
+
+@testset "`explain` finds a difference deep in the files of a test, with few open files" begin
+    program = """
+        function make_deep(text::String)::Int
+            call_system(:mkdir, "/tmp/giulia-test/top", 511)
+            call_system(:open, "/tmp/giulia-test/top/a.txt", 66, 420)
+            call_system(:pwrite, 3, text, 0)
+            call_system(:close, 3)
+            call_system(:mkdir, "/tmp/giulia-test/locked", 511)
+            call_system(:mkdir, "/tmp/giulia-test/locked/a", 511)
+            call_system(:chmod, "/tmp/giulia-test/locked", 384)
+            for step in 1:600
+                call_system(:mkdir, "/tmp/giulia-test/next", 511)
+                call_system(:rename, "/tmp/giulia-test/top", "/tmp/giulia-test/next/a")
+                call_system(:rename, "/tmp/giulia-test/next", "/tmp/giulia-test/top")
+            end
+            return 1
+        end
+
+        function test_deep()
+            count = make_deep("Ann")
+            path = "/tmp/giulia-test/top"
+            for step in 1:600
+                path = string(path, "/a")
+            end
+            return count == 1 && call_system(:getsize, string(path, "/a.txt")) == 3
+        end
+        """
+    # `make_deep` gives the same number in the new version, and only the file differs. The names in the folder `locked` can be read, but nobody can open what
+    # they name.
+    new_program = replace(program, ", text, 0)" => ", \"Anne\", 0)")
+    mktempdir() do place
+        with_open_file_limit(256) do
+            withenv("TMPDIR" => mkdir(joinpath(place, "temporary"))) do
+                with_new_server(mkdir(joinpath(place, "store"))) do send
+                    @test send("set", "main"; input = program)[1] == 0
+                    @test contains(send("test", "main")[2], "\"passed\": 1")
+                    @test send("set", "main"; input = new_program)[1] == 0
+                    send("test", "main")
+                    code, answer = send("explain", "main", "test_deep()")
+                    @test code == 0
+                    found = first(read_json_value(answer))["first_difference"]
+                    @test get(found, "place", "") == "/tmp/giulia-test/top$("/a"^600)/a.txt, at byte 4"
+                end
+            end
+            @test read_names_after(joinpath(place, "temporary")) == []
+        end
+    end
 end
 
 "The process under a server that runs the tests. Its copies end with it."
