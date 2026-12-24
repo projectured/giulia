@@ -745,8 +745,9 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             # `delete-branch` ends the copy that belongs to the branch now, and no other one.
             @test first(send("delete-branch", "branch-1")) == 0
             @test wait_until(() -> !ispath(joinpath(folder, "instances", "try-1")))
-            @test ask_json(send, "collect")["code"] == 0
-            @test startswith(ask_json(send, "evaluate", "try-2", "1")["error"], "collect wrote a new code file after the start of the instance")
+            unused = ask_json(send, "collect")["unused_code"]
+            @test unused["bytes"] > 0 && unused["instances"] == ["new", "try-2", "try-3", "try-4", "try-5", "work"]
+            @test ask_json(send, "evaluate", "try-2", "1 + 41")["value"] == "42"
             @test length(ask_json(send, "instances")["instances"]) == 6
         end
     end
@@ -1724,8 +1725,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "collect")["code"] == 0
             state = only(ask_json(send, "instances")["instances"])
             @test (state["program"], [variable["type"] for variable in state["variables"]]) == (program, ["BranchProgram", "Table"])
-            answer = ask_json(send, "evaluate", "a", "length(table.rows)")
-            @test (answer["code"], answer["error"]) == (1, "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance")
+            @test ask_json(send, "evaluate", "a", "length(table.rows)")["value"] == "2"
             ask_json(send, "start", "main", "b")
             long = @async ask_json(send, "evaluate", "b", make_wait_code(folder))
             @test has_started(folder)

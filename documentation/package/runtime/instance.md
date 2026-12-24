@@ -367,7 +367,8 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 ## Limits of today
 
 - The code of a request can send only the commands that read or change the program of a branch, and it changes only the branch of its instance.
-- After `collect` wrote a new code file, an instance takes no new code. The answer says so, and the agent starts a new instance.
+- As long as an instance lives, the code file of the store keeps the code that `collect` deleted
+  ([decision 213](../../design/architecture-decisions.md#213-collect-keeps-the-code-file-while-an-instance-lives)). Stop an instance that nobody needs.
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - The server keeps a row of 344 bytes for each instance that ended while a copy of it lives, or a copy of this copy.

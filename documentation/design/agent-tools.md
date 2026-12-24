@@ -219,8 +219,7 @@ The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl), [WholeTextTe
 - Code in an instance can send only the commands that read or change the program of a branch. A test, a program of `giulia run` and an executable
   have no merge with the tools, so their code can not call a tool. When the instance or the copy of the holder dies after the code of a request with an
   edit ended and before the word of the copy, the instance ends, because nobody knows whether the edit took effect. Only the server in the language has instances. A
-  request reads the program of its instance from the store, because a holder keeps only the newest program of its branch. After `collect` wrote a new code file, an instance
-  takes no new code, and the agent starts a new one.
+  request reads the program of its instance from the store, because a holder keeps only the newest program of its branch.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
 - The text of a whole program is a fallback, and it costs more than an edit of some definitions. With 10,000 functions, `set --whole` takes 100 ms and
   adds 70 MB to the memory of the compiler in the server in Julia. In the server in the language, such a request is a copy of the holder of the

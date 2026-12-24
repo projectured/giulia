@@ -61,7 +61,7 @@ without an instance writes the new file, also when it deletes no row itself.
 
 ## 4. The steps
 
-1. The code, with a test for each row of the table of the cases, and for a write behind the last block of the store.
+1. **Done.** The code, with a test for each row of the table of the cases, and for a write behind the last block of the store.
 2. The random comparison `instances` makes a `collect` between its requests. The variables and the program must stay as they were.
-3. The documents: decision 213 with a line in decision 80, `store.md`, `server.md`, `instance.md`, `agent-tools.md`, `debugging-guide.md`, `testing-guide.md`.
+3. **Done.** The documents: decision 213 with a line in decision 80, `store.md`, `server.md`, `instance.md`, `agent-tools.md`, `debugging-guide.md`, `testing-guide.md`.
 4. The test files that the change reaches, then all of them, the comparisons `collect`, `instances` and `servers`, and the exact measures.

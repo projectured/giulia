@@ -1324,10 +1324,17 @@ function list_requested_programs(store::Store)
     return take_numbers!(statement)
 end
 
-# The program of each instance and the program of the branch from which it was made, which `collect` keeps. An instance that runs a request does not say its
-# program, so `collect` is refused until it is done.
-function list_instance_programs(store::Store)
+# What `collect` keeps for the instances: the program of each one, and the program of the branch from which it was made. A program is also here when a request gives it
+# to an instance that did not answer yet, so an instance without a name here can live.
+struct InstanceWork
+    programs::Vector{Int}
+    names::Vector{String}                    # the instances that answered
+end
+
+# Ask each instance for its program. An instance that runs a request does not say it, so `collect` is refused until it is done.
+function find_instance_work(store::Store)
     numbers = Int[]
+    names = String[]
     for entry in list_folder(INSTANCE_FOLDER)
         if !entry.is_folder
             connection = connect_to_instance(entry.name)
@@ -1337,6 +1344,7 @@ function list_instance_programs(store::Store)
                     refuse_request(store, combine_texts(["the instance ", entry.name, " runs a request, and `collect` must keep its program; try again later"]))
                 end
                 add_new_number!(numbers, read_instance_state(answer).program)
+                push!(names, entry.name)
             end
         end
     end
@@ -1351,7 +1359,7 @@ function list_instance_programs(store::Store)
             add_new_number!(programs, branch_program)
         end
     end
-    return programs
+    return InstanceWork(programs, sort_shown_texts(names))
 end
 
 function write_instance_state!(writer::JsonWriter, store::Store, programs::Vector{BoundProgram}, state::InstanceState)

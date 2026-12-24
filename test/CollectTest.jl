@@ -272,12 +272,13 @@ end
                 set_next(value) = ask_json(send, "set", "main"; input = "function compute_next(value::Int)\n    return value + $value\nend")["program"]
                 read_programs() = Dict(entry["name"] => entry["program"] for entry in ask_json(send, "instances")["instances"])
                 count_requests() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept WHERE reason = 'instance'")))
-                # The state after a `collect` that had no code to delete. After another one, an instance can take no new code.
+                # The rows as after a `collect`, with each program of before.
                 forget_requests() = run_store_query(folder, "DELETE FROM kept WHERE reason = 'instance'")
                 collect_again() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"]))
                 first_program = set_next(1)
                 @test contains(act_before_write(() -> send("start", "main", "a"), folder, "collect"), "\"kept\": {\"programs\": 3,")
                 @test read_programs() == Dict("a" => first_program) && collect_again() == (0, 3) && count_requests() == 0
+                @test ask_json(send, "evaluate", "a", "compute_next(1)")["value"] == "2"
                 send("stop", "a")
 
                 # The program of the update stays, and the one before it goes away.
@@ -285,6 +286,7 @@ end
                 newest = set_next(2)
                 @test contains(act_before_write(() -> (@test first(send("update", "b")) == 0), folder, "collect"), "\"kept\": {\"programs\": 3,")
                 @test read_programs() == Dict("b" => newest) && collect_again() == (0, 3)
+                @test ask_json(send, "evaluate", "b", "compute_next(1)")["value"] == "3"
 
                 # The branch moves, and a `collect` deletes the program that the request read. No instance has it.
                 send("stop", "b"), forget_requests()
@@ -295,6 +297,49 @@ end
                 # Another `collect` deletes the same programs first.
                 set_next(4), forget_requests()
                 @test contains(act_before_write(() -> (@test first(send("collect")) == 0), folder, "collect"), "\"deleted\": {\"programs\": 0,")
+            end
+        end
+    end
+
+    # The code file stays while an instance lives, because an instance knows only the places of this file.
+    @testset "an instance takes new code after a collect, and the first collect without an instance makes the file small" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                set_next(value) = ask_json(send, "set", "main"; input = "function compute_next(value::Int)\n    return value + $value\nend")["program"]
+                read_value(name, code) = get(ask_json(send, "evaluate", name, code), "value", "none")
+                find_unused_code() = get(ask_json(send, "collect"), "unused_code", nothing)
+                set_next(1)
+                process = ask_json(send, "start", "main", "a")["process"]
+                files = list_code_files(folder)
+                # The code of the closure belongs to no program. Its row goes away, and the instance can still call it after new code came.
+                @test ask_json(send, "evaluate", "a", "step = (value::Int) -> value * 3")["outcome"] == "passed"
+                unused = find_unused_code()
+                @test unused["bytes"] > 0 && unused["instances"] == ["a"] && list_code_files(folder) == files
+                @test read_value("a", "step(14)") == "42" && read_value("a", "compute_next(step(1))") == "4"
+
+                # An update and a copy take new code too, and each `collect` can only find more unused code.
+                set_next(2)
+                @test ask_json(send, "update", "a")["code"] == 0 && find_unused_code()["bytes"] > unused["bytes"]
+                @test ask_json(send, "copy-instance", "a", "b")["code"] == 0 && find_unused_code()["instances"] == ["a", "b"]
+                @test all(name -> read_value(name, "compute_next(step(2))") == "8", ("a", "b"))
+                @test list_code_files(folder) == files && isempty(find_block_faults(folder))
+
+                # A process that a kill ended uses no code. The `collect` after the last instance deletes no program, and still writes the small file.
+                send("stop", "b")
+                size = filesize(get_code_path(folder))
+                @test ccall(:kill, Cint, (Cint, Cint), process, 9) == 0 && wait_until(() -> !isdir("/proc/$process"))
+                @test find_unused_code() === nothing && list_code_files(folder) != files && filesize(get_code_path(folder)) < size
+                files = list_code_files(folder)
+                @test find_unused_code() === nothing && list_code_files(folder) == files
+
+                # A request that died left bytes without a row at the end of the file. New code goes behind them, and a `collect` removes them.
+                size = filesize(get_code_path(folder))
+                open(file -> write(file, zeros(UInt8, 1001)), get_code_path(folder), "a")
+                set_next(3)
+                @test ask_json(send, "start", "main", "c")["code"] == 0 && read_value("c", "compute_next(1)") == "4"
+                @test isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) > size + 1001
+                send("stop", "c")
+                @test find_unused_code() === nothing && isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) < size + 1001
             end
         end
     end

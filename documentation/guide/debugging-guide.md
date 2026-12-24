@@ -40,7 +40,6 @@ An executable and the server have no profile yet ([profile.md](../package/runtim
 | `another server has this store open` | a second server for one store | use the first one |
 | `the store has the form …` | the store is of another version | [setup-guide.md](setup-guide.md#a-store-of-another-version) |
 | `the system has no library of LLVM …` | no LLVM from 20 to 23 | install one, or set `GIULIA_LLVM` |
-| `collect wrote a new code file after the start of the instance …` | an instance can not take new code after a `collect` | start a new instance |
 | a field without a name in a struct, such as `₀::Int` | the program in the store has no name for the field | find each one with `giulia list <branch> "₀"`. Write the whole struct again with `set` from the newest program. Each field gets its name and a new number. |
 
 In the server in Julia, which only the tests and the comparisons use, a crash of the compiler ends the server. Start it again: the store keeps each

@@ -4,7 +4,7 @@
 
 # What stays: the programs of the instances, the answers whose blocks stay, and the results by their runs and the numbers of their code.
 struct KeptWork
-    instances::Vector{Int}
+    instances::InstanceWork
     answers::NumberMap
     runs::Vector{Int}
     codes::Vector{Vector{Int}}
@@ -35,7 +35,7 @@ function answer_collect(store::Store)
     work = start_collecting!(store)
     add_to_list!(store, LIST_COLLECTS, read_collect_count(store) + 1)
     before = count_collected_rows(store)
-    collect_programs!(store, work.instances)
+    collect_programs!(store, work.instances.programs)
     collect_checks!(store)
     statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)
         OR requires != 0 AND requires NOT IN (SELECT version FROM changes WHERE part = ?) OR provides != 0 AND provides NOT IN (SELECT version FROM changes WHERE part = ?)
@@ -52,7 +52,10 @@ function answer_collect(store::Store)
     collect_code!(store, work)
     collect_results!(store, work)
     after = count_collected_rows(store)
-    if after[3] < before[3]
+    unused = count_unused_code(store)
+    # An instance knows only the places of the file that it got at its start. So the file stays while an instance lives, and a later `collect` writes the new one.
+    has_instance = length(work.instances.programs) > 0
+    if unused > 0 && !has_instance
         write_code_file!(store)
     end
     end_writing!(store)
@@ -64,6 +67,13 @@ function answer_collect(store::Store)
     write_collected_counts!(writer, before, after, true)
     write_key!(writer, "kept")
     write_collected_counts!(writer, before, after, false)
+    if unused > 0 && has_instance
+        write_key!(writer, "unused_code")
+        open_object!(writer)
+        write_number_field!(writer, "bytes", unused)
+        write_texts_field!(writer, "instances", work.instances.names)
+        close_object!(writer)
+    end
     close_object!(writer)
     return make_answer(true, writer)
 end
@@ -71,13 +81,13 @@ end
 # Find what stays, and begin the transaction. A program of a branch can need a new check, which a request writes itself, and an instance can wait for the store. So
 # the search comes before the transaction. When an instance got a new program meanwhile, or another `collect` ended, the search begins again.
 function start_collecting!(store::Store)::KeptWork
-    instances = list_instance_programs(store)
+    instances = find_instance_work(store)
     count = read_collect_count(store)
     work = find_kept_work(store, instances)
     start_writing!(store)
     is_known = read_collect_count(store) == count
     for number in list_requested_programs(store)
-        is_known = is_known && has_number(instances, number)
+        is_known = is_known && has_number(instances.programs, number)
     end
     if is_known
         return work
@@ -121,10 +131,10 @@ end
 
 # The code and the results that the programs of the branches, their candidates, and the programs of the instances use: the code of each function and of each C function and
 # type that it needs, the code that calls the tests or the start function of an executable, and the results of the tests with this code.
-function find_kept_work(store::Store, instances::Vector{Int})
+function find_kept_work(store::Store, instances::InstanceWork)
     work = KeptWork(instances, make_number_map(), Int[], Vector{Int}[])
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
-    for number in add_new_numbers!(take_numbers!(statement), instances)
+    for number in add_new_numbers!(take_numbers!(statement), instances.programs)
         bound = open_program(store, number)
         program = bound.program
         keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, TEST_SIGNATURE)))
@@ -308,6 +318,19 @@ function collect_readers!(store::Store)
             place = place + 2
         end
     end
+end
+
+# The bytes of the code file that a new file with the blocks of the store would not have.
+function count_unused_code(store::Store)
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
+    size = get_file_size(file)
+    close_file(file)
+    statement = prepare_query!(store, QUERY_CODE_SIZES, "SELECT size FROM code ORDER BY place")
+    last = 0
+    while next_row!(statement)
+        last = compute_next_place(last) + read_number_column(statement, 1)
+    end
+    return size - last
 end
 
 # Write the blocks that stay into a new code file, one after the other in the order of their places. Give the store the new file and the new places.

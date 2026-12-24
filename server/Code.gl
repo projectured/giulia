@@ -383,8 +383,8 @@ function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vecto
     start_writing!(store)
     # Only `collect` makes a new code file, and it writes too. So the file of this state is the newest one until the end of the transaction.
     file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ_WRITE | OPEN_CREATE), "open the code file")
-    statement = prepare_query!(store, QUERY_CODE_END, "SELECT MAX(place + size) FROM code")
-    last = take_number!(statement)
+    # An instance can run a block that has no row any more, so only the place behind the end of the file is free.
+    last = get_file_size(file)
     for index in 1:length(works)
         if length(blocks[index]) > 0 && find_code_place(store, works[index].key, machine) < 0
             place = compute_next_place(last)
