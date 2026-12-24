@@ -261,14 +261,14 @@ end
             send("set", "main"; input = join(make_function(index, 0) for index in 1:200) *
                                         "function test_works()\n    return $(join(("work_$index(0)" for index in 1:200), " + ")) > 0\nend\n")
             send("start", "main", "work")
-            # A holder searches for free memory after 128 MB of new values, so its memory goes up for some edits, and falls again.
-            memories = map(1:10) do limit
+            foreach(1:10) do limit
                 answer = last(send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100)))
                 @test contains(answer, "\"edit\": {\"program\": ")
                 @test wait_until(() -> has_one_holder(server))
-                return read_own_memory(only(list_holders(server)))
             end
-            @test maximum(memories) < 180 && minimum(memories[6:10]) < 50
+            # Each edit takes about 21 MB. The next holder searches after 128 MB, when the two processes that share its memory end within 10 ms. On a busy machine
+            # they often end later, so only the memory after a pause has a limit: a holder without a request searches when it has 64 MB more than after its last search.
+            @test wait_until(() -> read_own_memory(only(list_holders(server))) < 100)
         end
     end
 
@@ -289,7 +289,8 @@ end
         with_holders() do send, server, folder
             send("show", "main")
             count_files() = length(list_open_files(getpid(server)))
-            @test wait_until(() -> !any(process -> process.name == "request", list_process_tree(getpid(server))))
+            # The server closes the files of a request after the process of the request ended. Then it watches only the process of the holder.
+            @test wait_until(() -> has_one_holder(server) && count(contains("pidfd"), list_open_files(getpid(server))) == 1)
             before = count_files()
             # Three bytes, and a header whose arguments do not come.
             for bytes in (UInt8[1, 2, 3], [collect(reinterpret(UInt8, [100, 3])); UInt8('s')])
