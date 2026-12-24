@@ -499,6 +499,14 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a deleted struct with a new method, when an open name in the struct got its thing" begin
+        with_program("struct Box\n    side::Edge\nend") do store, edit
+            edit("a", "delete", "Box"), edit("b", "set"; input = "struct Edge\n    size::Int\nend\nfunction Box(x::Int)\n    return Box(Edge(x))\nend")
+            merge_branch!(store, "a", "b")
+            @test contains(show(store, "b"), "struct Box\n    side::Edge\nend") && isempty(find_errors(store, "b"))
+        end
+    end
+
     @testset "both branches make something with the same name" begin
         with_program("function f(x::Int)\n    return x\nend") do store, edit
             # Two methods of one function with the same types are a conflict. Equal ones are not.

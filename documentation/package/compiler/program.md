@@ -122,7 +122,7 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one deleted a thing, the other one wrote a new use of it | the use has an error | the same |
 | both moved a thing, or changed the comment of a group | the version of the second branch holds | refused |
 | one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
-| one deleted a function or a group, the other one put something into it | it stays | refused |
+| one deleted a function, a struct or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
 | both did this for one use, and each side has another thing with the name | refused | refused |
 
