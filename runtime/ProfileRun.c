@@ -25,7 +25,7 @@ typedef struct {
 } RequestHeader;
 
 typedef struct {
-    int64_t outcome, signal;            // of the first run that did not come to its end, or `COMPLETE`
+    int64_t outcome, signal;            // of the first run that did not come to its end, or `COMPLETE`; the time can be over only in the first run
     int64_t kind, first, second, text_size;     // its fault
     int64_t run_count, sample_count;
     int64_t processor_time, waiting_time;       // in ns, as the times after them
@@ -123,7 +123,8 @@ void run_profile(const char *code_path, const char *agent_folder) {
         else if (WIFSIGNALED(status)) {
             answer.outcome = CRASHED;
             answer.signal = WTERMSIG(status);
-        } else answer.outcome = WEXITSTATUS(status);
+        } else if (WEXITSTATUS(status) != TIME_OVER || answer.run_count == 1) answer.outcome = WEXITSTATUS(status);
+        // The function came to its end before, so here only the rest of the time was too short, and this is no end of the function.
         int64_t used = samples->processor_time / 1000, passed = (read_steady_time() - start) / 1000;
         rest = header.time_limit - (used > passed ? used : passed);
     }

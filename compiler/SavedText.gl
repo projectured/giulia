@@ -123,15 +123,18 @@ function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{
 end
 
 # Whether a thing of a group has a text in its file. A function without a comment and without a set that stands directly before its first method has
-# none, and then the load puts it there.
+# none, and then the load puts it there. A method between the two that stands inside the text of its struct does not count, as the file does not say
+# its place.
 function has_line(bound::BoundProgram, members::Vector{Int}, place::Int, first_methods::Vector{Int})
     index = members[place]
-    if load_thing!(bound, index).kind != NODE_FUNCTION_NAME || first_methods[index] == 0
+    if load_thing!(bound, index).kind != NODE_FUNCTION_NAME || first_methods[index] == 0 || has_function_text(load_thing!(bound, index))
         return true
-    elseif place < length(members) && members[place + 1] == first_methods[index]
-        return has_function_text(load_thing!(bound, index))
     end
-    return true
+    next = place + 1
+    while next <= length(members) && members[next] != first_methods[index] && is_inner_method(bound, members[next])
+        next = next + 1
+    end
+    return next > length(members) || members[next] != first_methods[index]
 end
 
 # The same form as that of `print_definitions`. `things` are those with a text. With `is_for_file`, each one has its number.
