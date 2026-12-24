@@ -150,13 +150,13 @@ const OUTPUT_OF_A_ROUND = 200_000
 const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 6.5, "questions" => 6.5)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
-"Do a round, and say what it counted. A round that throws found a difference."
+"Do a round, and say what it counted. A round that throws has a fault."
 function run_round(compare, seed)
     counts = try
         compare(MersenneTwister(seed))
     catch exception
         foreach(println, shorten_frames(sprint(showerror, exception, catch_backtrace())))
-        (; different = 1)
+        (; faults = 1)
     end
     print_result(seed, join(("$name=$count" for (name, count) in pairs(counts)), ' '))
 end
@@ -180,7 +180,7 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         round_counts = Dict(name => parse(Int, count) for (name, count) in split.(split(text), '='))
         mergewith!(+, counts, round_counts)
         isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
-        println("seed $name: ", isempty(fault) ? "a difference" : fault, isempty(places) ? "" : ", at: " * join(places, ", "))
+        println("seed $name: ", !isempty(fault) ? fault : get(round_counts, "different", 0) > 0 ? "a difference" : "a fault", isempty(places) ? "" : ", at: " * join(places, ", "))
         if isempty(different_seeds)
             show_output(output)
         elseif !isempty(output)
@@ -192,7 +192,7 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         push!(outputs, output)
     end
     close(timer)
-    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",
+    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference or a fault", ", ",
             round(time; digits = 1), " s")
     ended_count < length(seeds) && println("  the time ended before the other ", length(seeds) - ended_count, " of the ", length(seeds), " rounds")
     has_enough = ended_count >= least_round_count

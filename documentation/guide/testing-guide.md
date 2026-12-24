@@ -383,9 +383,11 @@ seed 1007: a difference
 ┌ Error: the three systems do not agree
 …
 seed 1031: over the limit of 120 s, at: Merge.jl:41, Edit.jl:92
-proof: 100 rounds, 2 with a difference, 124.8 s
+proof: 100 rounds, 2 with a difference or a fault, 124.8 s
   blocked 84200, changed 5610, compiled 19410, different 1, edits 9900, …
 ```
+
+A round that throws has a fault and not a difference, and it is red too. In `programs`, a program that ends, or that gives no line in 30 s, is such a fault.
 
 A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. The first round with a difference shows
 what it printed, and each other one names the file with what it printed. With `--full`, as in the night, the end of the output has all that each of these rounds printed, because
