@@ -158,7 +158,7 @@ rule agrees with the facts: a word of the set holds when its fact is a yes that 
 function check_set(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
     messages = [message for (_, message) in get_function_errors(program, slot)]
-    broken = filter(contains("` keeps `"), messages)
+    broken = filter(is_broken_set, messages)
     (summary.kept == 0 || length(broken) < length(messages)) && return nothing, true
     has_answer(kind) = Compiler.read_function_answer(program, get_answer(program, kind, slot)).obstacle == 0
     has_answer(Compiler.ASK_FUNCTION) || return nothing, true
@@ -400,10 +400,11 @@ function make_ring_definition(random, name)
 end
 
 const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
+const LANGUAGE_SETS = ["condition", "test"]
 const SET_COUNT = 3
 
-"One or two restrictions: words, and names of some of the sets."
-choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, RESTRICTIONS) for _ in 1:rand(random, 1:2))
+"One or two restrictions: words, the sets of the language, and names of some of the sets."
+choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, [RESTRICTIONS; LANGUAGE_SETS]) for _ in 1:rand(random, 1:2))
 
 "A set of restrictions with a random number. It can hold a set with a smaller number, so no set holds itself."
 make_set_definition(random, number = rand(random, 1:SET_COUNT)) = "const Set$number = restrictions($(join(choose_restrictions(random, 1:number - 1), ", ")))"

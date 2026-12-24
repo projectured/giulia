@@ -2070,7 +2070,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # The edit that gives the test its effect shows the error, and the test is blocked by its own error. The other test runs.
         @test contains(julia_answers[1], "\"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": " *
-                                         "\"get_parent() can have an effect outside of the program, and a test has none unless it declares `outside_effect`\"}]")
+                                         "\"a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}]")
         @test contains(julia_answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
         @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"outside_count\": 1, \"problems\": [], \"blocked\": []")
         mktempdir() do folder

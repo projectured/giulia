@@ -148,8 +148,9 @@ function test_question_edit_that_lets_a_function_write_reaches_only_the_conditio
     writer = replace_text(reader, " return length", " push!(values, 0)\n return length")
     # The body of a method with a condition keeps its answer, and only the rule of its condition runs again.
     written = describe_checked_edit(program, combine_texts([writer, others]))
-    errors = [describe_slot_error(SlotError("f(Vector{Int})", 2, "a `requires` only reads, get_count(Vector{Int}) can change values")),
-              describe_slot_error(SlotError("k(Vector{Int})", 2, "a `requires` only reads, is_full(Vector{Int}) can change values"))]
+    broken = "a `requires` keeps `reads_only` of `condition`, and this call can change values: "
+    errors = [describe_slot_error(SlotError("f(Vector{Int})", 2, combine_texts([broken, "in get_count(Vector{Int}), `push!` changes a value"]))),
+              describe_slot_error(SlotError("k(Vector{Int})", 2, combine_texts([broken, "is_full(Vector{Int}) calls get_count(Vector{Int}), where `push!` changes a value"])))]
     expected = describe_check_result(["get_count(Vector{Int})"], ["f(Vector{Int})", "get_count(Vector{Int})", "k(Vector{Int})"], errors)
     if written != expected
         return written == expected

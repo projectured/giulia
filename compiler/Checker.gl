@@ -197,10 +197,11 @@ function compute_body(program::Program, slot::Int)
     return write_checked_function(program, slot, tree)
 end
 
-# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. The condition of a struct has it too. A method with a `declares`, also in a loop, and a
-# test have the rule of a declaration, which can also add a warning to the answer of the body. A method with a `keeps`, or of a function with a set, has the
-# rule of its restrictions. The definition of a method with keywords has the errors of its body, which is checked in the slot of the body.
+# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. Four kinds of
+# methods have the rule of the restrictions: a method with a condition or a measure, and the condition of a struct, which keep the set `condition`, a test,
+# which keeps the set `test`, and a method with a `keeps` or of a function with a set. A method with a `declares`, also in a loop, has the rule of a
+# declaration, which can also add a warning to the answer of the body. The definition of a method with keywords has the errors of its body, which is checked
+# in the slot of the body.
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     if is_exact_slot(program.names, slot)
@@ -249,10 +250,15 @@ function compute_function(program::Program, slot::Int)
     if program.needed == 0 && is_struct_condition
         check_maintained_reads!(checker)
     elseif program.needed == 0
-        check_conditions_only_read!(checker)
+        check_conditions!(checker)
     end
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
-        check_declared_facts!(checker, is_test)
+        if is_test
+            check_test_effect!(checker)
+        end
+        if program.needed == 0
+            check_declared_facts!(checker, is_test)
+        end
     end
     is_blocked = checker.obstacle == 0 && is_restricted && !is_layout_valid(ask_layout(program, get_function_set_slot(program.names, function_name)))
     if is_blocked

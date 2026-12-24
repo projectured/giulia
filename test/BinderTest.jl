@@ -774,6 +774,7 @@ end
     @test get_errors(set(start, "const Algorithm = 1")) == ["Algorithm is no set of restrictions"]
     # A word of the language is no name of a set, and a variable with the name of a set gives the set its number in the text.
     @test_throws "`ends` is a restriction of the language, so it can not be the name of a set" change(start, "rename", "Algorithm", "ends")
+    @test_throws "`condition` is a set of the language, so it can not be the name of a set" change(start, "rename", "Algorithm", "condition")
     @test isempty(get_errors(first(change(start_program("const Limit = 1"), "rename", "Limit", "ends"))))
     hidden = set(start, replace(method, "whole" => "Computation"))
     hidden = first(change(hidden, "rename", "Algorithm", "Computation"))

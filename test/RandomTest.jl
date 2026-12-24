@@ -182,7 +182,7 @@ end
         ("makes_nothing", "x = rand(1:6, n)", "this makes a value of the type `Vector{Int}`"))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{Int})` keeps `$word`, and $reason"])
     end
-    @test find_messages("requires(rand() > 0.5)\n") == ["a `requires` only reads, `rand` changes the memory of the run"]
+    @test find_messages("requires(rand() > 0.5)\n") == ["a `requires` keeps `reads_only` of `condition`, and `rand` changes the memory of the run"]
 end
 
 @testset "a change of a drawn element changes the array that has it" begin
