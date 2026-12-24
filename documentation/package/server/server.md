@@ -153,7 +153,7 @@ this program, and reads from the store only what the holder does not have.
 | `save` | reads the folder, and writes only the files that changed. A lock of the file `saves` in the store lets one save at a time write. | [SaveAnswer.gl](../../../server/SaveAnswer.gl) |
 | `branch-settings`, `branches` | write and read the settings of a branch: `git` ([git.md](git.md#a-git-branch-that-follows)) and `tests` ([below](#a-branch-whose-tests-must-pass)). `branches` also counts the kept results of the tests, and runs none. | [BranchSetting.gl](../../../server/BranchSetting.gl) |
 | `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
-| `collect` | deletes what no branch needs, and writes a new code file when a block went away | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
+| `collect` | deletes what no branch needs, and writes a new code file when the old one has unused bytes and no instance lives | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
 | `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
 
 ## A branch whose tests must pass

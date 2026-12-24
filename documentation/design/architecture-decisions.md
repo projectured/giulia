@@ -1238,6 +1238,7 @@ knows each process that can call a block, because it has them in its memory, so 
 request can know whether another one still calls a block.
 
 - **The number:** the table `code_file` has the number of the code file: `code-1`, `code-2`, and so on. A block keeps its place until `collect` writes a new file.
+  While an instance lives, `collect` writes none ([decision 213](#213-collect-keeps-the-code-file-while-an-instance-lives)).
 - **A request** reads the places of its blocks and the number of their file in one state of the store. It opens the file with a shared lock (`flock`), and holds the lock until its end. So the
   processes that it starts can open the file by its name. When `collect` took the file or a block away after this state, the request gets its code again in a newer state.
 - **`collect`** writes the blocks that stay into a new file, one after the other, and gives the store the new number and the new places in its transaction. After its transaction, it deletes
@@ -1246,7 +1247,7 @@ request can know whether another one still calls a block.
   that calls `advance`. Until then its old file stays. The line of the message names only the functions whose block has another key.
 - **Rejected:** one file `code`, which `collect` replaces. A request whose state of the store is older than the replacement reads a block that `collect` took away.
 - **Rejected:** the blocks that stay at their old places in the new file. The file then never gets smaller, and a request must read all its places in one state anyway.
-- **Cost:** a collect that deletes a block copies each block that stays. A program that runs keeps one old file until the next program of its branch.
+- **Cost:** a `collect` that writes a new file copies each block that stays. A program that runs keeps one old file until the next program of its branch.
 - **Shown by:** the tests "collect deletes what no branch and no save needs", "a program that runs keeps its code file until it takes a new program" and "requests that run tests give
   good answers while other requests collect" in [NewServerTest.jl](../../test/NewServerTest.jl). The tests do not reach the repeat of a request whose block went away.
 
@@ -5102,6 +5103,28 @@ system each time, and `flush` does nothing. Julia collects up to 32,768 bytes an
 - **Rejected: a buffer in the `IOStream`,** as long as nothing writes it at the end of the run, and when the run stops at an exception or at Ctrl-C.
 - **Possible later: a buffer in the run process,** which knows each end of a run. It needs a new call of the system and no change of a program.
 - **Shown by:** [StreamTest.jl](../../test/StreamTest.jl), and the random comparison `files`.
+
+## 213. `collect` keeps the code file while an instance lives
+
+**Built** in [the plan](../../plan/pending/an-instance-takes-new-code-after-a-collect.md) ([Collect.gl](../../server/Collect.gl), [Code.gl](../../server/Code.gl)). **The owner** agreed on 2026-12-24 to the
+work. **The form is a proposal.** `collect` deletes the rows of the blocks that nobody needs, and the bytes of these blocks stay in the file as long as an instance lives. The first `collect` without an
+instance writes the new file.
+
+- **Why:** an instance has one code file in its memory from its start, and it knows its functions by their places there. A new file has other places, so new code would not fit the
+  instance. The agent would lose the variables of the instance after the `collect` of any other agent.
+- **An instance lives** when it answered `collect`, or when a request gives it a program now. The rows of
+  [decision 202](#202-a-request-that-gives-a-program-to-an-instance-gives-it-a-row-first) say the second one, so an instance that starts beside a `collect` keeps its file too.
+- **New code goes to the end of the file.** A request can start in an instance after the instance answered `collect`. Then `collect` deletes the rows of the code that this request runs. So the place
+  behind the last row is not free: new code there would end the instance.
+- **`collect` compares the size of the file with the blocks of the store,** and not only with its own work. So the space of an earlier `collect` goes away when the last instance ended.
+- **The field `unused_code`** of the answer has the bytes that wait and the names of the instances. An agent can then stop an instance that nobody needs.
+- **Rejected: the instance takes the new file beside the old one.** Each entry of its table then needs the file of its place. This is the way for an instance that lives for days
+  ([the plan of the live program](../../plan/pending/a-live-program-takes-a-changed-struct.md), decision 14), and this decision does not prevent it.
+- **Rejected: `collect` is refused while an instance lives.** One forgotten instance would keep the old programs of all agents.
+- **Rejected: the lock of the code file says who uses it.** Each request holds this lock too, so a `collect` beside a test would keep the file without a need.
+- **What it costs:** the disk space of the unused blocks, as long as an instance lives.
+- **Shown by:** "an instance takes new code after a collect, and the first collect without an instance makes the file small" and "a request that runs in an instance beside a collect keeps its code" in
+  [CollectTest.jl](../../test/CollectTest.jl), and the random comparison `instances`, which makes a `collect` before some requests.
 
 ## 216. A question about a type has the answer of Julia, and the run process has the names and the lists
 
