@@ -1932,6 +1932,14 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
   `area(box::Box)`, and a new server finds both results in the store.
 
+**A tuple has the type that the call knows in such a name.** **A decision of the assistant** of 2026-12-24.
+
+- **What the run knows:** a tuple in the place of an open type has only the type `Tuple` or `NamedTuple` in the row, because no type is made for its parts. The type of the call can say more, as
+  `Tuple{Vararg{Int}}` or `Union{Nothing,Tuple{Int,Int}}`.
+- **The name has the tuple types of the call,** such as `selected count_parts(Tuple{Vararg{Int}})`. So its key changes when a new `count_parts(parts::Tuple{Vararg{Int}})` wins.
+- **Why this is enough:** a call selects no method by the types that only the run finds in a tuple. So a method takes each tuple that the type of the call allows, or none of them.
+- **Shown by:** the test "a new method for the type of a tuple runs each test again whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
+
 **A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
 
 - **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws, Shape)` names the type of an exception.

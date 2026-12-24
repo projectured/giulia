@@ -984,6 +984,8 @@ the branch of the type parameters, as its session says.
     - Two methods with a type parameter, one with an argument of the type `Tuple`, ended the edit with a fault of the server. The comparison of two methods read the braces of `Tuple`, which has none.
       A table in `OpenTupleTest` puts `Tuple` beside ten other types in each form where the compiler compares two types: the order of the methods, a union, the braces, the limit, the result and `isa`.
     - The answer of `evaluate` showed `Tuple[(true, false)]` as `(1, 0)`. A part of a tuple is now known by the type of its place, as in `show` of Julia.
+    - A kept result of a test did not see a new method for the type of a tuple: the name of the selection had only `Tuple`, which is all that the run knows. It now has the tuple types of the call.
+      The fault exists on `main` too for a union such as `Union{Nothing,Tuple{Int,Int}}`.
   - The same table found two rules that differ from Julia, and that differ without the types of this part too. They are not repaired here:
     - A type parameter that stands two times in the limit of another one takes one exact type in Julia: `pick(x::T) where {S, T<:Tuple{S,S}}` does not take `(1, "a")`. Giulia takes it. The rule is in
       `put_limit!` of `TypeParameter.gl`, and in `fit_tuple!` and `make_general_call` of `TypeMatch.gl`.
