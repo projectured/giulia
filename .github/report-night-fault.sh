@@ -29,7 +29,7 @@ find_good_commit() {
     echo "julia --project test/run-comparisons.jl $kind 1 --seed $(head -1 <<< "$seeds")"
     echo '```'
   else
-    echo "No round names a seed, so the job ended before its rounds, or over its time."
+    echo "No round names a seed, so the job ended before its rounds, over its time, or with fewer rounds than the short comparison."
   fi
   good=$(find_good_commit)
   echo
