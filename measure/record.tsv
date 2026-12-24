@@ -223,9 +223,9 @@ Shapes: processor time of a round in Julia	µs	time		10 %
 Shapes: memory of the work in Julia	kB	time		10 %		
 Shapes: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 3.147 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Shapes: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 31.3 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-Hanoi: the size of its file	bytes	exact		1 %		
-Hanoi: instructions of a round in Giulia	instructions	exact		0.5 %		
-Hanoi: memory of the work in Giulia	kB	exact		2 % 2_048		
+Hanoi: the size of its file	bytes	exact		1 %	239_713	
+Hanoi: instructions of a round in Giulia	instructions	exact		0.5 %	2_723_441	the first record; a round had 2_506_406 instructions on 39fd2f2b, before the print in the language of the own show methods
+Hanoi: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 Hanoi: longest search for free memory	ms	time		10 %		
 Hanoi: processor time of a round in Giulia	µs	time		10 %		
 Hanoi: instructions of a round in Julia	instructions	time		10 %		

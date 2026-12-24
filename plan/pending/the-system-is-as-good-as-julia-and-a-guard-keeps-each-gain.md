@@ -1358,7 +1358,7 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
 - [x] The native code (23.2).
 - [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
-- [x] The towers of Hanoi in the measures, against Julia and against C, on the branch `hanoi-measure` ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)). Its records and its land are open.
+- [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
@@ -1585,6 +1585,9 @@ writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes bef
 | with a text for each print | 3,100,279, +23.7 % | 66,816 kB | 0.89 |
 
 So the exact run before a land finds both faults with the count of the instructions, and it does not need the run of the times for this.
+
+**The first records,** from the exact run on the merge with `own-show` and the tuples of each length: the file has 239,713 bytes, a round needs 2,723,441 instructions, and the work takes no memory. These are 8.7 % more
+instructions than the 2,506,406 on 39fd2f2b. The merge with `own-show` alone has the same count, so the cause is there: it prints each value with code in the language. No row guarded a print before.
 
 ### 23.8 A fault in the design of the read, and other forms
 
