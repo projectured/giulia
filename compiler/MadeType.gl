@@ -182,7 +182,9 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
             " fields, it gets ", make_number_text(length(node.children)), " values"]))
         return 0
     end
-    return open_code_type(checker, type)
+    made_type = open_code_type(checker, type)
+    checker.uses_condition = length(list_made_conditions(checker, made_type)) > 0 || checker.uses_condition
+    return made_type
 end
 
 # Whether only the run knows the type of an array such as `[a, b]`: a value in a general code can have an open type, where the exact code has the type of the value.
@@ -345,7 +347,9 @@ function write_run_struct!(writer::LlvmWriter, node::Node)
     values = write_open_values!(writer, node.children)
     note_node!(writer, node)
     number = write_type_number!(writer, find_new_name(writer.checker, node))
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", ptr ", write_language_types!(writer), ")"])
+    value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", ptr ", write_language_types!(writer), ")"])
+    write_made_check!(writer, node, value)
+    return value
 end
 
 # A list with some values as values of open types. The code computes all values before it writes the first one, because one of them can use the same list.

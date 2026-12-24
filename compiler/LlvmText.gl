@@ -920,7 +920,7 @@ function write_conditions!(writer::LlvmWriter, body::Node)
         if statement.kind == NODE_REQUIRES
             requires_count = requires_count + 1
             if get_condition_level(statement) <= level
-                is_good = write_value!(writer, statement.children[1])
+                is_good = write_test!(writer, statement.children[1])
                 write_requires_check!(writer, statement, is_good, requires_count)
             end
         else
@@ -960,7 +960,7 @@ function write_result_conditions!(writer::LlvmWriter, type::Int, value::String)
                 writer.result_value = "undef"
             end
         end
-        is_good = write_value!(writer, statement.children[1])
+        is_good = write_test!(writer, statement.children[1])
         writer.result_target = 0
         write_result_check!(writer, statement, is_good, writer.result_places[place], type, value)
     end
@@ -1431,7 +1431,10 @@ function write_return!(writer::LlvmWriter, node::Node)
         value = write_passed_value!(writer, node.children[1])
     end
     type = node.children[1].type
-    if !writer.checker.is_request
+    if is_maintained_condition(writer.checker.tree)
+        value = write_bool!(writer, node.children[1], value)
+        type = NAME_BOOL
+    elseif !writer.checker.is_request
         value = write_placed!(writer, node, value, type, writer.checker.result_type)
         type = writer.checker.result_type
     end
@@ -1544,7 +1547,11 @@ end
 
 # A condition as a `Bool`. For a value of another type, the code throws the `TypeError` of Julia.
 function write_test!(writer::LlvmWriter, node::Node)::String
-    value = write_value!(writer, node)
+    return write_bool!(writer, node, write_value!(writer, node))
+end
+
+# The same for the value of a node.
+function write_bool!(writer::LlvmWriter, node::Node, value::String)::String
     if node.type == 0 || !is_open_type(writer.checker.program, node.type)
         return value
     end

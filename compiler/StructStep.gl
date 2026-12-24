@@ -21,14 +21,14 @@ function find_condition_method(program::Program, type::Int)
     return 0
 end
 
-# The slot of the code that tests the condition of a type, or 0: `maintains(List)`, `maintains(Box) where {Int}` for `Box{Int}`, and for the open type `Box`
-# the general code, which takes a value of each type of the struct.
+# The slot of the code that tests the condition of a type, or 0: `maintains(List)`, `maintains(Box) where {Int}` for `Box{Int}`, and for the open types `Box`
+# and `Box{<:Item}` the general code, which takes a value of each type of the struct.
 function find_condition_slot(program::Program, type::Int)
     names = program.names
     method = find_condition_method(program, type)
     if method == 0
         return 0
-    elseif !has_braces(names, type)
+    elseif !has_braces(names, type) || is_open_type(program, type)
         return find_run_code(program, method)
     elseif method == get_slot!(names, NAME_MAINTAINS, [type])
         return method
@@ -43,6 +43,22 @@ function has_struct_condition(checker::FunctionChecker, type::Int)
         return false
     end
     return get_layout!(checker, type).has_condition
+end
+
+# The structs with a condition that a new value of a type can be: the type itself, or for `Pile{T}(items)` in a general code the struct `Pile`, or each type with a condition
+# of its own, such as `Pile{Int}`.
+function list_made_conditions(checker::FunctionChecker, type::Int)
+    program = checker.program
+    made_type = type
+    if has_braces(program.names, type) && is_open_type(program, type)
+        made_type = get_type_family(program.names, type)
+    end
+    if has_struct_condition(checker, made_type)
+        return [made_type]
+    elseif made_type == type && !is_open_type(program, type)
+        return Int[]
+    end
+    return list_conditioned_structs(program, type)
 end
 
 # The structs whose condition reads the field that a node names: the struct of the object, or for a use whose field the run finds each struct that the object
@@ -178,7 +194,7 @@ function can_give_array(program::Program, type::Int)::Bool
         end
         return false
     elseif !is_open_type(program, type)
-        return !is_other_object(program, type)
+        return !is_other_object(program, type, false)
     end
     return can_meet(program, type, NAME_VECTOR) || ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT
 end
@@ -263,8 +279,10 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         for type in list_field_conditions(checker, use)
             push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
         end
-    elseif (makes_struct(checker.program, node) || makes_run_struct(checker, node)) && has_struct_condition(checker, node.type)
-        push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
+    elseif makes_struct(checker.program, node) || makes_run_struct(checker, node)
+        for type in list_made_conditions(checker, node.type)
+            push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, type, 0, Int[]))
+        end
     elseif node.kind == NODE_C_CALL
         for index in 4:length(node.children)
             add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[index]), 0)
@@ -289,8 +307,12 @@ function add_place_step!(checker::FunctionChecker, held::Vector{Vector{Int}}, no
     end
 end
 
-# Add a step for each struct whose array the node changes or gives to a method.
+# Add a step for each struct whose array the node changes or gives to a method. A condition only reads its value, so it has no such step. It could else check itself at
+# its own end.
 function add_array_steps!(checker::FunctionChecker, kind::Int, node::Node, reads::Vector{Int}, argument::Int)
+    if is_maintained_condition(checker.tree)
+        return
+    end
     types = Int[]
     for read in reads
         add_numbers!(types, list_field_conditions(checker, checker.struct_reads[read]))

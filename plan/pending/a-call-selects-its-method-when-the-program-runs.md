@@ -2772,7 +2772,12 @@ What the language has for open values then does the work: a field by its name, a
     language has one condition for a value.
   - *A general code runs a condition without the check that it only reads and that it ends.* **The owner** decided this on 2026-12-24: "Run a condition without the check when only the run knows the type." It holds for `requires`,
     `provides` and `maintains`. In a general code, a condition such as `length(values) > 0` selects its method in the run, so the compiler can not check it. Each exact code keeps the check. *Rejected:* a stop of the run at
-    such a condition. *Not built yet:* the condition has an error in a general code now.
+    such a condition. Done on 2026-12-24: 32 calls with values of exact types and with values of the type `Any` come to the same end in `GeneralConditionTest`. The points below are decisions of the assistant.
+  - *A step that breaks the rule for each type stays an error in a general code,* such as `requires(change!(others))` with `others::Vector{Int}`. Each exact code has this error too.
+  - *Nothing is known about what a condition changes when only the run finds its method.* So the facts of the general code say "unknown" and not "only reads".
+  - *`requires`, `provides` and `maintains` take a value of an open type,* as `if` does, in each function: `requires(test(value))` with a function that only the run knows. The run throws a `TypeError` when the value is no
+    `Bool`. *Rejected:* a stop, because the exact code of the same method runs.
+  - *Two faults of the first general code of a `maintains`:* it put its own value into the list of the changed values, so the check called itself without an end. And `Box{T}(items)` had no check.
   - *Agreed with the session of the tuples (2026-12-24):* the branch that comes to `main` first brings the function for the elements of an open value, and the other one uses it. `(values..., x)` of part 6.2a takes a
     tuple, a tuple with names and an array, but no text and no number, so its caller looks at the kind of the value first.
   - *A part of a tuple type that repeats* has a form of its own, `TYPE_FORM_REPEATED`. It stands only as the last part of `TYPE_FORM_TUPLE` and of `TYPE_FORM_MADE_TUPLE`. The match in the run has the rule of the compiler: such a

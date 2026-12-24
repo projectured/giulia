@@ -297,20 +297,37 @@ function write_touched_check!(writer::LlvmWriter, limit::String, old::String)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_TOUCHED), "(ptr %table, ptr ", limit, ", i64 ", old, ")"])
 end
 
-# Check the condition of a value that a call of the struct made.
+# Check the condition of a value that a call of the struct made. A general code asks for each struct with a condition of its own whether the value is one.
 function write_made_check!(writer::LlvmWriter, node::Node, value::String)
-    checker = writer.checker
-    if !has_struct_checks(writer) || !has_struct_condition(checker, node.type)
+    if !has_struct_checks(writer)
         return
     end
-    condition = make_number_text(add_slot!(checker, find_condition_slot(checker.program, node.type)))
+    for type in list_made_conditions(writer.checker, node.type)
+        if is_subtype(writer.checker.program, node.type, type)
+            write_condition_check!(writer, node, type, value)
+        else
+            test = write_type_test!(writer, value, type)
+            number = make_label_number!(writer)
+            add_line!(writer, ["br i1 ", test, ", label %is_struct", number, ", label %is_other", number])
+            add_label!(writer, "is_struct", number)
+            write_condition_check!(writer, node, type, write_converted!(writer, value, node.type, type))
+            add_line!(writer, ["br label %is_other", number])
+            add_label!(writer, "is_other", number)
+        end
+    end
+end
+
+# End the run when the condition of a struct is false for a new value.
+function write_condition_check!(writer::LlvmWriter, node::Node, type::Int, value::String)
+    checker = writer.checker
+    condition = make_number_text(add_slot!(checker, find_condition_slot(checker.program, type)))
     note_node!(writer, node)
-    is_good = add_value!(writer, ["call i1 @f\$", condition, "(ptr %table, ", get_llvm_type!(checker, node.type), " ", value, ")"])
+    is_good = add_value!(writer, ["call i1 @f\$", condition, "(ptr %table, ", get_llvm_type!(checker, type), " ", value, ")"])
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
     add_label!(writer, "broken", number)
-    shown = write_converted!(writer, value, node.type, NAME_ANY)
-    add_ended_slot!(writer, node.type)
+    shown = write_converted!(writer, value, type, NAME_ANY)
+    add_ended_slot!(writer, type)
     place = add_value!(writer, ["shl i64 \$", condition, ", 32"])
     first = add_value!(writer, ["add i64 \$0, ", place])
     second = add_value!(writer, ["ptrtoint ptr ", shown, " to i64"])

@@ -1205,7 +1205,7 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         type = find_value_type!(checker, statement)
         statement.target = assign_variable!(checker, statement, statement.name, get_kept_type(checker, statement, type), 0)
     elseif statement.kind == NODE_REQUIRES
-        check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
+        check_condition!(checker, statement.children[1], "`requires`")
     elseif statement.kind == NODE_DECLARES && length(checker.open_scopes) > 0
         check_loop_declaration!(checker, statement)
     elseif statement.kind == NODE_DECLARES
@@ -1409,7 +1409,7 @@ function check_result_conditions!(checker::FunctionChecker)
                 push!(checker.whole_reads, 0)
                 push!(checker.box_scopes, NO_BOX)
             end
-            check_type_of!(checker, statement.children[1], NAME_BOOL, "`provides`")
+            check_condition!(checker, statement.children[1], "`provides`")
             for index in 1:argument_count
                 whole_reads[index] = checker.whole_reads[index]
             end

@@ -578,6 +578,7 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
     for statement in tree.children[3].children
         if statement.kind == NODE_REQUIRES
             add_side_steps_of!(facts, checker, statement.children[1], 1)
+            add_side_test!(facts, checker, statement.children[1], true)
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), true, statement.number)
         elseif statement.kind == NODE_PROVIDES
             # The name of the result has the number of the first variable after the arguments, and a `provides` reads no variable of the body.
@@ -588,6 +589,7 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
             end
             add_side_steps_of!(facts, checker, statement.children[1], 0)
             checker.variable_types = types
+            add_side_test!(facts, checker, statement.children[1], false)
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), false, statement.number)
         elseif statement.kind == NODE_DECLARES && (get_text(names, statement.name) == ENDS_WORD || get_text(names, statement.name) == MAKES_WORD)
             for value in statement.children
@@ -654,6 +656,13 @@ function add_side_steps_of!(facts::LocalFacts, checker::FunctionChecker, express
             end
             add_made_bytes!(facts, steps.kinds[step], steps.fields[step], steps.nodes[step], bytes, source == STEP_REPEATS)
         end
+    end
+end
+
+# A `requires` or a `provides` of an open type throws for each value that is no `Bool`, as an `if` does.
+function add_side_test!(facts::LocalFacts, checker::FunctionChecker, condition::Node, is_start::Bool)
+    if condition.type != 0 && is_open_type(checker.program, condition.type)
+        add_side_throw!(facts, get_text(checker.program.names, NAME_TYPE_ERROR), is_start, condition.number)
     end
 end
 
@@ -912,6 +921,9 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         end
     elseif kind == NODE_RETURN && length(statement.children) > 0 && statement.children[1].kind == NODE_STOP
         add_value_steps!(facts, checker, statement.children[1])
+    elseif kind == NODE_RETURN && is_maintained_condition(checker.tree)
+        add_value_steps!(facts, checker, statement.children[1])
+        add_test_throws!(facts, checker, statement.children[1])
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
@@ -3537,7 +3549,8 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         # The run of the method also runs its conditions and measures, so the cost of such a call is a cost of the method.
         summary = summaries[facts.places[step]]
         is_changed = apply_called_value!(solution, FACT_EXACT_TYPES, step, summary.values[FACT_EXACT_TYPES])
-        return apply_called_value!(solution, FACT_MAKES_NOTHING, step, summary.values[FACT_MAKES_NOTHING]) || is_changed
+        is_changed = apply_called_value!(solution, FACT_MAKES_NOTHING, step, summary.values[FACT_MAKES_NOTHING]) || is_changed
+        return apply_unknown_side!(solution, step, summary) || is_changed
     elseif kind == STEP_START
         values = summaries[facts.places[step]].values
         is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, values[FACT_NO_OUTSIDE_EFFECT])
@@ -3696,6 +3709,21 @@ function apply_called_value!(solution::FactSolution, fact::Int, step::Int, value
         return true
     end
     return false
+end
+
+# A condition of a general code can call a method that only the run finds, and it has no check then. So nothing is known about what such a call changes.
+function apply_unknown_side!(solution::FactSolution, step::Int, summary::Summary)::Bool
+    if summary.is_known
+        return false
+    end
+    is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, summary.values[FACT_NO_OUTSIDE_EFFECT])
+    is_changed = apply_called_value!(solution, FACT_SAME_RESULT, step, summary.values[FACT_SAME_RESULT]) || is_changed
+    if solution.is_known
+        solution.is_known = false
+        solution.unknown_causes[FACT_READS_ONLY] = step
+        return true
+    end
+    return is_changed
 end
 
 # A call changes the objects of the caller that the summary names, and puts into them what the summary says. A called method whose keepers are not known

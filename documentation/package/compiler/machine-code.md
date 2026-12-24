@@ -192,6 +192,11 @@ The general code reads the list of its types from a word of the machine in its f
 - **The body of a method with keywords.** The code that computes the default values and tests the keywords writes the list into the word again, directly before it calls the body.
 - **A closure that names a type parameter in its body.** Its value has one more field behind its variables, with the address of the list, because the closure can run after the method.
 
+A general code runs its conditions, its measures and its declarations as an exact code does. The rule that a condition only reads and ends has a check in each exact code. A general code has no error at a
+step whose method only the run finds, such as `length(values) > 0` with `values::Vector`, and nothing is known about what this step changes. A step that breaks the rule for each type is an error there too. A
+`maintains(Box, …)` has a general code of its own, `maintains(Box) where {*}`. A general code calls it for each value that it makes or changes, and for `Pile{T}(items)` it asks the type of the
+new value when the program has a `maintains(Pile{Int}, …)`.
+
 A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `T(value)`, at a closure that names one in its arguments or in its result, at
 `invoke`, and at a form that needs a value of an exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
 result.

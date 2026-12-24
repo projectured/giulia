@@ -47,7 +47,7 @@ function check_maintained_condition!(checker::FunctionChecker)
         end
     end
     checker.result_type = NAME_BOOL
-    check_type_of!(checker, tree.children[3].children[1].children[1], NAME_BOOL, MAINTAINS_TEXT)
+    check_condition!(checker, tree.children[3].children[1].children[1], MAINTAINS_TEXT)
 end
 
 const MAINTAINS_TEXT = "`maintains`"
@@ -62,7 +62,7 @@ function describe_condition_type(program::Program, slot::Int, type::Int)
     end
     if ask_tree_kind(program, family) == NODE_ABSTRACT_TYPE
         return combine_texts(["a `maintains` names a struct, ", text, " is an abstract type"])
-    elseif family != type && leaves_part_open(program, type)
+    elseif family != type && leaves_part_open(program, type) && !is_general_code(names, slot)
         return combine_texts(["a `maintains` names each type in the braces or none, as `maintains(", get_text(names, family), ", …)`"])
     elseif family != type && slot == get_slot!(names, NAME_MAINTAINS, [type]) && ask_tree_kind(program, get_slot!(names, NAME_MAINTAINS, [family])) == NODE_FUNCTION
         return combine_texts(["a value has one condition, and `maintains(", get_text(names, family), ", …)` is that of each value of ", text])
@@ -149,33 +149,34 @@ function check_part_read!(checker::FunctionChecker, node::Node)::Int
         return HELD_NOTHING
     elseif held == HELD_NEW
         return HELD_NEW
-    elseif is_other_object(program, node.type)
+    elseif is_other_object(program, node.type, is_general_code(program.names, checker.slot))
         return HELD_OTHER
     end
     return HELD_PART
 end
 
-# Whether a value of a type that can change is no part of what holds it: it is no array, no struct that can not change, and no tuple.
-function is_other_object(program::Program, type::Int)
-    if is_vector_type(program.names, type)
+# Whether a value of a type that can change is no part of what holds it: it is no array, no struct that can not change, and no tuple. Only the run knows the type of an
+# open value, so a general code has no error for one. Each exact code has the check.
+function is_other_object(program::Program, type::Int, is_general::Bool)
+    if is_vector_type(program.names, type) || is_general && is_open_type(program, type)
         return false
     end
     return is_open_type(program, type) || !is_layout_known(program, type) || ask_layout(program, type).is_mutable
 end
 
 # The type of an object that is no part of a value of a type, and that the value can hold, or 0. `known` has the types that the search is in or was in.
-function find_other_type!(program::Program, type::Int, known::Vector{Int})::Int
-    if !can_change(program, type) || has_number(known, type)
+function find_other_type!(program::Program, type::Int, is_general::Bool, known::Vector{Int})::Int
+    if !can_change(program, type) || has_number(known, type) || is_general && is_open_type(program, type) && !is_vector_type(program.names, type)
         return 0
-    elseif is_other_object(program, type)
+    elseif is_other_object(program, type, is_general)
         return type
     end
     push!(known, type)
     if is_vector_type(program.names, type)
-        return find_other_type!(program, get_element_type(program.names, type), known)
+        return find_other_type!(program, get_element_type(program.names, type), is_general, known)
     end
     for part in ask_layout(program, type).field_types
-        found = find_other_type!(program, part, known)
+        found = find_other_type!(program, part, is_general, known)
         if found != 0
             return found
         end
@@ -200,7 +201,7 @@ function check_given_value!(checker::FunctionChecker, node::Node, argument::Node
     elseif held == HELD_OTHER
         add_other_object_error!(checker, node, reading, argument.type)
     elseif held == HELD_PART && !is_language_call(node)
-        other = find_other_type!(checker.program, argument.type, Int[])
+        other = find_other_type!(checker.program, argument.type, is_general_code(names, checker.slot), Int[])
         if other != 0
             add_other_object_error!(checker, node, reading, other)
         end
