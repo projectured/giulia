@@ -16,11 +16,11 @@
 <text xml:space="preserve" text-anchor="middle" x="1048.33" y="-80.3" font-family="Helvetica,sans-Serif" font-size="11.00">Facts 10 · bounds</text>
 </g>
 <!-- F12 -->
-<g id="node24" class="node">
+<g id="node23" class="node">
 <title>F12</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1086.28,-36C1086.28,-36 1010.38,-36 1010.38,-36 1004.38,-36 998.38,-30 998.38,-24 998.38,-24 998.38,-12 998.38,-12 998.38,-6 1004.38,0 1010.38,0 1010.38,0 1086.28,0 1086.28,0 1092.28,0 1098.28,-6 1098.28,-12 1098.28,-12 1098.28,-24 1098.28,-24 1098.28,-30 1092.28,-36 1086.28,-36"/>
+<path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M1096.03,-36C1096.03,-36 1000.62,-36 1000.62,-36 994.62,-36 988.62,-30 988.62,-24 988.62,-24 988.62,-12 988.62,-12 988.62,-6 994.62,0 1000.62,0 1000.62,0 1096.03,0 1096.03,0 1102.03,0 1108.03,-6 1108.03,-12 1108.03,-12 1108.03,-24 1108.03,-24 1108.03,-30 1102.03,-36 1096.03,-36"/>
 <text xml:space="preserve" text-anchor="middle" x="1048.33" y="-21.05" font-family="Helvetica,sans-Serif" font-size="11.00">Facts 12 · proof</text>
-<text xml:space="preserve" text-anchor="middle" x="1048.33" y="-7.55" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="1048.33" y="-7.55" font-family="Helvetica,sans-Serif" font-size="11.00">(done on a branch)</text>
 </g>
 <!-- F10&#45;&gt;F12 -->
 <g id="edge8" class="edge">
@@ -414,7 +414,7 @@
 <polygon fill="#555555" stroke="#555555" points="2293.78,-546.46 2291.33,-539.46 2288.88,-546.46 2293.78,-546.46"/>
 </g>
 <!-- TL1 -->
-<g id="node23" class="node">
+<g id="node24" class="node">
 <title>TL1</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M2013.15,-319.71C2013.15,-319.71 1885.5,-319.71 1885.5,-319.71 1879.5,-319.71 1873.5,-313.71 1873.5,-307.71 1873.5,-307.71 1873.5,-295.71 1873.5,-295.71 1873.5,-289.71 1879.5,-283.71 1885.5,-283.71 1885.5,-283.71 2013.15,-283.71 2013.15,-283.71 2019.15,-283.71 2025.15,-289.71 2025.15,-295.71 2025.15,-295.71 2025.15,-307.71 2025.15,-307.71 2025.15,-313.71 2019.15,-319.71 2013.15,-319.71"/>
 <text xml:space="preserve" text-anchor="middle" x="1949.33" y="-304.76" font-family="Helvetica,sans-Serif" font-size="11.00">Limits of the tests 1 · for</text>

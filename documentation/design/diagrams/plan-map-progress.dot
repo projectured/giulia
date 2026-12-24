@@ -121,21 +121,20 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  F12 [label="12 · proof\n(done on a branch)", group=FF];
+  C5 [label="5 · check before\nan update\n(done on a branch)", group=C];
+  J6 [label="6 · questions\nabout types\n(done on a branch)", group=J];
   D7 [label="7 · fields without\na value\n(done on a branch)", group=D];
   D5 [label="5 · lists for\nrename and merge\n(done on a branch)", group=D];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   TL1 [label="1 · limits for a\nfile and a job", group=TL];
-  F12 [label="12 · proof\n(in work)", group=FF];
-  J6 [label="6 · questions\nabout types\n(in work)", group=J];
-  C5 [label="5 · check before\nan update\n(in work)", group=C];
   B4 [label="4 · type parameters\n2 of 6 parts done\n(part 3 on a branch)", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
-  B2 [label="2 · abstract types\n6.4 of 6 done (edit,\nmemory in work)", group=B];
-  C4 [label="4 · scoped values,\ndictionaries\n2 of 5 parts done", group=C];
+  B2 [label="2 · abstract types\n6.4 of 6 done\n(the edit in work)", group=B];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
   B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
   C3 [label="3 · exceptions\n4 of 6 parts done\n(the proof, later)", group=C];
@@ -160,6 +159,7 @@ digraph plan_map_progress {
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
   A4 [label="4 · texts, print\n2 of 5 parts done", group=A];
   TL2 [label="2 · jobs at\nGitHub", group=TL];
   TL3 [label="3 · probe of\nequal functions", group=TL];

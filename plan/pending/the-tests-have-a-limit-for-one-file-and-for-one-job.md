@@ -1,6 +1,6 @@
 # The tests have a limit for one file and for one job
 
-> **Status (2026-12-24):** approved by the owner on 2026-12-24, with 10 minutes of tests for each job. No step is done, and the steps go in their order. Step 2 starts on 2026-12-26 or later,
+> **Status (2026-12-24):** approved by the owner on 2026-12-24, with 10 minutes of tests for each job. Step 1 is done, and the steps go in their order. Step 2 starts on 2026-12-26 or later,
 > and step 4 needs a new word of the owner after the probe of step 3.
 
 ## 1. The goal
@@ -12,7 +12,7 @@ This plan answers one question: **which limits keep the tests fast for the perso
 ## 2. The problem
 
 Today all test files of a run without a name share one budget: 3,300 G instructions, which are 60 s with 8 free cores
-([decision 146](../../documentation/design/architecture-decisions.md#146-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work)). Each feature adds tests, so the sum grows with the language:
+([decision 146](../../documentation/design/architecture-decisions.md#146-github-does-the-heavy-work-of-the-tests)). Each feature adds tests, so the sum grows with the language:
 
 | Commit | All files | The files that only GitHub runs | The files that count for the budget |
 |---|---|---|---|
@@ -84,9 +84,9 @@ the session that makes room.
 
 The plan has five steps, and no step adds another one.
 
-- [ ] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
+- [x] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
   the budget in decision 146. The requirement `GR-BOUNDED-TESTS`, `CLAUDE.md` and the testing guide get the new limits. *Done when* a run of all files over the old budget ends with the exit code 0, a planted file
-  over its limit does not pass, and the daily check writes no finding for the sum.
+  over its limit does not pass, and the daily check writes no finding for the sum. Section 9 has the design and the results.
 - [ ] **Step 2: the jobs on GitHub.** It starts after step 5 of [the tests of a land](the-tests-of-a-land-run-on-github.md), which measures the queue until 2026-12-26. Three parts:
   - [ ] **Part 1: the libraries.** They come from a cache of GitHub, or `apt` gets a limit of one minute and a second try.
   - [ ] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
@@ -134,3 +134,39 @@ No step changes the compiler, the server or the seed.
 - **The tests move from Julia into Giulia.** [The system needs no Julia](the-system-needs-no-julia.md) does this.
 - **A second try for a red run.** Decision 146 rejects it, because it hides the tests that fail by chance.
 - **The pushes of the editor,** which use the machines of the same account. The coordinator of the lands gives them a time.
+
+## 9. What step 1 gave
+
+**The design.**
+
+- **A test file has a limit of its own.** `INSTRUCTION_LIMIT` in [TestFiles.jl](../../test/TestFiles.jl) is 429 G instructions, and `INSTRUCTIONS_OF_FILES` names the files with another limit, today only `CloneTest`
+  with 462 G. The pool of the workers got a limit for each job. It compares the count after the file ended, because Linux gives the count of a process only then. The limit of the time stops a file that does not end.
+- **The last line of a run shows the sum,** and the sum never changes the exit code. A run ends with the exit code 1 only when a file did not pass.
+- **[check-test-files.sh](../../test/check-test-files.sh) takes the place of the check of the budget.** It has no option for a limit. It runs all files of `main` two times, takes the counts of the second run, and writes them into
+  `counts.tsv`. The table of the old check, `budget.tsv`, stays in the folder as it is.
+- **A finding compares the rounds of the comparisons with the last finding,** and not with the last check. On a day without a finding nobody reads the difference, so a smaller count of that day must stay for the next finding.
+- **A finding names the files that grew** by 2 points of their limit or more, the sum before and now, and the lands since the last check.
+- **The limit of a job is not in the check yet.** It is part 3 of step 2.
+
+**The checks.** A planted file with 848 G instructions did not pass: `over the limit of 429 G instructions 104.8 s  198 % of the limit`, and the exit code was 1. A run of all 90 files on 2026-12-24, on the
+merge with `main` fe293417, used 8,181 G instructions in 7:42 minutes, with 3 processes. This is 248 % of the old budget, and the sum stopped nothing. 89 files passed. The only fault was the link of `CLAUDE.md` to the old
+heading of the testing guide, and `CLAUDE.md` changes with the land. The files nearest to their limits are `CloneTest` with 90 %, `TestProgramTest` with 88 %, `KeptAnswerTest` with 85 %, `NewServerTest` with 73 % and
+`LanguageTest` with 70 %.
+
+**The count of a file does not depend on the memory of its job.** `KeptAnswerTest` needed 12.0 to 13.7 % and once 28.7 % of the old budget in several jobs, so its count was measured on 2026-12-24, on the end commit of the
+branch with own `==` and `hash` (bead666e):
+
+| Run | Share of the limit of 429 G |
+|---|---|
+| collector of Julia with a limit of 4,096 MB, the first run of the new code | 107.3 % |
+| the same, with the code of Julia from the run before | 94.2 % |
+| limit of 5,120 MB | 95.4 % |
+| limit of 8,192 MB | 94.8 % |
+| 8,192 MB, with an empty object cache of Julia | 102.1 % |
+| the same, with the cache of the run before | 93.3 % |
+
+- The limit of the collector changes nothing, also with 3.2 GB of live data. So no test process gets a fixed limit.
+- The first run of new code costs 9 to 13 points more. 13.7 % of the old budget is 105 % of the limit, as such a first run. The daily check takes the second run.
+- One build of the package needs 624 G instructions, 18.9 % of the old budget. A test process builds the package when a source file changed after the start of the run. This fits the 28.7 %, but the log of that run is gone, so it is not proven.
+- **`KeptAnswerTest` has only 5 to 7 % of room on this branch,** and its cost grows with the program of the compiler, which it edits. Step 3 does not help it, because it runs few test programs. When it is over the limit, the
+  session whose land made it so moves edits to the comparison `questions`, or divides the file.

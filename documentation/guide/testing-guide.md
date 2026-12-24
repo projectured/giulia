@@ -40,11 +40,11 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 12 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
-process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
-[the budget](#the-budget-of-all-test-files), 180 s and 3,500 MB. `KeptAnswerTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
+process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits:
+[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 462 G instructions. `KeptAnswerTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
@@ -57,29 +57,33 @@ The runner switches off the report that the system writes of a crash. On GitHub,
 The command builds the server in a process of its own before the files, when one of them uses it. The build needs up to 3 GB, so a file that made it could reach its
 memory limit. The command finds these files by the names in `load_helpers`: each one loads `NewServerUse`, also through another helper.
 
-## The budget of all test files
+## The limit of a test file
 
-Each new test adds a little time, and no single test is the cause when all of them are slow. So the test files of a run without a name have a budget: an agent waits
-at most 60 s for them with 8 free cores. The budget counts instructions in user mode, because their count does not change with the work of other
-processes on the machine, and the clock does. `BUDGET` in [TestFiles.jl](../../test/TestFiles.jl) is the count that the files used in 60 s on
-the machine that measured it.
+An agent runs the files that its change reaches, and waits for the longest one. So each file has a limit of 429 G instructions in user mode, and `CloneTest` has 462 G. A file near its limit needs about 40 s when it runs alone. The limit
+counts instructions, because their count does not change with the work of other processes on the machine, and the clock does. `INSTRUCTION_LIMIT` and `INSTRUCTIONS_OF_FILES` in
+[TestFiles.jl](../../test/TestFiles.jl) have the numbers.
+
+All files together have no limit, because nobody waits for their sum: GitHub runs all files before a land, in [jobs at the same time](#the-land-on-github).
+[Decision 211](../design/architecture-decisions.md#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none) says why.
 
 The runner counts the instructions of a file with each thread and process that the file starts, such as a server. The first process of each
 job is a shell that stops itself. While it is stopped, the runner opens a counter of `perf_event_open` on it, and then lets it go on into the
-command of the file. The line of each file ends with its share of the budget. A run without a name adds the share of all its files to its last line:
+command of the file. The line of each file ends with its share of the limit, and the last line has the instructions of all files of the run:
 
-| The cost | What the command does |
-|---|---|
-| all files: at most 90 % of the budget | Nothing more. |
-| all files: over 90 % | It says that the budget is nearly full, and names the five files with the largest cost. |
-| all files: over the budget | The exit code is 1, and it names the five files with the largest cost. |
-| one file: over 13 % of the budget | This file did not pass. |
-| a run of chosen files, or of a part of all files | It shows the share of each file, and checks no sum. |
-| `--part 1/1` | It checks the same sum, without the files that only GitHub runs, and a second line has the share of all files with them. |
+```
+LanguageTest         2,411 checks        27.3 s   60 % of the limit
+CloneTest           over the limit of 462 G instructions  41.0 s  104 % of the limit
+1 of 2 files did not pass, 2,420 checks, 41.9 s, 738 G instructions
+```
 
-A run of all files, or of a part of them, builds the server one time before the test files, and each file uses this build. The first line of the output has the time and the
-cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the sum. A run of chosen
-files does not build the server first: a file that needs the server builds it.
+The first run of new code costs up to 13 points of the limit more, because Julia compiles this code and keeps it for later runs. A source file of the package that changes during a run costs much more: the next test
+process builds the package, and one build needs 624 G instructions. So when a file is over its limit, run it a second time, without an edit beside it, and take this count.
+
+When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
+changes a limit, in a commit of its own.
+
+When a file of the run needs the server, the run builds it one time before the test files, and each file uses this build. The first line of the output has the time and the
+cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the last line.
 
 A second command can build the server in the same folder during a run, such as a comparison or a run of chosen files, because a build keeps each file of
 `build/seed` whose bytes stay the same. Do not change the source during a run: a build then replaces these files, and the check in
@@ -88,7 +92,7 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Fourteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
+Fourteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
 
 | File | What it checks | Run it here by its name before a land |
@@ -111,30 +115,28 @@ Without this run, a fault costs more: a red branch leaves the queue of the lands
 
 ### The check of each day
 
-GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
-budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times, in 3 processes, and takes the last run. The first run of new code also
-pays for the work of Julia to compile it, which was 24 points of the budget in one case. In a new folder, the second run was 6 to 7 points too high, and the cause is not known.
-So when the second run is over the limit, the script runs the files again, at most two times, until two runs one after the other differ by less than 1 point.
-[check-budget.sh](../../test/check-budget.sh) keeps the shares of each check in `budget.tsv` in this folder. When the files of a run without a name need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
-It always gives two shares: the one that has the limit, and the one of all files with those that only GitHub runs. So a file that moves to GitHub is no gain of work.
+GitHub can not count instructions, so a land does not check the limit of a file. One job each day does it for `main`: `test/check-test-files.sh <folder>`, in a job with 4 cores and 14 GB, because three files at the same time can use 13 GB
+by their limits: `KeptAnswerTest`, `QuestionTest` and one other. It runs all test files two times, in 3 processes, and takes the last run, because the first run of new code also pays for the work of Julia to compile it.
+[check-test-files.sh](../../test/check-test-files.sh) keeps the counts of each check in `counts.tsv` in this folder. When a file did not pass, it writes a finding:
 
-- **The session whose land added the most makes room,** in a commit of its own, before the next branch with more test work lands. It makes a test cheaper, or it moves random
-  rounds from a test file to the [random comparison](#the-random-comparisons) of the part, or it asks the owner.
-- **The budget stops no land.** So it can be over the limit for one day.
-- **Only the owner changes the budget,** in a commit of its own.
+- the files that grew and the lands since the last check
+- the sum of all files, which has no limit. A jump of the sum shows a file that costs much more after one land.
+- each comparison that makes fewer rounds before a land than at the last finding, because the check before a land is then weaker
 
-A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the budget again. A machine that can
-not count says so, and the command checks no budget there.
+**The session whose land made the file too expensive makes room,** in a commit of its own, before the next branch with more tests in this file lands. The check stops no land.
+
+A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the limits again. A machine that can
+not count says so, and no file has a limit of instructions there.
 
 A test that waits for another process or for an agent waits for an event, such as a file or a folder, and never with a loop that computes. Such a
-loop uses the budget, and the load of the machine decides if it is long enough.
+loop uses the limit of the file, and the load of the machine decides if it is long enough.
 
 Two kinds of work make a test expensive for no reason:
 
-- **A run that reaches its time limit** uses all of this time, and one second of it is 0.5 to 0.7 % of the budget. So a loop without an end gets the shortest limit that the test can give,
+- **A run that reaches its time limit** uses all of this time, and one second of it is 4 to 5 % of the limit of a file. So a loop without an end gets the shortest limit that the test can give,
   such as 0.1 s, and one such run checks all that it can show.
 - **A second compilation of the same program.** `find_differences` in [LanguageRun.jl](../../test/LanguageRun.jl) also takes a compiled program. Values that change from one request to the next go
-  into a variable, so that all requests have one text. [SelfCompileTest.jl](../../test/SelfCompileTest.jl) takes the machine code of the compiler from the build of the server.
+  into a variable, so that all requests have one text.
 
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
@@ -676,4 +678,4 @@ The tests of the holders and of the instances also set variables of the server, 
   Steps 4 and 5 of [the plan](../../plan/pending/the-system-needs-no-julia.md) change this.
 - A test file can not run inside the store as a program of the language yet.
 - A machine where `bwrap` can not make a container skips the container test of `BuildTest`, and a machine without `libSDL2-2.0.so.0` skips `WindowTest`.
-- A machine that can not count instructions checks no budget of the test files.
+- A machine that can not count instructions checks no limit of instructions.

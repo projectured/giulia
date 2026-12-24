@@ -1,7 +1,7 @@
 # The programs of the probe of the early release, which `early-release.jl` and `early-release-objects.jl` read.
 
 using Giulia: CompilerInJulia
-const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(@__DIR__, "..", "test", "SelfCompileTest.jl"), String))[1]
+const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(@__DIR__, "..", "test", "CompilerExecutable.jl"), String))[1]
 const MEASURE_FOLDER = joinpath(dirname(@__DIR__), "measure")
 read_measure(name) = read(joinpath(MEASURE_FOLDER, "$name.gl"), String)
 make_start(start, rounds) = "\nfunction run_probe(text::String)\n    $start([\"$rounds\"])\n    return \"\"\nend\n"

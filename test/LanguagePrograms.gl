@@ -1,5 +1,6 @@
 # Copies of the programs of `test/LanguageTest.jl`: the characters, the symbols, the values of a function after a throw, the floats of C, and the texts
 # of random values. A change of one of these programs there needs the same change here.
+# The large structs and the structs without data at the end are only here.
 
 const LETTER = 'é'
 struct Lettered
@@ -306,4 +307,88 @@ end
 function append_nothing_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
     value = nothing
     append_text!(bytes, "$value\n")
+end
+
+# Structs of 48 and 96 words, which a call and a result pass through the memory.
+struct WideRow
+    first::Int
+    is_first::Bool
+    second::Int
+    is_second::Bool
+    third::Int
+    is_third::Bool
+end
+
+struct WideBlock
+    one::WideRow
+    two::WideRow
+    three::WideRow
+    four::WideRow
+    five::WideRow
+    six::WideRow
+    seven::WideRow
+    eight::WideRow
+end
+
+struct WidePair
+    first::WideBlock
+    second::WideBlock
+end
+
+function make_wide_row(number::Int)
+    return WideRow(number, number & 1 == 1, 10 * number, number > 40, 100 * number, number < 0)
+end
+
+function make_wide_block(start::Int)
+    return WideBlock(make_wide_row(start + 1), make_wide_row(start + 2), make_wide_row(start + 3), make_wide_row(start + 4),
+                     make_wide_row(start + 5), make_wide_row(start + 6), make_wide_row(start + 7), make_wide_row(start + 8))
+end
+
+# Exchange the two blocks. The rows of the new second one stand the other way round, and its last one is new.
+function exchange_wide_blocks(pair::WidePair)
+    block = pair.first
+    return WidePair(pair.second, WideBlock(block.eight, block.seven, block.six, block.five, block.four, block.three, block.two, make_wide_row(block.one.first - 50)))
+end
+
+function write_wide_block(block::WideBlock)
+    text = ""
+    for row in [block.one, block.two, block.three, block.four, block.five, block.six, block.seven, block.eight]
+        text = "$text$(row.first) $(row.is_first) $(row.second) $(row.is_second) $(row.third) $(row.is_third); "
+    end
+    return text
+end
+
+# Structs without data, alone and as the fields of other structs.
+struct Dataless
+end
+
+struct DatalessPair
+    first::Dataless
+    second::Dataless
+end
+
+struct MixedDataless
+    pair::DatalessPair
+    value::Int
+    last::Dataless
+end
+
+function make_dataless_pair(is_new::Bool)
+    return DatalessPair(Dataless(), Dataless())
+end
+
+function ignore_dataless_pair(value::Int)
+    pair = make_dataless_pair(value < 3)
+    return value
+end
+
+function pass_dataless_pair(pair::DatalessPair, value::Int)
+    if value < 3
+        return pair
+    end
+    return make_dataless_pair(true)
+end
+
+function change_mixed_dataless(mixed::MixedDataless)
+    return MixedDataless(pass_dataless_pair(mixed.pair, mixed.value), ignore_dataless_pair(mixed.value) + 1, Dataless())
 end

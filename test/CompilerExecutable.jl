@@ -1,7 +1,32 @@
-# The compiler as an executable: the program of the compiler for a store, with `compile_text` of `SelfCompileTest.jl` and the start function
+# The compiler as an executable: the program of the compiler for a store, with `compile_text` and the start function
 # `compile_file`, which reads a file and writes what `compile_text` gives for its text. The probes of the measures build it with `giulia build`.
 
-const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(@__DIR__, "SelfCompileTest.jl"), String))[1]
+# Compiles a whole program. The result holds the errors, and the text for LLVM of each function.
+const COMPILE_TEXT = """
+    function compile_text(text::String)
+        program = make_program()
+        reading = read_definitions(text, program.names)
+        bytes = UInt8[]
+        for index in 1:length(reading.error_lines)
+            append_number_field!(bytes, reading.error_lines[index])
+            append_field!(bytes, reading.error_messages[index])
+        end
+        for index in 1:length(reading.definitions)
+            set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+        end
+        update_program!(program)
+        for definition in reading.definitions
+            append_field!(bytes, get_text(program.names, definition.slot))
+            if find_function_name(program, definition.slot) == 0
+                append_field!(bytes, ask(program, ASK_LAYOUT, definition.slot))
+            else
+                append_field!(bytes, ask(program, ASK_CODE, definition.slot))
+            end
+        end
+        return make_text(bytes)
+    end
+    """
+
 const START = "compile_file(Vector{String})"
 
 "The function that reads the input file. Measure 2 changes the text of its error, each time to a new one, so that the store has no code for it."

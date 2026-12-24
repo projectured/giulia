@@ -1,9 +1,9 @@
-# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, and the check of the budget after the lands, `check-budget.sh`. A repository in a folder stands for
-# GitHub, and a program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not
-# pass, and each other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`, with the next line of the file
-# `shares` in the place of `SHARE`.
+# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
+# program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
+# other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `first` in the
+# first of two runs, and of the file `answer` in the second one.
 
-const LAND_COMMAND, BUDGET_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-budget.sh")
+const LAND_COMMAND, CHECK_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-test-files.sh")
 const PROGRAM_OF_RESULTS = raw"""
     #!/bin/bash
     # Without a list, the command asks for the page or the log of a run.
@@ -19,13 +19,11 @@ const PROGRAM_OF_RESULTS = raw"""
     done
     """
 
-const PROGRAM_OF_SHARES = raw"""
+const PROGRAM_OF_COUNTS = raw"""
     #!/bin/bash
     cd "$TRIED_FOLDER"
     echo run >> runs
-    touch shares
-    sed "s/SHARE/$(head -1 shares)/" answer
-    sed -i 1d shares
+    if [ $(($(wc -l < runs) % 2)) = 1 ]; then cat first; else cat answer; fi
     """
 
 """
@@ -37,7 +35,7 @@ with_queue(action, branches...) = mktempdir() do folder
                 ("GIT_$(role)_$part" => "agent" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL"))...]
     work = joinpath(folder, "work")
     run_git(arguments...) = readchomp(addenv(`git -C $work $(collect(arguments))`, settings...))
-    programs = ("gh" => PROGRAM_OF_RESULTS, "julia" => PROGRAM_OF_SHARES, "notify-send" => "#!/bin/bash\n")
+    programs = ("gh" => PROGRAM_OF_RESULTS, "julia" => PROGRAM_OF_COUNTS, "notify-send" => "#!/bin/bash\n")
     foreach(((name, text),) -> (write(joinpath(folder, name), text); chmod(joinpath(folder, name), 0o755)), programs)
     run(`git init -q --bare -b main $(joinpath(folder, "github"))`)
     run(pipeline(`git clone -q $(joinpath(folder, "github")) $work`; stderr = devnull))
@@ -52,9 +50,9 @@ with_queue(action, branches...) = mktempdir() do folder
     cut_off()
     start_command(command) = open(pipeline(ignorestatus(addenv(Cmd(command; dir = work), settings...)); stderr = joinpath(folder, "errors")))
     start(arguments...) = start_command(`$LAND_COMMAND --pause 0.05 $(collect(arguments))`)
-    check_budget(arguments...) = finish(start_command(`$BUDGET_COMMAND $(collect(arguments))`))
+    check_files(arguments...) = finish(start_command(`$CHECK_COMMAND $(collect(arguments))`))
     land(arguments...) = (result = finish(start(arguments...)); (; result.code, text = result.text * read(joinpath(folder, "errors"), String)))
-    action((; folder, run_git, add_branch, hold, cut_off, start, land, check_budget))
+    action((; folder, run_git, add_branch, hold, cut_off, start, land, check_files))
 end
 
 "Wait for the end of a command. Return its exit code, and what it printed after the lines that the test read."
@@ -237,51 +235,42 @@ end
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
 end
 
-@testset "the budget after the lands" begin
-    with_queue() do (; folder, run_git, add_branch, check_budget)
-        budget_folder, runs = joinpath(folder, "budget"), joinpath(folder, "runs")
-        set_answer(lines...) = write(joinpath(folder, "answer"), join(lines, '\n'), '\n')
-        land_file(branch, file) = (run_git("checkout", "-q", "main"); add_branch(branch, file); run_git("merge", "-q", branch); run_git("push", "-q", "origin", "main"); run_git("rev-parse", "--short", "main"))
-        first_commit = run_git("rev-parse", "--short", "main")
-        set_answer("the server: 8.6 s, 4.4 % beside the budget", "StoreTest   16,918 checks   3.2 s   0.9 %", "BinderTest   293 checks   9.0 s   2.0 %", "2 files passed, 17,211 checks, 9.1 s, 95.0 % of the budget",
-                   "with the files that only GitHub runs: 115.0 % of the budget")
-        @test check_budget(budget_folder) == (; code = 0, text = "main $first_commit needs 95.0 % of the budget, and the limit is 100 %. With the files that only GitHub runs, it is 115.0 %\nthe shares of the runs: 95.0, 95.0\n")
-        # The first run of new code costs more, so the second one counts.
-        @test countlines(runs) == 2
-        @test check_budget(budget_folder) == (; code = 0, text = "main is $first_commit, as in the last run\n") && countlines(runs) == 2
+@testset "the check of each day" begin
+    with_queue() do (; folder, run_git, add_branch, check_files)
+        check_folder, runs = joinpath(folder, "checks"), joinpath(folder, "runs")
+        set_answer(lines...; name = "answer") = write(joinpath(folder, name), join(lines, '\n'), '\n')
+        land_file(branch, file, text = "") = (run_git("checkout", "-q", "main"); add_branch(branch, file, text); run_git("merge", "-q", branch); run_git("push", "-q", "origin", "main"); run_git("rev-parse", "--short", "main"))
+        read_finding(text) = read(match(r"the finding is (.*)", text)[1], String)
+        make_kinds(proof, merges) = "const COMPARISONS = Dict(\n    \"proof\" => (; helper = \"One\", short = $proof, night = 300),\n    \"small-merges\" => (; helper = \"Two\", short = $merges, night = 900))\n"
 
+        # The first run of new code costs more, so only the second one counts. The sum has no limit.
+        commit = land_file("kinds", "test/run-comparisons.jl", make_kinds(16, 40))
+        set_answer("CloneTest  over the limit of 462 G instructions  40.0 s   103 % of the limit", "1 of 2 files did not pass, 9 checks, 49.0 s, 999,999 G instructions"; name = "first")
+        set_answer("the server: 8.6 s, 145 G instructions", "CloneTest   9 checks   39.0 s   98 % of the limit", "BinderTest   293 checks   9.0 s   15 % of the limit", "2 files passed, 302 checks, 48.1 s, 123,456 G instructions")
+        @test check_files(check_folder) == (; code = 0, text = "all test files of main $commit need 123456 G instructions. All files passed\n") && countlines(runs) == 2
+        @test check_files(check_folder) == (; code = 0, text = "main is $commit, as in the last run\n") && countlines(runs) == 2
+        @test read(joinpath(check_folder, "counts.tsv"), String) |> contains(Regex("^\\S+\t$commit\tCloneTest\t98\n\\S+\t$commit\tBinderTest\t15\n\\S+\t$commit\tall\t123456\n\$"))
+
+        # The finding also names the kind whose count became smaller before this check.
+        land_file("fewer", "test/run-comparisons.jl", make_kinds(8, 41))
+        last_commit = land_file("tasks", "tasks")
+        @test check_files(check_folder).code == 0
         commit = land_file("facts", "test/FactsTest.jl")
-        set_answer("StoreTest   16,918 checks   3.2 s   1.0 %", "BinderTest   293 checks   9.0 s   3.5 %", "FactsTest   7 checks   9.0 s   8.0 %", "3 files passed, 17,218 checks, 9.1 s, 104.6 % of the budget",
-                   "the test files are over the budget. The files with the largest cost: FactsTest 8.0 %", "with the files that only GitHub runs: 124.6 % of the budget")
-        (; code, text) = check_budget(budget_folder)
-        @test code == 1 && contains(text, "main $commit needs 104.6 % of the budget, and the limit is 100 %. With the files that only GitHub runs, it is 124.6 %\n")
-        finding = read(match(r"the finding is (.*)", text)[1], String)
-        @test contains(finding, "| File | Before | Now |\n|---|---|---|\n| here | 95.0 % | 104.6 % |\n| all | 115.0 % | 124.6 % |\n| FactsTest | 0.0 % | 8.0 % |\n| BinderTest | 2.0 % | 3.5 % |\n\n")
-        @test contains(finding, "\n- $commit add test/FactsTest.jl: FactsTest.jl\n")
-        @test contains(finding, "The files with the largest cost: FactsTest 8.0 %\n")
+        set_answer("CloneTest  over the limit of 462 G instructions  41.0 s   104 % of the limit", "BinderTest   293 checks   9.0 s   16 % of the limit", "FactsTest   7 checks   9.0 s   60 % of the limit",
+                   "1 of 3 files did not pass, 300 checks, 59.1 s, 123,999 G instructions")
+        (; code, text) = check_files(check_folder)
+        @test code == 1 && startswith(text, "all test files of main $commit need 123999 G instructions. 1 of 3 files did not pass, 300 checks")
+        finding = read_finding(text)
+        @test contains(finding, "| File | Before | Now |\n|---|---|---|\n| FactsTest | 0 % | 60 % |\n| CloneTest | 98 % | 104 % |\n| all files | 123456 G | 123999 G |\n\n")
+        @test contains(finding, "## The lands since $last_commit, with the test files that they changed\n\n- $commit add test/FactsTest.jl: FactsTest.jl\n")
+        @test contains(finding, "| Kind | Before | Now |\n|---|---|---|\n| proof | 16 | 8 |\n\n") && contains(finding, "\nCloneTest  over the limit of 462 G instructions")
 
-        commit = land_file("tasks", "tasks")
-        set_answer("StoreTest   16,918 checks   3.2 s   1.0 %", "FactsTest   failed   9.0 s   8.0 %", "1 of 2 files did not pass, 16,918 checks, 9.1 s, 104.0 % of the budget",
-                   "with the files that only GitHub runs: 124.0 % of the budget")
-        (; code, text) = check_budget(budget_folder, "--limit", "110")
-        @test code == 1 && contains(read(match(r"the finding is (.*)", text)[1], String), "all files need 124.0 %. 1 of 2 files did not pass")
-
-        # Each case has the shares that the runs give, the number of the runs, the exit code, and the share that counts.
-        cases = [("138.3 109.9 90.0 90.0", 2, 0, "109.9"), ("138.3 128.1 121.2 120.3", 4, 1, "120.3"), ("138.3 128.1 127.2 90.0", 3, 1, "127.2"), ("138.3 128.1 109.0 90.0", 3, 0, "109.0"),
-                 ("120.0 120.9 90.0 90.0", 2, 1, "120.9"), ("150.0 140.0 130.0 120.0", 4, 1, "120.0"), ("118.0 119.5 121.0 121.9", 4, 1, "121.9")]
-        for (number, (shares, run_count, expected_code, share)) in enumerate(cases)
-            commit = land_file("shares-$number", "shares-$number")
-            rm(runs)
-            write(joinpath(folder, "shares"), join(split(shares), '\n'), '\n')
-            set_answer("StoreTest   16,918 checks   3.2 s   1.0 %", "1 files passed, 16,918 checks, 9.1 s, SHARE % of the budget", "with the files that only GitHub runs: 130.0 % of the budget")
-            (; code, text) = check_budget(budget_folder, "--limit", "110")
-            @test (code, countlines(runs)) == (expected_code, run_count)
-            @test startswith(text, "main $commit needs $share % of the budget, ") && contains(text, "the shares of the runs: $(join(split(shares)[1:run_count], ", "))\n")
-            @test filter(line -> contains(line, "$commit\there"), readlines(joinpath(budget_folder, "budget.tsv"))) |> only |> endswith("\t$share")
-        end
-
+        # The next finding names only what changed after this one.
         land_file("values", "values")
+        @test (finding = read_finding(check_files(check_folder).text); !contains(finding, "| Kind |") && !contains(finding, "| CloneTest |"))
+
+        land_file("signs", "signs")
         set_answer("ERROR: no build")
-        @test all(arguments -> check_budget(arguments...).code == 2, [(), ("--limit", "100"), (budget_folder, "--limit"), (budget_folder, "--limit", "much"), (budget_folder,)])
+        @test all(arguments -> check_files(arguments...).code == 2, [(), ("--limit",), (check_folder, "--limit", "100"), (check_folder,)])
     end
 end

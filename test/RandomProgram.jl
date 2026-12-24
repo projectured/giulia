@@ -438,11 +438,3 @@ function has_open_field(generator::ProgramGenerator, type)
     position === nothing && return false
     return any(((_, field_type),) -> is_open_type(generator, field_type) || has_open_field(generator, field_type), last(generator.structs[position]))
 end
-
-"A random value of a type of the language, as a value of Julia."
-function make_random_value(random, get_type, type)
-    type == "Int" && return rand(random, (-1, 0, 1, 2, 100, typemax(Int), typemin(Int), rand(random, Int)))
-    type == "Bool" && return rand(random, Bool)
-    julia_type = get_type(type)
-    return julia_type((make_random_value(random, get_type, field_type === Int ? "Int" : string(nameof(field_type))) for field_type in fieldtypes(julia_type))...)
-end

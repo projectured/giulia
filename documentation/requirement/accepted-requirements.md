@@ -24,7 +24,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
 | [GR-AGENT-TOOLS](#gr-agent-tools) | An agent needs few commands, and has the same functions in code | in part |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
-| [GR-BOUNDED-TESTS](#gr-bounded-tests) | The tests of the system have a budget, and an agent does not wait for more | in part |
+| [GR-BOUNDED-TESTS](#gr-bounded-tests) | Each test file has a limit, and an agent does not wait for more | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
 | [GR-MEMORY-BACK](#gr-memory-back) | A program that runs for days keeps its memory near its live data | in part |
@@ -92,12 +92,13 @@ An agent that changes the compiler with `giulia set` is step 7 of
 
 ### GR-BOUNDED-TESTS
 
-The tests of the system stay short while the system grows. An agent waits at most 60 s for the test files that run on its machine and at most 30 s for the random
-comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files for each land, and the heavy random work
-each night. So a land does not wait for free cores of the machine of the agents. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
-framework becoming so big and slow that the development cycle becomes slow". The plans are
-[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md) and
-[the plan of the lands on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md).
+The tests of the system stay short while the system grows. An agent runs the test files that its change reaches, and each file has a limit of 429 G instructions, which is about 40 s. The random
+comparison of its part needs at most 30 s with 8 free cores. The rest of the test work runs on GitHub: all test files for each land, with at most 10 minutes of tests in one job, and the heavy random work
+each night. So a land does not wait for free cores of the machine of the agents. The sum of all test files has no limit, because nobody waits for it. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
+framework becoming so big and slow that the development cycle becomes slow". On 2026-12-24, the owner decided that a file and a job have a limit in place of the sum. The plans are
+[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md),
+[the plan of the lands on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) and
+[the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md).
 
 ## Many agents on one machine
 

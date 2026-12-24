@@ -19,7 +19,7 @@ digraph plan_map {
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  F [label="Facts of a method\n10 of 11 steps\n(the proof is in work)"];
+  F [label="Facts of a method\n10 of 11 steps\n(the proof is on a branch)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 

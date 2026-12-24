@@ -96,10 +96,11 @@ opens a window without a screen, and its pixels and its events are those of stoc
 ([the-tests-run-in-many-processes.md](../../plan/done/the-tests-run-in-many-processes.md),
 [the-store-keeps-the-version-of-each-library.md](../../plan/done/the-store-keeps-the-version-of-each-library.md)).
 
-**Short tests before a land.** The test files that an agent runs have a budget of 60 s with 8 free cores, and each random comparison has a short count for a land. GitHub runs all
-test files for each land, and `main` takes only a commit that passed there. A job of each day checks the budget. Each night, GitHub runs the random comparisons with many
-rounds and the runs with faults, and a difference opens an issue. The way from 69 s to 60 s and the first three nights are open
-([the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md)).
+**Short tests before a land.** Each test file has a limit of 429 G instructions, and each random comparison has a short count for a land. GitHub runs all
+test files for each land, and `main` takes only a commit that passed there. A job of each day checks the limits of the files. Each night, GitHub runs the random comparisons with many
+rounds and the runs with faults, and a difference opens an issue. The limits of the jobs on GitHub are open
+([the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md),
+[the-tests-have-a-limit-for-one-file-and-for-one-job.md](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md)).
 
 ## The next goal
 
@@ -111,9 +112,9 @@ forms count only together. With all seven, 40 tests can run. This number is an u
 | --- | --- | --- |
 | `isdefined(cell, :value)` | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 3 | built, before its land |
 | A `new` that leaves a field without a value | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 7 | built, before its land |
-| `ismutable(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
-| `isbits(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
-| The functions of arrays: `isempty`, `eachindex`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!` | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), part 2 of step 5 | built, before its land |
+| `ismutable(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | on `main` |
+| `isbits(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | on `main` |
+| The functions of arrays: `isempty`, `eachindex`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!` | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), part 2 of step 5 | on `main` |
 | `IdSet` | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), part 4 of step 4 | designed; it needs the general code of the type parameters, part 3 of step 4 of the plan in the next row |
 | A field that holds a type as a value, such as `cell_type::Type` | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), part 4 of step 4 | in work |
 

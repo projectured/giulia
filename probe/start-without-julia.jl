@@ -15,8 +15,8 @@ using Giulia: Compiler, CompilerInJulia, CODE_MODEL_SMALL, OPTIMIZATION_LEVEL, R
 const TESTS = joinpath(dirname(@__DIR__), "test")
 include(joinpath(TESTS, "LanguageRun.jl"))
 
-# The test of the compiler that compiles itself has the function `compile_text`, which compiles a whole program.
-const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(TESTS, "SelfCompileTest.jl"), String))[1]
+# The program of the compiler as an executable has the function `compile_text`, which compiles a whole program.
+const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(TESTS, "CompilerExecutable.jl"), String))[1]
 const SOURCE = CompilerInJulia.SOURCE * COMPILE_TEXT * "\n"
 
 "Call a function with the LLVM object that makes code for each processor of the kind x86-64."

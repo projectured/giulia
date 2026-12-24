@@ -9,7 +9,11 @@ The server, which each process of the tests uses. The test command gives its pat
 server, and the build keeps the machine code of the functions that did not change.
 """
 const get_server_program = OncePerProcess{String}() do
-    get(() -> build_server(joinpath(dirname(@__DIR__), "build")), ENV, "GIULIA_TEST_SERVER")
+    haskey(ENV, "GIULIA_TEST_SERVER") && return ENV["GIULIA_TEST_SERVER"]
+    path = build_server(joinpath(dirname(@__DIR__), "build"))
+    # The build leaves about 3 GB in this process. Julia does not count them, so only a full collection is sure to give them back before the work that follows.
+    GC.gc()
+    return path
 end
 
 """
