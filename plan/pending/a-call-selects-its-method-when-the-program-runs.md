@@ -2440,6 +2440,12 @@ Julia has no method for this call. The slot of the method already lost the fact:
 The slot of the method, the match of a call and the comparison of two methods now use this one rule (`count_group_uses`, `fit_limit!`). The random methods and the random pairs of equal methods have such types too. The
 general code of part 3 needs the same rule in the run.
 
+**A question beside a type that does not exist,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. An edit deletes the struct `Circle`, a method `area(circle::Circle)` stays, and a function has
+`hasmethod(area, Tuple{typeof(value)})`. Then each test of the branch stopped with "the machine code has no function", also a test without the question. The block `has area(Any)` needs the number of `Circle`, which no
+code gives. The method now blocks the function that asks, as it blocks a function that calls it (`find_question_obstacle`). One function names the types whose numbers the block needs, for the check and for the block
+(`list_numbered_types`). An error in the body of a method blocks no question. The errors behind the print functions (`LanguageError.gl`) are another case: they are errors of the caller, and this one has its error
+at the method.
+
 **Open: the limit of a struct in the order of two methods,** found on 2026-12-24 by the session of the tuples. The fault is on `main`, and it is rare. For `struct Box{T<:Union{Int,String}}`, stock Julia compares two methods
 without the limit of the struct, and the compiler puts this limit into `Box{<:Real}` first:
 

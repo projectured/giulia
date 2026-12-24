@@ -2053,8 +2053,10 @@ of the plan.
   such a row stops as on a miss. Two methods without a winner stop the run with the message of a call.
 - **The record of a test** gets each new row of `has_method` too, also a row without a method, so a new method runs a test again where it changes
   the answer.
+- **A type that does not exist** has no number, so the block can not have a method with such a type. This method blocks the function that asks, as
+  it blocks a function that calls it, and each other function runs. An error in the body of a method blocks no question.
 - **Why:** the question and the call have one rule and one table. The block of a call needs the result types and the entries of the methods, and
-  the question needs neither, so a method with an error does not stop a question.
+  the question needs neither, so a method with an error in its body does not stop a question.
 - **Rejected:** the block `methods f(T)` for the question. Its code needs the result type of each method, and its entries compile code that the
   question never calls.
 - **Rejected:** `false` for two methods without a winner, which Julia gives. The rule of the language finds no winner for some pairs where Julia

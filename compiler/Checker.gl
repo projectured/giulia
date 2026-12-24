@@ -4242,6 +4242,11 @@ function find_question_type!(checker::FunctionChecker, node::Node)
             return NAME_BOOL
         end
         check_no_written_union!(checker, node, "a hasmethod", "ask for each member of ")
+        obstacle = find_question_obstacle(program, slot)
+        if obstacle != 0
+            set_obstacle!(checker, obstacle, node)
+            return NAME_BOOL
+        end
         node.target = add_slot!(checker, make_selection_slot(program.names, HAS_SLOT_START, slot))
         add_winner_warning!(checker, node, slot, "the question for ")
         if length(types) > checker.question_size
