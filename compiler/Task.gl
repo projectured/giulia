@@ -131,7 +131,7 @@ end
 # Whether a value of a type can be a struct with a method of its call that needs no other value, such as `(limit::AtLeast)()`.
 function can_call_struct(program::Program, type::Int)
     for method in list_methods(program, NAME_DECLARE)
-        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, get_slot_types(program.names, method)[1])
+        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
             return true
         end
     end
@@ -387,6 +387,7 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
         return "zeroinitializer"
     elseif node.name == NAME_ERRORMONITOR
         note_node!(writer, node)
+        add_ended_slot!(writer, NAME_ANY)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_MONITOR_TASK), "(ptr %table, ptr ", values[1], ")"])
         return values[1]
     elseif node.name == NAME_CURRENT_TASK

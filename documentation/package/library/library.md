@@ -21,6 +21,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven` | `Int` |
+| [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
+| | `get` | an output, a key and the value for an output without the key |
+| | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
+| [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |

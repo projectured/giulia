@@ -1338,6 +1338,16 @@ The record of this test has the functions that ran, and two more names:
 - **Proof:** 24 rounds of the comparison `tasks` with 1,961 calls, and 5,000 seeds with 20 steps each for the C file alone, gave the results of stock Julia. Random faults in [Random.gl](../../compiler/Random.gl) showed two gaps of the
   tests, which are closed: the array that a drawn element belongs to, and the call of `rand` that the report of a failed test names. The faults that no test finds change nothing that a program can see.
 
+**The merge with the shared entry (2026-12-24),** the branches of the names as values, of the four signs and of the own `show` methods at 6e5d0631:
+
+- **Numbers:** the helper of `call_system` has the number 100 and the entry 146. The name `call_system` stands behind `Random.seed!` in the fixed names.
+- **`write(path, text)` is a method of the library for a function of the language.** The shared entry made `write` a function of the language, which writes into an `IO`, and a method of a program needed a type of its own. The reader takes a method of
+  `write` with a `String` first now, because the language gives such a call no meaning. **A proposal.** The design of the prints wanted this method in the language. Its exceptions and helpers belong to the library, so the language can not have it
+  without them.
+- **The value "only a use of files" of a fact** needs no rule in the sets `condition` and `test`: only a sure effect breaks the set `test`, and each no breaks the set `condition`.
+- **The library** comes from the other side, with the groups `library/path.gl` and `library/file.gl` given by `giulia set` and written by `giulia save`. Their things have new numbers.
+- **The stock Julia of the comparison `files`** has the two methods of `write` as functions of its own module, because a method of `Base.write` for two texts would replace the one of Julia in the whole process.
+
 **Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
 
 **What it needs:** about 10 entries of the run process, 7 for files and 3 for random numbers, and no new kind of question if the keys of the inputs can come from the server alone. Part 4 checks this first. The names of the language are in the

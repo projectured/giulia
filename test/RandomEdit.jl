@@ -116,8 +116,8 @@ function make_narrower_method(random, program)
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
-function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0)
-    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance, has_open_fields = true))
+function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0, print_chance = 0.0)
+    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance, print_chance, has_open_fields = true))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
     # The compiler has slots of its own too, such as `select f(T)`, which no test calls, and a condition makes the checker add the type `String` of its
@@ -214,6 +214,9 @@ is_broken_throws(message) = occursin("`, and its run threw `", message)
 
 "Whether the message of an error in stock Julia is the reason of a run that reached another result while a declaration `same_result` was active."
 is_broken_result(message) = occursin("` declares `same_result`, and its run called the function `", message)
+
+"Whether a message of the compiler is the error of a method that breaks a word of its set. A condition and a test, which keep a set without a `keeps`, have another start."
+is_broken_set(message) = occursin(r"^`[^`]+` keeps `", message)
 
 "Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `reads_only` or `writes` keeps."
 is_broken_writes(message) = occursin("`, and its run changed the ", message)

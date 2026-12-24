@@ -212,8 +212,9 @@ const PATHS = ["a", "b", "c", "a/b", "a/c", "b/c", "a/b/c", "a/c/d", "a/", "a//b
 const LINK_TARGETS = ["a", "b", "c", "c/d", "missing", ""]
 
 const get_file_program = OncePerProcess{CompiledProgram}(() -> compile_program(FILE_LIBRARY * "\n" * ACTION_TEXT))
+# In stock Julia, a method of `Base.write` for two texts takes the place of the one of Julia in the whole process, and then the comparison has no other side.
 "The actions in stock Julia, with the code of the library or with the functions of Julia."
-const get_file_library_module = OncePerProcess{Module}(() -> define_in_julia(FILE_LIBRARY * "\n" * ACTION_TEXT))
+const get_file_library_module = OncePerProcess{Module}(() -> define_in_julia(replace(FILE_LIBRARY, "function Base.write(" => "function write(") * "\n" * ACTION_TEXT))
 const get_file_base_module = OncePerProcess{Module}(() -> define_in_julia("const IOError = Base.IOError\n" * ACTION_TEXT))
 
 function draw_actions(random, count)

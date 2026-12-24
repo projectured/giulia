@@ -55,14 +55,6 @@ function get_parts_tuple(names::TextTable, type::Int)
     return parts
 end
 
-# The place of the part whose name is a symbol in the text, or 0 for another part and for each other value.
-function find_part_place(names::TextTable, type::Int, name::Node)
-    if name.kind != NODE_SYMBOL || !is_named_tuple_type(names, type)
-        return 0
-    end
-    return find_number_place(get_part_names(names, type), name.name)
-end
-
 # The names of the parts in one text, such as `width,height`.
 function join_part_names(names::TextTable, type::Int)
     texts = String[]
@@ -92,9 +84,10 @@ function has_same_names(names::TextTable, type::Int, other::Int)
     return true
 end
 
-# Whether the types of the parts are those of their values. They are not in a value of a written type such as `@NamedTuple{a::Any}`.
+# Whether the types of the parts are those of their values. They are not in a value of a written type such as `@NamedTuple{a::Any}`. In the own check of a method with
+# type parameters, an unknown type can be an exact one.
 function has_types_of_values(program::Program, type::Int)
-    return has_parts_limit(program.names, type) || is_exact_type(program, get_parts_tuple(program.names, type))
+    return has_parts_limit(program.names, type) || is_exact_type(program, get_parts_tuple(program.names, type)) || names_unknown_type(program.names, type)
 end
 
 # The type of a named tuple whose values have some types. It has a limit when only the run knows one of them.
@@ -123,15 +116,20 @@ function can_named_tuples_meet(program::Program, type::Int, other::Int)::Bool
     names = program.names
     if !has_same_names(names, type, other)
         return false
-    elseif has_parts_limit(names, type) && has_parts_limit(names, other)
+    elseif has_parts_limit(names, type) && has_parts_limit(names, other) || names_unknown_type(names, type) || names_unknown_type(names, other)
         return can_tuples_meet(program, get_parts_tuple(names, type), get_parts_tuple(names, other))
     end
     return is_named_tuple_subtype(program, type, other) || is_named_tuple_subtype(program, other, type)
 end
 
-# `narrow_tuple_type` for two types with a limit. Each other two types that meet are one below the other.
+# `narrow_tuple_type` for two types that meet. A value of a written type has exactly this type.
 function narrow_named_tuple_type(program::Program, type::Int, test::Int)::Int
     names = program.names
+    if !has_parts_limit(names, test)
+        return test
+    elseif !has_parts_limit(names, type)
+        return type
+    end
     narrowed = narrow_tuple_type(program, get_parts_tuple(names, type), get_parts_tuple(names, test))
     return make_type_of_values(program, get_part_names(names, type), get_part_types(names, narrowed))
 end
@@ -209,7 +207,8 @@ function describe_named_tuple_fault(program::Program, type::Int)::String
     end
     is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
     for part in parts
-        if is_written && (part == NAME_NAMED_TUPLE || !is_open_type(program, part) && !is_exact_type(program, part))
+        # An unknown type can be an exact one, and the layout with this one says whether it can stand here.
+        if is_written && (part == NAME_NAMED_TUPLE || !is_open_type(program, part) && !is_exact_type(program, part) && !names_unknown_type(names, part))
             return combine_texts(["a part with the type ", get_text(names, part), " in the type of a tuple with names is not in the language yet; write `Any`"])
         end
         message = describe_named_tuple_fault(program, part)

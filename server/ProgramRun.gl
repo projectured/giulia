@@ -57,7 +57,7 @@ function answer_run(store::Store, branch::String, pause_text::String, level::Int
     name = make_code_path(use.file)
     bytes = UInt8[]
     append_byte!(bytes, 114)                 # `r`: the client runs the program
-    for word in [find_slot_number(use, reached, entries.first_slot), use.callers[2], find_slot_number(use, reached, entries.advance_slot), use.callers[1], pause,
+    for word in [find_slot_number(use.numbers, reached, entries.first_slot), use.callers[2], find_slot_number(use.numbers, reached, entries.advance_slot), use.callers[1], pause,
                  TEST_TIME_LIMIT, compute_state_layout(program, state_type).size, length(places), length(text), ncodeunits(name)]
         append_word!(bytes, word)
     end
@@ -106,10 +106,11 @@ function take_run_lock(branch::String, kind::Int)
     return file
 end
 
-function find_slot_number(use::CodeUse, reached::Vector{Int}, slot::Int)
+# The number of one of the reached slots in the table of a run process, or 0 for another slot. `numbers` has that of each reached slot.
+function find_slot_number(numbers::Vector{Int}, reached::Vector{Int}, slot::Int)
     for index in 1:length(reached)
         if reached[index] == slot
-            return use.numbers[index]
+            return numbers[index]
         end
     end
     return 0

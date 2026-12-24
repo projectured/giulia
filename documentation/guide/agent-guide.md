@@ -101,7 +101,9 @@ END
 The language is a part of Julia, so not all of Julia works. An error names the form that the language wants.
 
 - Write `function` … `end` with `return`. There is no `f(x) = …`, and the last value is no result without `return`. An `if` gives no value, and there is no `a ? b : c`.
-- Write `x = x + 1` and not `x += 1`, `rem(x, y)` and not `x % y`, and `div(x, y)` and not `x ÷ y`. Compare two values at a time.
+- Write `x = x + 1` and not `x += 1`. Compare two values at a time.
+- `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
+- `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
@@ -109,7 +111,9 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - These work as in Julia: tuples and `a, b = pair`, tuples with names, keywords and default values, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
 - A struct can be a function, as in Julia: with `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. A command names it `"(::AtLeast)(Int)"`.
-- There are no dictionaries, comprehensions, broadcasts, macros, type parameters, modules and `using`.
+- A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A call of such a method needs a
+  value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
+- There are no dictionaries, comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
   `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.
@@ -128,7 +132,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - A struct can have a condition that each value of it keeps: `maintains(List, list -> list.count <= length(list.items))`, as a definition of its own beside the struct. A method can break it between two of its steps. A run ends
   when it is false at the end of the method, or when the method gives the value to another method before.
 - `keeps(reads_only, ends)` at the start of a method forbids each code for which the compiler can not show these facts. `keeps(area, reads_only)` outside of a function says it for each method of
-  `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set.
+  `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set. `keeps(condition)` says that each condition can call the method.
 - A program calls a C library with `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write the memory of C, and a wrong address ends the run. A test that writes there needs `declares(outside_effect)`. There is no `Ref`.
 - A comment above a definition is its documentation, and a text above it is an error.

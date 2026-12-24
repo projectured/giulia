@@ -104,6 +104,11 @@ function collect_uses(names::TextTable, tree::Node)
     elseif tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
         add_type_uses!(uses, names, tree.children[1], parameters)
     elseif tree.kind == NODE_FUNCTION
+        if has_name_braces(tree)
+            for part in tree.children[4].children
+                add_type_uses!(uses, names, part, parameters)
+            end
+        end
         # A default value sees only the type parameters and the arguments before it.
         arguments = copy(parameters)
         for argument in tree.children[1].children
@@ -178,7 +183,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     elseif node.kind == NODE_KEEPS || node.kind == NODE_RESTRICTIONS
         add_restriction_uses!(uses, names, node)
         return
-    elseif node.kind == NODE_FIELD
+    elseif node.kind == NODE_FIELD || node.kind == NODE_FIELD_NAME
         push!(uses, make_use(node, USE_FIELD))
     elseif node.kind == NODE_CLOSURE
         for argument in node.children[1].children

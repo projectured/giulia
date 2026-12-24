@@ -37,7 +37,7 @@ make_deep_test(depth) = """
 @testset "the names of the types for the print need only their slots" begin
     # An explanation names the types of old data too, so a struct can be gone from the program.
     slots = ["type Box", "type Union{Box,Nothing}", "type Vector{Union{Box,Int}}", "f(Int)"]
-    @test Giulia.find_type_names(slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
+    @test Giulia.find_type_names(Compiler.make_program(), slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
 end
 
 @testset "run process" begin

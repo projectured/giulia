@@ -741,45 +741,6 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a definition with a type parameter, and a name for a type, have one error each, as in the server in Julia" begin
-        program = """
-            abstract type Item end
-            struct Box{T<:Item}
-                value::T
-            end
-            const Cell = Box{Item}
-            function is_same(a::T, b::T) where {T<:Item}
-                return a === b
-            end
-            function read(box::Cell)
-                return box.value
-            end
-            function count()
-                return 1
-            end
-            function test_count()
-                return count() == 1
-            end
-            """
-        requests = [("set", "main") => program, ("show", "main", "Cell") => "", ("show", "main", "is_same(#1<:Item, #1)") => "", ("uses", "main", "Box") => "", ("uses", "main", "Item") => "",
-                    ("test", "main") => "", ("rename", "main", "Box", "Case") => "", ("show", "main", "Cell") => ""]
-        ask_all(ask) = [chomp(ask(arguments...; input)) for (arguments, input) in requests]
-        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        make_error(slot, line, start) = """{"slot": "$slot", "line": $line, "message": "$start is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"}"""
-        errors = [make_error("Box", 1, "a struct with type parameters"), make_error("Cell", 1, "a name for a type"), make_error("is_same(#1<:Item, #1)", 1, "a method with type parameters")]
-        @test all(error -> contains(julia_answers[1], error), errors) && count("\"message\"", julia_answers[1]) == 3
-        @test contains(julia_answers[2], "\"text\": \"const Cell = Box{Item}\"") && contains(julia_answers[3], "where {T<:Item}")
-        @test all(contains(julia_answers[4], "\"$slot\"") for slot in ("Cell",)) && all(contains(julia_answers[5], "\"$slot\"") for slot in ("Box", "Cell", "is_same(#1<:Item, #1)"))
-        @test contains(julia_answers[6], "\"passed\": 1, \"problems\": []") && contains(julia_answers[8], "\"text\": \"const Cell = Case{Item}\"")
-        mktempdir() do folder
-            with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
-                @test answers[[1:5; 7:8]] == julia_answers[[1:5; 7:8]]
-                @test contains(answers[6], "\"passed\": 1, \"problems\": []")
-            end
-        end
-    end
-
     @testset "a struct keeps its methods when the server checks a program again with other settings" begin
         # No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must
         # bring them into its line all the same, or the next call of `Span(Int)` finds only the fields.
@@ -817,6 +778,34 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         mktempdir() do folder
             with_new_server(folder) do send
                 @test [chomp(last(send(arguments...; input))) for (arguments, input) in requests] == julia_answers
+            end
+        end
+    end
+
+    @testset "a new method in an older program brings its deleted struct back with the names of the fields, as in the server in Julia" begin
+        side = "struct Side\n    s::Int\nend\n"
+        point = "struct Point\n    x::Int\n    y::Side\nend\n"
+        # Each branch starts from the program 2. It deletes some things, and then a request that read the program 2 adds a method.
+        requests = [["set", "main", "--from", "1"] => "$side$point\nconst quiet = restrictions(reads_only)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n",
+                    ["branch", "good", "main"] => "", ["delete", "good", "--from", "2", "Point"] => "",
+                    ["set", "good", "--from", "2"] => "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n",
+                    ["show", "good", "Point"] => "", ["show", "good", "--numbers"] => "",
+                    # Only the struct that comes back uses `Side`, and only the line of the function uses `quiet`. So nothing else brings these two names.
+                    ["branch", "bad", "main"] => "", ["set", "bad", "--from", "2", "--whole"] => "# group main.gl\n\nconst A = 1\n",
+                    ["set", "bad", "--from", "2"] => "function Point(x::Bool)\n    return new(1, nothing)\nend\nfunction f(x::Bool)\n    return 2\nend\n",
+                    ["show", "bad", "--numbers"] => ""]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = [chomp(last(send(arguments...; input))) for (arguments, input) in requests]
+                @testset "the struct has no error" begin
+                    @test contains(answers[4], "\"errors\": []") && contains(answers[5], "struct Point\\n    x::Int\\n    y::Side\\nend")
+                    @test answers[1:6] == julia_answers[1:6]
+                end
+                @testset "the struct and the line of the function have an error" begin
+                    @test contains(answers[9], "{\"slot\": \"Point\", \"line\": 3, \"message\": \"Side₁ was deleted\"}") && contains(answers[9], "quiet₄ was deleted")
+                    @test answers[7:10] == julia_answers[7:10]
+                end
             end
         end
     end
@@ -1952,7 +1941,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # No fact takes a declaration, so the method has an error. An edit of the declaration is a change of the method.
         @test contains(julia_answers[1], "`terminates` is no fact that a method can declare")
-        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return div(part * 100, whole)\\n")
+        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return part * 100 ÷ whole\\n")
         @test contains(julia_answers[3], "\"change\": \"changed\"") && contains(julia_answers[4], "    declares(terminates, decreases = whole)\\n")
         @test contains(julia_answers[5], "\"changes\": []")
         mktempdir() do folder
@@ -2081,7 +2070,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # The edit that gives the test its effect shows the error, and the test is blocked by its own error. The other test runs.
         @test contains(julia_answers[1], "\"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": " *
-                                         "\"get_parent() can have an effect outside of the program, and a test has none unless it declares `outside_effect`\"}]")
+                                         "\"a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}]")
         @test contains(julia_answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
         @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"outside_count\": 1, \"problems\": [], \"blocked\": []")
         mktempdir() do folder
@@ -2745,7 +2734,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
         @test list_reasons(julia_answers[4]) == reasons
-        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "div(6, value)"))
+        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "6 ÷ value"))
             @test contains(answer, "\"ended\": {\"reason\": \"$(reasons[test])\"") && contains(answer, "\"expression\": \"$expression\"")
         end
         mktempdir() do folder
@@ -3191,7 +3180,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test last(send("test", "main", "--safety", "3")) == "{\"error\": \"the option --safety takes the level 0, 1 or 2\"}\n"
                 # `explain` runs the test again at its level.
                 @test contains(last(send("explain", "main", "test_provides()", "--safety", "1")), "\"outcome\": \"failed\"")
-                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"div(part * 100, whole)\"")
+                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"part * 100 ÷ whole\"")
                 @test contains(last(send("explain", "main", "test_division()")), "\"expression\": \"requires(0 <= part && part <= whole)\"")
                 # An instance keeps its level.
                 @test contains(last(send("start", "main", "first", "--safety", "0")), "\"safety\": 0")

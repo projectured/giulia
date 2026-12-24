@@ -48,19 +48,16 @@ function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
 end
 
 # Why a run stopped, with the names of the program and the long numbers of things that `show_names` turns into names. A broken condition has the
-# text of the condition, and a broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the
-# reason names the method.
+# text of the condition, and a broken declaration names the method that declares.
 function describe_run_fault(bound::BoundProgram, fault::RunFault)
     if !has_fault_method(fault.kind)
         return fault.text
     end
-    names = bound.program.names
     if fault.kind == FAULT_MAINTAINS
         return describe_struct_fault(bound, fault)
     end
-    slot = get_positional_slot(names, fault.slot)
     definition = show_definition(bound, find_code_thing(bound, fault.slot))
-    return describe_method_fault(bound.program, definition, get_text(names, slot), fault.kind, fault.place, fault.text)
+    return describe_method_fault(bound.program, definition, describe_run_method(bound.program, fault.slot), fault.kind, fault.place, fault.text)
 end
 
 # Whether a slot has the code of a closure in the text of a request.
@@ -73,7 +70,7 @@ function describe_struct_fault(bound::BoundProgram, fault::RunFault)
     names = bound.program.names
     method = ""
     if fault.slot != 0 && !is_request_closure(bound.program, fault.slot)
-        method = get_text(names, get_positional_slot(names, fault.slot))
+        method = describe_run_method(bound.program, fault.slot)
     end
     thing = find_code_thing(bound, fault.place)
     if thing == 0
@@ -222,23 +219,29 @@ end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
 function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
-    reached = make_number_map()
     list = Int[]
-    for slot in slots
-        set_value!(reached, slot, 1)
-        push!(list, slot)
-    end
-    index = 1
+    add_reached_slots!(program, kind, slots, make_number_map(), list)
+    return list
+end
+
+# Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
+# its slots calls.
+function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    index = length(list) + 1
+    add_new_slots!(slots, reached, list)
     while index <= length(list)
-        for called in read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots
-            if find_value(reached, called) == 0
-                set_value!(reached, called, 1)
-                push!(list, called)
-            end
-        end
+        add_new_slots!(read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots, reached, list)
         index = index + 1
     end
-    return list
+end
+
+function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    for slot in slots
+        if find_value(reached, slot) == 0
+            set_value!(reached, slot, 1)
+            push!(list, slot)
+        end
+    end
 end
 
 # The answer of a question outside of the computation of another one. It can need the questions of a chain, so `find_answer!` answers them first.
@@ -316,16 +319,26 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     return results
 end
 
-# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types.
+# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types. The slot
+# of a type, of a method and of a block `methods f(T)` stands for its name in a text of the run.
 function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     selections = Int[]
     place = first
     while place < after
-        types = Int[]
-        for offset in 1:words[place + 1]
-            push!(types, find_value(slots, words[place + 1 + offset]))
+        slot = find_value(slots, words[place])
+        if get_text(program.names, slot) == VALUE_FIELD_SLOT
+            push!(selections, make_found_name(program.names, read_row_name(words, place), find_value(slots, words[place + 2])))
+        elseif is_shown_slot(program.names, slot)
+            for name in list_shown_names(program, slot)
+                add_number!(selections, name)
+            end
+        else
+            types = Int[]
+            for offset in 1:words[place + 1]
+                push!(types, find_value(slots, words[place + 1 + offset]))
+            end
+            push!(selections, make_selected_name(program.names, slot, types))
         end
-        push!(selections, make_selected_name(program.names, find_value(slots, words[place]), types))
         place = place + 2 + words[place + 1]
     end
     return selections
@@ -341,6 +354,19 @@ function read_inputs!(inputs::Vector{Int}, keys::Vector{String}, program::Progra
         push!(keys, key)
         place = place + ncodeunits(name) + ncodeunits(key) + 2
     end
+end
+
+# The name that the run looked for, in a row whose name was a value: the count of its bytes and the bytes stand behind the type. A row without them has no name.
+function read_row_name(words::Vector{Int}, row::Int)
+    if words[row + 1] == 1
+        return ""
+    end
+    count = words[row + 3]
+    bytes = UInt8[]
+    for index in 0:(count - 1)
+        append_byte!(bytes, (words[row + 4 + div(index, 8)] >>> (8 * rem(index, 8))) & 255)
+    end
+    return make_text(bytes)
 end
 
 # The 64-bit numbers whose bytes a text has.

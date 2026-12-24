@@ -35,14 +35,18 @@ end
 function ask_tuple_layout(program::Program, type::Int)::Layout
     layout = make_layout(false)
     layout.field_names = list_layout_names(program.names, type)
+    layout.field_types = get_part_types(program.names, type)
+    add_part_types!(program, layout)
+    return layout
+end
+
+# Find the type of LLVM of a layout from the types of its fields.
+function add_part_types!(program::Program, layout::Layout)
     types = String[]
-    parts = get_part_types(program.names, type)
-    for index in 1:length(parts)
-        push!(layout.field_types, parts[index])
-        push!(types, add_part_type!(program, layout, parts[index]))
+    for type in layout.field_types
+        push!(types, add_part_type!(program, layout, type))
     end
     layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
-    return layout
 end
 
 # The names of the fields of a tuple type: the names of its parts, or their numbers.

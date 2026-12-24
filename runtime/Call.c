@@ -78,6 +78,7 @@ static void handle_full_stack(int number, siginfo_t *information, void *context)
     const char *address = information->si_addr;
     greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
     if (address < call_stack->page || address >= call_stack->page + STACK_LIMIT_SIZE) {
+        finish_output(true);
         signal(number, SIG_DFL);        // a fault of the compiler; it happens again and ends the process
         return;
     }
@@ -124,6 +125,7 @@ static void handle_interrupt(int number, siginfo_t *information, void *context) 
 
 // Ends the process as a `SIGINT` without a handler does, so that a shell knows why.
 void end_at_interrupt(void) {
+    finish_output(true);
     signal(SIGINT, SIG_DFL);
     raise(SIGINT);
 }
@@ -176,6 +178,7 @@ int64_t read_steady_time(void) {
 
 // Lets the thread sleep until a time of this clock, or until a signal. A sleep uses no processor time, so the limit of the run gets shorter by its time.
 void sleep_in_run(int64_t end) {
+    finish_output(false);
     struct itimerval limit;
     getitimer(ITIMER_PROF, &limit);
     int64_t rest = (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_usec, start = read_steady_time();

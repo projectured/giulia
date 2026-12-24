@@ -4,8 +4,8 @@ this module to make the machine code of the compiler, and to make each block of 
 """
 module CompilerInJulia
 
-const FILES = ["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Type", "Note", "Parser", "JuliaNames", "Reader", "TypeParameter", "Printer", "Field", "EmptyStore", "Question", "Layout", "Subtype", "Tuple", "NamedTuple", "Selection", "OpenField", "Keyword", "Closure",
-               "LanguageMethod", "Checker", "StructStep", "ClosureCheck", "TupleCheck", "LlvmHelper", "LlvmText", "StructCheck", "LlvmOperation", "LlvmTuple", "OpenOperation", "CFunction", "CMemory", "ScopedValue", "Description", "SelectionCode", "CodeText", "Request", "Place", "Use", "Condition", "Summary", "Task", "Random", "File", "Cause", "Restriction", "StructCondition", "Cycle", "Thing", "NoStore", "Binder", "Edit", "ShownText", "SavedText", "Query",
+const FILES = ["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Type", "Note", "Parser", "JuliaNames", "Reader", "TypeParameter", "Printer", "Field", "EmptyStore", "Question", "Layout", "Subtype", "BracesType", "TypeMatch", "Tuple", "NamedTuple", "Selection", "OpenField", "Keyword", "Closure",
+               "CharacterClass", "LanguageText", "LanguageMethod", "LanguagePrint", "Checker", "StructStep", "ClosureCheck", "GeneralCheck", "TupleCheck", "LlvmHelper", "LlvmText", "StructCheck", "LlvmOperation", "LlvmTuple", "OpenOperation", "FieldName", "Stop", "CFunction", "CMemory", "ScopedValue", "Description", "SelectionCode", "CodeText", "Request", "Place", "Use", "Condition", "Summary", "Task", "Random", "File", "Cause", "Restriction", "StructCondition", "Cycle", "Thing", "NoStore", "Binder", "Edit", "ShownText", "SavedText", "Query", "ExactMessage",
                "Load", "WholeText", "Merge"]
 const FOLDER = joinpath(dirname(@__DIR__), "compiler")
 # The files of the server that take a block of machine code out of an object file. They are no part of the compiler.

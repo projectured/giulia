@@ -67,12 +67,12 @@ static char *make_whole_path(char *path) {
     return result;
 }
 
-// The file of `build` is its third word that is not a part of an option. The options `--safety <level>` and `--small` can stand at each place after the
-// command.
+// The file of `build` is its third word that is not a part of an option. The options `--safety <level>`, `--processor <name>` and `--small` can stand at
+// each place after the command.
 static void make_build_path_whole(int argument_count, char **arguments) {
     int count = 0;
     for (int index = 1; index < argument_count; index++) {
-        if (strcmp(arguments[index], "--safety") == 0) {
+        if (strcmp(arguments[index], "--safety") == 0 || strcmp(arguments[index], "--processor") == 0) {
             index++;
         } else if (strcmp(arguments[index], "--small") != 0 && ++count == 3) {
             arguments[index] = make_whole_path(arguments[index]);

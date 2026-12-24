@@ -142,7 +142,7 @@ function run_profile(program::Program, slot::Int, result_type::String, time_limi
     end
     bytes = UInt8[]
     has_test_clock = is_test_slot(program, slot) && !declares_outside_effect(program, slot)
-    for word in [largest, length(reached), find_slot_number(use, reached, slot), use.callers[1], time_limit, PROFILE_SAMPLE_COUNT, Int(has_test_clock)]
+    for word in [largest, length(reached), find_slot_number(use.numbers, reached, slot), use.callers[1], time_limit, PROFILE_SAMPLE_COUNT, Int(has_test_clock)]
         append_word!(bytes, word)
     end
     for index in 1:length(reached)

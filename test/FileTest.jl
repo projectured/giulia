@@ -141,8 +141,8 @@ end
         ("throws_nothing", "x = call_system(:close, n)", nothing), ("makes_nothing", "x = call_system(:close, n)", nothing))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{UInt8})` keeps `$word`, and $reason"])
     end
-    @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` only reads, $memory"]
-    @test find_messages("requires(call_system(:ftruncate, n, 0) == 0)\n") == ["a `requires` only reads, $outside"]
+    @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` keeps `reads_only` of `condition`, and $memory"]
+    @test find_messages("requires(call_system(:ftruncate, n, 0) == 0)\n") == ["a `requires` keeps `no_outside_effect` of `condition`, and $outside"]
 end
 
 @testset "a run breaks a declaration at the calls of the system that the compiler names" begin

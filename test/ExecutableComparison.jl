@@ -5,12 +5,6 @@ load_helpers("LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgr
 
 # The start function of each random program: it calls `run_<k>` with a text and writes the result.
 const START_RUN = """
-    const OUTPUT_LIBC = "libc.so.6"
-
-    function write_output(text::String)
-        return ccall((:write, OUTPUT_LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
-    end
-
     function start_run(arguments::Vector{String})::Int
         text = ""
         if arguments[1] == "1"
@@ -20,7 +14,7 @@ const START_RUN = """
         else
             text = run_3(arguments[2])
         end
-        write_output(text)
+        print(text)
         return 0
     end
     """
@@ -45,19 +39,42 @@ function run_executable(path, arguments...)
 end
 
 """
-What the file `name` must give for a call that gave `result` with the code of the tests and printed `printed`, or `nothing` for an end that has no
-counterpart in a file. A file names itself in each line of a fault, and then the program.
+The reason of a call that stopped, as a file writes it. When the program threw a value, a run of the tests prints the value, and a file writes the text of its `showerror`,
+which comes from stock Julia here.
 """
-function find_expected_end(result::CallResult, printed, name, program, branch)
+function find_file_reason(julia_module, name, argument, result::CallResult)
+    startswith(result.text, "$(result.exception)(") || return result.text
+    try
+        Base.invokelatest(getglobal(julia_module, Symbol(name)), argument)
+    catch exception
+        # The reason names the exception inside of a task that failed.
+        while exception isa TaskFailedException
+            exception = exception.task.exception
+        end
+        if exception isa TypeError && exception.func === Symbol("invoke: argument type error")
+            # Stock Julia has the values and the types of the whole call, and the language the first value that does not fit.
+            place = findfirst(index -> !(exception.got[index] isa exception.expected.parameters[index]), eachindex(exception.got))
+            exception = TypeError(exception.func, "", exception.expected.parameters[place], exception.got[place])
+        end
+        return replace(Base.invokelatest(sprint, showerror, exception), "Main.Program." => "")
+    end
+    return "stock Julia does not stop"
+end
+
+"""
+What the file `name` must give for a call that gave `result` with the code of the tests, stopped with `reason` and printed `printed`, or `nothing` for an end that has
+no counterpart in a file. A file names itself in each line of a fault, and then the program.
+"""
+function find_expected_end(result::CallResult, reason, printed, name, program, branch)
     origin = "$name: made from program $program of $branch\n"
     result.outcome == Giulia.passed && return (0, printed * result.text, "")
-    result.outcome == Giulia.stopped && return (1, printed, "$name: $(result.text)\n" * origin)
+    result.outcome == Giulia.stopped && return (1, printed, "$name: $reason\n" * origin)
     result.outcome == Giulia.stack_full && return (1, "", "$name: the stack is full\n" * origin)
     return nothing
 end
 
-# An end of a call, with the two methods of each selection that stops in the order of their texts. The code of the tests and the file order them by other names.
-sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(found[3]))
+# An end of a call, with the two methods of each selection that stops and the types of each union in the order of their texts. The code of the tests and the file order them by other names.
+sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(sort_unions(found[3])))
 
 """
 What stock Julia prints in a call that gave `result` with the code of the tests. When the two results differ, it is what the file printed: the comparison
@@ -91,7 +108,9 @@ function compare_executables(random, count)
                 code, answer = send("set", branch; input = text)
                 name_of_file = "$round-$index"
                 path = joinpath(folder, name_of_file)
-                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path))
+                # Each second file has the code for each x86-64 processor, and also each file that another machine can run later.
+                processor = iseven(index) || !isempty(folder_of_files) ? "x86-64" : "native"
+                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path, "--processor", processor))
                 if code != 0
                     println("The edit or the build of a program failed: $answer\nin the program:\n$text\n")
                     different += 1
@@ -112,9 +131,11 @@ function compare_executables(random, count)
                     end
                     printed = find_printed(julia_module, name, argument, result, found[2])
                     printing += !isempty(printed)
-                    if sort_end_methods(found) != sort_end_methods(find_expected_end(result, printed, name_of_file, program, branch))
+                    reason = result.outcome == Giulia.stopped ? find_file_reason(julia_module, name, argument, result) : ""
+                    expected = find_expected_end(result, reason, printed, name_of_file, program, branch)
+                    if sort_end_methods(found) != sort_end_methods(expected)
                         different += 1
-                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file: $(repr(found))\nin the program:\n$text\n")
+                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file must give: $(repr(expected))\nthe file: $(repr(found))\nin the program:\n$text\n")
                     elseif !isempty(folder_of_files)
                         call = "$name_of_file-$(name[end])-$(findfirst(==(argument), CALL_ARGUMENTS))"
                         write(joinpath(folder_of_files, "$call.output"), found[2])

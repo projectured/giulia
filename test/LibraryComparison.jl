@@ -6,8 +6,8 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
-"The text of each group of the library, by its name, without the small numbers that `giulia save` writes behind the names. `TaskLibraryTest` has the groups of the tasks, and `FileTest` that of the files."
-read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in ("library/task.gl", "library/file.gl", "library/channel.gl")))
+"The text of each group of the library, by its name, without the small numbers that `giulia save` writes behind the names. `TaskLibraryTest` has the groups of the tasks, `FileTest` has the one of the files, `SignTest` has the one of `|>`, and `ShowErrorTest` that of the output."
+read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in ("library/task.gl", "library/file.gl", "library/channel.gl", "library/function.gl", "library/output.gl")))
 const LIBRARY_TEXT = join((text for (_, text) in sort!(collect(read_library_groups()))), "\n")
 
 # The random arguments

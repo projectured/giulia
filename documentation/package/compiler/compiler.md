@@ -71,6 +71,10 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
+| [BracesType.gl](../../../compiler/BracesType.gl) | the types with type parameters, such as `Box{Int}`, `Box` and `Box{<:Item}`: their trees, what they share, and the names for a type |
+| [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slot of an exact code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
+| [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter |
+| [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, and the calls that never come back |
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
@@ -78,15 +82,20 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls; the methods of a name with the default constructor of a struct; the methods that can fit a call with values of open types, and the names of the record of a test |
 | [OpenField.gl](../../../compiler/OpenField.gl) | the use of a field when the compiler does not know the struct of the object: the struct that a use means, the type of the result, and the names of the fields for a run process |
 | [Keyword.gl](../../../compiler/Keyword.gl) | the keywords of a call and of a method: the slots with keywords, their result types and their selection, the trees of the body and of the small codes, the answer about the definition, and the definition behind each of these slots |
+| [LanguageText.gl](../../../compiler/LanguageText.gl) | the methods of the language that are ordinary code of the language, as text: those of `write` and of `Base.take!`; how a call finds one of them |
+| [LanguagePrint.gl](../../../compiler/LanguagePrint.gl), [CharacterClass.gl](../../../compiler/CharacterClass.gl) | the print of each value in the language: the functions as text, the method that a call of `show` or `print` selects, and the tree of the print of an exact type; the characters and the operators for the print of a symbol |
 | [LanguageMethod.gl](../../../compiler/LanguageMethod.gl) | the methods of the functions of the language: which calls are instructions, and the trees of the fallbacks, such as `a != b`, `a < b` of two structs and `==` of two arrays |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open`, `boxed` and `called`; the block `has` of a `hasmethod` that the run process answers |
 | [Closure.gl](../../../compiler/Closure.gl) | the closures in the text of a method: the variables that each one uses, its slot, the tree of its code, and the answer about it |
 | [Tuple.gl](../../../compiler/Tuple.gl) | the rules of a tuple type: its parts, its layout, the subtype, the type that two tuple types join to, and its name |
 | [NamedTuple.gl](../../../compiler/NamedTuple.gl) | the type of a tuple whose parts have names, how the reader reads it, and how the printer prints it and its values |
 | [Checker.gl](../../../compiler/Checker.gl), [ClosureCheck.gl](../../../compiler/ClosureCheck.gl), [TupleCheck.gl](../../../compiler/TupleCheck.gl) | the answer about the types of a function; the check of a closure at its place, of the call of a value, and of `value::Type`; the check of a tuple, of its parts, and of a value that is taken apart |
-| [Condition.gl](../../../compiler/Condition.gl), [Summary.gl](../../../compiler/Summary.gl), [Cycle.gl](../../../compiler/Cycle.gl) | the side parts of a method, such as its `requires`; the facts of a method, and the rule that a condition only reads; the cycles of calls, whose methods are solved together |
+| [Condition.gl](../../../compiler/Condition.gl), [Summary.gl](../../../compiler/Summary.gl), [Cycle.gl](../../../compiler/Cycle.gl) | the side parts of a method, such as its `requires`; the facts of a method, and the rule of each `declares`; the cycles of calls, whose methods are solved together |
 | [StructCondition.gl](../../../compiler/StructCondition.gl), [StructStep.gl](../../../compiler/StructStep.gl), [StructCheck.gl](../../../compiler/StructCheck.gl) | the condition of a struct: the rule of a `maintains`, the steps of a method that can break it, and the code that checks it |
+| [Restriction.gl](../../../compiler/Restriction.gl) | the restrictions that a method keeps: the words, the sets, the line of a function with its set, and the one rule that a method, a condition and a measure follow |
+| [Cause.gl](../../../compiler/Cause.gl) | why a fact of a method has its value: the way to the step that is the cause, and the text of each step for a person |
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [OpenOperation.gl](../../../compiler/OpenOperation.gl), [LlvmTuple.gl](../../../compiler/LlvmTuple.gl), [CFunction.gl](../../../compiler/CFunction.gl), [CMemory.gl](../../../compiler/CMemory.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language, and of them with open types; of tuples; of C functions; of the reads and the writes of the memory of C, with their check |
+| [FieldName.gl](../../../compiler/FieldName.gl) | the functions that find a field by its name, such as `getfield`, `hasfield` and `fieldnames`: their check and their code |
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Random.gl](../../../compiler/Random.gl) | the random numbers: the forms of `rand` and `Random.seed!`, and the check, the facts and the code of each one |
@@ -99,6 +108,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
 | [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
+| [ExactMessage.gl](../../../compiler/ExactMessage.gl) | what a server says about the exact codes of the methods with type parameters: a warning at the call that leads to a stop, and an error in the method |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |
 | [WholeText.gl](../../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |
 | [Merge.gl](../../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
@@ -116,6 +126,6 @@ The table follows the order of [server/groups](../../../server/groups). The last
 ## Limits of today
 
 - A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
-- The compiler uses no macros and no type parameters, because the language has no macros, and the checker does not know type parameters yet
-  ([language.md](language.md#what-the-language-does-not-have)). So its files repeat some code for each type of element.
+- The compiler uses no macros, because the language has none ([language.md](language.md#what-the-language-does-not-have)), and no type parameters. So its files repeat some code for each type of
+  element.
 - The limits of the language, of the merge and of the questions stand in the documents of these parts.

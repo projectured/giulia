@@ -2,7 +2,7 @@
 # of `FIXED_NAMES`: the keywords, the types, the floats with a name, the functions of the language, the names
 # with a role in one place, and the operators by their rank. A test compares each constant `NAME_…` with the list.
 
-const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int UInt8 Int32 UInt32 UInt64 Int8 Int16 UInt16 Float64 Float32 Char Symbol Bool String Ptr{UInt8} Nothing DataType Any Vector Ptr Union Tuple NTuple Type Val nothing Cvoid Cint Cuint Cshort Cushort Clong Culong Clonglong Culonglong Cchar Cuchar Csize_t Cssize_t Cfloat Cdouble Number Real Integer Signed Unsigned AbstractFloat AbstractString AbstractChar Function NamedTuple WeakRef Exception ErrorException BoundsError StringIndexError DivideError InexactError DomainError ArgumentError MethodError UndefKeywordError Base.CodePointError{UInt32} Base.InvalidCharError{Char} StackOverflowError FieldError ConditionError TypeError UndefRefError OverflowError InterruptException TaskFailedException Base.Backtrace Task Base.Condition Inf NaN Inf32 NaN32 C_NULL undef length push! pop! popfirst! copy codeunit ncodeunits div rem xor typeof error fix_address! free_address! GC.gc objectid hasmethod invoke getfield reinterpret sqrt round getindex setindex! isless new ccall throw rethrow catch_backtrace with ScopedValue string unsafe_load unsafe_store! unsafe_string wait fetch notify schedule yield current_task @async disable_sigint sleep time time_ns Base.isempty Base._wait2 errormonitor print println parse tryparse rand Random.seed! call_system mutable abstract primitive type requires provides declares noinline keeps restrictions maintains = += -= *= /= //= \\= ^= %= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; where -- **"
+const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int UInt8 Int32 UInt32 UInt64 Int8 Int16 UInt16 Float64 Float32 Char Symbol Bool String Ptr{UInt8} Nothing DataType Any Vector Ptr Union Tuple NTuple Type Val nothing Cvoid Cint Cuint Cshort Cushort Clong Culong Clonglong Culonglong Cchar Cuchar Csize_t Cssize_t Cfloat Cdouble Number Real Integer Signed Unsigned AbstractFloat AbstractString AbstractChar Function NamedTuple WeakRef Exception ErrorException BoundsError StringIndexError DivideError InexactError DomainError ArgumentError MethodError UndefKeywordError Base.CodePointError{UInt32} Base.InvalidCharError{Char} StackOverflowError FieldError ConditionError TypeError UndefRefError OverflowError InterruptException TaskFailedException Base.Backtrace Task Base.Condition IO IOBuffer IOContext Inf NaN Inf32 NaN32 C_NULL undef length push! pop! popfirst! copy codeunit ncodeunits div rem xor typeof error fix_address! free_address! GC.gc objectid hasmethod invoke getfield setfield! isdefined hasfield fieldtype fieldnames fieldcount reinterpret sqrt round getindex setindex! isless new ccall throw rethrow catch_backtrace with ScopedValue string unsafe_load unsafe_store! unsafe_string wait fetch notify schedule yield current_task @async disable_sigint sleep time time_ns Base.isempty Base._wait2 errormonitor print println parse tryparse rand Random.seed! call_system write Base.take! Base.get %append_text %drop show repr showerror %shown %text %type_name %call_name %end_text %ask %part %part_name %part_type mutable abstract primitive type requires provides declares noinline keeps restrictions maintains = += -= *= /= //= \\= ^= %= ÷= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % ÷ ∘ & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; where -- **"
 
 const NAME_BAREMODULE = 1
 const NAME_BEGIN = 2
@@ -107,146 +107,176 @@ const LAST_EXCEPTION_TYPE = 101
 const NAME_BACKTRACE = 102                  # the type of `catch_backtrace()`, which has another type in stock Julia; no program can name it
 const NAME_TASK = 103
 const NAME_CONDITION = 104                 # `Base.Condition`, a list of tasks that wait; the editor has a struct `Condition` of its own
-const LAST_DEFINED_TYPE = 104
+const NAME_IO = 105                        # the abstract type of each value that takes the bytes of a print
+const NAME_IO_BUFFER = 106                 # an `IO` that keeps the bytes in an array
+const NAME_IO_CONTEXT = 107                # an `IO` that gives its bytes to another one, and that knows more about the print
+const LAST_DEFINED_TYPE = 107
 
-const FIRST_VALUE = 105                     # the floats that have a name, the null address, and `undef`
-const NAME_INF = 105
-const NAME_NAN = 106
-const NAME_INF32 = 107
-const NAME_NAN32 = 108
-const NAME_C_NULL = 109                     # the null address, a `Ptr{Nothing}`
-const NAME_UNDEF = 110                     # only in `Vector{T}(undef, count)`
-const LAST_VALUE = 110
+const FIRST_VALUE = 108                     # the floats that have a name, the null address, and `undef`
+const NAME_INF = 108
+const NAME_NAN = 109
+const NAME_INF32 = 110
+const NAME_NAN32 = 111
+const NAME_C_NULL = 112                     # the null address, a `Ptr{Nothing}`
+const NAME_UNDEF = 113                     # only in `Vector{T}(undef, count)`
+const LAST_VALUE = 113
 
-const FIRST_FUNCTION = 111
-const NAME_LENGTH = 111
-const NAME_PUSH = 112
-const NAME_POP = 113
-const NAME_POPFIRST = 114
-const NAME_COPY = 115
-const NAME_CODEUNIT = 116
-const NAME_NCODEUNITS = 117
-const NAME_DIV = 118
-const NAME_REM = 119
-const NAME_XOR = 120
-const NAME_TYPEOF = 121
-const NAME_ERROR = 122
-const NAME_FIX_ADDRESS = 123                # C keeps the address of a value until `free_address!`
-const NAME_FREE_ADDRESS = 124
-const NAME_GC = 125                         # `GC.gc()`, the one call of a name in a module
-const NAME_OBJECTID = 126
-const NAME_HASMETHOD = 127                 # `hasmethod(f, Tuple{T...})`, whether one method of `f` takes these types and wins
-const NAME_INVOKE = 128                    # `invoke(f, Tuple{T...}, values...)`, the call of the method that these types select
-const NAME_GETFIELD = 129                  # `getfield(size, name)`, the part of a tuple with a name that is a value
-const NAME_REINTERPRET = 130                # the same bits as a number of another type of one size
-const NAME_SQRT = 131
-const NAME_ROUND = 132
-const NAME_GETINDEX = 133                  # `x[i]` of a value of the program
-const NAME_SETINDEX = 134                  # `x[i] = value` of a value of the program
-const NAME_ISLESS = 135                    # the order of two values, which `<` of two values of the program asks
-const NAME_NEW = 136                       # `new(...)` in a method of a struct makes a value of it from its fields
-const NAME_CCALL = 137
-const NAME_THROW = 138
-const NAME_RETHROW = 139                    # only in a `catch`: throws its exception again
-const NAME_CATCH_BACKTRACE = 140            # only in a `catch`: the calls that waited at the throw
-const NAME_WITH = 141                       # gives scoped values a value for the call of a function
-const NAME_SCOPED_VALUE = 142               # only in a definition such as `const DEPTH = ScopedValue(0)`
-const NAME_STRING_CALL = 143               # `string(a, b)`, the text of the values one after the other; `NAME_STRING` is the type
-const NAME_UNSAFE_LOAD = 144              # the value at an address of C
-const NAME_UNSAFE_STORE = 145
-const NAME_UNSAFE_STRING = 146            # a text with the bytes at an address of C
-const NAME_WAIT = 147                       # for a task or for a `Base.Condition`
-const NAME_FETCH = 148
-const NAME_NOTIFY = 149
-const NAME_SCHEDULE = 150
-const NAME_YIELD = 151
-const NAME_CURRENT_TASK = 152
-const NAME_ASYNC = 153                      # `@async value`, whose only child is the closure `() -> value`
-const NAME_DISABLE_SIGINT = 154             # calls a function that a stop by a person does not end
-const NAME_SLEEP = 155
-const NAME_TIME = 156
-const NAME_TIME_NS = 157
-const NAME_IS_EMPTY = 158                   # `Base.isempty(condition)`, because the library has the other methods of `isempty`
-const NAME_ADD_WAITER = 159                 # `Base._wait2(task, waiter)`
-const NAME_ERRORMONITOR = 160
-const NAME_PRINT = 161                     # writes the text of its values to the output of the program
-const NAME_PRINTLN = 162                   # the same with a line end after them
-const NAME_PARSE = 163                      # `parse(Int, text)`, the number in a text
-const NAME_TRYPARSE = 164                   # the same, or `nothing` when the text has no such number
-const NAME_RAND = 165                       # a random float, number or element, or an array of them
-const NAME_SEED = 166                       # `Random.seed!(number)`
-const NAME_CALL_SYSTEM = 167                # `call_system(:mkdir, path, mode)`, a function of Linux for files
-const LAST_FUNCTION = 167
+const FIRST_FUNCTION = 114
+const NAME_LENGTH = 114
+const NAME_PUSH = 115
+const NAME_POP = 116
+const NAME_POPFIRST = 117
+const NAME_COPY = 118
+const NAME_CODEUNIT = 119
+const NAME_NCODEUNITS = 120
+const NAME_DIV = 121
+const NAME_REM = 122
+const NAME_XOR = 123
+const NAME_TYPEOF = 124
+const NAME_ERROR = 125
+const NAME_FIX_ADDRESS = 126                # C keeps the address of a value until `free_address!`
+const NAME_FREE_ADDRESS = 127
+const NAME_GC = 128                         # `GC.gc()`, the one call of a name in a module
+const NAME_OBJECTID = 129
+const NAME_HASMETHOD = 130                 # `hasmethod(f, Tuple{T...})`, whether one method of `f` takes these types and wins
+const NAME_INVOKE = 131                    # `invoke(f, Tuple{T...}, values...)`, the call of the method that these types select
+const NAME_GETFIELD = 132                  # `getfield(x, name)`, the field of a struct or the part of a tuple with a name, which can be a value
+const NAME_SETFIELD = 133                  # `setfield!(x, name, value)`, which changes no number
+const NAME_ISDEFINED = 134                 # `isdefined(x, name)`
+const NAME_HASFIELD = 135                  # `hasfield(T, name)`
+const NAME_FIELDTYPE = 136                 # `fieldtype(T, name)`
+const NAME_FIELDNAMES = 137                # `fieldnames(T)`, a tuple with the names of the fields of a struct in their order
+const NAME_FIELDCOUNT = 138                # `fieldcount(T)`
+const NAME_REINTERPRET = 139                # the same bits as a number of another type of one size
+const NAME_SQRT = 140
+const NAME_ROUND = 141
+const NAME_GETINDEX = 142                  # `x[i]` of a value of the program
+const NAME_SETINDEX = 143                  # `x[i] = value` of a value of the program
+const NAME_ISLESS = 144                    # the order of two values, which `<` of two values of the program asks
+const NAME_NEW = 145                       # `new(...)` in a method of a struct makes a value of it from its fields
+const NAME_CCALL = 146
+const NAME_THROW = 147
+const NAME_RETHROW = 148                    # only in a `catch`: throws its exception again
+const NAME_CATCH_BACKTRACE = 149            # only in a `catch`: the calls that waited at the throw
+const NAME_WITH = 150                       # gives scoped values a value for the call of a function
+const NAME_SCOPED_VALUE = 151               # only in a definition such as `const DEPTH = ScopedValue(0)`
+const NAME_STRING_CALL = 152               # `string(a, b)`, the text of the values one after the other; `NAME_STRING` is the type
+const NAME_UNSAFE_LOAD = 153              # the value at an address of C
+const NAME_UNSAFE_STORE = 154
+const NAME_UNSAFE_STRING = 155            # a text with the bytes at an address of C
+const NAME_WAIT = 156                       # for a task or for a `Base.Condition`
+const NAME_FETCH = 157
+const NAME_NOTIFY = 158
+const NAME_SCHEDULE = 159
+const NAME_YIELD = 160
+const NAME_CURRENT_TASK = 161
+const NAME_ASYNC = 162                      # `@async value`, whose only child is the closure `() -> value`
+const NAME_DISABLE_SIGINT = 163             # calls a function that a stop by a person does not end
+const NAME_SLEEP = 164
+const NAME_TIME = 165
+const NAME_TIME_NS = 166
+const NAME_IS_EMPTY = 167                   # `Base.isempty(condition)`, because the library has the other methods of `isempty`
+const NAME_ADD_WAITER = 168                 # `Base._wait2(task, waiter)`
+const NAME_ERRORMONITOR = 169
+const NAME_PRINT = 170                     # writes the text of its values to the output of the program
+const NAME_PRINTLN = 171                   # the same with a line end after them
+const NAME_PARSE = 172                      # `parse(Int, text)`, the number in a text
+const NAME_TRYPARSE = 173                   # the same, or `nothing` when the text has no such number
+const NAME_RAND = 174                       # a random float, number or element, or an array of them
+const NAME_SEED = 175                       # `Random.seed!(number)`
+const NAME_CALL_SYSTEM = 176                # `call_system(:mkdir, path, mode)`, a function of Linux for files
+const NAME_WRITE = 177                     # `write(io, text)`, the one function that gives bytes to an `IO`
+const NAME_TAKE = 178                      # `Base.take!(io)`, the bytes of an `IOBuffer`, because the library has the other methods of `take!`
+const NAME_GET = 179                       # `Base.get(io, :limit, false)`, the value of a key of an `IOContext`, because the library has the other methods of `get`
+const NAME_APPEND_TEXT = 180               # adds the bytes of a text to an array of bytes; only a method of the language can call it
+const NAME_DROP = 181                      # a call whose value nobody takes, which the compiler puts in the place of a `print` with an `IO`
+const NAME_SHOW = 182                      # `show(io, x)`, the print of a value for a programmer
+const NAME_REPR = 183                      # `repr(x)`, the text of `show`
+const NAME_SHOWERROR = 184                 # `showerror(io, exception)`, the text of an exception for a person
+const NAME_SHOWN = 185                     # only in a joined text: the text of a plain value as `show` writes it
+const NAME_TEXT = 186                      # `string(x)` of one value that is not plain
+const NAME_TYPE_NAME = 187                 # the name of the type of a value
+const NAME_CALL_NAME = 188                 # the name of a method in a list of calls, by the number of its slot in the program table
+const NAME_END_TEXT = 189                  # the text of a value in the reason of the end of a run
+const NAME_ASK = 190                       # a question about a value of an open type, which the run process answers
+const NAME_PART = 191                      # the field of a struct at a place, as a value of an open type
+const NAME_PART_NAME = 192                 # the name of the part of a named tuple at a place
+const NAME_PART_TYPE = 193                 # the type that a type gives its elements, or its part at a place
+const LAST_FUNCTION = 193
 
-const NAME_MUTABLE = 168
-const NAME_ABSTRACT = 169
-const NAME_PRIMITIVE = 170
-const NAME_TYPE = 171
-const NAME_REQUIRES = 172                   # what a method needs from its caller, as the first lines of its body
-const NAME_PROVIDES = 173                   # what a method gives back, after the lines of `requires`
-const NAME_DECLARES = 174                   # a fact that an agent declares about a method, after the conditions
-const NAME_NOINLINE = 175                  # the word of `@noinline`, before a method that no caller copies
-const NAME_KEEPS = 176                      # the restrictions that a method keeps, after the declarations
-const NAME_RESTRICTIONS = 177               # a named set of restrictions, as the value of a constant
-const NAME_MAINTAINS = 178                 # the condition that each value of a struct keeps, as a definition of its own
+const NAME_MUTABLE = 194
+const NAME_ABSTRACT = 195
+const NAME_PRIMITIVE = 196
+const NAME_TYPE = 197
+const NAME_REQUIRES = 198                   # what a method needs from its caller, as the first lines of its body
+const NAME_PROVIDES = 199                   # what a method gives back, after the lines of `requires`
+const NAME_DECLARES = 200                   # a fact that an agent declares about a method, after the conditions
+const NAME_NOINLINE = 201                  # the word of `@noinline`, before a method that no caller copies
+const NAME_KEEPS = 202                      # the restrictions that a method keeps, after the declarations
+const NAME_RESTRICTIONS = 203               # a named set of restrictions, as the value of a constant
+const NAME_MAINTAINS = 204                 # the condition that each value of a struct keeps, as a definition of its own
 
-const FIRST_SIGN = 179
-const NAME_ASSIGN = 179
-const LAST_ASSIGNMENT = 197
-const NAME_PAIR = 198
-const NAME_QUESTION = 199
-const LAST_ARROW = 202
-const NAME_OR = 203
-const NAME_AND = 204
-const NAME_LESS = 205
-const NAME_GREATER = 206
-const NAME_LESS_EQUAL = 207
-const NAME_GREATER_EQUAL = 208
-const NAME_EQUAL = 209
-const NAME_NOT_EQUAL = 210
-const NAME_IDENTICAL = 211
-const NAME_NOT_IDENTICAL = 212
-const NAME_SUBTYPE = 213
-const NAME_SUPERTYPE = 214
-const LAST_COMPARISON = 216
-const LAST_PIPE = 218
-const NAME_COLON = 219
-const LAST_RANGE = 220
-const NAME_PLUS = 221
-const NAME_MINUS = 222
-const NAME_BAR = 223
-const LAST_SUM = 224
-const NAME_TIMES = 225
-const NAME_DIVIDE = 226
-const NAME_AMPERSAND = 228
-const LAST_PRODUCT = 229
-const NAME_RATIONAL = 230
-const NAME_SHIFT_LEFT = 231
-const NAME_SHIFT_RIGHT = 233
-const LAST_SHIFT = 233
-const NAME_POWER = 234
-const NAME_DECLARE = 235
-const NAME_ARROW = 236
-const NAME_DOTS = 237
-const NAME_DOT = 238
-const NAME_NOT = 239
-const NAME_QUOTE_SIGN = 240
-const NAME_DOLLAR = 241
-const NAME_AT = 242
-const NAME_LEFT_PARENTHESIS = 243
-const NAME_RIGHT_PARENTHESIS = 244
-const NAME_LEFT_BRACKET = 245
-const NAME_RIGHT_BRACKET = 246
-const NAME_LEFT_BRACE = 247
-const NAME_RIGHT_BRACE = 248
-const NAME_COMMA = 249
-const NAME_SEMICOLON = 250
-const NAME_WHERE = 251
-const LAST_SIGN = 253
+const FIRST_SIGN = 205
+const NAME_ASSIGN = 205
+const LAST_ASSIGNMENT = 224
+const NAME_PAIR = 225
+const NAME_QUESTION = 226
+const LAST_ARROW = 229
+const NAME_OR = 230
+const NAME_AND = 231
+const NAME_LESS = 232
+const NAME_GREATER = 233
+const NAME_LESS_EQUAL = 234
+const NAME_GREATER_EQUAL = 235
+const NAME_EQUAL = 236
+const NAME_NOT_EQUAL = 237
+const NAME_IDENTICAL = 238
+const NAME_NOT_IDENTICAL = 239
+const NAME_SUBTYPE = 240
+const NAME_SUPERTYPE = 241
+const LAST_COMPARISON = 243
+const NAME_PIPE = 245
+const LAST_PIPE = 245
+const NAME_COLON = 246
+const LAST_RANGE = 247
+const NAME_PLUS = 248
+const NAME_MINUS = 249
+const NAME_BAR = 250
+const LAST_SUM = 251
+const NAME_TIMES = 252
+const NAME_DIVIDE = 253
+const NAME_REST_SIGN = 254                  # `a % b` is `rem(a, b)`
+const NAME_QUOTIENT_SIGN = 255              # `a ÷ b` is `div(a, b)`
+const NAME_COMPOSE = 256                    # `f ∘ g`, which only a method of the program can compute, as `x |> f`
+const NAME_AMPERSAND = 257
+const LAST_PRODUCT = 258
+const NAME_RATIONAL = 259
+const NAME_SHIFT_LEFT = 260
+const NAME_SHIFT_RIGHT = 262
+const LAST_SHIFT = 262
+const NAME_POWER = 263
+const NAME_DECLARE = 264
+const NAME_ARROW = 265
+const NAME_DOTS = 266
+const NAME_DOT = 267
+const NAME_NOT = 268
+const NAME_QUOTE_SIGN = 269
+const NAME_DOLLAR = 270
+const NAME_AT = 271
+const NAME_LEFT_PARENTHESIS = 272
+const NAME_RIGHT_PARENTHESIS = 273
+const NAME_LEFT_BRACKET = 274
+const NAME_RIGHT_BRACKET = 275
+const NAME_LEFT_BRACE = 276
+const NAME_RIGHT_BRACE = 277
+const NAME_COMMA = 278
+const NAME_SEMICOLON = 279
+const NAME_WHERE = 280
+const LAST_SIGN = 282
 
-const NAME_TILDE = 197
-const NAME_IN = 215
-const NAME_ISA = 216
+const NAME_TILDE = 224
+const NAME_IN = 242
+const NAME_ISA = 243
 
 const RANK_ASSIGNMENT = 1
 const RANK_PAIR = 2
@@ -276,9 +306,31 @@ function make_names()
     return names
 end
 
-# The rank of an operator between two values, or 0 for each other name. A higher rank binds first.
+# The function that a sign calls: `div` for `÷`, `rem` for `%`, and for each other name the name itself.
+function get_sign_function(name::Int)
+    if name == NAME_QUOTIENT_SIGN
+        return NAME_DIV
+    elseif name == NAME_REST_SIGN
+        return NAME_REM
+    end
+    return name
+end
+
+# The sign that stands between the two values of a call: `÷` for `div`, `%` for `rem`, and for each operator the operator itself.
+function get_function_sign(name::Int)
+    if name == NAME_DIV
+        return NAME_QUOTIENT_SIGN
+    elseif name == NAME_REM
+        return NAME_REST_SIGN
+    end
+    return name
+end
+
+# The rank of an operator between two values, or 0 for each other name. A higher rank binds first. `div` and `rem` have the rank of their signs.
 function get_rank(name::Int)
-    if name < FIRST_SIGN || name > NAME_POWER
+    if name == NAME_DIV || name == NAME_REM
+        return RANK_PRODUCT
+    elseif name < FIRST_SIGN || name > NAME_POWER
         return 0
     elseif name <= LAST_ASSIGNMENT
         return RANK_ASSIGNMENT

@@ -2,39 +2,39 @@
 # function of Linux and gives its number, or the number of the error below 0.
 
 # What Julia throws when it can not open a file. `errnum` is the number of the error.
-struct SystemError₆₁₉₇ <: Exception
-    prefix₆₂₇₂::String
-    errnum₆₂₇₃::Int32
-    extrainfo₆₂₇₄
+struct SystemError₆₇₇₁ <: Exception
+    prefix₆₈₅₁::String
+    errnum₆₈₅₂::Int32
+    extrainfo₆₈₅₃
 end
 
 # What Julia throws when another call for a file fails. `code` is the number of the error below 0. Julia has it as `Base.IOError`.
-struct IOError₆₁₉₈ <: Exception
-    msg₆₂₇₅::String
-    code₆₂₇₆::Int32
+struct IOError₆₇₇₂ <: Exception
+    msg₆₈₅₄::String
+    code₆₈₅₅::Int32
 end
 
 # The numbers of errors of Linux that a function here looks for, and the result of `call_system` for a name with a byte 0.
-const NO_ENTRY₆₁₉₉ = 2
-const INTERRUPTED₆₂₀₀ = 4
-const NO_ACCESS₆₂₀₁ = 13
-const NO_FOLDER₆₂₀₂ = 20
-const WRONG_ARGUMENT₆₂₀₃ = 22
-const NAME_WITH_ZERO₆₂₀₄ = -4096
+const NO_ENTRY₆₇₇₃ = 2
+const INTERRUPTED₆₇₇₄ = 4
+const NO_ACCESS₆₇₇₅ = 13
+const NO_FOLDER₆₇₇₆ = 20
+const WRONG_ARGUMENT₆₇₇₇ = 22
+const NAME_WITH_ZERO₆₇₇₈ = -4096
 
 # The flags of `open`.
-const OPEN_WRITE₆₂₀₅ = 1
-const OPEN_CREATE₆₂₀₆ = 64
-const OPEN_NEW₆₂₀₇ = 128
-const OPEN_EMPTY₆₂₀₈ = 512
+const OPEN_WRITE₆₇₇₉ = 1
+const OPEN_CREATE₆₇₈₀ = 64
+const OPEN_NEW₆₇₈₁ = 128
+const OPEN_EMPTY₆₇₈₂ = 512
 
 # How many numbers `:stat` gives, how many bytes a name gets at first, and how many bytes a read takes from a file whose size it does not know.
-const STATUS_COUNT₆₂₀₉ = 14
-const NAME_SIZE₆₂₁₀ = 512
-const PART_SIZE₆₂₁₁ = 65536
+const STATUS_COUNT₆₇₈₃ = 14
+const NAME_SIZE₆₇₈₄ = 512
+const PART_SIZE₆₇₈₅ = 65536
 
 # The name and the text of each error of Linux, as the C library libuv has them, which Julia uses.
-function list_errors₆₂₁₂()::Vector{String}
+function list_errors₆₇₈₆()::Vector{String}
     return ["1 EPERM operation not permitted", "2 ENOENT no such file or directory",
             "3 ESRCH no such process", "4 EINTR interrupted system call", "5 EIO i/o error",
             "6 ENXIO no such device or address", "7 E2BIG argument list too long",
@@ -55,7 +55,7 @@ function list_errors₆₂₁₂()::Vector{String}
 end
 
 # The text of an error, such as `no such file or directory (ENOENT)`.
-function describe_error₆₂₁₃(number::Int)::String
+function describe_error₆₇₈₇(number::Int)::String
     start = string(number, " ")
     for line in list_errors()
         if startswith(line, start)
@@ -72,7 +72,7 @@ function describe_error₆₂₁₃(number::Int)::String
 end
 
 # Throw the exception for a result of `call_system` below 0. `call` is the call of Julia as a text, and the others are the paths of the call.
-function throw_file_error₆₂₁₄(call::String, result::Int, path::String, other::String = "")
+function throw_file_error₆₇₈₈(call::String, result::Int, path::String, other::String = "")
     if result == NAME_WITH_ZERO
         name = path
         if !occursin(Char(0), path)
@@ -85,7 +85,7 @@ function throw_file_error₆₂₁₄(call::String, result::Int, path::String, o
 end
 
 # A name as Julia writes it in a program, with quotes. A byte that needs `\x` or `\u` there stands as it is.
-function quote_name₆₂₁₅(name::String)::String
+function quote_name₆₇₈₉(name::String)::String
     bytes = UInt8[UInt8(34)]
     for index in 1:ncodeunits(name)
         byte = codeunit(name, index)
@@ -112,42 +112,42 @@ function quote_name₆₂₁₅(name::String)::String
 end
 
 # The digits of a number that is not negative with the base 8, as in `0o755`.
-function make_octal_text₆₂₁₆(number::Int)::String
+function make_octal_text₆₇₉₀(number::Int)::String
     if number < 8
         return string("0o", number)
     end
-    return string(make_octal_text(div(number, 8)), rem(number, 8))
+    return string(make_octal_text(number ÷ 8), number % 8)
 end
 
 # What Linux knows about a file. After an error, `ioerrno` has its number below 0, and each other number is 0.
-struct StatStruct₆₂₁₇
-    device₆₂₇₇::UInt64
-    inode₆₂₇₈::UInt64
-    mode₆₂₇₉::UInt64
-    nlink₆₂₈₀::Int
-    uid₆₂₈₁::UInt64
-    gid₆₂₈₂::UInt64
-    rdev₆₂₈₃::UInt64
-    size₆₂₈₄::Int
-    blksize₆₂₈₅::Int
-    blocks₆₂₈₆::Int
-    mtime₆₂₈₇::Float64
-    ctime₆₂₈₈::Float64
-    ioerrno₆₂₈₉::Int32
+struct StatStruct₆₇₉₁
+    device₆₈₅₆::UInt64
+    inode₆₈₅₇::UInt64
+    mode₆₈₅₈::UInt64
+    nlink₆₈₅₉::Int
+    uid₆₈₆₀::UInt64
+    gid₆₈₆₁::UInt64
+    rdev₆₈₆₂::UInt64
+    size₆₈₆₃::Int
+    blksize₆₈₆₄::Int
+    blocks₆₈₆₅::Int
+    mtime₆₈₆₆::Float64
+    ctime₆₈₆₇::Float64
+    ioerrno₆₈₆₈::Int32
 end
 
 # The low 32 bits of a number, which are what Julia keeps of these numbers.
-function keep_low_bits₆₂₁₈(number::Int)::UInt64
+function keep_low_bits₆₇₉₂(number::Int)::UInt64
     return reinterpret(UInt64, number) & UInt64(4294967295)
 end
 
 # Whether a result says that a path names nothing.
-function is_missing₆₂₁₉(result::Int)::Bool
+function is_missing₆₇₉₃(result::Int)::Bool
     return result == -NO_ENTRY || result == -NO_FOLDER || result == -WRONG_ARGUMENT
 end
 
 # A path that does not exist has a status too, and each other error is an exception.
-function make_status₆₂₂₀(path::String, result::Int, numbers::Vector{Int})::StatStruct
+function make_status₆₇₉₄(path::String, result::Int, numbers::Vector{Int})::StatStruct
     if result < 0
         if !is_missing(result)
             throw_file_error(string("stat(", quote_name(path), ")"), result, path)
@@ -162,53 +162,53 @@ function make_status₆₂₂₀(path::String, result::Int, numbers::Vector{Int}
                       Float64(numbers[13]) + Float64(numbers[14]) * 1.0e-9, Int32(0))
 end
 
-function stat₆₂₂₁(path::String)::StatStruct
+function stat₆₇₉₅(path::String)::StatStruct
     numbers = Vector{Int}(undef, STATUS_COUNT)
     result = call_system(:stat, path, numbers)
     return make_status(path, result, numbers)
 end
 
 # The same for a link itself, and not for what it names.
-function lstat₆₂₂₂(path::String)::StatStruct
+function lstat₆₇₉₆(path::String)::StatStruct
     numbers = Vector{Int}(undef, STATUS_COUNT)
     result = call_system(:lstat, path, numbers)
     return make_status(path, result, numbers)
 end
 
 # Whether the mode of a file has a kind: 4096 times 4 for a folder, 8 for a file and 10 for a link.
-function has_kind₆₂₂₃(status::StatStruct, kind::Int)::Bool
+function has_kind₆₇₉₇(status::StatStruct, kind::Int)::Bool
     return (status.mode & UInt64(61440)) == UInt64(4096 * kind)
 end
 
-function isfile₆₂₂₄(status::StatStruct)::Bool
+function isfile₆₇₉₈(status::StatStruct)::Bool
     return has_kind(status.mode, 8)
 end
 
-function isfile₆₂₂₄(path::String)::Bool
+function isfile₆₇₉₈(path::String)::Bool
     return has_kind(read_mode(path), 8)
 end
 
-function isdir₆₂₂₅(status::StatStruct)::Bool
+function isdir₆₇₉₉(status::StatStruct)::Bool
     return has_kind(status.mode, 4)
 end
 
-function isdir₆₂₂₅(path::String)::Bool
+function isdir₆₇₉₉(path::String)::Bool
     return has_kind(read_mode(path), 4)
 end
 
-function islink₆₂₂₆(status::StatStruct)::Bool
+function islink₆₈₀₀(status::StatStruct)::Bool
     return has_kind(status.mode, 10)
 end
 
-function islink₆₂₂₆(path::String)::Bool
+function islink₆₈₀₀(path::String)::Bool
     return has_kind(read_link_mode(path), 10)
 end
 
-function ispath₆₂₂₇(status::StatStruct)::Bool
+function ispath₆₈₀₁(status::StatStruct)::Bool
     return status.ioerrno == Int32(0)
 end
 
-function ispath₆₂₂₇(path::String)::Bool
+function ispath₆₈₀₁(path::String)::Bool
     result = call_system(:getmode, path)
     if result < 0 && !is_missing(result)
         throw_file_error(string("ispath(", quote_name(path), ")"), result, path)
@@ -216,48 +216,48 @@ function ispath₆₂₂₇(path::String)::Bool
     return result >= 0
 end
 
-function filesize₆₂₂₈(status::StatStruct)::Int
+function filesize₆₈₀₂(status::StatStruct)::Int
     return status.size
 end
 
-function filesize₆₂₂₈(path::String)::Int
+function filesize₆₈₀₂(path::String)::Int
     return check_part(path, call_system(:getsize, path))
 end
 
-function filemode₆₂₂₉(status::StatStruct)::UInt64
+function filemode₆₈₀₃(status::StatStruct)::UInt64
     return status.mode
 end
 
-function filemode₆₂₂₉(path::String)::UInt64
+function filemode₆₈₀₃(path::String)::UInt64
     return read_mode(path)
 end
 
-function mtime₆₂₃₀(status::StatStruct)::Float64
+function mtime₆₈₀₄(status::StatStruct)::Float64
     return status.mtime
 end
 
-function mtime₆₂₃₀(path::String)::Float64
+function mtime₆₈₀₄(path::String)::Float64
     return mtime(stat(path))
 end
 
-function ctime₆₂₃₁(status::StatStruct)::Float64
+function ctime₆₈₀₅(status::StatStruct)::Float64
     return status.ctime
 end
 
-function ctime₆₂₃₁(path::String)::Float64
+function ctime₆₈₀₅(path::String)::Float64
     return ctime(stat(path))
 end
 
-function samefile₆₂₃₂(status::StatStruct, other::StatStruct)::Bool
+function samefile₆₈₀₆(status::StatStruct, other::StatStruct)::Bool
     return ispath(status) && ispath(other) && status.device == other.device &&
            status.inode == other.inode
 end
 
-function samefile₆₂₃₂(path::String, other::String)::Bool
+function samefile₆₈₀₆(path::String, other::String)::Bool
     return samefile(stat(path), stat(other))
 end
 
-function pwd₆₂₃₃()::String
+function pwd₆₈₀₇()::String
     size = NAME_SIZE
     while true
         bytes = Vector{UInt8}(undef, size)
@@ -271,7 +271,7 @@ function pwd₆₂₃₃()::String
     end
 end
 
-function realpath₆₂₃₄(path::String)::String
+function realpath₆₈₀₈(path::String)::String
     size = NAME_SIZE
     while true
         bytes = Vector{UInt8}(undef, size)
@@ -286,7 +286,7 @@ function realpath₆₂₃₄(path::String)::String
 end
 
 # What a link names.
-function readlink₆₂₃₅(path::String)::String
+function readlink₆₈₀₉(path::String)::String
     size = NAME_SIZE
     while true
         bytes = Vector{UInt8}(undef, size)
@@ -300,19 +300,19 @@ function readlink₆₂₃₅(path::String)::String
     end
 end
 
-function abspath₆₂₃₆(path::String)::String
+function abspath₆₈₁₀(path::String)::String
     if isabspath(path)
         return normpath(path)
     end
     return normpath(joinpath(pwd(), path))
 end
 
-function abspath₆₂₃₆(path::String, name::String)::String
+function abspath₆₈₁₀(path::String, name::String)::String
     return abspath(joinpath(path, name))
 end
 
 # The name of a path from a folder on, with a `..` for each folder that the way goes up.
-function relpath₆₂₃₇(path::String, start::String = ".")::String
+function relpath₆₈₁₁(path::String, start::String = ".")::String
     if path == ""
         throw(ArgumentError("`path` must be non-empty"))
     elseif start == ""
@@ -341,7 +341,7 @@ function relpath₆₂₃₇(path::String, start::String = ".")::String
 end
 
 # The names in a folder in the order of their bytes, also with `sort = false`, where Julia gives any order.
-function readdir₆₂₃₈(path::String; join::Bool = false, sort::Bool = true)::Vector{String}
+function readdir₆₈₁₂(path::String; join::Bool = false, sort::Bool = true)::Vector{String}
     size = PART_SIZE
     while true
         bytes = Vector{UInt8}(undef, size)
@@ -368,7 +368,7 @@ function readdir₆₂₃₈(path::String; join::Bool = false, sort::Bool = true
     end
 end
 
-function readdir₆₂₃₈(; join::Bool = false, sort::Bool = true)::Vector{String}
+function readdir₆₈₁₂(; join::Bool = false, sort::Bool = true)::Vector{String}
     if join
         return readdir(pwd(); join = true)
     end
@@ -376,14 +376,14 @@ function readdir₆₂₃₈(; join::Bool = false, sort::Bool = true)::Vector{St
 end
 
 # Each folder below a path with the names of its folders and of its files. Julia finds them while the program goes on, and here all come at once.
-function walkdir₆₂₃₉(path::String; topdown::Bool = true,
+function walkdir₆₈₁₃(path::String; topdown::Bool = true,
                      follow_symlinks::Bool = false)::Vector{Tuple{String,Vector{String},Vector{String}}}
     found = Tuple{String,Vector{String},Vector{String}}[]
     add_folder!(found, path, topdown, follow_symlinks)
     return found
 end
 
-function add_folder!₆₂₄₀(found::Vector{Tuple{String,Vector{String},Vector{String}}}, path::String,
+function add_folder!₆₈₁₄(found::Vector{Tuple{String,Vector{String},Vector{String}}}, path::String,
                          is_first::Bool, follows_links::Bool)
     folders = String[]
     files = String[]
@@ -407,14 +407,14 @@ function add_folder!₆₂₄₀(found::Vector{Tuple{String,Vector{String},Vecto
     return
 end
 
-function check_mode₆₂₄₁(mode::Int)
+function check_mode₆₈₁₅(mode::Int)
     if mode < 0 || mode > 511
         throw(ArgumentError("Mode must be between 0 and 511 = 0o777"))
     end
     return
 end
 
-function mkdir₆₂₄₂(path::String; mode::Int = 511)::String
+function mkdir₆₈₁₆(path::String; mode::Int = 511)::String
     check_mode(mode)
     result = call_system(:mkdir, path, mode)
     if result < 0
@@ -425,7 +425,7 @@ function mkdir₆₂₄₂(path::String; mode::Int = 511)::String
 end
 
 # Make a folder and each folder above it that does not exist.
-function mkpath₆₂₄₃(path::String; mode::Int = 511)::String
+function mkpath₆₈₁₇(path::String; mode::Int = 511)::String
     parent = dirname(path)
     if path == parent || isdir(path)
         return path
@@ -445,7 +445,7 @@ function mkpath₆₂₄₃(path::String; mode::Int = 511)::String
     return path
 end
 
-function symlink₆₂₄₄(target::String, link::String)
+function symlink₆₈₁₈(target::String, link::String)
     result = call_system(:symlink, target, link)
     if result < 0
         throw_file_error(string("symlink(", quote_name(target), ", ", quote_name(link), ")"),
@@ -454,7 +454,7 @@ function symlink₆₂₄₄(target::String, link::String)
     return nothing
 end
 
-function chmod₆₂₄₅(path::String, mode::Int; recursive::Bool = false)::String
+function chmod₆₈₁₉(path::String, mode::Int; recursive::Bool = false)::String
     result = call_system(:chmod, path, mode)
     if result < 0
         throw_file_error(string("chmod(", quote_name(path), ", ", make_octal_text(mode), ")"),
@@ -471,11 +471,11 @@ function chmod₆₂₄₅(path::String, mode::Int; recursive::Bool = false)::St
 end
 
 # Whether an exception has the number of an error.
-function has_error₆₂₄₆(exception, number::Int)::Bool
+function has_error₆₈₂₀(exception, number::Int)::Bool
     return exception isa IOError && exception.code == Int32(-number)
 end
 
-function rm₆₂₄₇(path::String; force::Bool = false, recursive::Bool = false)
+function rm₆₈₂₁(path::String; force::Bool = false, recursive::Bool = false)
     if islink(path) || !isdir(path)
         result = call_system(:unlink, path)
         if result < 0 && !(force && result == -NO_ENTRY)
@@ -494,7 +494,7 @@ function rm₆₂₄₇(path::String; force::Bool = false, recursive::Bool = fal
 end
 
 # What the program has no right to delete stays, and then the folder stays too, with its own error.
-function remove_contents₆₂₄₈(path::String, force::Bool)
+function remove_contents₆₈₂₂(path::String, force::Bool)
     try
         for name in readdir(path)
             try
@@ -513,7 +513,7 @@ function remove_contents₆₂₄₈(path::String, force::Bool)
     return
 end
 
-function rename₆₂₄₉(path::String, new_path::String)::String
+function rename₆₈₂₃(path::String, new_path::String)::String
     result = call_system(:rename, path, new_path)
     if result < 0
         throw_file_error(string("rename(", quote_name(path), ", ", quote_name(new_path), ")"),
@@ -523,7 +523,7 @@ function rename₆₂₄₉(path::String, new_path::String)::String
 end
 
 # The path without a link in it, also when its last parts do not exist.
-function find_real_path₆₂₅₀(path::String, keeps_link::Bool)::String
+function find_real_path₆₈₂₄(path::String, keeps_link::Bool)::String
     full = path
     if !isabspath(path)
         full = joinpath(pwd(), path)
@@ -541,7 +541,7 @@ function find_real_path₆₂₅₀(path::String, keeps_link::Bool)::String
     return normpath(joinpath(find_real_path(parent, false), basename(full)))
 end
 
-function try_real_path₆₂₅₁(path::String)::String
+function try_real_path₆₈₂₅(path::String)::String
     try
         return realpath(path)
     catch exception
@@ -552,25 +552,25 @@ function try_real_path₆₂₅₁(path::String)::String
     return normpath(path)
 end
 
-function is_within₆₂₅₂(inner::String, outer::String)::Bool
+function is_within₆₈₂₆(inner::String, outer::String)::Bool
     return inner == outer || startswith(inner, joinpath(outer, ""))
 end
 
 # The path that a path names, for the text of an error.
-function find_named_path₆₂₅₃(path::String)::String
+function find_named_path₆₈₂₇(path::String)::String
     if islink(path)
         return abspath(readlink(path))
     end
     return abspath(path)
 end
 
-function throw_same_file₆₂₅₄(from::String, to::String)
+function throw_same_file₆₈₂₈(from::String, to::String)
     throw(ArgumentError(string("'src' and 'dst' refer to the same file/dir. This is not supported.
   `src` refers to: ", find_named_path(from), "\n  `dst` refers to: ", find_named_path(to), "\n")))
 end
 
 # Check the two paths of a copy or of a move, and delete what stands at the new path when the program says so.
-function prepare_target₆₂₅₅(from::String, to::String, work::String, force::Bool,
+function prepare_target₆₈₂₉(from::String, to::String, work::String, force::Bool,
                             follows_links::Bool)
     from_path = find_real_path(from, !follows_links)
     to_path = find_real_path(to, true)
@@ -594,7 +594,7 @@ function prepare_target₆₂₅₅(from::String, to::String, work::String, forc
     return
 end
 
-function cp₆₂₅₆(from::String, to::String; force::Bool = false,
+function cp₆₈₃₀(from::String, to::String; force::Bool = false,
                 follow_symlinks::Bool = false)::String
     prepare_target(from, to, "copying", force, follow_symlinks)
     if !follow_symlinks && islink(from)
@@ -607,7 +607,7 @@ function cp₆₂₅₆(from::String, to::String; force::Bool = false,
     return to
 end
 
-function copy_folder₆₂₅₇(from::String, to::String, follows_links::Bool)
+function copy_folder₆₈₃₁(from::String, to::String, follows_links::Bool)
     mkdir(to)
     for name in readdir(from)
         inner = joinpath(from, name)
@@ -626,7 +626,7 @@ function copy_folder₆₂₅₇(from::String, to::String, follows_links::Bool)
 end
 
 # Copy the bytes and the rights of a file.
-function copy_file₆₂₅₈(from::String, to::String, force::Bool)
+function copy_file₆₈₃₂(from::String, to::String, force::Bool)
     source = call_system(:openread, from)
     if source < 0
         throw_file_error("copyfile", source, from, to)
@@ -665,7 +665,7 @@ function copy_file₆₂₅₈(from::String, to::String, force::Bool)
 end
 
 # Whether a file or a folder got a new path. It did not when the new path is on another disk, or when a folder with files stands there.
-function try_rename₆₂₅₉(from::String, to::String)::Bool
+function try_rename₆₈₃₃(from::String, to::String)::Bool
     try
         rename(from, to)
         return true
@@ -677,7 +677,7 @@ function try_rename₆₂₅₉(from::String, to::String)::Bool
     return false
 end
 
-function mv₆₂₆₀(from::String, to::String; force::Bool = false)::String
+function mv₆₈₃₄(from::String, to::String; force::Bool = false)::String
     if force && ispath(to) && samefile(from, to)
         throw_same_file(from, to)
     elseif !force
@@ -704,7 +704,7 @@ function mv₆₂₆₀(from::String, to::String; force::Bool = false)::String
 end
 
 # The number of an open file. The flags are those of Linux.
-function open_file₆₂₆₁(path::String, flags::Int)::Int
+function open_file₆₈₃₅(path::String, flags::Int)::Int
     while true
         result = call_system(:open, path, flags, 438)
         if is_opened(path, result)
@@ -714,7 +714,7 @@ function open_file₆₂₆₁(path::String, flags::Int)::Int
 end
 
 # Up to `count` bytes from a place of a file on, or from the place where a pipe stands. An empty array is the end of the file.
-function read_part₆₂₆₂(file::Int, place::Int, count::Int, user::String)::Vector{UInt8}
+function read_part₆₈₃₆(file::Int, place::Int, count::Int, user::String)::Vector{UInt8}
     while true
         bytes = Vector{UInt8}(undef, count)
         result = call_system(:pread, file, bytes, place)
@@ -726,7 +726,7 @@ function read_part₆₂₆₂(file::Int, place::Int, count::Int, user::String):
     end
 end
 
-function write_part₆₂₆₃(file::Int, place::Int, text::String, user::String)::Int
+function write_part₆₈₃₇(file::Int, place::Int, text::String, user::String)::Int
     while true
         result = call_system(:pwrite, file, text, place)
         if result >= 0
@@ -738,7 +738,7 @@ function write_part₆₂₆₃(file::Int, place::Int, text::String, user::Strin
 end
 
 # All bytes of a file. A folder has none, as in Julia.
-function read₆₂₆₄(path::String)::Vector{UInt8}
+function read₆₈₃₈(path::String)::Vector{UInt8}
     file = open_to_read(path)
     try
         if isdir(path)
@@ -763,14 +763,14 @@ function read₆₂₆₄(path::String)::Vector{UInt8}
 end
 
 # The text of a file. The type must be `String`.
-function read₆₂₆₄(path::String, type::DataType)::String
+function read₆₈₃₈(path::String, type::DataType)::String
     if type !== String
         throw(ArgumentError("the library reads a file only as a `String` or as its bytes"))
     end
     return String(copy(read(path)))
 end
 
-function write₆₂₆₅(path::String, text::String)::Int
+function Base.write(path::String, text::String)::Int
     file = open_file(path, OPEN_WRITE + OPEN_CREATE + OPEN_EMPTY)
     try
         return write_part(file, -1, text, "write")
@@ -779,12 +779,12 @@ function write₆₂₆₅(path::String, text::String)::Int
     end
 end
 
-function write₆₂₆₅(path::String, bytes::Vector{UInt8})::Int
+function Base.write(path::String, bytes::Vector{UInt8})::Int
     return write(path, String(copy(bytes)))
 end
 
 # The lines of a file. Without `keep`, a line has neither its `\n` nor a `\r` before it.
-function readlines₆₂₆₆(path::String; keep::Bool = false)::Vector{String}
+function readlines₆₈₃₉(path::String; keep::Bool = false)::Vector{String}
     lines = String[]
     line = UInt8[]
     for byte in read(path)
@@ -806,12 +806,12 @@ function readlines₆₂₆₆(path::String; keep::Bool = false)::Vector{String}
     return lines
 end
 
-function eachline₆₂₆₇(path::String; keep::Bool = false)::Vector{String}
+function eachline₆₈₄₀(path::String; keep::Bool = false)::Vector{String}
     return readlines(path; keep)
 end
 
 # Make a file, or give it the time of now.
-function touch₆₂₆₈(path::String)::String
+function touch₆₈₄₁(path::String)::String
     flags = OPEN_WRITE + OPEN_CREATE
     file = call_system(:open, path, flags, 438)
     if file < 0
@@ -826,7 +826,7 @@ function touch₆₂₆₈(path::String)::String
 end
 
 # The folder for files that nobody needs later. The user can name it with an environment variable such as `TMPDIR`, and a test has a folder of its own.
-function tempdir₆₂₆₉()::String
+function tempdir₆₈₄₂()::String
     size = NAME_SIZE
     while true
         bytes = Vector{UInt8}(undef, size)
@@ -839,7 +839,7 @@ function tempdir₆₂₆₉()::String
 end
 
 # A new empty folder whose name nothing else has.
-function mktempdir₆₂₇₀(parent::String = tempdir(); prefix::String = "jl_")::String
+function mktempdir₆₈₄₃(parent::String = tempdir(); prefix::String = "jl_")::String
     pattern = string(parent, prefix, "XXXXXX")
     if parent != "" && !endswith(parent, "/")
         pattern = string(parent, "/", prefix, "XXXXXX")
@@ -853,7 +853,7 @@ function mktempdir₆₂₇₀(parent::String = tempdir(); prefix::String = "jl_
 end
 
 # The same for the time of a call. The folder goes away with all that is in it.
-function mktempdir₆₂₇₀(action::Function, parent::String = tempdir(); prefix::String = "jl_")
+function mktempdir₆₈₄₃(action::Function, parent::String = tempdir(); prefix::String = "jl_")
     folder = mktempdir(parent; prefix)
     try
         return action(folder)
@@ -863,7 +863,7 @@ function mktempdir₆₂₇₀(action::Function, parent::String = tempdir(); pre
 end
 
 # A name in a folder that no file has.
-function tempname₆₂₇₁(parent::String = tempdir(); suffix::String = "")::String
+function tempname₆₈₄₄(parent::String = tempdir(); suffix::String = "")::String
     if !isdir(parent)
         throw(ArgumentError(string(quote_name(parent), " is not a directory")))
     end
@@ -876,40 +876,40 @@ function tempname₆₂₇₁(parent::String = tempdir(); suffix::String = "")::
 end
 
 # Ten letters and digits from the random numbers of the system. So the numbers that `rand()` gives the program do not change.
-function draw_letters₆₂₉₀()::String
+function draw_letters₆₈₄₅()::String
     bytes = Vector{UInt8}(undef, 10)
     call_system(:getrandom, bytes)
     for index in 1:length(bytes)
         bytes[index] = codeunit("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                                rem(Int(bytes[index]), 62) + 1)
+                                Int(bytes[index]) % 62 + 1)
     end
     return String(copy(bytes))
 end
 
 # Whether the mode of a file has a kind: 4096 times 4 for a folder, 8 for a file and 10 for a link.
-function has_kind₆₂₂₃(mode::UInt64, kind::Int)::Bool
+function has_kind₆₇₉₇(mode::UInt64, kind::Int)::Bool
     return (mode & UInt64(61440)) == UInt64(4096 * kind)
 end
 
 # The answer of a question about one part of a status, or 0 for a path that names nothing. A test that asks only for a part keeps its result when another part changes,
 # such as the time of a file.
-function check_part₆₂₉₁(path::String, result::Int)::Int
+function check_part₆₈₄₆(path::String, result::Int)::Int
     if result < 0 && !is_missing(result)
         throw_file_error(string("stat(", quote_name(path), ")"), result, path)
     end
     return max(result, 0)
 end
 
-function read_mode₆₂₉₂(path::String)::UInt64
+function read_mode₆₈₄₇(path::String)::UInt64
     return keep_low_bits(check_part(path, call_system(:getmode, path)))
 end
 
-function read_link_mode₆₂₉₃(path::String)::UInt64
+function read_link_mode₆₈₄₈(path::String)::UInt64
     return keep_low_bits(check_part(path, call_system(:getlinkmode, path)))
 end
 
 # The same for a file that nobody changes.
-function open_to_read₆₂₉₄(path::String)::Int
+function open_to_read₆₈₄₉(path::String)::Int
     while true
         result = call_system(:openread, path)
         if is_opened(path, result)
@@ -919,7 +919,7 @@ function open_to_read₆₂₉₄(path::String)::Int
 end
 
 # Whether an open gave a file. A signal can end an open, and the program then asks again.
-function is_opened₆₂₉₅(path::String, result::Int)::Bool
+function is_opened₆₈₅₀(path::String, result::Int)::Bool
     if result == NAME_WITH_ZERO
         throw_file_error("open", result, path)
     elseif result < 0 && result != -INTERRUPTED

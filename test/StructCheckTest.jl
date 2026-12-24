@@ -510,7 +510,7 @@ const STEPS = [
     "group" => "2", "group_wrong" => broken("set_size!(Group, Int)", "count_up(group.size) < 4", "Group", "Group(3)"),
     "make_group" => broken("do_step(String)", "count_up(group.size) < 4", "Group", "Group(3)"),
     "checked" => "2", "checked_both" => broken_list("add_checked!(List, Int)", "[1, 2], 3"),
-    "with" => "2", "with_wrong" => broken_list("add_with!(List; item::Int)", "[1, 2], 4"),
+    "with" => "2", "with_wrong" => broken_list("add_with!(List)", "[1, 2], 4"),
     "quiet" => "2", "quiet_wrong" => broken_stack("drop_quietly(Stack, Bool)", "[5], 2"),
     "inside" => "inside", "finally" => "inside", "kept" => "inside", "repaired" => "2", "after" => "deep", "deep" => "the stack is full"]
 
@@ -1297,6 +1297,47 @@ const WAITING_STEPS = [
     end
     calls = ["run_step" => name for (name, _) in WAITING_STEPS]
     @test find_differences(WAITING_TEXT, calls; is_interpreted = true, safety_level = 1) == []
+end
+
+# A struct with type parameters has no condition. A use of an open value checks the condition of each other struct that has the field.
+const TYPED_TEXT = TEXT_FUNCTIONS * """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+    end
+    mutable struct Pile{T}
+        items::Vector{T}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    function change!(object, count::Int)
+        object.count = count
+        return count
+    end
+    function change_pile!(pile::Pile{T}, count::Int) where {T}
+        pile.count = count
+        return pile.count
+    end
+    function run_step(name::String)::String
+        if name == "list"
+            return make_number_text(change!(List([1, 2], 0), 2))
+        elseif name == "list_wrong"
+            return make_number_text(change!(List([1, 2], 0), 3))
+        elseif name == "pile"
+            return make_number_text(change!(Pile([1, 2], 0), 3))
+        end
+        return make_number_text(change_pile!(Pile(["a"], 0), 4))
+    end
+    """
+const TYPED_STEPS = [
+    "list" => "2", "list_wrong" => "`change!(Any, Int)` broke `list.count <= length(list.items)` of `List`, with list = List([1, 2], 3)", "pile" => "3", "pile_texts" => "4"]
+
+@testset "a condition beside a struct with type parameters" begin
+    for copy_limit in (100, 0)
+        program = compile_program(TYPED_TEXT; copy_limit)
+        @test find_wrong(is_number_text, program, "run_step", TYPED_STEPS) == []
+    end
+    @test find_differences(TYPED_TEXT, ["run_step" => name for (name, _) in TYPED_STEPS]; is_interpreted = true, safety_level = 1) == []
 end
 
 # A small round. The comparison `structs` of `run-comparisons.jl` does the large rounds, with new seeds.
