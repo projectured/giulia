@@ -145,4 +145,5 @@ Step 5 is one run for the whole entry, so it waits for the parts of other branch
 - **An update of a program of `giulia run` beside a `collect`** can get a refusal with a fault, and nobody tries it again until the branch moves.
 - **A wrong `# group` line in the middle of a text** becomes the comment of the definition below it, without an error.
 - **A right `# group` line with a space in front of it, directly above a definition,** becomes its comment too. `show` then prints this comment as the line of a group, so a later `set` of this text moves the
-  definition into that group.
+  definition into that group. The same happens without a space: with two such lines directly after each other, or with a comment line directly before one, the second line is a comment. `save` and `load` keep
+  the program.
