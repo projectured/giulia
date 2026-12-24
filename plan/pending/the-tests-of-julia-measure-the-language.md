@@ -1,7 +1,7 @@
 # The tests of Julia measure the language
 
-> **Status (2026-12-24):** written after three answers of the owner, and not approved yet. No step is started. Section 2 says which decisions are the owner's. All others are
-> proposals of the assistant.
+> **Status (2026-12-24):** written after three answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
+> owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is in work.
 
 ## 1. The goal
 
@@ -24,7 +24,7 @@ The plan adds no feature to the language. A plan of the language takes a reason 
 | 2 | There are two numbers, and nobody adds them: the language comes first, and the functions of `Base` are a later step. | the owner, 2026-12-24: "Yes two numbers" |
 | 3 | Giulia gets the text of Julia as it is, and not the text that the converter writes. | the owner, 2026-12-24: "the text as it is" |
 
-The other decisions are proposals.
+The other decisions are proposals of the assistant. The owner approved them on 2026-12-24.
 
 | | Proposal | Rejected |
 |---|---|---|
