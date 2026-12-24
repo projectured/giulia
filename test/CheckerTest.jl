@@ -1841,6 +1841,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_own(grow("1000")) == none
         # Such a call has one error, also when the method changes its argument, and an expression with an error of another kind has only that one.
         @test find_own(grow("length(f(items)) + missing_name")) == errors((2, "there is no variable or constant missing_name"))
+        @test find_own(grow("1.5 * length(f(items))")) == errors((2, "the number of bytes needs Int, the value gives Float64"))
         @test find_own(replace(grow("length(f(items))"), "return f(copy(items))" => "push!(items, 1)\n return f(items)")) ==
               errors((2, "a number of bytes can not call f(Vector{Int}), which is in the cycle of calls of the method"))
         # The compiler does not need the declaration of a number that it finds, and of a method that makes nothing. A smaller number is right for some calls.

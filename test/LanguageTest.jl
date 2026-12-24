@@ -2908,7 +2908,9 @@ end
                broken("turn_numbers!(Vector{Int}, Int)", "127"), broken("share_total(Int)", "15"), broken("read_first(Vector{Int})", "8 * length(numbers) + 47"),
                broken("copy_twice(Vector{Int})", "16 * length(numbers) + 95"), (Giulia.passed, "2")]
     get_outcomes(program) = [(result.outcome, result.text) for result in run_calls(program, calls)]
-    searches = (("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1"), ())
+    # An array grows in its place only in a run that does not count the values between two searches.
+    normal_start = Tuple(name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+    searches = (("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1"), (), normal_start)
     for copy_limit in (100, 0), (change, outcomes) in (0 => values, -1 => refused)
         program = compile_program(write_text(change); copy_limit)
         for settings in searches

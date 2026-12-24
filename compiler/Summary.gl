@@ -630,7 +630,6 @@ end
 function add_side_steps_of!(facts::LocalFacts, checker::FunctionChecker, expression::Node, source::Int)
     argument_count = length(checker.variables) + 1
     steps = make_local_facts(argument_count, argument_count)
-    steps.is_repeated = source == STEP_REPEATS
     add_value_steps!(steps, checker, expression)
     for step in 1:length(steps.kinds)
         if steps.kinds[step] == STEP_CALL

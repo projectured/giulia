@@ -3248,7 +3248,10 @@ end
             return ((first = n, last = n), n)
         end
         function make_large(n::Int)::Int
-            return length(Vector{Int}(undef, 17000000000000))
+            return length(Vector{Int}(undef, 17592186044410))
+        end
+        function use_most(n::Int)::Int
+            return make_large(n) + make_large(n)
         end
         function use_large(n::Int)::Int
             return make_large(n) + make_large(n) + make_large(n)
@@ -3381,7 +3384,7 @@ end
     of_int = ["make_point" => 0, "make_counter" => 24, "make_small" => 24, "make_no_field" => 8, "make_two" => 48, "make_list" => 72, "make_no_element" => 48,
               "make_points" => 64, "make_flags" => 56, "make_flag_items" => 64, "make_room" => 96, "refuse_count" => nothing, "make_wide" => 80, "make_group" => 80,
               # No program has room for more than 2^48 bytes, so a larger sum is unknown.
-              "make_large" => 136000000000048, "use_large" => nothing,
+              "make_large" => 2^47, "use_most" => 2^48, "use_large" => nothing,
               # A condition of the method and a measure make their values too.
               "check_count" => 56, "check_room" => nothing, "measure_loop" => nothing,
               # A box has the bytes of its value, and a tuple in a tuple has a box of its own. The box of a number of the text is a constant.
