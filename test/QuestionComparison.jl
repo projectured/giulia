@@ -186,6 +186,7 @@ declared number finds none for it. A function whose set has `makes_nothing` make
 """
 function walk_made_bytes(program, slots)
     calls, declared, own, bytes = Dict{String,Vector{Tuple{String,Bool}}}(), Dict{String,Int}(), Dict{String,Union{Int,Nothing}}(), Dict{String,Union{Int,Nothing}}()
+    kept, reached = Dict{String,Bool}(), Dict{String,Set{String}}()
     function read_calls(slot)
         return get!(calls, slot) do
             is_yes = Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
@@ -198,11 +199,9 @@ function walk_made_bytes(program, slots)
                     if Compiler.is_call_step(facts.kinds[step]) && !(facts.kinds[step] == Compiler.STEP_CALL && facts.sources[step] & Compiler.CALL_LEAVES != 0)]
         end
     end
-    keeps_it(slot) = Compiler.has_fact(Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)).kept, Compiler.FACT_MAKES_NOTHING)
-    function find_reached(slot, reached = Set{String}())
-        foreach(((name, _),) -> name in reached || find_reached(name, push!(reached, name)), read_calls(slot))
-        return reached
-    end
+    keeps_it(slot) = get!(() -> Compiler.has_fact(Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)).kept, Compiler.FACT_MAKES_NOTHING), kept, slot)
+    add_reached!(names, slot) = (foreach(((name, _),) -> name in names || add_reached!(push!(names, name), name), read_calls(slot)); names)
+    find_reached(slot) = get!(() -> add_reached!(Set{String}(), slot), reached, slot)
     function walk(slot, path = String[])
         haskey(bytes, slot) && return bytes[slot]
         slot in path && return nothing
