@@ -1432,13 +1432,13 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                # The exceptions that can leave a method, the exact types, the made values, the kept objects and the fresh result have checks of their own below, so the text of the other facts comes
-                # without them.
+                # The exceptions that can leave a method, the exact types, the made values, the kept objects, the fresh result and the depth of the calls have checks of their own below, so the text of
+                # the other facts comes without them.
                 find_fact(name) = Regex(", \"$name\": (\\{(?:[^{}]|(?1))*\\})")
                 throws_fact = find_fact("throws_nothing")
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"))...)
+                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result", "call_depth", "made_bytes"))...)
                 end
                 explain_fact(name, method) = only(match(find_fact(name), last(send("explain", "main", method, "--facts"))))
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
@@ -1446,6 +1446,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
                 call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
                 @test explain("get_size") == write_answer(write_facts("get_size(Vector{Int})", yes, yes))
+                # The depth of the calls has the way of the calls that goes deepest. An unknown one has the way to the reason.
+                @test explain_fact("call_depth", "get_size") == "{\"value\": 1}"
+                @test explain_fact("call_depth", "use_part") == "{\"value\": 2, $(write_cause([("use_part(Vector{Int})", 2, "calls find_part(Vector{Int}, Int)")]))}"
+                @test explain_fact("call_depth", "use_show") ==
+                      "{$(unknown(("use_show(Box)", 2, "calls show_part(Shape)"), ("show_part(Shape)", 3, "calls select describe(Shape)"),
+                                  ("select describe(Shape)", 0, "selects its method when the program runs")))}"
                 # A method that makes a value has the first step that makes one, and a method that keeps an object has who keeps what.
                 step(method, line, text) = "{\"method\": \"$method\", \"line\": $line, \"step\": \"$text\"}"
                 give_no(cause...; keeps = "") = "{\"value\": \"no\"$keeps, \"cause\": [$(join(cause, ", "))]}"
@@ -1464,6 +1470,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                                                                             keeps = ", \"keeps\": [\"the result keeps groups\", \"groups keeps group\"]")
                 @test explain_kept("makes_nothing", "box_size") ==
                       give_no(step("box_size(Int)", 2, "puts a value of the type `Int` into a box, because its place has an open type"))
+                # The most bytes that a call makes have no cause. Unknown ones have the way to the reason.
+                @test explain_fact("made_bytes", "get_size") == "{\"value\": 0}"
+                @test explain_kept("made_bytes", "box_size") == "{\"value\": 16}"
+                @test explain_fact("made_bytes", "add") ==
+                      "{$(unknown(("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`, and the compiler does not know how many bytes")))}"
                 # A result that is not fresh has the step that gives a value from before the call, or the step after which another value can hold it.
                 fresh_program = """
                     function make_group(size::Int)::Vector{Int}
@@ -1655,7 +1666,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test explain("get_process") == write_answer(write_facts("get_process()", yes, yes, yes))
                 # One measure cuts the cycle of calls of `is_even` and `is_odd`, so both end by it, and the cause is the call in the cycle. A
                 # condition can call them, and the program runs.
-                by_measure(steps...) = string("\"value\": \"yes\", \"from\": \"the measures of the cycle of calls\", ", write_cause(steps))
+                by_measure(steps...) = string("\"value\": \"yes\", \"from\": \"the declarations of the cycle of calls\", ", write_cause(steps))
                 @test explain("is_even") == write_answer(write_facts("is_even(Int)", yes, yes,
                                                                      by_measure(("is_even(Int)", 6, "calls is_odd(Int), which is in the same cycle of calls"))))
                 @test explain("is_odd") == write_answer(write_facts("is_odd(Int)", yes, yes,
@@ -1877,6 +1888,63 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a valid method with a default value beside a method with an error gives the error, and no fault of the server" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Ring <: Shape
+                size::Int
+            end
+            function measure(shape::Box, scale::Int = 1)
+                return no_such_function(shape, scale)
+            end
+            function measure(shape::Shape, scale::Int = 1)
+                return shape
+            end
+            function label(shape::Ring)
+                return measure(shape)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for text in (program, "function other()\n    return 1\nend\n")
+                    code, answer = send("set", "main"; input = text)
+                    @test code == 0 && contains(answer, "{\"slot\": \"measure(Box, Int)\", \"line\": 2, \"message\": \"there is no function or struct no_such_function\"}")
+                    @test contains(answer, "\"blocked_count\": 1, ")
+                end
+                @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": \"measure(Box, Int)\"}\n")
+                @test endswith(last(send("show", "main", "measure(Shape, Int)")), "\"errors\": [], \"blocked_by\": null}\n")
+            end
+        end
+    end
+
+    @testset "an error in the call with the default values blocks the callers, and each request has an answer" begin
+        types = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\n"
+        label = "function label(shape::Box)\n    return measure(shape)\nend\n"
+        two = "function measure(shape::Box, scale::Any = 1)\n    return shape\nend\nfunction measure(shape::Shape, scale::Int)::Any\n    return shape\nend\n"
+        # The order of the two methods is that of their long numbers, which each store draws.
+        message = "\"line\": 1, \"message\": \"without scale: the call measure(Box, Int) fits measure("
+        function check_answers(methods, blocked_count, method)
+            mktempdir() do folder
+                with_new_server(folder) do send
+                    for text in (types * methods * label, "function other()\n    return 1\nend\n")
+                        code, answer = send("set", "main"; input = text)
+                        @test code == 0 && contains(answer, "\"errors\": [{\"slot\": \"$method\", $message")
+                        @test contains(answer, "\"}], \"blocked_count\": $blocked_count, ")
+                    end
+                    @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": \"$method\"}\n")
+                    @test contains(last(send("show", "main", method)), "\"errors\": [{$message")
+                end
+            end
+        end
+        # The call with the default value fits two methods. The error stands at the method with the default value, and this method blocks each caller.
+        check_answers(two, 1, "measure(Box, Any)")
+        # The method calls itself without the default value, so the way to the error comes back to it.
+        check_answers(replace(two, "return shape" => "return measure(shape)"; count = 1), 2, "measure(Box, Any)")
+    end
+
     @testset "a broken condition gives the reason of the server in Julia" begin
         program = """
             function get_share(part::Int, whole::Int)
@@ -1941,7 +2009,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # No fact takes a declaration, so the method has an error. An edit of the declaration is a change of the method.
         @test contains(julia_answers[1], "`terminates` is no fact that a method can declare")
-        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return div(part * 100, whole)\\n")
+        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return part * 100 ÷ whole\\n")
         @test contains(julia_answers[3], "\"change\": \"changed\"") && contains(julia_answers[4], "    declares(terminates, decreases = whole)\\n")
         @test contains(julia_answers[5], "\"changes\": []")
         mktempdir() do folder
@@ -2474,6 +2542,100 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a run at level 2 ends when a call makes more bytes than its method declares, and each kind of run counts the same bytes" begin
+        # The first array grows in its place in a run that does not keep its history. The second one uses the places of the elements that it dropped. For the third
+        # one the run process does the `push!`, and each number gets a box.
+        write_program(change, wrong = 0) = """
+            function add_numbers!(numbers::Vector{Int}, count::Int)::Int
+                declares(makes, bytes = 496 * length(numbers) + $change)
+                for number in 1:count
+                    push!(numbers, number)
+                end
+                return length(numbers)
+            end
+            function turn_numbers!(numbers::Vector{Int}, count::Int)::Int
+                declares(makes, bytes = $(128 + change))
+                for number in 1:count
+                    push!(numbers, popfirst!(numbers))
+                end
+                return numbers[1]
+            end
+            # After the drops, the array has room for all 16 places again, and only the last number needs more.
+            function change_numbers!(numbers::Vector{Int}, count::Int)::Int
+                declares(makes, bytes = $(16 + 32 * 8 + change))
+                for number in 1:count
+                    popfirst!(numbers)
+                end
+                for number in 0:count
+                    push!(numbers, number)
+                end
+                return length(numbers)
+            end
+            function add_open!(numbers::Any, count::Int)::Int
+                declares(makes, bytes = $(496 + 19 * 16 + change))
+                for number in 1:count
+                    push!(numbers, number)
+                end
+                return count
+            end
+            function use_turned(count::Int)::Int
+                return turn_numbers!([1, 2, 3, 4, 5, 6, 7, 8], count)
+            end
+            function test_add()
+                return add_numbers!([1], 19) == $(20 + wrong)
+            end
+            function test_open()
+                return add_open!([1], 19) == $(19 + wrong)
+            end
+            function test_turn()
+                return use_turned(100) == $(5 + wrong)
+            end
+            function test_change()
+                return change_numbers!([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 10) == $(17 + wrong)
+            end
+            """
+        reasons = ["`add_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `496 * length(numbers) + -1`",
+                   "`add_open!(Any, Int)` declares `makes`, and its run made more bytes than `799`",
+                   "`turn_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `127`",
+                   "`change_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `271`"]
+        tests = ["test_add()", "test_open()", "test_turn()", "test_change()"]
+        # `explain` runs a test that failed again and keeps its history. So the tests of the second program are wrong, and their methods make the bytes that they declare.
+        ask_all(ask) = chomp.([answer for (change, wrong) in ((0, 0), (0, 1), (-1, 0))
+                               for answer in [ask("set", "main"; input = write_program(change, wrong)); ask("test", "main"); [ask("explain", "main", test) for test in tests]]])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test all(contains("\"errors\": []"), julia_answers[[1, 7, 13]])
+        @test contains(julia_answers[2], "\"passed\": 4, \"problems\": []") && all(contains("\"passed\": 0"), julia_answers[[8, 14]])
+        for (index, reason) in enumerate(reasons)
+            @test contains(julia_answers[8 + index], "\"outcome\": \"failed\"") && !contains(julia_answers[8 + index], "more bytes")
+            @test contains(julia_answers[14], "{\"test\": \"$(tests[index])\", \"outcome\": \"stopped\", \"reason\": \"$reason\"")
+            @test contains(julia_answers[14 + index], "\"ended\": {\"reason\": \"$reason\"")
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[[2:6; 8:12; 14:18]] == julia_answers[[2:6; 8:12; 14:18]]
+                # A run in the pages of an instance.
+                for (change, outcomes) in (0 => ["\"passed\", \"value\": \"$value\"" for value in (20, 19, 5, 17)], -1 => ["\"stopped\", \"reason\": \"$reason\"" for reason in reasons])
+                    send("set", "main"; input = write_program(change))
+                    send("start", "main", "first")
+                    for (text, outcome) in zip(("add_numbers!([1], 19)", "add_open!([1], 19)", "use_turned(100)", "change_numbers!([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 10)"), outcomes)
+                        @test contains(last(send("evaluate", "first", text)), "\"outcome\": $outcome")
+                    end
+                    send("stop", "first")
+                end
+                # A caller reads a declared number, and `explain` says whose declaration it is. It can not read an expression of the arguments.
+                explain_bytes(method) = match(r"\"made_bytes\": (\{(?:[^{}]|(?1))*\})", last(send("explain", "main", method, "--facts"))).captures[1]
+                @test startswith(explain_bytes("turn_numbers!"), "{\"value\": 127, \"from\": \"the declaration\"")
+                @test explain_bytes("use_turned") == "{\"value\": 239, \"from\": \"a promise in what the method calls\", \"cause\": [" *
+                    "{\"method\": \"use_turned(Int)\", \"line\": 2, \"step\": \"calls turn_numbers!(Vector{Int}, Int)\"}, " *
+                    "{\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"step\": \"declares `makes`\"}]}"
+                @test explain_bytes("test_add") == "{\"value\": \"unknown\", \"cause\": [" *
+                    "{\"method\": \"test_add()\", \"line\": 2, \"step\": \"calls add_numbers!(Vector{Int}, Int)\"}, " *
+                    "{\"method\": \"add_numbers!(Vector{Int}, Int)\", \"step\": \"declares `makes` with bytes that depend on its arguments\"}]}"
+            end
+        end
+    end
+
     @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
         # A call with a value of an open type selects its method when the program runs. So the compiler can not say what `sum_sources` changes:
         # its declaration counts, and no method has an error.
@@ -2699,6 +2861,58 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a run at level 2 ends when more calls of a method wait than its depth, and a new depth runs the tests again" begin
+        set_depth(depth) = "const MOST_CALLS = $depth"
+        program = """
+            $(set_depth(3))
+            function climb(number::Int)::Int
+                declares(ends, depth = MOST_CALLS)
+                if number == 1
+                    return 1
+                end
+                return climb(number - 1) + 1
+            end
+            function test_climb()
+                return climb(3) == 3
+            end
+            function test_deep()
+                return climb(4) == 4
+            end
+            """
+        deeper = "`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other"
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_deep()"), ask("set", "main"; input = set_depth(4)),
+                               ask("test", "main"), ask("set", "main"; input = set_depth(2)), ask("test", "main")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && list_reasons(julia_answers[2]) == Dict("test_deep()" => deeper)
+        @test contains(julia_answers[3], "\"ended\": {\"reason\": \"$deeper\", \"call\": \"climb(1)\", \"expression\": \"declares(ends, depth = MOST_CALLS)\"")
+        @test contains(julia_answers[5], "\"passed\": 2, \"problems\": []")
+        @test list_reasons(julia_answers[7]) == Dict("test_climb()" => deeper, "test_deep()" => deeper)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:7] == julia_answers[2:7]
+                @test contains(last(send("explain", "main", "test_deep()", "--facts")),
+                               "\"call_depth\": {\"value\": 3, \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"test_deep()\", \"line\": 2, " *
+                               "\"step\": \"calls climb(Int)\"}, {\"method\": \"climb(Int)\", \"line\": 6, \"step\": \"calls climb(Int), which is in the same cycle of calls\"}]}")
+                @test contains(last(send("explain", "main", "climb", "--facts")), "\"call_depth\": {\"value\": 2, \"from\": \"the declarations of the cycle of calls\", ")
+                # The calls of a request count too, and a run that stopped leaves no call behind.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "climb(3)")), "\"outcome\": \"stopped\", \"reason\": \"$deeper\"")
+                @test contains(last(send("evaluate", "first", "climb(2)")), "\"outcome\": \"passed\", \"value\": \"2\"")
+                send("stop", "first")
+                # A new name of the constant compiles nothing, and the next reason has it.
+                send("rename", "main", "MOST_CALLS", "LARGEST_WAY")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer)["test_climb()"] == replace(deeper, "MOST_CALLS" => "LARGEST_WAY")
+                @test contains(answer, "\"compiled\": []")
+                # The levels 1 and 0 have no check.
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 2, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": []")
+            end
+        end
+    end
+
     @testset "a run at level 2 ends in a closure, and the reason names the method whose text declares" begin
         program = """
             function count_passes(start::Int; step::Int = 1)
@@ -2734,7 +2948,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
         @test list_reasons(julia_answers[4]) == reasons
-        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "div(6, value)"))
+        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "6 ÷ value"))
             @test contains(answer, "\"ended\": {\"reason\": \"$(reasons[test])\"") && contains(answer, "\"expression\": \"$expression\"")
         end
         mktempdir() do folder
@@ -3196,7 +3410,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test last(send("test", "main", "--safety", "3")) == "{\"error\": \"the option --safety takes the level 0, 1 or 2\"}\n"
                 # `explain` runs the test again at its level.
                 @test contains(last(send("explain", "main", "test_provides()", "--safety", "1")), "\"outcome\": \"failed\"")
-                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"div(part * 100, whole)\"")
+                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"part * 100 ÷ whole\"")
                 @test contains(last(send("explain", "main", "test_division()")), "\"expression\": \"requires(0 <= part && part <= whole)\"")
                 # An instance keeps its level.
                 @test contains(last(send("start", "main", "first", "--safety", "0")), "\"safety\": 0")

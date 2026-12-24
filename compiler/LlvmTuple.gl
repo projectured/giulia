@@ -484,20 +484,6 @@ function write_indexed_part!(writer::LlvmWriter, node::Node)
     return write_chosen_part!(writer, write_part_memory!(writer, value, type), type, index)
 end
 
-# `getfield(size, name)`. A symbol in the text reads the part. For each other name, the run process finds it.
-function write_getfield!(writer::LlvmWriter, node::Node)
-    type = node.children[1].type
-    value = write_value!(writer, node.children[1])
-    place = find_part_place(writer.checker.program.names, type, node.children[2])
-    if place != 0
-        return write_part!(writer, value, type, place)
-    end
-    symbol = write_value!(writer, node.children[2])
-    note_node!(writer, node)
-    tuple = write_converted!(writer, value, type, NAME_ANY)
-    return write_converted!(writer, write_named_part!(writer, tuple, symbol), NAME_ANY, node.type)
-end
-
 # The part with a name of an open tuple, as a value of an open type. The run ends when no part has the name, which is a symbol.
 function write_named_part!(writer::LlvmWriter, tuple::String, symbol::String)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_NAMED_PART), "(ptr %table, ptr ", tuple, ", i64 ", symbol, ")"])

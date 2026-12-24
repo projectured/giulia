@@ -287,6 +287,10 @@ end
         @test [found[1] for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\"", get_facts("get_largest"))] == ["get_largest(Vector) where {Int}", "get_largest(Vector) where {Label}"]
         @test contains(get_facts("find_number"), "{\"method\": \"find_number()\", \"line\": 2, \"step\": \"calls get_largest(Vector) where {Int}\"}")
         @test contains(get_facts("get_other"), "{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, and no call gives them types\"}")
+        # Each exact code has its own depth of the calls.
+        @test count("\"call_depth\": {\"value\": 1}", get_facts("get_largest")) == 2
+        @test contains(get_facts("find_number"), "\"call_depth\": {\"value\": 3, ") &&
+              contains(get_facts("get_other"), "\"call_depth\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, ")
     end
 end
 
@@ -406,5 +410,44 @@ end
                 @test contains(last(send("set", "main"; input = "const NUMBER = $number")), warning)
             end
         end
+    end
+end
+
+# The small code that computes a default value has no text, so an error or a warning about it stands at the first line of the method.
+@testset "an error in the code of a default value stands in the method with type parameters, in both servers" begin
+    label = "struct Box\n    size::Int\nend\nfunction label(shape::Box)\n    return measure(shape)\nend\n"
+    with_both_servers() do ask
+        answer = ask("set"; input = label * "function measure(shape::T, scale::Int = 1) where {T}\n    return measure(shape)\nend")
+        message = "\"line\": 1, \"message\": \"with T = Box: measure(Any) calls itself through measure(Any, Int), and none of them has a written result type\"}]"
+        @test contains(answer, "\"errors\": [{\"slot\": \"measure(Any, Int)\", $message, \"blocked_count\": 1, ")
+        @test contains(ask("show", "measure"), "\"errors\": [{$message")
+        @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"blocked_count\": 1, ")
+    end
+    # A default value that does not fit for one type stops each run with this type. This is a warning at the call.
+    with_both_servers() do ask
+        answer = ask("set"; input = label * "function measure(shape::T, scale::Int = shape) where {T}\n    return scale\nend")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ")
+        @test contains(answer, "{\"slot\": \"label(Box)\", \"line\": 2, \"message\": \"measure(T) with T = Box, line 1: there is no measure(Box, Box); measure exists as measure(Any, Int), so the run stops there\"}]")
+        @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"slot\": \"label(Box)\", \"line\": 2")
+    end
+end
+
+@testset "a call that fits two methods with its default value gives an error in the method with this value, in both servers" begin
+    methods = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nfunction measure(shape::Box, count::Int = 2, scale::Any = 1; mark::Int = 3)\n    return mark\nend\n" *
+              "function measure(shape::Shape, count::Int, scale::Int; mark::Int = 3)\n    return mark\nend\n"
+    error(names) = "\"line\": 1, \"message\": \"without $names: the call measure(Box, Int, Int) fits measure("
+    with_both_servers() do ask
+        # Without a call that leaves out the scale, both methods are good.
+        @test contains(ask("set"; input = methods), "\"errors\": [], \"blocked_count\": 0, ")
+        for (call, names) in (("measure(shape)", "count and scale"), ("measure(shape, 1)", "scale"), ("measure(shape, 1; mark = 4)", "scale"))
+            answer = ask("set"; input = "function label(shape::Box)\n    return $call\nend")
+            @test contains(answer, "\"errors\": [{\"slot\": \"measure(Box, Int, Any)\", $(error(names))")
+            @test contains(answer, "\"}], \"blocked_count\": 1, ")
+            @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": [{$(error(names))")
+            @test contains(ask("show", "measure(Shape, Int, Int)"), "\"errors\": []")
+            @test contains(ask("show", "label"), "\"errors\": [], \"blocked_by\": \"measure(Box, Int, Any)\"")
+        end
+        @test contains(ask("set"; input = "function label(shape::Box)\n    return measure(shape, 1, true)\nend"), "\"errors\": [], \"blocked_count\": 0, ")
+        @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": []")
     end
 end

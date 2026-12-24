@@ -732,8 +732,8 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "evaluate", "try-3", "program.branch")["value"] == "\"branch-3\""
             changes = "set_text!(program, \"function take_step(index::Int)\\n    return rem(index, 9)\\nend\\n\")\n0"
             @test ask_json(send, "evaluate", "try-3", changes)["outcome"] == "passed"
-            @test contains(last(send("show", "branch-3", "take_step")), "rem(index, 9)")
-            @test contains(last(send("show", "main", "take_step")), "rem(index, 7)")
+            @test contains(last(send("show", "branch-3", "take_step")), "index % 9")
+            @test contains(last(send("show", "main", "take_step")), "index % 7")
             # The instance did not change.
             answer = ask_json(send, "evaluate", "work", question)
             @test (answer["value"], answer["program"], haskey(answer, "newer")) == (string(sum(row -> rem(row, 7), 1:20)), 2, false)
@@ -785,7 +785,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "exchange-instances", "work", "before")["branch"] == "other"
             changes = "set_text!(program, \"function take_step(index::Int)\\n    return rem(index, 5)\\nend\\n\")\n0"
             @test ask_json(send, "evaluate", "work", changes)["outcome"] == "passed"
-            @test contains(last(send("show", "other", "take_step")), "rem(index, 5)") && contains(last(send("show", "main", "take_step")), "rem(index, 2)")
+            @test contains(last(send("show", "other", "take_step")), "index % 5") && contains(last(send("show", "main", "take_step")), "index % 2")
         end
     end
 
@@ -1580,6 +1580,11 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "update", "a")["code"] == 0
             answers = [ask_json(send, "evaluate", "a", code) for code in ("shape", "forms = Form[]\npush!(forms, shape)\nforms", "typeof(shape)")]
             @test [get(answer, "value", answer) for answer in answers] == ["Circle(1)", "Form[Circle(1)]", "Circle"]
+            # A text that the code of a request makes has the name of now too, also when no request names the type.
+            @test ask_json(send, "rename", "main", "Circle", "Disk")["code"] == 0
+            @test ask_json(send, "update", "a")["code"] == 0
+            answers = [ask_json(send, "evaluate", "a", code) for code in ("repr(forms)", "forms", "string(typeof(shape))")]
+            @test [get(answer, "value", answer) for answer in answers] == [repr("Form[Disk(1)]"), "Form[Disk(1)]", repr("Disk")]
         end
     end
 

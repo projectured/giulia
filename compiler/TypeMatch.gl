@@ -208,6 +208,8 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     definition = method
     if has_slot_start(names, method, DEFAULT_SLOT_START)
         definition = find_default_method(program, method)
+    elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
+        definition = 0                       # no method of the language has a type parameter
     end
     text = ""
     if definition != 0

@@ -223,7 +223,8 @@ end
 # ------------------------------------------------------------------------------------------------------------------------- the kind of a stop
 
 # The stop for an error of a node, with the exception of Julia where the types of its parts say that Julia throws one.
-function make_error_stop(checker::FunctionChecker, node::Node, message::String)
+function make_error_stop(checker::FunctionChecker, stopped::Node, message::String)
+    node = get_field_use(stopped)
     program = checker.program
     names = program.names
     stop = make_node(NODE_STOP, get_number!(names, message), Node[])
@@ -249,7 +250,7 @@ function make_error_stop(checker::FunctionChecker, node::Node, message::String)
             return stop                      # the part has an error of its own
         end
     end
-    if node.kind == NODE_FIELD && lacks_field(program, parts[1].type, node.name)
+    if node.kind == NODE_FIELD && node.name != 0 && lacks_field(program, parts[1].type, node.name)
         stop.target = STOP_FIELD
         stop.type = node.name
         stop.children = parts

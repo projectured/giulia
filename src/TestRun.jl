@@ -198,19 +198,44 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     return [results[test] for test in tests]
 end
 
-"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
-function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
-    types = Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(slot_numbers))]
-    return @lock COMPILER_LOCK [types; find_field_names(use_questions!(checked).program, slot_numbers)]
+"The rows `name X` for the name of a slot, which is in a text of the run of a test: one for each thing in the name."
+function list_shown_names(slot::String)
+    return @lock COMPILER_LOCK begin
+        program = Compiler.make_program()
+        String[program.names.texts[row] for row in Compiler.list_shown_names(program, Compiler.get_number!(program.names, slot))]
+    end
 end
 
-"The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types."
+"Whether the row of a slot in the record of a test stands for the name of this slot in a text of the run."
+is_shown_slot(slot::String) = !startswith(slot, Compiler.SELECT_SLOT_START) && !startswith(slot, Compiler.HAS_SLOT_START) && !startswith(slot, Compiler.FIELD_SLOT_START)
+
+"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
+function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
+    return @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        [Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(program, keys(slot_numbers))]; find_field_names(program, slot_numbers);
+         find_call_names(program, slot_numbers)]
+    end
+end
+
+"""
+The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types. The slot of a type, of a method and of a
+block `methods f(T)` stands for its name in a text of the run.
+"""
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     selections = Set{String}()
     place = 1
     while place <= length(numbers)
         select, count = numbers[place], numbers[place+1]
-        push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        if slots[select] == Compiler.VALUE_FIELD_SLOT
+            # The name that the run looked for stands behind the type: the count of its bytes, and the bytes.
+            name = count == 1 ? "" : String(reinterpret(UInt8, numbers[place+4:place+1+count])[1:numbers[place+3]])
+            push!(selections, make_found_name(name, slots[numbers[place+2]]))
+        elseif is_shown_slot(slots[select])
+            union!(selections, list_shown_names(slots[select]))
+        else
+            push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        end
         place += 2 + count
     end
     return selections

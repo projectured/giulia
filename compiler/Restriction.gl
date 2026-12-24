@@ -415,7 +415,7 @@ function describe_step_break(checker::FunctionChecker, root::Node, value::Int, p
     end
     problem = "the compiler can not show it"
     if value == FACT_DECLARED_YES && fact == FACT_ENDS
-        problem = "this call ends only by the measures of the cycle of calls, which are a promise"
+        problem = "this call ends only by the declarations of the cycle of calls, which are a promise"
     elseif has_method_step(step.kind)
         problem = combine_texts([describe_called_break(value, fact, changed), describe_way(checker.program.names, parts, fact),
             describe_help(checker.program, parts, fact, value, is_promise_accepted)])
@@ -477,6 +477,28 @@ function find_declaration(names::TextTable, body::Node, fact::Int)::Node
         end
     end
     return found
+end
+
+# Whether a method says with a depth that it ends.
+function has_declared_depth(names::TextTable, body::Node)
+    return has_only_value(names, find_declaration(names, body, FACT_ENDS), DEPTH_WORD)
+end
+
+# The depth of the declaration, as it is in the tree: a number, or the name of a constant.
+function get_declared_depth(names::TextTable, body::Node)::Node
+    requires(has_declared_depth(names, body))
+    return get_argument(find_declaration(names, body, FACT_ENDS).children[1])
+end
+
+# Whether the method of a body declares how many bytes a call of it can make.
+function has_declared_bytes(names::TextTable, body::Node)
+    return has_only_value(names, find_declaration(names, body, FACT_MAKES_NOTHING), BYTES_WORD)
+end
+
+# The expression of these bytes.
+function get_declared_bytes(names::TextTable, body::Node)::Node
+    requires(has_declared_bytes(names, body))
+    return get_argument(find_declaration(names, body, FACT_MAKES_NOTHING).children[1])
 end
 
 # What the call that is the cause does against a fact. `changed` names what it changes, for the fact "reads only".

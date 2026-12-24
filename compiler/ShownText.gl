@@ -118,10 +118,24 @@ function is_inner_method(bound::BoundProgram, index::Int)
     return thing.kind == NODE_FUNCTION && has_number(list_inner_methods(bound, thing.owner), index)
 end
 
-# Put a method into the tree of its struct, after the fields. Its nodes get the numbers after those of the struct.
+# Put a method into the tree of its struct, after the fields and before the type parameters, which are always the last child. Its nodes get the numbers after those
+# of the struct and of the methods before it.
 function add_inner_method!(definition::Definition, method::Definition)
-    offset = get_last_number(definition.tree)
-    push!(definition.tree.children, method.tree)
+    children = definition.tree.children
+    offset = definition.tree.number
+    for child in children
+        last = get_last_number(child)
+        if last > offset
+            offset = last
+        end
+    end
+    if has_type_parameters(definition.tree)
+        parameters = pop!(children)
+        push!(children, method.tree)
+        push!(children, parameters)
+    else
+        push!(children, method.tree)
+    end
     number_nodes!(method.tree, offset + 1)
     for note in method.notes
         push!(definition.notes, Note(note.node + offset, note.kind, note.text))
@@ -217,7 +231,8 @@ end
 
 # The name of the function that a call of a slot means for an agent. A slot that the compiler makes, such as `select f(T)`, `default f(Int)` and
 # `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type, and `first DEPTH` gives the first value
-# of the scoped value `DEPTH`. The slot `Box{#1}(Any) where {Int}` is a call of `Box{Int}`.
+# of the scoped value `DEPTH`. `language %text(Label)` makes the text of one value for `string(label)` or `"$label"`. The slot
+# `Box{#1}(Any) where {Int}` is a call of `Box{Int}`.
 function get_called_name(program::Program, slot::Int)
     called = find_exact_called_type(program, slot)
     if called != 0
@@ -227,7 +242,11 @@ function get_called_name(program::Program, slot::Int)
     name = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
     for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
         if starts_with(name, start)
-            return get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))
+            name = get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))
+            if name == "%text"
+                return "string"
+            end
+            return name
         end
     end
     return name

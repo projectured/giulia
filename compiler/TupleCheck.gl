@@ -161,45 +161,13 @@ function find_open_part_type!(checker::FunctionChecker, node::Node, type::Int)
     return get_part_type_at(read_tuple_parts(names, type), index.name)
 end
 
-# The type of `getfield(size, name)`. A symbol in the text names the part, as `size.width` does. Each other name is a value, which gives the type that all parts have, or
-# `Any`.
-function find_getfield_type!(checker::FunctionChecker, node::Node)
-    names = checker.program.names
-    value = node.children[1]
-    type = find_value_type!(checker, value)
-    name_type = find_value_type!(checker, node.children[2])
-    if type == 0 || name_type == 0
-        return 0
-    elseif type != NAME_NAMED_TUPLE && !is_named_tuple_type(names, type)
-        advice = "; write a field as `value.name`"
-        if is_tuple_type(names, type)
-            advice = "; write a part as `pair[1]`"
-        elseif is_open_type(checker.program, type)
-            advice = "; test it with `isa NamedTuple` first"
-        end
-        add_check_error!(checker, node, combine_texts(["`getfield` needs a tuple with names, ", describe_value(checker, value), " gives ", get_text(names, type), advice]))
-        return 0
-    elseif name_type == NAME_INT
-        add_check_error!(checker, node, "`getfield` finds a part by its name; write the part with a number as `size[1]`")
-        return 0
+# The type of what names a field in a call such as `getfield(x, name)`: a symbol in the text, or a value.
+function find_field_name_type!(checker::FunctionChecker, name::Node)
+    if name.kind == NODE_FIELD_NAME
+        name.type = NAME_SYMBOL
+        return NAME_SYMBOL
     end
-    check_found_type!(checker, node.children[2], name_type, NAME_SYMBOL, "the name of a part")
-    if type == NAME_NAMED_TUPLE || name_type != NAME_SYMBOL
-        return NAME_ANY
-    end
-    parts = get_part_types(names, type)
-    if length(parts) == 0
-        add_check_error!(checker, node, "`NamedTuple()` has no part")
-        return 0
-    elseif node.children[2].kind != NODE_SYMBOL
-        return find_chosen_type(checker, parts)
-    end
-    place = find_part_place(names, type, node.children[2])
-    if place == 0
-        add_check_error!(checker, node, combine_texts([get_text(names, type), " has no field ", get_text(names, node.children[2].name)]))
-        return 0
-    end
-    return parts[place]
+    return find_value_type!(checker, name)
 end
 
 # The type that all parts of a tuple have, or `Any`.
@@ -217,7 +185,9 @@ end
 function find_loop_type!(checker::FunctionChecker, values::Node)
     names = checker.program.names
     type = get_checked_type(checker, values, find_value_type!(checker, values))
-    if type != 0 && is_open_tuple_type(names, type)
+    if lists_open_names(values)
+        return NAME_SYMBOL
+    elseif type != 0 && is_open_tuple_type(names, type)
         return find_chosen_type(checker, list_tuple_types(names, type))
     elseif type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)

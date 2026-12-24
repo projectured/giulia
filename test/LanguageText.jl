@@ -189,7 +189,7 @@ const TUPLE_PROGRAM = """
             total = total + only
         end
         for part in (1, "a", nothing)
-            show(part)
+            tell(part)
         end
         pairs[1], line.first = (3, 4), pairs[2]
         (first,) = get_one()
@@ -207,12 +207,12 @@ const TUPLE_PROGRAM = """
         add = map(((left, right),) -> left + right, pairs)
         more = map(((left, _)::Tuple{Int,Any}, scale::Int) -> (left, scale), pairs, others)
         each(pairs) do (left, right)
-            show(left)
-            show(right)
+            tell(left)
+            tell(right)
         end
         each(pairs, others) do (left, right), other::Int
             total = left + right
-            show((total, other))
+            tell((total, other))
         end
         return [(x -> (x, x))(1), ((),), (add, (more,)), (Tuple{Int,Int}[], NTuple{4,Int}[])]
     end
@@ -257,7 +257,7 @@ const TASK_PROGRAM = """
             schedule(second, InterruptException(); error = true)
         end
         each(items) do item
-            @async show(item)
+            @async tell(item)
             push!(tasks, @async begin
                 for part in item
                     current_task().state === :done && return
@@ -287,10 +287,10 @@ const NAMED_TUPLE_PROGRAM = """
         size = (; width, height = size.height)
         style isa @NamedTuple{color::Int} && return (; width, frame)
         for row in rows
-            show((size[1], row.name))
+            tell((size[1], row.name))
         end
         found = @NamedTuple{name::Symbol,list::Union{Nothing,Symbol}}[]
-        show((;))
+        tell((;))
         draw((a = (b = (c = 1,),),), (1, (d = 2,)); style = (line = 1, fill = x -> x))
         return (; width = size.width, frame)
     end
@@ -331,7 +331,7 @@ const PIECES = [
     "for y in x (z) end", "for y in x f(y) end", "for\ny in\nx\nend", "for y\nin x end", "for y in (1:x) end", "for y in x if true end end",
     "while x\nend", "while x; end", "while\nx\nend", "while x f(x) end", "while x (f(x)) end", "while true break end", "while true x = 1 end", "while end",
     "break", "continue", " break", "&& x", "|| x", " && x || x", "&x", " &x", " & x", "| x", "! x", "!(x)", "!(x, x)", "!x == x", "&(x, x)", "&&(x, x)",
-    " != x", " <= x", " < x < x", "<< x", ">>> x", ">> x", " % x", "\"\"", "\"a\\\"\\\\\"", "\"a\\x41\"", "\"a\nb\"", "\"a\rb\"", "\"a\\\n b\"", "\"\$x\"", "\"\"\"\"\"\"",
+    " != x", " <= x", " < x < x", "<< x", ">>> x", ">> x", " % x", " ÷ x", " ÷= x", " ∘ x", " ∘= x", " |> x", "|>x", " |>= x", "\"\"", "\"a\\\"\\\\\"", "\"a\\x41\"", "\"a\nb\"", "\"a\rb\"", "\"a\\\n b\"", "\"\$x\"", "\"\"\"\"\"\"",
     "\"é…\"", "\"\xff\"", "\"\u202e\"", "\"\0\"", "const A = 1", "const A = -1", "const A = - 1", "const A = \"a\"", "const A = B", "const A::Int = 1", "const A, B = 1",
     "const A = B = 1", "const\nA = 1", "const (A) = 1", "mutable struct B x::Int end", "mutable\nstruct B end", "mutable", "struct B const x::Int end",
     "ccall((:f, L), Int, (Int,), x)", "ccall((:f, L), Int, (Int), x)", "ccall((:f, L), Cvoid, ())", "ccall((:f, L), Cvoid, (),)", "ccall((:f, \"L\"), Int, ())",

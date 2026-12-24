@@ -24,7 +24,10 @@ compiler/Selection.gl
 compiler/OpenField.gl
 compiler/Keyword.gl
 compiler/Closure.gl
+compiler/CharacterClass.gl
+compiler/LanguageText.gl
 compiler/LanguageMethod.gl
+compiler/LanguagePrint.gl
 compiler/Checker.gl
 compiler/StructStep.gl
 compiler/ClosureCheck.gl
@@ -36,6 +39,7 @@ compiler/StructCheck.gl
 compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
+compiler/FieldName.gl
 compiler/Stop.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
@@ -54,6 +58,7 @@ compiler/Cause.gl
 compiler/Restriction.gl
 compiler/StructCondition.gl
 compiler/Cycle.gl
+compiler/Bound.gl
 compiler/Thing.gl
 compiler/NoStore.gl
 compiler/Binder.gl

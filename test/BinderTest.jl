@@ -608,7 +608,7 @@ end
         function get_share(part::Int, whole::Int)
             requires(0 <= part && part <= whole)
             provides(share -> 0 <= share && share <= LIMIT)
-            return div(part * LIMIT, whole)
+            return part * LIMIT ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
     start = start_program("const LIMIT = 100\n\n" * method)
@@ -684,7 +684,7 @@ end
             requires(0 <= part && part <= whole)
             # the part gets small
             declares(terminates, decreases = part + LIMIT)
-            return div(part * LIMIT, whole)
+            return part * LIMIT ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
     start = start_program("const LIMIT = 100\n\n" * method)
@@ -742,7 +742,7 @@ end
             declares(ends, measure = part)
             # the smaller language
             keeps(Algorithm, reads_only)
-            return div(part * 100, whole)
+            return part * 100 ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
     start = start_program("const Algorithm = restrictions(no_outside_effect)\n\n" * method)

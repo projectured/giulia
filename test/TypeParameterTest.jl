@@ -537,6 +537,17 @@ end
     @test find_differences(MADE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
 
+# A call of `new` with types in braces names one type for each type parameter of the struct, and each type fits its limit.
+@testset "the types in the braces of new fit the struct" begin
+    has_no_parameters = "Box has no type parameters, so nothing stands in braces behind it"
+    for (parameters, call, message) in (("", "new{T}(value)", has_no_parameters), ("", "new{Int}(value)", has_no_parameters), ("{S}", "new{T,T}(value)", "Box takes 1 type in its braces, and not 2"),
+                                        ("{S,R}", "new{T}(value)", "`new` needs a type for each type parameter of Box, as in `new{T}(value)`"),
+                                        ("{S<:Item}", "new{Int}(value)", "S of Box takes only a type below Item, and not Int"))
+        text = "abstract type Item end\nstruct Box$parameters\n value::Int\n function Box(value::T) where {T}\n return $call\n end\nend"
+        @test (call, find_errors(ask_about(text))) == (call, [("Box(Any)", 2, message)])
+    end
+end
+
 # The checker looks for the inner methods of a struct at each call of it, so it reads the text of a tree and makes no tree.
 @testset "the text of a tree has a call of new when the tree has one" begin
     texts = ["function Box(value::T) where {T}\n return new{T}(value)\nend" => true, "function Box(size::Int)\n return new(size)\nend" => true,
