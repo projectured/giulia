@@ -2,7 +2,6 @@
 # the calls itself.
 
 include_comparison("TypesComparison")
-load_test_definitions("CodeTest", "compare_random_programs")
 
 # A program gets each number of its arguments in 8 bytes, and it writes the numbers of its results as a text.
 const VALUE_FUNCTIONS = """
@@ -76,27 +75,36 @@ end
 write_value(io, value::Union{Int,Bool}) = write(io, hton(Int(value)))
 write_value(io, value) = foreach(field -> write_value(io, getfield(value, field)), fieldnames(typeof(value)))
 
-"Compare each function of a program with Julia, with some values for each argument. `make_value` gets a function that finds a type of Julia by its name, and a name."
-function compare_with_julia(_, program, make_value; call_count = 5)
-    @test isempty(find_errors(program))
+"""
+Call each function of a program with some values for each argument, in an executable and in an instance. Return the calls that differ from stock Julia. `make_value` gets
+a function that finds a type of Julia by its name, and the name of the type.
+"""
+function find_code_differences(program, make_value; call_count = 5)
     julia_module = load_in_julia(program)
     find_type(name) = Core.eval(julia_module, Meta.parse(name))
     functions = list_functions(program)
     structs = setdiff(ask_compiler("slots", [program.text]), functions)
     text, calls = Base.invokelatest() do
-        parts = [sort_definitions(program.text); VALUE_FUNCTIONS; [write_struct_functions(name, find_type(name)) for name in structs]; [write_call_function(number, slot) for (number, slot) in enumerate(functions)]]
-        join(parts, '\n'), [begin
-                 io = IOBuffer()
-                 for call in 1:call_count
-                     write_value(io, call)
-                     foreach(type -> write_value(io, make_value(find_type, string(type))), Meta.parse(slot).args[2:end])
-                 end
-                 "run_calls_$number" => String(take!(io))
-             end for (number, slot) in enumerate(functions)]
+        parts = [sort_definitions(program.text); VALUE_FUNCTIONS; [write_struct_functions(name, find_type(name)) for name in structs]
+                 [write_call_function(number, slot) for (number, slot) in enumerate(functions)]]
+        join(parts, '\n'), ["run_calls_$number" => write_calls(find_type, make_value, slot, call_count) for (number, slot) in enumerate(functions)]
     end
-    for is_direct in (false, true)
-        @test find_differences(text, calls; is_interpreted = true, is_direct) == []
+    return [difference for is_direct in (false, true) for difference in find_differences(text, calls; is_interpreted = true, is_direct)]
+end
+
+"The numbers of some random calls of a slot, as the function of these calls reads them."
+function write_calls(find_type, make_value, slot, call_count)
+    io = IOBuffer()
+    for call in 1:call_count
+        write_value(io, call)
+        foreach(type -> write_value(io, make_value(find_type, string(type))), Meta.parse(slot).args[2:end])
     end
+    return String(take!(io))
+end
+
+function compare_with_julia(_, program, make_value; call_count = 5)
+    @test isempty(find_errors(program))
+    @test find_code_differences(program, make_value; call_count) == []
 end
 
 with_store(action) = action(nothing)
@@ -108,7 +116,17 @@ function compare_chosen_code()
     load_test_definitions("CodeTest", "large structs and long chains of if", "structs without data")
 end
 
+"Compare `count` random programs with exact types only: the types of the results, and the values of 5 calls of each function."
 function compare_random_code(random, count)
-    compare_random_programs(nothing, random, count)
-    return (; programs = count, different = 0)
+    calls = different = 0
+    for _ in 1:count
+        program = make_program(make_random_program(random; open_types = false))
+        calls += 5length(list_functions(program))
+        differences = find_code_differences(program, (find_type, type) -> make_random_value(random, find_type, type))
+        has_same_types = find_result_types(program) == find_julia_result_types(program)
+        isempty(differences) && has_same_types && continue
+        different += 1
+        println(has_same_types ? "These calls differ: " : "The types of the results differ. ", join(differences, '\n'), "\nin the program:\n$(program.text)\n")
+    end
+    return (; calls, different)
 end

@@ -3,6 +3,7 @@
 #   julia --project=comparison comparison/compare.jl                         each comparison with a few rounds
 #   julia --project=comparison comparison/compare.jl reader 1000             1,000 rounds of the reader, with the seeds 1000 to 1999
 #   julia --project=comparison comparison/compare.jl reader 1 --seed 1007    one of these rounds
+#   julia --project=comparison comparison/compare.jl --time 2400             each comparison with as many rounds as end in its part of 2,400 s
 #
 #   kind       what it compares
 #   names      the names that no function can have, and the order of the operators
@@ -20,7 +21,8 @@
 #   compiler   the source of the compiler, and in each round 20 random programs and 2,000 random changes of the compiler: the compiler as machine code and its source
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
 #
-# It starts a server of its own with a new store from the seed, which takes about 30 s. The exit code is 1 when a comparison found a difference.
+# It starts a server of its own with a new store from the seed, which takes about 30 s. The exit code is 1 when a comparison found a difference, and a line for each
+# round with one has the command that repeats it.
 
 using Base: JuliaSyntax
 using Base.CoreLogging: NullLogger, with_logger
@@ -41,26 +43,35 @@ const COMPARISONS = (
     compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, compare = random -> compare_compilers(random, 20)))
 const KINDS = map(string, keys(COMPARISONS))
 
-"The kinds, the count of the rounds or `nothing`, and the first seed that the arguments name."
-function read_arguments(arguments)
-    place = findfirst(==("--seed"), arguments)
-    seed = place === nothing ? 1000 : parse(Int, arguments[place + 1])
-    words = place === nothing ? arguments : deleteat!(copy(arguments), place:(place + 1))
-    kinds = filter(in(KINDS), words)
-    counts = tryparse.(Int, filter(!in(KINDS), words))
-    length(counts) <= 1 && !(nothing in counts) || error("say kinds of $(join(KINDS, ", ")), a count of rounds, and --seed with a number")
-    return isempty(kinds) ? collect(KINDS) : kinds, isempty(counts) ? nothing : only(counts), seed
+"Take an option and its number out of the arguments. Without the option, the number is `default`."
+function take_option!(arguments, name, default)
+    place = findfirst(==(name), arguments)
+    place === nothing && return default
+    return parse(Int, last(splice!(arguments, place:(place + 1))))
 end
 
-const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED = read_arguments(ARGS)
+"The kinds, the count of the rounds or `nothing`, the first seed, and the seconds for the rounds of each kind or `nothing`."
+function read_arguments(arguments)
+    seed, time_limit = take_option!(arguments, "--seed", 1000), take_option!(arguments, "--time", nothing)
+    kinds = filter(in(KINDS), arguments)
+    counts = tryparse.(Int, filter(!in(KINDS), arguments))
+    length(counts) <= (time_limit === nothing) && !(nothing in counts) || error("say kinds of $(join(KINDS, ", ")), --seed with a number, and a count of rounds or --time with seconds")
+    isempty(kinds) && (kinds = collect(KINDS))
+    return kinds, isempty(counts) ? nothing : only(counts), seed, time_limit === nothing ? nothing : time_limit / length(kinds)
+end
+
+const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT = read_arguments(copy(ARGS))
 
 include("Compiler.jl")
 
 """
 Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.
+With a time in the arguments, a new round starts until it is over, and `count` has no meaning.
 """
 function compare_rounds(kind, compare, count)
-    for seed in range(FIRST_SEED; length = count)
+    start = time()
+    seed = FIRST_SEED
+    while TIME_LIMIT === nothing ? seed < FIRST_SEED + count : time() - start < TIME_LIMIT
         counts = try
             # The parser of Julia prints a long message about each of its own errors.
             with_logger(() -> compare(MersenneTwister(seed)), NullLogger())
@@ -69,8 +80,10 @@ function compare_rounds(kind, compare, count)
             println()
             (; different = 1)
         end
-        println("$kind, seed $seed: ", join(("$name $count" for (name, count) in pairs(counts)), ", "))
+        println("$kind, seed $seed: ", join(("$name $number" for (name, number) in pairs(counts)), ", "))
+        counts.different == 0 || println("repeat: julia --project=comparison comparison/compare.jl $kind 1 --seed $seed")
         @test counts.different == 0
+        seed += 1
     end
 end
 

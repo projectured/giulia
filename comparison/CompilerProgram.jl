@@ -3,6 +3,10 @@
 const ROOT_FOLDER = dirname(@__DIR__)
 const DRIVER_GROUP = "comparison/CompilerAnswer.gl"
 
+# Each program of Giulia that a comparison starts searches for free memory after each 100 values, or after as many as were alive after the last search when this is
+# more. Each search moves the values of each page that can move, and a check finds a value without a description that fits it.
+foreach(name -> ENV[name] = "100", ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+
 "The folder of this run, with the store and the executables. It goes away at the end of the process."
 const WORK_FOLDER = mktempdir()
 
