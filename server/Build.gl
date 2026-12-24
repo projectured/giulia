@@ -129,11 +129,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    ended = list_ended_slots(program, starts)
-    for slot in ended
-        push!(starts, get_end_text_slot(names, slot))
-    end
-    reached = find_reached_slots(program, ASK_DIRECT_CODE, starts)
+    slots = find_executable_slots(program, starts)
+    reached = slots.reached
+    ended = slots.ended
     target = get_local_target(program.store.store)
     instruction_sets = 0
     if options.is_general
@@ -193,31 +191,41 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
 end
 
-# The slots `ended NoLabel` for the values whose text can be in the reason of the end of a run that starts with some slots. The functions for these texts can
-# throw values of other types, so the search goes on until it finds no new one. `ended Any` stands for each type.
-function list_ended_slots(program::Program, starts::Vector{Int})
+# The slots of an executable: `reached` holds all of them, and `ended` those that stand for the values whose text can be in the reason of the end of the run.
+struct ExecutableSlots
+    reached::Vector{Int}
+    ended::Vector{Int}
+end
+
+# The slots that an executable needs when its run starts with some slots. A slot `ended NoLabel` stands for the values of a type that can end the run, and
+# `ended Any` for each value. The function for the text of such a value is in the executable too, and it can throw values of other types, so the search
+# goes on from it.
+function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
+    known = make_number_map()
+    reached = Int[]
     ended = Int[]
-    others = copy(starts)
-    while true
-        found = Int[]
-        for slot in find_reached_slots(program, ASK_DIRECT_CODE, others)
-            if has_slot_start(names, slot, ENDED_SLOT_START)
-                push!(found, slot)
+    added = starts
+    index = 1
+    has_any = false
+    while length(added) > 0
+        add_reached_slots!(program, ASK_DIRECT_CODE, added, known, reached)
+        added = Int[]
+        while index <= length(reached)
+            slot = reached[index]
+            if !has_any && has_slot_start(names, slot, ENDED_SLOT_START)
                 if get_inner_slot(names, slot) == NAME_ANY
-                    return [slot]
+                    has_any = true
+                    ended = Int[]
+                    added = Int[]
                 end
+                push!(ended, slot)
+                push!(added, get_end_text_slot(names, slot))
             end
-        end
-        if length(found) == length(ended)
-            return ended
-        end
-        ended = found
-        others = copy(starts)
-        for slot in ended
-            push!(others, get_end_text_slot(names, slot))
+            index = index + 1
         end
     end
+    return ExecutableSlots(reached, ended)
 end
 
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the

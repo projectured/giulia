@@ -752,11 +752,13 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             end
         end
     end
-    # A list of calls has names of the functions that ran.
-    for slot in traced_program.slots
-        name = get_slot_name(traced_program, slot)
-        push!(data, name)
-        push!(data_numbers, get_slot_number!(program, name))
+    if has_number(data, get_number!(names, CALL_NAMES_SLOT))
+        # A list of calls has names of the functions that ran.
+        for slot in traced_program.slots
+            name = get_slot_name(traced_program, slot)
+            push!(data, name)
+            push!(data_numbers, get_slot_number!(program, name))
+        end
     end
     append_slot_names!(bytes, make_run_names(program, data, data_numbers, false))
 end

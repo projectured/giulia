@@ -216,23 +216,29 @@ end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
 function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
-    reached = make_number_map()
     list = Int[]
-    for slot in slots
-        set_value!(reached, slot, 1)
-        push!(list, slot)
-    end
-    index = 1
+    add_reached_slots!(program, kind, slots, make_number_map(), list)
+    return list
+end
+
+# Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
+# its slots calls.
+function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    index = length(list) + 1
+    add_new_slots!(slots, reached, list)
     while index <= length(list)
-        for called in read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots
-            if find_value(reached, called) == 0
-                set_value!(reached, called, 1)
-                push!(list, called)
-            end
-        end
+        add_new_slots!(read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots, reached, list)
         index = index + 1
     end
-    return list
+end
+
+function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    for slot in slots
+        if find_value(reached, slot) == 0
+            set_value!(reached, slot, 1)
+            push!(list, slot)
+        end
+    end
 end
 
 # The answer of a question outside of the computation of another one. It can need the questions of a chain, so `find_answer!` answers them first.

@@ -130,7 +130,7 @@ The print of a value is code of the language ([machine-code.md](../compiler/mach
 
 1. **The code of a function names the types.** A `throw` of a value, a `provides` with a value, an index of an open type and an `errormonitor` add the slot `ended NoLabel` to the slots of their code, or `ended Any` when only the run knows the type. A number, a
    `Bool`, a character, `nothing` and an `ErrorException` need no slot, because the run process writes their texts itself.
-2. **The build finds the functions.** `list_ended_slots` of [Build.gl](../../../server/Build.gl) takes these slots, adds `language %end_text(NoLabel)` for each one, and searches again, because a `showerror` can throw a value of one more type. One `ended Any`
+2. **The build finds the functions.** `find_executable_slots` of [Build.gl](../../../server/Build.gl) walks through the slots that the run reaches. For each slot `ended NoLabel` it adds `language %end_text(NoLabel)`, and goes on from there, because a `showerror` can throw a value of one more type. One `ended Any`
    stands for all types.
 3. **The run process calls the function** before the run leaves its stack, so the value is still in memory. `write_end_text` of [Executable.c](../../../runtime/Executable.c) finds it by the type of the value. The function calls `showerror` with a buffer. When
    `showerror` throws, a `catch` in the function gives the name of the type and the type of the second exception.

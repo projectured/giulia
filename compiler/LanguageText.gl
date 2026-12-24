@@ -123,7 +123,7 @@ end
 # The last place of the definition that starts at a place.
 function find_definition_end(text::String, first::Int)
     place = first
-    while !has_text_at(text, place, DEFINITION_END)
+    while get_byte(text, place) != 10 || !has_text_at(text, place, DEFINITION_END)
         place = place + 1
     end
     return place + ncodeunits(DEFINITION_END) - 2
@@ -202,7 +202,7 @@ function find_helper_slot(names::TextTable, name::Int)
         if has_text_at(text, first, start)
             return get_number!(names, combine_texts([LANGUAGE_SLOT_START, "%", read_definition_slot(text, first)]))
         end
-        first = find_definition(text, first + 1)
+        first = find_definition(text, find_definition_end(text, first))
     end
     return 0
 end
