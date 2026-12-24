@@ -62,12 +62,15 @@ function find_written_uses(text)
             add_parameters(call.args[2:end])
             call = call.args[1]
         end
+        # The braces of a method such as `Box{Item}(x)` name types. The name before them is that of the method.
+        Meta.isexpr(call.args[1], :curly) && foreach(add_type, call.args[1].args[2:end])
         variables = union!(Set{Symbol}(get_argument_name(argument) for argument in call.args[2:end]), parameters)
         find_variables(_) = nothing
         find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
         find_variables(body)
         find_code_uses(_) = nothing
-        find_code_uses(name::Symbol) = name in variables || add(name)
+        # The `new` of a struct is no name.
+        find_code_uses(name::Symbol) = name in variables || name === :new || add(name)
         function find_code_uses(code::Expr)
             if code.head === :.
                 add(code.args[2].value, true)
@@ -139,14 +142,13 @@ function compare_uses(checked)
         slot = get_thing_slot(program, method)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
-        get_user_check(user) = checked.checks[Giulia.find_definition_slot(program, user)]
         # A method of the language calls the methods of the program for the text: `a < b` calls `isless(a, b)`.
-        function reaches(user, part)
+        function reaches(user, part, fits = ==)
             waiting, seen = [Giulia.find_definition_slot(program, user)], Set{String}()
             while !isempty(waiting)
                 check = get(checked.checks, pop!(waiting), nothing)
                 for called in setdiff(check isa FunctionCheck ? [check.called_slots; check.value_slots] : String[], seen)
-                    called == part && return true
+                    fits(replace(called, r"\) where \{.*\}$" => ")"), part) && return true
                     push!(seen, called)
                     startswith(called, "language ") && push!(waiting, called)
                 end
@@ -159,13 +161,18 @@ function compare_uses(checked)
         Set(shown_callers) == callers && allunique(shown_callers) || error("$(exact(method)) has the callers $callers, and `show` gives $shown_callers")
         issubset(callers, found) || error("$(exact(method)) has the callers $callers, and the uses are $found")
         # Without an error, the checker knows each method. A method can have the function as a value and not call it. A call in code that never runs
-        # calls none, and only a function with one method finds it.
+        # calls none, and a call with a value of an open type selects its method when the program runs. Only a function with one method finds these two.
         value_slot = "type Typeof {$(program.contents[method].definition.name)}"
         others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
         is_only_method = !any(other -> other != method && program.contents[other].definition isa FunctionDefinition &&
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
-        all(user -> !is_valid(get_user_check(user)) || is_only_method && can_have_dead_code(user), others) ||
+        selects_in_run(user) = reaches(user, "select $(program.contents[method].definition.name)(", startswith)
+        # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one.
+        has_type_parameters(user) = contains(get_definition_text(program, user), ") where {")
+        is_expected(user) = !is_valid(checked.checks[Giulia.find_definition_slot(program, user)]) || has_type_parameters(user) ||
+                            is_only_method && (can_have_dead_code(user) || selects_in_run(user))
+        all(is_expected, others) ||
             error("$(exact(method)) has too many uses: $found")
     end
     for (kind, names) in RANDOM_NAMES, name in names
@@ -188,6 +195,7 @@ function compare_lists(random, checked)
     contents = collect(keys(program.contents))
     things = Dict(zip(show_names(checked, [get_thing_slot(program, thing) for thing in contents]), contents))
     length(things) == length(contents) || error("two things have the same name")
+    owners = find_inner_methods(program)
     for entry in groups
         group = things[entry.group]
         comment = show_comment(checked, group)
@@ -200,10 +208,15 @@ function compare_lists(random, checked)
         for definition in listed
             thing = things[definition.slot]
             text = show_text(checked, thing)
-            place = findfirst(text, rest)
-            place === nothing && error("$text is not in the rest of the group $(entry.group)")
-            isempty(filter(line -> !isempty(line) && !startswith(line, '#'), split(rest[1:prevind(rest, first(place))], '\n'))) || error("the list of $(entry.group) lacks something before $text")
-            rest = rest[nextind(rest, last(place)):end]
+            if haskey(owners, thing)
+                # The method stands inside the text of its struct, and the list has it as a definition of its own.
+                contains(show_text(checked, owners[thing]), replace(text, r"^(?=.)"m => "    ")) || error("$text is not in its struct")
+            else
+                place = findfirst(text, rest)
+                place === nothing && error("$text is not in the rest of the group $(entry.group)")
+                isempty(filter(line -> !isempty(line) && !startswith(line, '#'), split(rest[1:prevind(rest, first(place))], '\n'))) || error("the list of $(entry.group) lacks something before $text")
+                rest = rest[nextind(rest, last(place)):end]
+            end
             push!(texts, definition.slot => text)
             check = get(checked.checks, get_thing_slot(program, thing), nothing)
             haskey(definition, :result) && definition.result != (check.result_type === nothing ? nothing : only(show_names(checked, [check.result_type]))) && error("$definition has another type")

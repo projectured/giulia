@@ -150,7 +150,13 @@ end
 
 # Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet. `kind` is `ASK_CODE` or `ASK_DIRECT_CODE`.
 function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, kind::Int, slot::Int)
-    for called in list_called_slots(program, ask(program, kind, slot))
+    code = ask(program, kind, slot)
+    called_slots = list_called_slots(program, code)
+    if code == "" && !has_made_code(program.names, slot)
+        # A function with an error has no code. The answer about it has the slots that it calls, and their code stays for the edit that repairs the function.
+        called_slots = read_function_answer(program, ask(program, ASK_FUNCTION, slot)).called_slots
+    end
+    for called in called_slots
         if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
             set_value!(made_slots, called, 1)
             push!(waiting, called)

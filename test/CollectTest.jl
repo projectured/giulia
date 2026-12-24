@@ -73,6 +73,38 @@ end
         end
     end
 
+    # A function with an error has no code. The slots of its calls that the compiler makes keep their code for the edit that repairs the function.
+    @testset "a function with an error keeps the code of the slots that it calls" begin
+        program = """
+            function add_size(size::Int, other::Int = 2)
+                return size + other
+            end
+            function find_first(items::Vector{T}) where {T}
+                return items[1]
+            end
+            function use_calls()
+                return add_size(find_first([1]))
+            end
+            function test_calls()
+                return use_calls() == 3
+            end
+            """
+        with_server(; draw_seed = () -> UInt64(7)) do server
+            with_new_server(mktempdir(); seed = 7) do send
+                function ask(arguments...; input = "")
+                    expected, (code, text) = ask_server(server, arguments...; input), send(arguments...; input)
+                    @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                    return text
+                end
+                ask("set", "main"; input = program)
+                @test contains(ask("test", "main"), "\"passed\": 1")
+                ask("set", "main"; input = "function use_calls()\n    return find_nothing(add_size(find_first([1])))\nend")
+                # The code that stays: the one that calls the tests, `add_size`, its default value, and the exact code of `find_first`.
+                @test contains(ask("collect"), "\"kept\": {\"programs\": 1, \"contents\": 9, \"code\": 4, \"results\": 0}")
+            end
+        end
+    end
+
     @testset "a store that deletes gives the answers of a store that keeps all" begin
         counts = compare_with_twin(MersenneTwister(63), 120)
         @test counts.different == 0

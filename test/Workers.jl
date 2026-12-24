@@ -14,10 +14,12 @@ const RESULT_MARK = "#result "
 # The start of the line with which a process says that it skipped a test, and why.
 const SKIP_MARK = "  skipped: "
 
-"A command with the name that the answer has for it."
+"A command with the name that the answer has for it. `own_memory` is the memory in bytes that this job can use when the limit of all jobs is smaller."
 struct Job
     name::String
     command::Cmd
+    own_memory::Int
+    Job(name, command; own_memory = 0) = new(name, command, own_memory)
 end
 
 """
@@ -78,6 +80,7 @@ end
 function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int), end_time = Inf)
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece = start
+    memory_limit = max(memory_limit, job.own_memory)
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
     process = open(pipeline(detach(make_stopped_command(job.command)); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
@@ -139,6 +142,16 @@ function switch_off_crash_report(process_id)
     return
 end
 
+"Let the system end a process, and each one that it starts later, before the others when the memory is full."
+function offer_to_system(process_id)
+    try
+        write("/proc/$process_id/oom_score_adj", "1000")
+    catch exception
+        exception isa SystemError || rethrow()
+    end
+    return
+end
+
 """
 Prepare the first process of a job, which stopped itself, and let it go on. When the memory is full, the system ends this process before the
 command that has the results. A counter counts the instructions of the process and of each thread and process that it starts. Return the
@@ -148,11 +161,7 @@ function prepare_job_process(process_id)
     timedwait(() -> read_process_state(process_id) in ('T', 'Z', 'X', nothing), WAIT_FOR_ROOM; pollint = INTERVAL / 4)
     read_process_state(process_id) == 'T' || return nothing
     switch_off_crash_report(process_id)
-    try
-        write("/proc/$process_id/oom_score_adj", "1000")
-    catch exception
-        exception isa SystemError || rethrow()
-    end
+    offer_to_system(process_id)
     counter = open_instruction_counter(process_id)
     @ccall kill(process_id::Cint, SIGNAL_CONTINUE::Cint)::Cint
     return counter

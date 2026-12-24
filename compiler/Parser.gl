@@ -32,7 +32,7 @@ const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with
 const TYPE_PARAMETER_FORM = "write a type parameter as `T`, or as `T<:Item` with the type above it"
 const WHERE_OF_METHOD = "only a method that starts with `function` has a `where`; a function inside it sees the type parameters of the method"
 const WHERE_OF_TYPE = "a type has no `where` of its own: write the `where` behind the arguments and the result type of a method; `Vector{<:Point}` is another type than `Vector{Point{T}} where {T}`, because it accepts a `Vector{Point}` too"
-const BRACES_OF_METHOD = "a method of a type in braces, as `function Box{T}(value) where {T}`, is not in the language; write a method of `Box`, or a function with another name"
+const BRACES_OF_METHOD = "write a method of a type in braces as `function Box{T}(value) where {T}`"
 const NOINLINE_FORM = "write `@noinline` right before the `function` of a method, in the same line"
 const VALUE_METHOD_FORM = "write a method of the call of a value as `function (name::Type)(argument::Type)`, where the first type is a struct or an abstract type of the program"
 const METHOD_FORM = "write a method of a function of the language as `function Base.length(argument::Type)`, and a method of an operator as `function Base.:(==)(argument::Type, other::Type)`"
@@ -2410,9 +2410,13 @@ function parse_function!(parser::Parser)::Node
     elseif name.kind == TOKEN_NAME
         function_name = name.name
     end
-    if function_name != 0 && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+    braces = parse_method_braces!(parser, !is_method && function_name != 0)
+    if function_name != 0 && braces.kind != NODE_OTHER && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature_and_block!(parser, start)
         if length(children) > 0
+            if braces.kind != NODE_NONE
+                children = join_nodes([children[1], children[2], children[3], braces], get_last_nodes(children, 4))
+            end
             # The tree of a method of a function of the language has the name of this function, so no other definition can have such a name.
             if function_name == NAME_MAINTAINS
                 return finish_other(parser, start, MAINTAINS_FORM)
@@ -2424,7 +2428,7 @@ function parse_function!(parser::Parser)::Node
             end
             return finish_node(parser, start, NODE_FUNCTION, function_name, children)
         end
-    elseif function_name != 0 && !is_method
+    elseif function_name != 0 && !is_method && braces.kind == NODE_NONE
         skip_new_lines!(parser)
         if is_keyword(get_token(parser), NAME_END)
             take_token!(parser)
@@ -2439,6 +2443,29 @@ function parse_function!(parser::Parser)::Node
         return finish_other(parser, start, BRACES_OF_METHOD)
     end
     return finish_other(parser, start, form)
+end
+
+# The types in the braces directly behind the name of a method, a `NODE_NONE` for a name without braces, or a `NODE_OTHER` for braces that hold no list of
+# types.
+function parse_method_braces!(parser::Parser, can_have_braces::Bool)::Node
+    start = get_token(parser)
+    if !can_have_braces || !is_sign(start, NAME_LEFT_BRACE) || !is_adjacent(parser)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    parts = Node[]
+    if !parse_list!(parser, parts, NAME_RIGHT_BRACE, true) || length(parts) == 0
+        return finish_other(parser, start, BRACES_OF_METHOD)
+    end
+    return finish_node(parser, start, NODE_BRACES, 0, parts)
+end
+
+# The nodes of a list from a place on.
+function get_last_nodes(nodes::Vector{Node}, first::Int)
+    last = Node[]
+    for index in first:length(nodes)
+        push!(last, nodes[index])
+    end
+    return last
 end
 
 # The parts of a function: its arguments, its result type, its block and its type parameters, or none when the text after the name is no signature.

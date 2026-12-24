@@ -35,6 +35,7 @@ function ask_function_layout(program::Program, type::Int)
     end
     reader = TextReader(text, 1)
     skip_field!(reader)
+    skip_field!(reader)
     return read_layout_part!(reader, program)
 end
 
@@ -52,6 +53,17 @@ function ask_closure_slot(program::Program, type::Int)
         return 0
     end
     return read_name_field!(TextReader(text, 1), program)
+end
+
+# Whether no call of the closure in a slot comes back.
+function is_closure_without_end(program::Program, slot::Int)
+    text = ask(program, ASK_CLOSURE, find_function_name(program, slot))
+    if text == ""
+        return false
+    end
+    reader = TextReader(text, 1)
+    skip_field!(reader)
+    return read_field!(reader) == NEVER_RESULT
 end
 
 # The answer about the closure with a type: a part of the answer about the body of its method, so that a change of another closure or of another

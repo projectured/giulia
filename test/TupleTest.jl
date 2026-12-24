@@ -1046,6 +1046,8 @@ const MEMORY_OF_TUPLES = TUPLE_FUNCTIONS * """
     """
 
 @testset "a method with tuples makes and keeps only what its summary says" begin
+    # Julia writes this type with `Vararg{Int64, 5}`.
+    @test describe_exact_type(Tuple{String,Int,Int,Int,Int,Int}) == "Tuple{String,Int,Int,Int,Int,Int}"
     declared_methods = 0
     for text in (KNOWN_TUPLES, TUPLES_AND_OTHERS, OPEN_TUPLES, MEMORY_OF_TUPLES)
         program = ask_about(text)

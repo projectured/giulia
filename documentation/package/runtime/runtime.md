@@ -42,7 +42,7 @@ that runs a test closes the new number. A test and an instance also have an empt
 | `compare-test-runs` | keeps the start and the end of the text of the run in the program of now ([fault-report.md](fault-report.md)) |
 | `run-instance` | keeps the start and the end of the text of the request ([instance.md](instance.md#what-a-request-prints)) |
 | `run` | prints a line for the text ([below](#a-program-that-runs)) |
-| an executable | writes the text to the standard output ([executable.md](executable.md#the-output)) |
+| an executable | writes the text to the standard output, with a buffer when it is no terminal ([executable.md](executable.md#the-output)) |
 
 `KeptOutput` of [Runtime.h](../../../runtime/Runtime.h) holds the first 5,050 bytes and the last 4,950 bytes, in memory that a copy of the process shares. So a program can print
 without end, and the text of a run that crashed is still there. The server cuts a text of more than 10,000 bytes as it cuts the value of a request
@@ -54,7 +54,7 @@ The client finds the socket of the server beside its own file. It sends the argu
 ([Client.c](../../../runtime/Client.c)).
 
 - It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work. The file of `build` is its third word that is no
-  part of the options `--safety` and `--small`.
+  part of the options `--safety`, `--processor` and `--small`.
 - It reads its input only for `set`, for `evaluate` with the code `-`, and for `merge` with the option `-`, which can stand at each place after the two branches. In each other
   command, `-` is a name or a text.
 - The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.

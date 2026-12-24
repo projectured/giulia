@@ -1,6 +1,6 @@
 # The programs that `giulia load` reads from a git repository, and the merges of two stores through git.
 
-using Giulia: HASH_FILE, run_query!
+using Giulia: HASH_FILE, read_folder, run_query!
 
 load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerUse")
 
@@ -73,6 +73,28 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test !contains(ask(other, "load", folder, "main"), "\"error\"") && contains(ask(other, "show", "main"), "struct Probe")
             write(file, function_text), write_hash(folder), commit_folder(folder, "function")
             @test !contains(ask(other, "load", folder, "main"), "\"error\"") && is_same_program(one, other)
+        end
+    end
+
+    # The methods inside the struct stand before its type parameters in the tree, and each one keeps its comments.
+    @testset "a struct with type parameters has its methods inside" begin
+        with_stores(2) do folder, ask, (one, other)
+            make_struct(methods...) = "struct Box{T, S<:Real}\n    value::T\n    size::S\n\n$(join(methods, "\n\n"))\nend"
+            methods = ["    # From one value.\n    function Box(value::T) where {T}\n        return new{T,Int}(value, 1)          # one part\n    end",
+                       "    function Box{Int,Int}(value::Int, more::Int, size::Int)\n        return new{Int,Int}(value + more, size)\n    end",
+                       "    # From each part.\n    function Box{T,S}(value, size) where {T, S<:Real}\n        return new{T,S}(value, size)         # two parts\n    end"]
+            # Each form of a method alone, and the three together.
+            for text in (make_struct.(methods)..., make_struct(methods...))
+                ask(one, "set", "main", "main.gl", "--whole"; input = text)
+                @test contains(replace(ask(one, "show", "main", "Box"), "\\n" => "\n"), "\"text\": \"$text\", \"errors\": []")
+                ask(one, "save", "main", folder)
+                files = read_folder(folder)
+                @test replace(files["main.gl"], r"[₀-₉]+" => "") == "$text\n"
+                commit_folder(folder)
+                # The other store reads the files and writes the same bytes.
+                @test contains(ask(other, "load", folder, "main"), "\"commits\": 1, \"errors\": []") && is_same_program(one, other)
+                @test contains(ask(other, "save", "main", folder), "\"written\": []") && read_folder(folder) == files
+            end
         end
     end
 
@@ -165,6 +187,32 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             file = joinpath(folder, "numbers")
             write(file, replace(read(file, String), r"(?<=\n5 )\w+" => "a000000000")), write_hash(folder), commit_folder(folder)
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && read_program_files(other) == read_program_files(folder)
+        end
+    end
+
+    @testset "methods of a type in braces with the same arguments" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            method(name, body) = "function $name\n return $body\nend\n"
+            ask(one, "set", "main"; input = "struct Point\n x::Int\nend\nstruct Box{T}\n value::T\nend\n" * method("Box(value::Int)", 1) * method("Box{Int}(value::Int)", 2) *
+                                            method("Box{Point}(value::Int)", 3) * method("Box{T}(value::Int) where {T}", 4))
+            @test share()
+            # The line of each method has the types in the braces, so no two lines of the file are the same up to the long number.
+            numbers = read(joinpath(folder, "numbers"), String)
+            box, point = (match(Regex("struct $name\\{?T?\\}?([₀-₉]+)|struct $name([₀-₉]+)"), read(joinpath(folder, "main.gl"), String)) for name in ("Box", "Point"))
+            get_digits(found) = join(Int(character) - Int('₀') for character in something(found.captures...))
+            heads = [match(r"^\d+(\S.*) \w+$", line)[1] for line in split(numbers, '\n') if startswith(line, Regex(get_digits(box) * "[({]"))]
+            @test sort(heads) == ["(Int)", "{#1}(Int)", "{$(get_digits(point))}(Int)", "{Int}(Int)"]
+            # An edit of one of them, and another name of a type in the braces.
+            ask(one, "set", "main"; input = method("Box{Point}(value::Int)", 5)), ask(one, "rename", "main", "Point", "Place")
+            @test share() && contains(ask(other, "show", "main"), "function Box{Place}(value::Int)\n    return 5\nend")
+            ask(one, "delete", "main", "Box{Int}(Int)")
+            @test share() && !contains(ask(other, "show", "main"), "return 2") && contains(ask(other, "show", "main"), "return 1")
+            # The load finds the struct of a field in such a method by the type of its object.
+            ask(one, "set", "main"; input = "struct Spot\n x::Int\nend\n" * method("Box{Int}(place::Place)", "place.x") * method("Box{T}(spot::Spot) where {T}", "spot.x"))
+            @test share()
+            ask(other, "rename", "main", "Place.x", "column")
+            @test contains(ask(other, "show", "main"), "function Box{Int}(place::Place)\n    return place.column\nend")
         end
     end
 

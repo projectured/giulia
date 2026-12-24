@@ -115,7 +115,8 @@ is_good_model_value(value::ModelStack) = !isempty(value.items) && value.items[1]
 
 "Check the condition of a value that a method made, gives to another function, or leaves."
 function check_model_value(value::ModelValue, method)
-    value isa ModelStack && isempty(value.items) && throw(ModelFault("bounds", () -> "the index 1 is outside, the number of elements is 0"))
+    # The run counts the elements at its end too, so a `finally` that adds one changes this number, as in the message of a `BoundsError` of Julia.
+    value isa ModelStack && isempty(value.items) && throw(ModelFault("bounds", () -> "the index 1 is outside, the number of elements is $(length(value.items))"))
     is_good_model_value(value) || throw(ModelFault("condition", () -> "`$method` broke `$(describe_model_value(value))"))
 end
 

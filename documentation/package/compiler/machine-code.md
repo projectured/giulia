@@ -584,7 +584,7 @@ The words of the measures and of the declared exceptions need no place in the ha
 
 The code after the `setjmp` runs two times: before the body, and after a throw. So the call has the attribute `returns_twice`. Without it, LLVM gives one
 place of the frame to two values that are never needed at the same time in one pass. The body then changes a place that the code after the throw reads.
-[LanguageTest.jl](../../../test/LanguageTest.jl) has a small program that shows it.
+The test `test_language_values_are_the_same_after_each_throw` of [LanguageTest.gl](../../../test/LanguageTest.gl) shows it.
 
 LLVM keeps no value in a register across the `setjmp`. A variable that gets a value inside a `try`, or inside the `catch` of a `try` with a
 `finally`, lives in the frame, and each read and write of it is volatile. So the `catch` and the code after the `try` see its last value.
@@ -709,9 +709,10 @@ over a call. The attribute `"no-realign-stack"` of each function forbids this. L
 
 ## The code for two machines
 
-The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
-language, a seed and an executable use the code of each x86-64 processor
-([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). LLVM makes both from the same text, and the key of a
+The store keeps the code for two machines. The tests, the programs that run and an executable use the code of the processor of this machine. The server in the
+language, a seed and an executable of a build with `--processor x86-64` use the code of each x86-64 processor
+([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor),
+[decision 183](../../design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine)). LLVM makes both from the same text, and the key of a
 block holds the machine.
 
 ## Copies of small functions

@@ -38,6 +38,18 @@ function find_field_struct(program::Program, type::Int)
     return found
 end
 
+# Whether the use of a field throws a `FieldError` for each value of an exact type. An array has fields in Julia that the language does not have, so it is none.
+function lacks_field(program::Program, type::Int, field::Int)
+    names = program.names
+    if has_no_fields(names, type)
+        return true
+    elseif is_open_type(program, type) || is_vector_type(names, type) || !has_layout(program, type) || !is_layout_valid(ask_layout(program, type))
+        return false
+    end
+    name = ask_shown_name(program, field)
+    return describe_missing_field(type, name) == "" && find_struct_field(program, name, type).type == 0
+end
+
 # The name of the question `ASK_FIELD` about a field and the type of an object, such as `size(Item)`.
 function make_field_question(names::TextTable, field::Int, type::Int)
     return get_number!(names, combine_texts([get_text(names, field), "(", get_text(names, type), ")"]))
@@ -116,11 +128,12 @@ function compute_field(program::Program, name::Int)
 end
 
 # The structs with a condition that reads the field with this name, among those that a value of a type can be. Their order does not depend on that of the
-# definitions.
+# definitions. A struct with type parameters has no condition.
 function list_condition_structs(program::Program, field::Int, type::Int)
     texts = String[]
     for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
-        if is_subtype(program, struct_type, type) && is_condition_field(program, struct_type, ask_field(program, field, struct_type).field)
+        if !takes_type_parts(program, struct_type) && is_subtype(program, struct_type, type) &&
+           is_condition_field(program, struct_type, ask_field(program, field, struct_type).field)
             add_sorted_text!(texts, get_text(program.names, struct_type))
         end
     end
@@ -155,15 +168,23 @@ end
 # The type of the result of an open use: the one that the fields with this name have, in the structs that the object can be, or 0 when no such struct
 # has the field. It does not depend on the order of the structs.
 function find_open_field_type(program::Program, field::Int, type::Int)
-    return find_widest_type(program, list_open_field_types(program, field, type))
+    types = Int[]
+    for field_type in list_open_field_types(program, field, type)
+        push!(types, open_filled_type(program.names, field_type))
+    end
+    return find_widest_type(program, types)
 end
 
-# The types of the fields with this name, each one time.
+# The types of the fields with this name, each one time. A field of a struct whose type parameter is open has an unknown type: `Vector{#1 {Any}}` for
+# `values::Vector{T}` of `box::Box`, because only the run knows `T`.
 function list_open_field_types(program::Program, field::Int, type::Int)
     types = Int[]
     for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
-        if is_subtype(program, struct_type, type)
-            add_field_type_of!(types, ask_field(program, field, struct_type))
+        if can_meet(program, struct_type, type)
+            # `Box` and `AbstractBox{Int}` share the type `Box{Int}`, and `Box` and a union can share more than one type.
+            for member in get_member_types(program.names, narrow_type(program, struct_type, type))
+                add_field_type_of!(types, ask_field(program, field, fill_open_parts(program, member)))
+            end
         end
     end
     name = get_text(program.names, field)
@@ -204,6 +225,16 @@ function find_widest_type(program::Program, types::Vector{Int})
         return join_types(program, widest, NAME_NOTHING_TYPE)
     end
     return widest
+end
+
+# Whether the run must compare the parts in braces to say if a field that an open use finds can hold a value, as for a field `items::Vector`.
+function needs_field_form(program::Program, field::Int, type::Int)
+    for field_type in list_open_field_types(program, field, type)
+        if needs_type_form(program, field_type)
+            return true
+        end
+    end
+    return false
 end
 
 # ------------------------------------------------------------------------------------------------------------ the names for a run process
