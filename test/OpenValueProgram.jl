@@ -309,6 +309,30 @@ const NAMED_TUPLE_TEST_PROGRAM = """
     end
     """
 
+# After the change of `start_writer`, `add_more!` starts a task that did not run before.
+const NEW_TASK_PROGRAM = """
+    function start_writer(steps::Vector{Int}, count::Int)
+        task = Task(() -> push!(steps, count))
+        schedule(task)
+        return task
+    end
+    function add_more!(steps::Vector{Int})
+        if steps[1] > 3
+            extra = Task(() -> push!(steps, 0))
+            schedule(extra)
+            wait(extra)
+        end
+        return nothing
+    end
+    function test_more()
+        steps = Int[]
+        wait(start_writer(steps, 3))
+        add_more!(steps)
+        return length(steps) == 1
+    end
+    """
+const NEW_TASK_EDIT = replace(NEW_TASK_PROGRAM, "push!(steps, count)" => "push!(steps, count + 1)")
+
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
 change_tuples(edit) = (TUPLE_TEST_PROGRAM, replace(TUPLE_TEST_PROGRAM, edit))
 change_named_tuples(edit) = (NAMED_TUPLE_TEST_PROGRAM, replace(NAMED_TUPLE_TEST_PROGRAM, edit))
@@ -379,6 +403,8 @@ const OPEN_VALUE_CASES = [
     ("test_notes()", change_named_tuples("make_note(1))" => "(value = 1,))"), ("make_notes()", "result[1].value", "1", "1 of another type")),
     ("test_open()", change_named_tuples("total = number" => "total = number + 1"), ("add_open!([(step = 5, counter = Counter(1))], 4)", "items[1].counter.total", "4", "5")),
     ("test_hold()", change_named_tuples("second = 1)" => "second = 2)"), ("hold_value(Counter(4))", "result.second", "1", "2")),
+    # The function of a task gives something else, and then a function without a change starts a task that only the new program runs.
+    ("test_more()", (NEW_TASK_PROGRAM, NEW_TASK_EDIT), ("closure 1 of start_writer(Vector{Int}, Int)()", "steps[1]", "3", "4")),
     # A new method changes the call that selects, and the method that it selects calls a changed function.
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),

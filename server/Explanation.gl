@@ -366,7 +366,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
         for index in 1:length(programs)
             program = programs[index]
             # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal
-            # code is another one. One that only one program has keeps its normal code there.
+            # code is another one.
             reached = program.slots
             if result.outcome == OUTCOME_FAILED
                 reached = find_traced_slots(program, changed, test)
@@ -377,13 +377,15 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
                     push!(traced, slot)
                 end
             end
-            # Data has only normal code.
+            # Data has only normal code. Each other function that only one program ran keeps its normal code there. Such a function can run without a call of a
+            # changed one: a changed value in the memory can lead to it.
+            traced_places = make_place_map(program, traced)
             normal_slots = String[]
             for slot in normal
                 push!(normal_slots, slot)
             end
             for slot in program.slots
-                if starts_with(slot, SELECT_SLOT_START) && !is_used_in_each(programs, slot)
+                if !is_used_in_each(programs, slot) && find_value(traced_places, get_slot_name(program, slot)) == 0
                     push!(normal_slots, slot)
                 end
             end
@@ -404,7 +406,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             push!(files, normal_use.file)
             push!(files, traced_use.file)
             start_writing!(store)
-            write_traced_program!(request, programs, program, traced, make_place_map(program, normal_slots), normal_use, make_place_map(program, traced), traced_use,
+            write_traced_program!(request, programs, program, traced, make_place_map(program, normal_slots), normal_use, traced_places, traced_use,
                                   make_place_map(program, changed))
             end_writing!(store)
         end

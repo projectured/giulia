@@ -130,7 +130,10 @@ the task:
 
 - **A task that a changed function makes** starts with normal code. The comparison of the task has its function with the variables of the closure, so a wrong variable is a difference of the call that made
   the task: `a Task in the memory.code.amount`.
-- **When each task waits,** the field `ended` has the calls of the first task, because its wait holds the test.
+- **When each task waits,** the field `ended` has the calls of the first task, because its wait holds the test. It also has them when the run ends in a task that has no call, before its function starts
+  or after it ended.
+- **A function that only one of the two runs reaches** has its normal code there, also when no changed function calls it. A changed value in the memory can lead to it, such as to the function of a task
+  that the old run did not start.
 
 ## Calls of functions that have no text in the program
 

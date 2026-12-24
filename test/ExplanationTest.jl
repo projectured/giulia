@@ -698,6 +698,11 @@ const TASK_CASES = [
         answer = explain_edits("test_send()", NOTICE_PROGRAM, replace(NOTICE_PROGRAM, "value > 2" => "value > 7"))
         @test contains(answer, "\"ended\": {\"reason\": \"each task waits for another one\", \"call\": \"run_send(5)\", \"expression\": \"wait(condition)\", " *
                                "\"callers\": [{\"call\": \"test_send()\", \"expression\": \"run_send(5)\"}]}")
+        # The function of a task has no caller, so the report has the calls of the test in the new program. The run goes to its end, also through a task that did
+        # not run in the old program.
+        answer = explain_edits("test_more()", NEW_TASK_PROGRAM, NEW_TASK_EDIT)
+        @test !contains(answer, "\"ended\"")
+        @test contains(answer, "{\"call\": \"add_more!([4])\", \"result\": \"nothing\"}]")
         # An exception ends the run in the task.
         answer = explain_edits("test_send()", NOTICE_PROGRAM, replace(NOTICE_PROGRAM, "    if value > 2" => "    value > 4 && error(\"too large\")\n    if value > 2"))
         @test read_difference(answer) == ("send(Base.Condition(), 5)", nothing, "nothing", "too large")

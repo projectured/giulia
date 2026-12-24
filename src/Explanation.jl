@@ -355,10 +355,12 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     foreach(program -> add_traced_keys!(program, other_slots), programs)
     changed_slots = setdiff(other_slots, filter_same_work(programs, other_slots, Compiler.ASK_TRACED_CODE, changed_data))
     # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal code
-    # is another one. One that only one program has keeps its normal code there.
-    own_slots = [filter(is_select_slot, setdiff(program.slots, common_slots)) for program in programs]
+    # is another one.
     traced_slots = [filter(slot -> !is_select_slot(slot) || slot in other_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
+    # Each other function that only one program ran keeps its normal code there. Such a function can run without a call of a changed one: a changed value in the
+    # memory can lead to it.
+    own_slots = [setdiff(program.slots, common_slots, slots) for (program, slots) in zip(programs, traced_slots)]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]

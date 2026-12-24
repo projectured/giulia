@@ -394,9 +394,10 @@ static void list_calls(const Side *side, const Call *call, CallList *list) {
 }
 
 // The task whose calls the report lists at the end of a run without a result. When each task waits, the run ended in the last one that began to wait, but
-// the wait of the first task is the one that holds the test.
+// the wait of the first task is the one that holds the test. A task has no call before its function starts and after it ended, and then the list has the calls
+// of the test too.
 static const TaskRecord *get_fault_task(const Side *side) {
-    return side->fault_numbers[0] == FAULT_WAIT ? &side->tasks.first_record : side->tasks.current;
+    return side->fault_numbers[0] == FAULT_WAIT || !side->tasks.current->call ? &side->tasks.first_record : side->tasks.current;
 }
 
 static void describe_end(const Side *side, const Call *call, Description *description) {
