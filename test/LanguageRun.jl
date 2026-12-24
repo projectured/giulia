@@ -254,7 +254,8 @@ function run_in_julia(program_module::Module, name, argument)
         end
         # A value of an open type knows only that it is a tuple, so the answer does not name the types of the parts.
         type = exception isa Tuple ? "Tuple" : exception isa NamedTuple ? "NamedTuple" : replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
-        return Giulia.stopped, describe_in_julia(exception, program_module), type
+        # The program can have its own `show` for the exception, and its methods are newer than the world of the caller.
+        return Giulia.stopped, Base.invokelatest(describe_in_julia, exception, program_module), type
     end
 end
 
