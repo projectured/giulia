@@ -602,7 +602,10 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             source, target = make_struct("Bag", "weight"), make_struct("Box", "width")
             @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "Bag.weight", part = "struct", from = source, into = target)]
             create_branch!(store, "c", "b")
+            base, from, into = (get_checked_program(store, branch).program for branch in ("main", "a", "b"))
             merge_branch!(store, "a", "b"; resolutions = Resolutions(source * "\n" * make_reader("Bag", "weight"), []))
+            # The random comparison knows that the new field of `Bag` stands for the old one, which has the name `width` now.
+            @test check_merged_parts([base], from, into, get_checked_program(store, "b").program; is_decided = true) === nothing
             @test isempty(find_errors(store, "b")) && all(part -> contains(show(store, "b"), part), (source, target, make_reader("Box", "width")))
             merge_branch!(store, "a", "c"; resolutions = Resolutions("", ["Box"]))
             @test contains(show(store, "c"), source) && contains(show(store, "c"), make_reader("Bag", "weight"))

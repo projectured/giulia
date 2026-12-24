@@ -89,16 +89,17 @@ has_equal_method(merged, program, thing) = is_method(get_part(program, thing, PA
 end
 
 """
-Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names. `program` is the merged one: an agent reads the
-text of a side with its names, so a field that the other side renamed has its new name there. The names of `old_program` are for the things that `program` does not have.
+Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names. `program` is the merged one, and a thing of the old
+content can have two names: the one in `old_program`, and the one in `program`. An agent reads the new name of a field that the other side renamed. When the other side has
+the field in another struct, the merge gives this struct a new field with the old name.
 """
 function has_same_names(program, content, old_program, old)
-    names = merge(old_program.names, program.names)
-    get_name(name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(names, number.match, ""))
-    # Another name of a thing would give the members of a union another order, so both texts take the same names.
-    text, old_text = sort_union_members(names, content.text), sort_union_members(names, old.text)
-    return hide_names(text) == hide_names(old_text) && all(((name, old_name),) -> name == old_name || get_name(name) == get_name(old_name),
-                                                           zip(find_content_names(text), find_content_names(old_text)))
+    list_names(name, programs...) = (number = match(r"~\w+", name); number === nothing ? [lstrip(name, '.')] : [get(program.names, number.match, "") for program in programs])
+    # Another name of a thing would give the members of a union another order, so both texts take the names of the first program.
+    text, old_text = sort_union_members(program.names, content.text), sort_union_members(merge(old_program.names, program.names), old.text)
+    return hide_names(text) == hide_names(old_text) && all(zip(find_content_names(text), find_content_names(old_text))) do (name, old_name)
+        name == old_name || only(list_names(name, program)) in list_names(old_name, old_program, program)
+    end
 end
 
 "Whether two structs differ only in the numbers of their fields. Each new field has the name of the old one."
