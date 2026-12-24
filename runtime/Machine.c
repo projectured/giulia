@@ -2606,21 +2606,24 @@ static void record_type_name(char **table, int64_t type) { record_slot_name(tabl
 
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
 
-// The row of a call, whose entry is that of the method that wins for the types. It is NULL when two methods fit and none wins. A new row goes into the table and into the record of
-// a test. `select` is the slot of `select f(T)` or of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a
-// method is its place in the block, and nobody asks for its types.
+// The entry of a row for types that two methods fit and where none wins.
+enum { NO_WINNER = -1 };
+
+// The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
+// a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)` or of
+// `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
 static const Selection *select_row(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
     for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
-    if (selection_room) {
-        const Selection *row = find_selection_row(table, methods, key, count);
-        if (row->methods) return row;
-    }
+    const Selection *known = selection_room ? find_selection_row(table, methods, key, count) : NULL;
+    if (known && !known->methods) known = NULL;
+    if (known && known->entry != NO_WINNER) return known;
     int64_t entry = 0;
     const int64_t *winner = NULL, *selected = NULL;
     selection_reads.count = 0;
-    if (find_winner(table, methods_slot, types, count, &entry, &winner) == -2) return NULL;
+    if (find_winner(table, methods_slot, types, count, &entry, &winner) == -2) entry = NO_WINNER;       // each such call needs the text of its reason
+    if (known) return known;
     if (selection_record) add_to_record(table, select_slot, types, count);
     if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, types, count);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
@@ -2630,19 +2633,19 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
 // before it does something else.
 static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
-    if (row && row->entry) {
+    if (row->entry > 0) {
         get_machine(table)->selected_types = row->selected;
         return table[row->entry];
     }
     int64_t marks = ((const int64_t *)table[methods_slot])[0];
-    if (row && marks & LANGUAGE_MARK) return NULL;
-    if (row) write_selection_reason(table, methods_slot, types, count, -1, -1);
+    if (row->entry == 0 && marks & LANGUAGE_MARK) return NULL;
+    if (row->entry == 0) write_selection_reason(table, methods_slot, types, count, -1, -1);
     return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
 }
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const Selection *row = select_row(table, select_slot, methods_slot, types, count, false);
-    if (!row) refuse_values(table, 0, 0, NULL);
+    if (row->entry == NO_WINNER) refuse_values(table, 0, 0, NULL);
     return row->entry != 0;
 }
 // ---------------------------------------------------------------------------------------------- the fields that a run finds by their names

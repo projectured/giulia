@@ -1932,6 +1932,14 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
   `area(box::Box)`, and a new server finds both results in the store.
 
+**A selection without a winner is such a row too.** **A decision of the assistant** of 2026-12-24.
+
+- **What it is:** two methods fit the types of the values, and none of them accepts fewer types. The call or the `hasmethod` throws a `MethodError`, and a `catch` can take it.
+- **Why:** the test can then pass, and a third method gives the call another end. Without the row, the kept result stayed valid after this edit. The key of the row is the answer of
+  `ASK_SELECTION`, which names both methods, so an edit that adds or deletes one of them changes it.
+- **One row for each list of types,** as for each other selection, so a loop that takes 300,000 such exceptions does not fill the record.
+- **Shown by:** the test "the result of a test depends on each selection without a winner whose exception it takes" of [OperationServerTest.jl](../../test/OperationServerTest.jl).
+
 **A tuple has the type that the call knows in such a name.** **A decision of the assistant** of 2026-12-24.
 
 - **What the run knows:** a tuple in the place of an open type has only the type `Tuple` or `NamedTuple` in the row, because no type is made for its parts. The type of the call can say more, as
