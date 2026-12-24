@@ -1,11 +1,12 @@
 # A merge brings single definitions
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
+> **Status (2026-12-24):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
 > step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5,
-> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). Step 6 waits for it, and also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> the proof and the measures, is in work ([section 13](#13-what-step-5-built)): all measures hold but measure 6, for which the owner must decide.
+> Step 6 waits for it, and also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -327,7 +328,7 @@ too.
 | 6 | the time that `missing`, `with_used`, `differ`, `source_tests` and `still_open` add to it | 20 ms |
 | 7 | differences in 100,000 random steps of `merges` | 0 |
 
-[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4, and [section 11](#11-what-step-3-built) first numbers for 5 and 6.
+[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4, and [section 13](#13-what-step-5-built) those of 2, 5, 6 and 7 on a quiet machine.
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
@@ -885,6 +886,42 @@ seeds 40000 to 40499. They have 25,500 edits, 25,100 small merges with names, 5,
 to 30499 had one difference with the repairs 1 to 7, from fault 8, and none with the repairs 1 to 8.
 
 The other random comparisons with merges have no difference on the same code: `merges`, `small-merges`, `git-merges`, `exchange`, `store`, `forms` and `servers`.
+
+**The measures 2, 5 and 6 on a quiet machine,** on 2026-12-24 at 08:10, with the repairs 1 to 11 (27d2fa24) and a program of 10,000 functions. Each time is the median of 20 runs. The load
+of the machine was 0.3 at the start and at most 1.6 in the run, and no other job ran. The whole run needed 3 minutes and at most 4.2 GB, with the Julia process of the test.
+
+| | Measure | Limit | Result | Holds |
+|---|---|---|---|---|
+| 2 | the time that 1,000 entries with a list add to a full merge | 10 ms | 1.1 ms: 784.8 ms with the entries, and 783.7 ms without them | yes |
+| 5 | the time of a small merge of one function, against an edit of this function with `set` | 2 times | 0.29 to 1.89 times | yes |
+| 6 | the time that the five fields add to a small merge | 20 ms | 2.8 to 480 ms | **no** |
+
+The middle half of the runs of measure 2 is 9 ms wide, so 1.1 ms says only that the entries add much less than the limit. The rows of the measures 5 and 6:
+
+| The callers of the function | Open definitions | New tests in the source | The small merge | An edit with `set` | Measure 5 | Measure 6 |
+|---|---|---|---|---|---|---|
+| 0 | 141 | 20 | 30 ms | 105 ms | 0.29 | 2.8 ms |
+| 798 | 141 | 20 | 119 ms | 118 ms | 1.01 | **21.7 ms** |
+| 11,035 | 141 | 20 | 276 ms | 333 ms | 0.83 | **82 ms** |
+| 0 | 1,401 | 200 | 96 ms | 109 ms | 0.88 | **21.9 ms** |
+| 1,103 | 1,401 | 200 | 138 ms | 147 ms | 0.94 | **90 ms** |
+| 11,395 | 1,401 | 200 | 684 ms | 361 ms | 1.89 | **480 ms** |
+
+The callers count also through others, and with the tests. They are the callers in the program of the source.
+
+**Measure 6 does not hold, and two fields are the cause.**
+
+- `source_tests` needs the most time: 458 of the 480 ms in the last row. This is the difference to the function without callers. `find_reaching_tests` in
+  [MergeReport.gl](../../server/MergeReport.gl) goes from the merged definition up to its callers. It reads for each caller which methods it calls, and it ends when it found each new test of
+  the source. In the rows with 798 and 1,103 callers, some new tests do not reach the function, so the search reads all callers: 24 and 62 µs for each one.
+- `still_open` needs about 15 µs for each open definition. So a merge of a function without callers holds the limit up to about 1,200 open definitions.
+
+**The proposal of the assistant: keep the code, and give measure 6 a limit that names its case.** The limit is then 20 ms for a definition without callers and with at most 1,000 open
+definitions. Measure 5 is the limit for each other case, because the time of a small merge contains the fields, and it holds in each row. The other ways:
+
+- *A faster search for `source_tests`.* It first goes up by the texts alone, which is a cheap step that finds too many callers. Then it goes down from each new test, and it reads the calls
+  only on the way to the merged definition. The gain is not measured, and it changes the server. It also helps measure 5, whose worst row is near its limit.
+- *The field `source_tests` only with an option.* The answer is then fast, but an agent does not see that a test of its new function stayed away.
 
 **The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it. The repairs 9 to 11
 have no exact run of their own yet.
