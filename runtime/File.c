@@ -205,9 +205,10 @@ int count_names(int64_t call) {
 // `first` and `second` are the texts and the arrays of the call in their order, and `number` and `other` are its numbers.
 int64_t call_system(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other) {
     const Machine *machine = (const Machine *)table[0];
-    // The word of a test is below 0. A test can use files, because the run process holds what it does with them. A method that declares `no_outside_effect` can read files.
-    int64_t declaration = machine->active_declaration;
-    if (declaration > 0 && (!is_reading_call(call) || declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT)) check_outside_effect(table, "call_system");
+    // A read is no effect outside of the program, but a use of the run, as a read of the clock. The word of a test is below 0. A test can change files, because the run
+    // process holds what it does with them.
+    if (is_reading_call(call)) check_task_use(table, "call_system", true);
+    else if (machine->active_declaration > 0) check_outside_effect(table, "call_system");
     int name_count = count_names(call);
     if ((name_count > 0 && has_zero(first)) || (name_count > 1 && has_zero(second))) return NAME_WITH_ZERO;
     if (machine->tasks->test_time && call_test_files) return call_test_files(table, call, first, second, number, other);

@@ -1504,7 +1504,7 @@ _Noreturn void throw_task_failure(char **table, Task *task) {
     throw_exception(table, make_word(table, get_machine(table)->tasks->types[TASK_FAILED_EXCEPTION], (int64_t)task));
 }
 
-// Each function of the tasks changes the memory of the run, and what a wait gives depends on the other tasks.
+// Each function of the tasks changes the memory of the run, and what a wait gives depends on the other tasks. A read of a file has the same facts as a wait.
 void check_task_use(char **table, const char *function_name, bool is_wait) {
     check_memory_change(table, function_name);
     if (is_wait) check_same_result(table, function_name);

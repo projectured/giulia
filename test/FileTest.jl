@@ -163,6 +163,9 @@ end
         function equal_$place(path::String)::String
             return run_equally(call_$place, path)
         end
+        function still_$place(path::String)::String
+            return run_still(call_$place, path)
+        end
         """ for (place, (name, arguments)) in enumerate(values)) * """
         function run_quietly(action::Function, path::String)::String
             declares(no_outside_effect)
@@ -172,18 +175,22 @@ end
             declares(same_result)
             return action(path)::String
         end
+        function run_still(action::Function, path::String)::String
+            declares(reads_only)
+            return action(path)::String
+        end
         """
     program = compile_program(text; safety_level = 2)
-    # Here the compiler knows the function, and refuses it when it has an effect.
-    direct = join("function keep_$place(path::String)::String\n declares(no_outside_effect)\n return call_$place(path)\nend\n" for place in eachindex(values))
-    refused = Set(first.(find_errors(ask_about(text * direct))))
-    @test length(refused) == 12
+    # Here the compiler knows the function. The calls that change files have an effect outside, and the others change the memory of the run.
+    find_refused(word) = [slot in Set(first.(find_errors(ask_about(text * join("function keep_$place(path::String)::String\n declares($word)\n return call_$place(path)\nend\n"
+                                                                             for place in eachindex(values)))))) for slot in ["keep_$place(String)" for place in eachindex(values)]]
+    has_effect, changes_run = find_refused("no_outside_effect"), find_refused("reads_only")
+    @test count(has_effect) == 12 && changes_run == .!has_effect
     for has_test_clock in (false, true)
         # No path of the calls exists.
-        calls = ["$(kind)_$place" => "/tmp/giulia-test/none/XXXXXX" for kind in ("quiet", "equal") for place in eachindex(values)]
-        texts = [result.text for result in run_calls(program, calls; has_test_clock)]
-        broken(name, word) = "`$name(Function, String)` declares `$word`, and its run called the function `call_system`"
-        @test texts[1:end÷2] == ["keep_$place(String)" in refused ? broken("run_quietly", "no_outside_effect") : "true" for place in eachindex(values)]
-        @test unique(texts[end÷2+1:end]) == [broken("run_equally", "same_result")]
+        run_all(kind) = [result.text for result in run_calls(program, ["$(kind)_$place" => "/tmp/giulia-test/none/XXXXXX" for place in eachindex(values)]; has_test_clock)]
+        @test run_all("quiet") == map(is_refused -> is_refused ? "`run_quietly(Function, String)` declares `no_outside_effect`, and its run called the function `call_system`" : "true", has_effect)
+        @test run_all("still") == map(is_refused -> is_refused ? "`run_still(Function, String)` declares `reads_only`, and its run changed the memory of the run with `call_system`" : "true", changes_run)
+        @test unique(run_all("equal")) == ["`run_equally(Function, String)` declares `same_result`, and its run called the function `call_system`"]
     end
 end
