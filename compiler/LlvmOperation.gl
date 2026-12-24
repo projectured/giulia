@@ -716,6 +716,10 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return "zeroinitializer"
     elseif node.name == NAME_OBJECTID
         return write_object_id!(writer, write_value!(writer, node.children[1]), node.children[1].type)
+    elseif node.name == NAME_ISMUTABLE
+        return write_identity_test!(writer, write_value!(writer, node.children[1]), node.children[1].type)
+    elseif node.name == NAME_ISBITS
+        return write_bits_test!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     elseif node.name == NAME_TYPEOF
         return write_typeof!(writer, node)
     elseif finds_fields(node.name)
@@ -870,6 +874,49 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", field_id, ", i64 ", id, ")"])
     end
     return id
+end
+
+# The questions of `describe_value` for a value of an open type. `runtime/ShownValue.h` has the same numbers.
+const ASK_HAS_IDENTITY = 7
+const ASK_IS_BITS = 8
+
+# `ismutable(x)`. The code has the answer for an exact type. The run process reads it in the description of the type of a value of an open type.
+function write_identity_test!(writer::LlvmWriter, value::String, type::Int)
+    if is_open_type(writer.checker.program, type)
+        return write_type_question!(writer, ASK_HAS_IDENTITY, value)
+    elseif is_function_type(writer.checker.program.names, type) || !has_own_identity(writer.checker.program, type)
+        return "false"
+    end
+    return "true"
+end
+
+# `isbits(x)`. A part of a tuple and a variable of a closure have in Julia the type of their value, also where the compiler knows only an open type. So the
+# code tests this value. Each other field has the type that the program wrote.
+function write_bits_test!(writer::LlvmWriter, value::String, type::Int)::String
+    checker = writer.checker
+    names = checker.program.names
+    if is_open_type(checker.program, type)
+        return write_type_question!(writer, ASK_IS_BITS, value)
+    end
+    answer = "true"
+    if !has_value_types(names, type)
+        if !is_bits_type(checker.program, type)
+            answer = "false"
+        end
+        return answer
+    end
+    layout = get_layout!(checker, type)
+    for index in 1:length(layout.field_types)
+        field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
+        answer = add_value!(writer, ["and i1 ", answer, ", ", write_bits_test!(writer, field, layout.field_types[index])])
+    end
+    return answer
+end
+
+# The answer of the run process to a question about the type of a value of an open type.
+function write_type_question!(writer::LlvmWriter, question::Int, value::String)
+    number = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_DESCRIBE_VALUE), "(ptr %table, i64 ", make_number_text(question), ", ptr ", value, ", i64 0)"])
+    return add_value!(writer, ["icmp ne i64 ", number, ", 0"])
 end
 
 # `/` of two whole numbers divides their values as `Float64`, as in Julia.

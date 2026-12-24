@@ -384,6 +384,11 @@ function add_field!(children::Vector{Node}, names::TextTable, field::String, typ
     push!(children, make_node(NODE_TYPED_NAME, get_number!(names, field), [make_node(NODE_NAME, type, Node[])]))
 end
 
+# Whether the language has a type as a struct that can change, and Julia as one that can not change.
+function is_fixed_in_julia(type::Int)
+    return type == NAME_CONDITION || type == NAME_IO_CONTEXT
+end
+
 const TASK_FIELD_COUNT = 3                    # the first fields of a `Task`, which a program can read: `state`, `result` and `exception`
 
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,

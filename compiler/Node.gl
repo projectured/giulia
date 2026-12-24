@@ -316,6 +316,11 @@ function is_parse_name(name::Int)
     return name == NAME_PARSE || name == NAME_TRYPARSE
 end
 
+# Whether a name is a function of the language that tests the type of its value: `ismutable` or `isbits`.
+function tests_type(name::Int)
+    return name == NAME_ISMUTABLE || name == NAME_ISBITS
+end
+
 # Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `fieldnames`.
 function finds_fields(name::Int)
     return name >= NAME_GETFIELD && name <= NAME_FIELDCOUNT

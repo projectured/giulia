@@ -157,7 +157,8 @@ function make_print_program(random, count::Int; has_methods::Bool)
         end
         make_function(name, last_lines) = string("    function $(name)_$index(text::String)\n", ("        $line\n" for line in lines)..., last_lines, "    end\n")
         push!(generator.lines, make_function("run", string("        io = IOBuffer()\n        show(io, value)\n        println(io)\n        print(io, value)\n        println(io, \"|\", value, true, value)\n",
-            "        return string(String(Base.take!(io)), repr(value), \"|\", value, \"\\n\", show_each(hide(value), 1.5f0))\n")))
+            "        return string(String(Base.take!(io)), repr(value), \"|\", value, \"\\n\", show_each(hide(value), 1.5f0),\n",
+            "                      ismutable(value), isbits(value), ismutable(hide(value)), isbits(hide(value)))\n")))
         has_methods || push!(generator.lines, make_function("limit", "        return repr(value; context = IOContext(IOBuffer(), :limit => true))\n"),
                              make_function("throw", "        throw(hide(value))\n"))
     end

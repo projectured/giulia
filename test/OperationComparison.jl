@@ -26,7 +26,7 @@ const KNOWN_ACTIONS = ["a < Color(2)", "Color(2) >= a", "a <= Color(2)", "Color(
 const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "a ÷ b", "a % b", "a ∘ b", "a |> b", "a == b", "a != b", "a < b",
     "a <= b", "a > b", "a >= b", "isless(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
     "-a", "!a", "a ^ 2", "a ^ 3", "sqrt(a)", "round(a)", "length(a)", "copy(a)", "ncodeunits(a)", "pop!(a)", "popfirst!(a)", "Int(a)", "UInt8(a)", "Int32(a)", "UInt32(a)", "UInt64(a)", "Int8(a)",
-    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", "==(a)", "!=(a)", "<(a)", ">=(a)", KNOWN_ACTIONS..., PLACE_ACTIONS...]
+    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "ismutable(a)", "isbits(a)", "a[c] = b", "==(a)", "!=(a)", "<(a)", ">=(a)", KNOWN_ACTIONS..., PLACE_ACTIONS...]
 count_action_values(action) = occursin("c]", action) ? 3 : occursin(r"\bb\b", action) ? 2 : 1
 changes_value(action) = occursin(r"push!|c\]", action)
 

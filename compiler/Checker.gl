@@ -3098,6 +3098,21 @@ function find_identity_type!(checker::FunctionChecker, node::Node)
     return NAME_BOOL
 end
 
+# Whether only the run process knows what `ismutable` or `isbits` says about a value of a type.
+function needs_type_of_run(checker::FunctionChecker, name::Int, type::Int)::Bool
+    if is_open_type(checker.program, type)
+        return true
+    elseif name == NAME_ISMUTABLE || !has_value_types(checker.program.names, type)
+        return false
+    end
+    for field_type in get_layout!(checker, type).field_types
+        if needs_type_of_run(checker, name, field_type)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether the code can compare two values of an exact type: each field of a struct that can not change has an exact type too.
 function can_compare_identity(checker::FunctionChecker, type::Int)::Bool
     program = checker.program
@@ -3706,6 +3721,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     if node.name == NAME_OBJECTID
         find_value_type!(checker, first)
         return NAME_UINT64
+    elseif tests_type(node.name)
+        find_value_type!(checker, first)
+        return NAME_BOOL
     elseif node.name == NAME_TYPEOF
         if check_known_type!(checker, first, user) == NAME_NAMED_TUPLE
             add_unknown_type_error!(checker, first, user, NAME_NAMED_TUPLE)

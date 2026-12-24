@@ -229,6 +229,7 @@ place of an open type is an address also, and a number there gets a box
 | a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
 | a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
+| a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
@@ -1139,6 +1140,30 @@ end
 - **A struct with two fields of one name** can come from a new name or from a merge. A use by this name does not say which field it means, so the run ends there. When the
   compiler knows the struct, the use has an error.
 - **`x.size` with `x::Union{Nothing,Label}`** means the field of `Label`, because no other member of the union has fields. With `nothing`, the run throws a `FieldError`.
+
+## The two questions about the type of a value
+
+`ismutable(value)` and `isbits(value)` give a `Bool`, as in Julia ([decision 203](../../design/architecture-decisions.md#203-ismutable-and-isbits-ask-for-the-type-of-a-value-and-give-the-answer-of-julia)):
+
+```julia
+function keep(scope)
+    if ismutable(scope)
+        return WeakRef(scope)
+    end
+    return scope
+end
+```
+
+| Function | It is `true` for |
+| --- | --- |
+| `ismutable(value)` | a `mutable struct`, an array, a text, a symbol, a type, a `WeakRef`, an `IOBuffer` and a `Task` |
+| `isbits(value)` | a number, a `Bool`, a character, an address, `nothing`, a function, and a struct, a tuple or a closure whose parts are all of these kinds |
+
+- **A field of a struct counts with its written type.** So `isbits(WithOpen(1))` is `false` for a field without a type or with a union, also when the value in it is a number.
+- **A part of a tuple and a variable of a closure count with the type of their value,** because Julia gives a tuple and a closure this type: `isbits((get_open(1), 2))` is `true`. A tuple with a written type of its parts, such as
+  `@NamedTuple{a}((1,))`, counts as a struct.
+- **For an exact type, the answer is a constant** in the code. For a value of an open type, the run process reads the type of the value, and such a use makes the fact `exact_types` a no.
+- **Neither is a value:** `any(isbits, values)` needs a closure, such as `any(value -> isbits(value), values)`. A program can not write a method of them.
 
 ## The functions that find a field by its name
 

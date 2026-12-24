@@ -2316,7 +2316,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # Each C function can write its memory between two reads.
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
-    if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0
+    if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
+       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)

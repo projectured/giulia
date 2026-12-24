@@ -44,7 +44,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
   The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
   fields of a struct or the type of the elements of an array, with the slots of their types. It holds no name, so the code is the same in each
-  store. The print of a value and `objectid` of a value of an open type read it ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
+  store. `Base.Condition` and `IOContext` can change only in this language, so they have 1 in the place of the number for `objectid`, and `ismutable` reads it. The print of a value, `ismutable`, `isbits` and `objectid` of a value of an open type read this part ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 - **Boxes.** A value in a place of an open type is an address with the number of its type before it
   ([decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A number, a `Bool`, an address for C, a type and a struct that can not change get a box there: a value of its own in
   a page, as a struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the
@@ -593,7 +593,7 @@ The print of a struct, an array, a tuple or a value of an open type is code of t
 - **A call of `show` or `print` selects its method** as each other call does. Without an own method, it is `language show(IO, Label)` for an exact type, and `language show(IO, Any)` for an open one. An own method of `show` is also the `print` of the value.
 - **The compiler makes the tree of `language show(IO, Label)`** from the type (`make_print_tree`). It is one `write` with the name and the plain fields, and a call of `show` for each other field. So a program holds only the print of the types that it prints.
 - **`language show(IO, Any)` asks the run process about the value:** `%ask(question, value, index)` gives its form, the count of its parts and three more facts, `%part(value, index)` a field, and `%part_type(type, index)` the type that an array gives its elements. They are the
-  entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h).
+  entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h). `ismutable` and `isbits` of a value of an open type are two more questions of `describe_value`.
 - **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_parts` puts the name of now in its place. In a test it also writes a row for the name
   into the record ([store.md](../server/store.md#what-both-forms-share)).
 - **An `IOContext`** holds what a print must know of the values around it: the values that are not finished yet, for a value that holds itself, and the known type of the elements of an array. A print makes one only where the print of a part can depend on it.

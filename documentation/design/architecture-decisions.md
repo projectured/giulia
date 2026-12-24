@@ -4598,6 +4598,25 @@ end
   why it can not" in [QuestionTest.gl](../../test/QuestionTest.gl); and those under "A method declares that it ends, with a depth for the calls of it inside each other" and "A method declares how many bytes a call of it can
   make" in [CheckerTest.gl](../../test/CheckerTest.gl).
 
+## 203. `ismutable` and `isbits` ask for the type of a value, and give the answer of Julia
+
+**Built** on 2026-12-24, before step 6 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types), because the cells of the editor use both functions
+([Checker.gl](../../compiler/Checker.gl), [Description.gl](../../compiler/Description.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [ShownValue.h](../../runtime/ShownValue.h)). **The owner** ordered the two functions
+on 2026-12-24. The points below are proposals of the assistant. [language.md](../package/compiler/language.md#the-two-questions-about-the-type-of-a-value) has the rules for a program.
+
+- **They are functions of the language and not of the library,** because only the compiler and the run process know the type of a value.
+- **The answer is the one of Julia, also where the value of Giulia has another form.** A text is a value that can not change, and `ismutable("a")` is `true`, as in Julia. The cells need this answer: they keep a scope
+  in a `WeakRef` when it is `true`.
+- **The code has a constant for an exact type.** For a value of an open type, it asks `describe_value` of the run process, which has the kind and the fields of each type for the print. So the two functions need no new
+  entry of the run process.
+- **`Base.Condition` and `IOContext` are structs that can change only here,** and `ismutable` is `false` for both, as in Julia. The description of a type has a word for the start of `objectid`, which a struct that can change does not
+  use. It is 1 for these two types.
+- **A tuple and a closure are walked by their values,** because Julia makes the type of a tuple and of a closure from the types of its values. The code tests each part whose type only the run knows.
+- **An open value makes the fact `exact_types` a no,** as in `objectid`, because the answer costs a call of the run process. No other fact changes: the functions read no field that can change, make no value and throw nothing.
+- **Rejected:** the answer from the form of the value in Giulia. Then `ismutable("a")` is `false`, and the same program takes another way in Julia.
+- **Shown by:** [ValueTypeTest.jl](../../test/ValueTypeTest.jl), which compares each kind of value with stock Julia: in the function that makes it, in a method with a type parameter, and in the place of an open type;
+  and the comparison `prints`, which asks both questions about values of random types.
+
 ## Open decisions
 
 | Question | Used now |
