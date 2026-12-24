@@ -35,7 +35,8 @@ function enter_call(slot, has_depth)
         return
     end
     for (place, caller) in enumerate(waiting)
-        depth = get!(() -> DEPTH_CHECK.find_depth(caller), DEPTH_CHECK.depths, caller)
+        # A call with the type of a closure as a type parameter has no slot here.
+        depth = caller == "" ? 0 : get!(() -> DEPTH_CHECK.find_depth(caller), DEPTH_CHECK.depths, caller)
         found = length(waiting) - place + 1
         depth == 0 || found <= depth || push!(DEPTH_CHECK.faults, "$found calls wait in a call of $caller, and its depth is $depth")
         DEPTH_CHECK.exact += depth > 1 && found == depth
@@ -51,7 +52,7 @@ function add_depth_check(expression, change = identity)
     Meta.isexpr(expression, :function) || return changed
     head, body = changed.args
     return Expr(:function, head, quote
-        $enter_call($(describe_body_slot(expression.args[1])), $(has_depth_check(body)))
+        $enter_call($(describe_run_slot(expression.args[1])), $(has_depth_check(body)))
         try
             $body
         finally

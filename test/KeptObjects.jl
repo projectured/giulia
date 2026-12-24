@@ -80,11 +80,19 @@ function add_kept_check(expression)
     end
     Meta.isexpr(expression, :function) || return expression
     head, body = copy_texts(expression).args
-    slot = describe_body_slot(head)
+    slot = describe_run_slot(expression.args[1])
     named_head, arguments = Giulia.name_each_argument(head)
+    names = first.(arguments)
+    call = Giulia.get_head_call(named_head)
+    if Meta.isexpr(call.args[1], :(::))
+        # The called value is the first argument of a method of a struct value.
+        called = length(call.args[1].args) == 1 ? gensym(:called) : call.args[1].args[1]
+        call.args[1] = Expr(:(::), called, last(call.args[1].args))
+        pushfirst!(names, called)
+    end
     start, result = gensym(:start), gensym(:result)
     return Expr(:function, named_head, quote
-        $start = $start_kept_call($slot, Any[$(first.(arguments)...)])
+        $start = $start_kept_call($slot, Any[$(names...)])
         $result = (() -> $body)()
         $check_kept_call($start, $(has_result(body) ? result : nothing))
         return $result
@@ -102,22 +110,78 @@ function copy_text(text::String)
 end
 add_constant(value) = visit_objects(object -> push!(KEPT_CHECK.constants, get_address(object)), value)
 
-"The slot of the body of a method: the types of the arguments, and then each keyword with its type."
+"""
+The slot of the body of a method, or the code that gives the slot of an exact code from the types that a call gave to the type parameters, such as
+`f(Vector) where {Int}`.
+"""
+function describe_run_slot(head)
+    slot = describe_body_slot(head)
+    Meta.isexpr(head, :where) || return slot
+    names = [parameter isa Symbol ? parameter : parameter.args[1] for parameter in head.args[2:end]]
+    return Expr(:call, add_exact_types, slot, (:(@isdefined($name) ? $name : nothing) for name in names)...)
+end
+
+"""
+The slot of the body of a method: the types of the arguments, and then each keyword with its type. The reader of the compiler gives it, from a text of the
+head without the default values and the result type.
+"""
 function describe_body_slot(head)
-    call = Meta.isexpr(head, :(::)) ? head.args[1] : head
-    write_type(argument) = Meta.isexpr(argument, :kw) ? write_type(argument.args[1]) :
-                           Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any"
-    is_group(argument) = Meta.isexpr(argument, :parameters)
-    types = [write_type(argument) for argument in call.args[2:end] if !is_group(argument)]
-    keywords = ["$(Giulia.get_argument_name(keyword))::$(write_type(keyword))" for group in call.args[2:end] if is_group(group) for keyword in group.args]
-    return "$(call.args[1])($(join(types, ", "))$(isempty(keywords) ? "" : "; " * join(keywords, ", ")))"
+    definition = read_definition("function $(write_head(head))\nend\n")
+    return definition.names.texts[Compiler.get_body_slot(definition.names, definition.slot, Compiler.list_keywords(definition.tree))]
+end
+
+# Julia writes `@NamedTuple{a::Int}` in a form that is not in the language, but not as a name with braces.
+function write_head(head)
+    call = Giulia.get_head_call(head)
+    return replace(string(simplify_head(Meta.isexpr(head, :where) ? Expr(:where, call, head.args[2:end]...) : call)), NAMED_TUPLE_NAME => "@NamedTuple")
+end
+const NAMED_TUPLE_NAME = "NAMED_TUPLE"
+function simplify_head(part)
+    part isa Expr || return part
+    Meta.isexpr(part, :kw) && return simplify_head(part.args[1])
+    Meta.isexpr(part, :macrocall, 3) && part.args[1] === Symbol("@NamedTuple") && return Expr(:curly, Symbol(NAMED_TUPLE_NAME), map(simplify_head, part.args[3].args)...)
+    return Expr(part.head, mapreduce(list_simple_parts, vcat, part.args; init = [])...)
+end
+# Julia writes the last types of a long tuple as `Vararg{Int, 5}` when they are equal.
+list_simple_parts(part) = Meta.isexpr(part, :curly, 3) && part.args[1] == :Vararg ? fill(simplify_head(part.args[2]), part.args[3]) : [simplify_head(part)]
+
+function read_definition(text)
+    names = Compiler.make_program().names
+    reading = Compiler.read_definitions(text, names)
+    isempty(reading.error_messages) || error("$(join(reading.error_messages, '\n')) in the text:\n$text")
+    return (; names, reading.definitions[1].slot, reading.definitions[1].tree)
+end
+
+"The slot of an exact code from the types of Julia. A type parameter without a type is `nothing`. A closure has another name in Julia, so its slot is \"\"."
+function add_exact_types(slot, types...)
+    any(type -> type isa Type && occursin('#', string(type)), types) && return ""
+    return report_check_error(() -> "$slot where {$(join(map(describe_exact_type, types), ", "))}", "", slot)
+end
+
+"Run a part of the check. An error of it is a fault of the check, and not a result of the program, whose code calls the check."
+function report_check_error(action, other, slot)
+    try
+        return action()
+    catch exception
+        push!(KEPT_CHECK.faults, "the check of $slot has an error: $(sprint(showerror, exception))")
+        return other
+    end
+end
+
+const EXACT_TYPES = Dict{Any,String}(nothing => "_")
+describe_exact_type(type) = get!(EXACT_TYPES, type) do
+    # The names of the language have no module, and `Int64` is `Int`.
+    text = replace(string(type), r"\b(\w+\.)+(?=\w)" => "", r"\bInt64\b" => "Int")
+    slot = describe_body_slot(Meta.parse("f(value::$text)"))
+    return slot[3:end-1]
 end
 
 "The objects of the arguments of a call, or `nothing` for a call that the check does not read."
 function start_kept_call(slot, arguments)
     count = get(KEPT_CHECK.calls, slot, 0)
-    count < CHECKED_CALLS || return nothing
-    summary = get!(() -> KEPT_CHECK.find_summary(slot), KEPT_CHECK.summaries, slot)
+    slot != "" && count < CHECKED_CALLS || return nothing
+    summary = get!(() -> report_check_error(() -> KEPT_CHECK.find_summary(slot), nothing, slot), KEPT_CHECK.summaries, slot)
+    summary === nothing && return nothing
     summary.values[Compiler.FACT_KEEPS_NOTHING] == Compiler.FACT_UNKNOWN && return nothing
     KEPT_CHECK.calls[slot] = count + 1
     start = CallStart(slot, Dict{UInt,Any}(), Dict{UInt,Set{UInt}}(), Dict{Int,Set{UInt}}())

@@ -191,6 +191,7 @@ const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does
                                              # the address of a called value whose method depends on the types in a tuple; and 0
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
 const FAULT_WAIT = 33                        # each task waits for another one, so none can go on
+const FAULT_NOT_YET = 34                     # an exact code came to a place where Julia does something that the language does not have yet: the address of the text of the reason
 const FAULT_MAINTAINS = 35                   # a condition of a struct that is false: the slot of the method that broke it, and the slot of the condition
                                              # times `CONDITION_PLACE_UNIT`, and the address of the value
 const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text

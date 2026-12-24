@@ -89,12 +89,14 @@ static struct {
     int64_t kind, first, second;
 } thrown;
 
+static void copy_reason(const Text *reason) { snprintf(fault_text, sizeof fault_text, "%.*s", (int)reason->count, reason->bytes); }
+
 // Whether a fault is an exception. The others are the limits of the language, and the broken declarations. Julia computes the power of a float
 // with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: return false;
     default: return true;
     }
 }
@@ -540,7 +542,8 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(get_machine(table)))); break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
-        if (first) snprintf(fault_text, sizeof fault_text, "%.*s", (int)((const Text *)first)->count, ((const Text *)first)->bytes);
+    case FAULT_NOT_YET:
+        if (first) copy_reason((const Text *)first);
         set_fault(strlen(fault_text));
         fault.first = 0;
         break;
@@ -603,6 +606,10 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     Machine *machine = get_machine(table);
     if (kind == FAULT_DECLARES && first < 0) first = -first;            // the word of a test
     if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
+    if (kind == FAULT_METHOD && first) {
+        copy_reason((const Text *)first);
+        first = 0;
+    }
     if (kind == FAULT_CALL) {
         kind = write_call_reason(table, first, second);
         first = second = 0;
@@ -3518,8 +3525,18 @@ void check_memory(char **table) {
 // Copies of the process keep what this function does.
 void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
 
-// Gives the text of each `print` of the next runs to a function of the process.
-void set_output(TakeOutput *take_output) { machine.take_output = take_output; }
+// Gives the text of each `print` of the next runs to a function of the process. `finish` writes what this function kept, or it is NULL.
+static void (*finish_kept_output)(bool is_signal);
+
+void set_output(TakeOutput *take_output, void (*finish)(bool is_signal)) {
+    machine.take_output = take_output;
+    finish_kept_output = finish;
+}
+
+// Writes the text of the program that is still in a buffer: before the program waits, so that a reader sees all lines, and before a signal ends the process.
+void finish_output(bool is_signal) {
+    if (finish_kept_output) finish_kept_output(is_signal);
+}
 
 // The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.

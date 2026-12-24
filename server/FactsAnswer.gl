@@ -26,6 +26,13 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     if length(slots) == 0 && length(structs) == 0
         refuse_request(store, combine_texts(["the branch ", branch, " has no method ", reference]))
     end
+    code_slots = Int[]
+    for slot in slots
+        for code_slot in list_fact_slots(bound, slot)
+            push!(code_slots, code_slot)
+        end
+    end
+    depths = find_call_depths!(bound.program, code_slots)
     writer = make_json_writer()
     open_object!(writer)
     if length(structs) > 0
@@ -36,15 +43,23 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
         end
         close_list!(writer)
     end
-    depths = find_call_depths!(bound.program, slots)
     write_key!(writer, "methods")
     open_list!(writer)
-    for slot in slots
+    for slot in code_slots
         write_method_facts!(writer, bound, depths, slot)
     end
     close_list!(writer)
     close_object!(writer)
     return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+end
+
+# The slots whose facts are those of a method: its own slot, or each exact code of a method with type parameters that a call reaches now.
+function list_fact_slots(bound::BoundProgram, slot::Int)
+    slots = list_reached_codes(bound, slot)
+    if length(slots) == 0
+        return [slot]
+    end
+    return slots
 end
 
 # The summary of the method in a slot.
@@ -342,6 +357,8 @@ function describe_own_cause(bound::BoundProgram, slot::Int)
         return "selects its method when the program runs"
     elseif text == ""
         return "has no definition"
+    elseif ask(program, ASK_SIGNATURE, slot) != "" && is_function_valid(read_function_answer(program, text))
+        return "has type parameters, and no call gives them types"
     elseif is_function_valid(read_function_answer(program, text))
         return "the questions about it wait for each other"
     end

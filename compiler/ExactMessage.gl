@@ -1,0 +1,150 @@
+# What a server says about the exact codes of the methods with type parameters. An exact code has no text of its own, so each message about it stands at a definition:
+# a warning about a place where the run stops stands at the call that leads there, and an error stands in the method.
+
+struct ExactMessage
+    slot::Int                                # of the definition
+    line::Int
+    message::String
+end
+
+# A call in a definition without type parameters that leads to an exact code, directly or through other exact codes.
+struct ExactWay
+    slot::Int                                # of the definition
+    line::Int
+    steps::String                            # the exact codes on the way, each one with the line of its call
+end
+
+# The definitions whose code can come to an exact code, each with its shortest way. An edit can leave an exact code that nothing calls, and then the list is empty.
+function list_exact_ways(bound::BoundProgram, slot::Int)
+    program = bound.program
+    ways = ExactWay[]
+    definitions = Int[]
+    slots = [slot]
+    steps = [""]
+    place = 1
+    while place <= length(slots)
+        for caller in list_callers(bound, slots[place])
+            definition = find_code_definition(program, caller)
+            if has_number(slots, caller) || has_number(definitions, definition)
+                continue
+            elseif definition == 0
+                # The small code before the body, such as that of a default value, has no text.
+                push!(slots, caller)
+                push!(steps, steps[place])
+            elseif is_exact_slot(program.names, caller)
+                line = find_call_line(bound, caller, slots[place])
+                push!(slots, caller)
+                push!(steps, combine_texts([describe_exact_slot(program, caller), ", line ", make_number_text(line), ": ", steps[place]]))
+            else
+                push!(definitions, definition)
+                push!(ways, ExactWay(definition, find_call_line(bound, caller, slots[place]), steps[place]))
+            end
+        end
+        place = place + 1
+    end
+    return ways
+end
+
+# The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition.
+function list_reached_codes(bound::BoundProgram, slot::Int)
+    program = bound.program
+    codes = Int[]
+    if ask(program, ASK_SIGNATURE, slot) == ""
+        return codes
+    end
+    texts = String[]
+    for code in list_code_slots(program, slot)
+        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && length(list_exact_ways(bound, code)) > 0
+            push!(texts, get_text(program.names, code))
+        end
+    end
+    sort_texts!(texts)
+    for text in texts
+        push!(codes, get_number!(program.names, text))
+    end
+    return codes
+end
+
+# The line of the first call of a slot in the text of the code in another slot.
+function find_call_line(bound::BoundProgram, caller::Int, slot::Int)
+    nodes = list_calling_nodes(bound.program, caller, [slot])
+    if length(nodes) == 0
+        return 1
+    end
+    return find_shown_lines(bound, find_code_thing(bound, caller), [nodes[1]])[1]
+end
+
+# An exact code as a person reads it: `get_largest(Vector{T}) with T = Label`.
+function describe_exact_slot(program::Program, slot::Int)
+    names = program.names
+    method = get_positional_slot(names, get_general_slot(names, slot))
+    signature = ask_signature(program, method)
+    name = find_function_name(program, method)
+    if has_braces(names, name)
+        name = get_made_type(names, signature)
+    end
+    texts = String[]
+    for index in 1:count_arguments(program, method, signature)
+        push!(texts, get_text(names, signature.types[index]))
+    end
+    return combine_texts([get_text(names, name), "(", join_texts(texts, ", "), ") ", describe_exact_types(program, slot)])
+end
+
+# The method of a code as the reason of a run names it. The body of a method with keywords has a slot of its own, and the reason names the method.
+function describe_run_method(program::Program, slot::Int)
+    names = program.names
+    if is_exact_slot(names, slot)
+        return describe_exact_slot(program, slot)
+    end
+    return get_text(names, get_shown_method(names, get_positional_slot(names, slot)))
+end
+
+# The types of an exact code: `with T = Label`.
+function describe_exact_types(program::Program, slot::Int)
+    names = program.names
+    parameters = ask_signature(program, get_positional_slot(names, get_general_slot(names, slot))).parameters
+    types = get_exact_types(names, slot)
+    texts = String[]
+    for index in 1:length(types)
+        if types[index] != 0
+            push!(texts, combine_texts([get_text(names, parameters[index].name), " = ", get_text(names, types[index])]))
+        else
+            push!(texts, combine_texts([get_text(names, parameters[index].name), " without a type"]))
+        end
+    end
+    return combine_texts(["with ", join_texts(texts, ", ")])
+end
+
+# The warnings about an exact code, at each definition that leads to it. Each one says each step of the way.
+function list_exact_warnings(bound::BoundProgram, slot::Int)
+    program = bound.program
+    messages = ExactMessage[]
+    answer = read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+    if !is_function_valid(answer) || length(answer.warning_nodes) == 0
+        return messages
+    end
+    lines = find_shown_lines(bound, find_code_thing(bound, slot), answer.warning_nodes)
+    shown = describe_exact_slot(program, slot)
+    for way in list_exact_ways(bound, slot)
+        for index in 1:length(lines)
+            push!(messages, ExactMessage(way.slot, way.line, combine_texts([way.steps, shown, ", line ", make_number_text(lines[index]), ": ", answer.warning_messages[index]])))
+        end
+    end
+    return messages
+end
+
+# The errors of an exact code that a definition leads to, in the text of its method.
+function list_exact_errors(bound::BoundProgram, slot::Int)
+    program = bound.program
+    messages = ExactMessage[]
+    answer = read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+    if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0
+        return messages
+    end
+    lines = find_shown_lines(bound, find_code_thing(bound, slot), answer.error_nodes)
+    for index in 1:length(lines)
+        push!(messages, ExactMessage(find_code_definition(program, slot), lines[index],
+                                     combine_texts([describe_exact_types(program, slot), ": ", answer.error_messages[index]])))
+    end
+    return messages
+end

@@ -422,7 +422,9 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = make_distinct_numbers()
     slots = make_distinct_numbers()
-    add_number!(slots, slot)
+    for code_slot in list_code_slots(program, slot)
+        add_number!(slots, code_slot)
+    end
     place = 1
     while place <= length(slots.numbers)
         for read in list_call_questions!(program, slots.numbers[place])

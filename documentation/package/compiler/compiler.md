@@ -71,6 +71,10 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
+| [BracesType.gl](../../../compiler/BracesType.gl) | the types with type parameters, such as `Box{Int}`, `Box` and `Box{<:Item}`: their trees, what they share, and the names for a type |
+| [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slot of an exact code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
+| [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter |
+| [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, and the calls that never come back |
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
@@ -98,6 +102,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
 | [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
+| [ExactMessage.gl](../../../compiler/ExactMessage.gl) | what a server says about the exact codes of the methods with type parameters: a warning at the call that leads to a stop, and an error in the method |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |
 | [WholeText.gl](../../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |
 | [Merge.gl](../../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
@@ -115,6 +120,6 @@ The table follows the order of [server/groups](../../../server/groups). The last
 ## Limits of today
 
 - A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
-- The compiler uses no macros and no type parameters, because the language has no macros, and the checker does not know type parameters yet
-  ([language.md](language.md#what-the-language-does-not-have)). So its files repeat some code for each type of element.
+- The compiler uses no macros, because the language has none ([language.md](language.md#what-the-language-does-not-have)), and no type parameters. So its files repeat some code for each type of
+  element.
 - The limits of the language, of the merge and of the questions stand in the documents of these parts.

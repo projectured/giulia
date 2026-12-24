@@ -197,7 +197,7 @@ function describe_active_declaration(head, side_statements)
     method = describe_method(head)
     :same_result in words && return "`$method` declares `same_result`, and its run called the function"
     :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the function"
-    call = Meta.isexpr(head, :(::)) ? head.args[1] : head
+    call = get_head_call(head)
     is_test = Meta.isexpr(call, :call) && length(call.args) == 1 && startswith(string(call.args[1]), "test_")
     is_test || return ""
     return "$TEST_START$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the function"
@@ -314,9 +314,9 @@ The head of a method in which each argument has a name, and for each argument, i
 "the argument `shapes`", or "the argument 2" for an argument that the text gives no name.
 """
 function name_each_argument(head)
-    if Meta.isexpr(head, :(::))
+    if has_call_inside(head)
         call, arguments = name_each_argument(head.args[1])
-        return Expr(:(::), call, head.args[2]), arguments
+        return Expr(head.head, call, head.args[2:end]...), arguments
     end
     arguments = Tuple{Symbol,String}[]
     named = map(enumerate(head.args[2:end])) do (place, argument)
@@ -626,12 +626,16 @@ function check_active_declaration(function_name::String)
     return nothing
 end
 
+"The call in the head of a method, without its written result type and without its type parameters, which stand after `where`."
+get_head_call(head) = has_call_inside(head) ? get_head_call(head.args[1]) : head
+has_call_inside(head) = Meta.isexpr(head, (:(::), :where))
+
 """
 The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union. The keywords of a
 method are no part of its name.
 """
 function describe_method(head)
-    call = Meta.isexpr(head, :(::)) ? head.args[1] : head
+    call = get_head_call(head)
     arguments = filter(argument -> !Meta.isexpr(argument, :parameters), call.args[2:end])
     types = [Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any" for argument in arguments]
     return "$(call.args[1])($(join(types, ", ")))"
