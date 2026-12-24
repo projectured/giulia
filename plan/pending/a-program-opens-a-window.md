@@ -247,7 +247,7 @@ for an array, which goes to a `Ptr` of each type, and it is what Julia does:
 |---|---|
 | a `Ref{Cint}` for a `Ptr{UInt8}` | C needs `Ptr{UInt8}`, and a `Ref{Int32}` goes only to a `Ptr{Int32}` or a `Ptr{Cvoid}` |
 | a `Ref{Any}`, a `Ref{Bool}` or a `Ref{String}` for a `Ptr{Cvoid}` | the types that C can have. Julia accepts these, and C then sees the memory of Julia. |
-| a `Ref` whose type parameter only the run knows, for each `Ptr` | the same message, because the compiler does not know what C writes |
+| a `Ref` whose type parameter only the run knows, as in `f(item::Ref)` | C needs `Ptr{Nothing}`, item gives `Ref`. A method with `item::Ref{T}` and `where {T}` is right: its exact code knows the type, and an error names the `T`. |
 | a call of C that changes what the `writes` of its method does not have | "this call of C changes ...". The text says "this assignment" now, for an array too. |
 
 **Where the rule goes.** One new function says whether a type is a `Ref` that C can have, and gives the type of its value. It looks for the braces first, which most types do not have.
@@ -259,9 +259,10 @@ for an array, which goes to a `Ptr` of each type, and it is what Julia does:
 | `write_c_call!` | after the call, the note of the write of field 1. The sign that the value does not move is there for each argument that is no address. |
 | `write_c_address!` | the address of the object is that of the field, so there is no load, as there is for an array |
 | the steps of a call of C in `Summary.gl` | the write with its field |
-| `describe_write` in `Summary.gl`, `describe_break` in `Cause.gl` | the words for a call of C and for a `Ref` |
+| `describe_write` in `Summary.gl` | the words for a call of C |
 
-`reaches_float` needs no change, because it already goes through the fields of a struct that can change. The step needs no new entry of the machine, helper, kind of node, or fault.
+`reaches_float` needs no change, because it already goes through the fields of a struct that can change. `describe_break` in `Cause.gl` needs none, because only an array can belong to a condition
+of a struct. The step needs no new entry of the machine, helper, kind of node, or fault.
 
 ## 6. The test of the window
 
@@ -334,12 +335,15 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
 - [ ] **Step 4: `Ref`.** Section 5.5. *Needs* parts 1 and 2 of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md):
   the type parameters in the text, and their exact types and codes.
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
-  The work, in this order. The design and its probes are done since 2026-12-23. The code starts when part 2 is on `main`, because its base still changes until then.
-  - [ ] the file `reference.gl` of the library, with its calls in the comparison of the library
-  - [ ] the rule for a call of C at the places of the table in section 5.5: the check, the code, the facts with the field, the trace, and the messages, each with a test that
+  The work, in this order. The design and its probes are done since 2026-12-23. The code started on 2026-12-24 on `condition-and-test-sets` 3eac233d, which holds part 2. Its land waits for the
+  owner, and what lands has the same code.
+  - [x] the file `reference.gl` of the library, with its calls in the comparison of the library. The comparison draws texts and numbers and has no form for a `Ref`. So a program in `LibraryFunctionTest`
+    has each use of a `Ref`, and stock Julia runs it with its own one. The groups of the tasks have a test of their own too.
+  - [x] the rule for a call of C at the places of the table in section 5.5: the check, the code, the facts with the field, the trace, and the messages, each with a test that
     fails without it; and a test that a `Ref{Float64}` counts as a float
   - [ ] a run in which C keeps the address of a `Ref` while a search for free memory moves the other values
-  - [ ] the program of the window with `Ref`, and measures 1, 2 and 4 again
+  - [ ] the program of the window with `Ref`, and measures 1, 2 and 4 again. It gives C a `Ref` for each rectangle, for the size of the picture, and for each event. So no event lies in the
+    memory of C any more.
   - [ ] a new seed, the records, the documents and the decision 179
 
 **The order with the branches.** The branches `closures` and `fault-exceptions` change the reader, the checker and the facts now. Step 1 touches none of these files.

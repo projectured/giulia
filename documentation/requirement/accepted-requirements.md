@@ -247,9 +247,8 @@ The exact run before each land keeps the exact numbers. The run of the times of 
 ### GR-C-LIBRARIES
 
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
-2026-12-16. A program can call C functions with numbers, addresses, arrays and texts, and with the types `Ptr{T}` and the names of the types of C, such as
-`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. `Ref` is open, by step 4 of
-[a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code that calls a function of Giulia, and structs that C takes by value, are open too.
+2026-12-16. A program can call C functions with numbers, addresses, arrays, texts and a `Ref`, and with the types `Ptr{T}` and the names of the types of C, such as
+`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. C code that calls a function of Giulia, and structs that C takes by value, are open too.
 
 ### GR-EXECUTABLE
 

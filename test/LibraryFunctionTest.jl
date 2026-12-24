@@ -31,7 +31,162 @@ function test_character_without_text()
 end
 """
 
+
+# Each use of a `Ref`, also in calls of C. In stock Julia the program has the `Ref` of Julia. KEEPER is the library of `KEEPER_SOURCE`.
+const REFERENCE_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBM = "libm.so.6"
+
+    struct Rect
+        x::Cint
+        y::Cint
+        width::Cint
+        height::Cint
+    end
+
+    struct Holder
+        names::Ref{Union{Nothing,Vector{String}}}
+    end
+
+    mutable struct Box
+        value::Int
+    end
+
+    function make_rect(x::Int)
+        return Rect(Cint(x), Cint(2), Cint(3), Cint(4))
+    end
+
+    function describe(rect::Rect)
+        return join_texts([describe(rect.x), describe(rect.y), describe(rect.width), describe(rect.height)], " ")
+    end
+
+    function run_values(text::String)
+        number = Ref{Cint}(0)
+        number[] = 5
+        count = Ref(1)
+        count[] = count[] + ncodeunits(text)
+        other = Ref{Any}(nothing)
+        other[] = 3
+        name = Ref{Union{Nothing,String}}(nothing)
+        name[] = text
+        rect = Ref(make_rect(1))
+        rect[] = make_rect(count[])
+        parts = [describe(number[]), describe(count[]), describe(other[] === 3), describe(name[] == text), describe(rect[]), describe(Ref{Ptr{Cvoid}}(C_NULL)[] == C_NULL)]
+        return join_texts(parts, ",")
+    end
+
+    # The value gets the type of the place, or the exception of Julia.
+    function run_changes(text::String)
+        parts = String[]
+        for number in [0, 1, -1, 127, 128, 255, 256, 2147483647, 2147483648]
+            small = Ref{UInt8}(7)
+            middle = Ref{Cint}(7)
+            try
+                middle[] = number
+                small[] = number
+            catch exception
+                push!(parts, describe(exception isa InexactError))
+            end
+            float = Ref{Float64}(0.5)
+            float[] = number
+            push!(parts, join_texts([describe(small[]), describe(middle[]), describe(float[])], " "))
+        end
+        try
+            Ref{Cint}(3)[] = 2.5
+        catch exception
+            push!(parts, describe(exception isa InexactError))
+        end
+        return join_texts(parts, ",")
+    end
+
+    function add_one!(count::Ref{Int})
+        count[] = count[] + 1
+        return nothing
+    end
+
+    function count_tokens(; tokens::Ref{Int} = Ref(0))
+        tokens[] = tokens[] + 2
+        return tokens[]
+    end
+
+    function run_uses(text::String)
+        count = Ref(0)
+        add = () -> add_one!(count)
+        add()
+        add()
+        add_one!(count)
+        holder = Holder(Ref{Union{Nothing,Vector{String}}}(nothing))
+        holder.names[] = [text]
+        same = count
+        parts = [describe(count[]), describe(length(holder.names[]::Vector{String})), describe(count_tokens()), describe(count_tokens(tokens = Ref(3))), describe(same === count),
+                 describe(Ref(3) === Ref(3)), describe(count isa Ref), describe(count isa Ref{Int}), describe(count isa Ref{Cint})]
+        return join_texts(parts, ",")
+    end
+
+    # C writes into each kind of value, for a `Ptr` of its type and for a `Ptr{Cvoid}`.
+    function run_c(text::String)
+        exponent = Ref{Cint}(0)
+        fraction = ccall((:frexp, LIBM), Cdouble, (Cdouble, Ptr{Cint}), 40.0 + Float64(ncodeunits(text)), exponent)
+        whole = Ref{Cdouble}()
+        rest = ccall((:modf, LIBM), Cdouble, (Cdouble, Ptr{Cvoid}), 2.75, whole)
+        ending = Ref{Ptr{UInt8}}(Ptr{UInt8}(C_NULL))
+        number = ccall((:strtol, LIBC), Clong, (Ptr{UInt8}, Ptr{Ptr{UInt8}}, Cint), text, ending, Cint(10))
+        first = Ref(make_rect(1))
+        second = Ref{Rect}()
+        ccall((:memcpy, LIBC), Ptr{Cvoid}, (Ptr{Rect}, Ptr{Cvoid}, Csize_t), second, first, Csize_t(16))
+        first[] = make_rect(9)
+        ccall((:memset, LIBC), Ptr{Cvoid}, (Ptr{Cvoid}, Cint, Csize_t), first, Cint(1), Csize_t(8))
+        parts = [describe(fraction), describe(exponent[]), describe(rest), describe(whole[]), describe(number), describe(unsafe_string(ending[])), describe(first[]), describe(second[])]
+        return join_texts(parts, ",")
+    end
+
+    # C keeps the address while the program makes 2 MB of short-lived values. In the tests, each search for free memory moves each page that can move.
+    function run_kept(text::String)
+        for index in 1:5000
+            boxes = [Box(index)]
+        end
+        number = Ref{Cint}(3)
+        ccall((:keep_number, KEEPER), Cvoid, (Ptr{Cint},), number)
+        sum = 0
+        for index in 1:20000
+            boxes = [Box(index), Box(2 * index)]
+            sum = sum + boxes[2].value - boxes[1].value
+        end
+        ccall((:write_kept_number, KEEPER), Cvoid, (Cint,), Cint(77))
+        return join_texts([describe(number[]), describe(sum)], ",")
+    end
+
+    function run_no_value(text::String)
+        try
+            return Ref{String}()[]
+        catch exception
+            return describe(exception isa UndefRefError)
+        end
+    end
+    """
+const KEEPER_SOURCE = """
+    static int *kept;
+    void keep_number(int *number) { kept = number; }
+    void write_kept_number(int number) { *kept = number; }
+    """
+
 @testset "the library" begin
+    @testset "a `Ref` gives what that of Julia gives, also in a call of C" begin
+        mktempdir() do folder
+            write(joinpath(folder, "keeper.c"), KEEPER_SOURCE)
+            keeper = joinpath(folder, "keeper.so")
+            run(`cc -shared -fPIC -o $keeper $(joinpath(folder, "keeper.c"))`)
+            text = "$(DESCRIPTION_FUNCTIONS)const KEEPER = \"$keeper\"\n$REFERENCE_PROGRAM"
+            program = compile_program("$(read_library_group("reference.gl"))\n$text")
+            calls = [name => argument for name in ("run_values", "run_changes", "run_uses", "run_c", "run_kept", "run_no_value") for argument in ("", "12 and more")]
+            @test find_differences(program, text, calls) == []
+            @test all(result -> result.outcome == Giulia.passed, run_calls(program, calls))
+            # `Ref{T}()` has only zeros here. In Julia it has any bytes.
+            empty = compile_program("$(read_library_group("reference.gl"))\n$text\nfunction run_zeros(text::String)\n return join_texts([describe(Ref{Rect}()[]), describe(Ref{Float64}()[])], \",\")\nend\n")
+            @test only(run_calls(empty, ["run_zeros" => ""])).text == "0 0 0 0,0*2+0"
+        end
+    end
+
     @testset "each function has a comparison, and gives what the function of Julia gives" begin
         @test allunique(describe_call.(LIBRARY_CALLS))
         @test symdiff(list_library_methods(), describe_call.(LIBRARY_CALLS)) == []

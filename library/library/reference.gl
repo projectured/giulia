@@ -1,0 +1,20 @@
+# `Ref{T}`, an object that holds one value. A call of C takes a `Ref` of a number, of an address, or of a struct of C where it needs the address of such a value.
+
+mutable struct Ref₅₇₉₂{T}
+    x₅₇₉₃::T
+end
+
+# The value is 0, or it has only zeros, when `T` is a type of numbers, an address, or a struct with only such fields. For another type, such as `String`, no such value
+# exists, and the call throws an `UndefRefError`. Julia throws it at the first read.
+function Ref₅₇₉₂{T}() where {T}
+    return Ref{T}(Vector{T}(undef, 1)[1])
+end
+
+function Base.getindex(reference::Ref{T}) where {T}
+    return reference.x
+end
+
+function Base.setindex!(reference::Ref{T}, value::S) where {T, S}
+    reference.x = value
+    return reference
+end

@@ -6,8 +6,6 @@
 
 load_helpers("Example", "LanguageRun", "LanguageText", "ServerUse")
 
-"The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
-read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
 const TASK_LIBRARY = read_library_group("task.gl") * "\n" * read_library_group("channel.gl")
 # The names of the library that Julia writes with a module, or not at all.
 const JULIA_TYPES = """
