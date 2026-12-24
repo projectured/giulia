@@ -1337,7 +1337,14 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - `KeptAnswerTest` used more than its 4,500 MB. The program of the compiler grew by about 50 MB, and the rest is the chance of the random edits. A round has nine edits in place of ten and starts again at 768 MB,
       and the limit is 5,000 MB. The file needs up to 4,600 MB and 12.1 % of the budget.
     - The comparisons found two faults of the random programs, and none of the language: a request with a struct that its program does not have, and a new method of `iterate` without `Base.`.
-  - **The local test files need 159.2 % of the budget** at this commit, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
+  - **The first entry was red,** on 2026-12-24 with the state `befe816a`: 7 of its 25 jobs on GitHub failed, and nothing came to `main`. The comparisons found more than the local rounds, because they have more seeds:
+    - **Fault 47, also on `main`:** a `requires`, a `provides` and a measure that make a struct with a `maintains` had no step for it ([StructStep.gl](../../compiler/StructStep.gl)). The command `uses` did not name their function, and at the
+      safety level 2 the function did not compile. They have the step now.
+    - **Fault 48, also on `main`:** the reader accepted a bracket in the line of a `do`, after its arguments, as in `do box (f(x))`. Julia refuses it, and the reader does so now.
+    - **Fault 35, also on `main`:** the types of a shown union can have another order than in Julia. The comparison `instances` accepts that now, as the comparison `language` does. The fault stays open.
+    - **Fault 49, only on this branch:** the obstacle of an exact code whose method has an error depended on earlier questions. The session of the type parameters repaired it.
+    - **Two limits of the machine:** a test with 300,000 exceptions probably needed more than its second of processor time on the slow machine, and it needs only 17,000 now. The comparison `harmless` used more than its 7,000 MB.
+  - **The local test files need 159.2 % of the budget** at the commit `befe816a`, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
   - **The costs** are in the reasons of [record.tsv](../../measure/record.tsv). For a fixed source, the compiler needs 0.1 % more. The rows grow with the source of the compiler, and each executable has one or two pages more. The two rows of the memory of
     16 programs move by up to 50 kB from run to run, because they are the maximum of 16 processes. Three rounds show no increase from these two parts, so their records stay.
   - [ ] **`Pair` and `a => b`.**
