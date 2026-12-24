@@ -113,7 +113,7 @@ const COMPARISONS = Dict(
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
-    "builds" => (; helper = "ExecutableComparison", short = 24, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
+    "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
     "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
 

@@ -270,6 +270,10 @@ now name the least mean of a count, and `builds` needs 10 files in a round.
 rounds of `loads`, `git-merges` and `exchange`. So these three make 3,500, 330 and 500 rounds in place of 8,100, 700 and 1,100. The night has 40 jobs in place of 38 and needs about 1,650 minutes of
 work in place of 1,630.
 
+**An entry with all kinds lost three jobs at the limit of 15 minutes,** with no difference. Its 38 kinds shared eight jobs, and `times` in the workflow had old seconds for twelve
+kinds. Now `times` has the seconds of the runs of two days for 27 kinds, and the count of the jobs follows their sum: about 300 s for a job while eight jobs are enough, and about 450 s with
+more. All kinds need 14 jobs. The short comparison `builds` has 20 rounds in place of 24.
+
 **The check of each day makes up to four runs.** The second run of `main` gave 123.8 %, the third one 116.0 % and the fourth one 117.2 %. So when the second run is over the limit, the files run
 again, at most two times, until two runs differ by less than 1 point. It has 3 processes in place of 4: with 4 of them, the system ended processes because the 8 GB were full, and
 `FaultsTest` did not pass.
