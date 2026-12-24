@@ -1580,8 +1580,8 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
 - **The entries 159 to 162 of the machine and the helpers 93 to 99 are those of `names-as-values`,** and the helpers 101 to 104 those of this step. The entry 158 is empty.
 - **Two branches gave the number 5791 to a new group of the library.** The numbers of `library/output.gl` move behind those of `four-signs`, because this step lands last.
 
-**The last merge, with `four-signs` 67f38827 and `test-program-parts` 89ade29d, in the morning of 2026-12-24.** All 73 local test files pass with 35,331 checks. The new seed has the code of 4,288 functions in
-4,092,945 bytes, and `CloneTest` passes with it. What the merge needed:
+**The last merge, with `four-signs` 67f38827 and `test-program-parts` 89ade29d, in the morning of 2026-12-24.** All 73 local test files pass with 35,408 checks. The new seed has the code of 4,290 functions in
+4,093,363 bytes, and `CloneTest` passes with it. What the merge needed:
 
 - **The functions of `library/output.gl` have the numbers 5792 to 5795.** The small numbers behind the names in the file follow them, and the server writes the same bytes.
 - **`ProofTest` has a new seed.** The random programs of the three branches are other programs, and the seed 3124 gave no restart. One of twelve seeds, 3128, covers each case.
@@ -1589,7 +1589,28 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
   2,383 functions on `main` aa2bcbf3. The two programs of a round need up to 1,104 MB, and Julia keeps about 415 MB after the compile of the random generator. The peak is about 4,000 MB, and nothing stays after
   a round. A limit of 600 MB for the heap of Julia saves 355 MB, which is not enough, and costs 11 % more instructions.
 - **The tests of the compiler in Giulia run in two files,** `TestProgramTest` with 10.7 % of the budget and `ReaderProgramTest` with 5.5 %. In one file they reached the limit of 13 %.
-- **The budget:** the local files use 146.4 %, and 122.5 % at 8be8b711. Six new files need 7.9 points, and the 67 files of both runs 15.5 points more. How the budget holds again is a decision of the owner.
+- **The budget:** the local files use 139.8 %, and 122.5 % at 8be8b711. Six of the files are new and need about 8 points. How the budget holds again is a decision of the owner.
+- **A build walks one time through the functions that a run reaches.** `list_ended_slots` walked again for each round, so a build of the compiler without an edit needed 2,110 M instructions, against 1,294 M at 11bf8fdd. Now
+  `find_executable_slots` adds the functions for the texts at the end of a run when it finds them, and the build needs 1,522 M.
+- **The report of a failed test numbers the functions that ran only for a list of calls.** With 10,000 functions it needed 3.7 % more instructions, and now as many as before.
+
+**The exact measures of 6e7da2ef against 11bf8fdd,** which has the code of 3eac233d, in the rows that differ by more than 2 %:
+
+| Row | Before | After | Change | Cause |
+|---|---|---|---|---|
+| the file of a small program, eleven rows | 237,659 bytes | 221,275 bytes | -6.7 to -8.2 % | an executable has no print of a value in C |
+| a small file with `--small` | 213,083 bytes | 192,603 bytes | -9.6 % | the same |
+| a build of the compiler without an edit | 1,294 M instructions | 1,522 M | +17.6 % | about 8 points from the larger compiler, and the rest from the 30 functions for the texts at the end of its run. A build keeps their machine code and not their answers, so each build checks them again. |
+| a build of the compiler after an edit of one function | 1,389 M instructions | 1,618 M | +16.5 % | the same |
+| the first build of the compiler | 157.5 G instructions | 170.2 G | +8.0 % | the compiler has 2,466 functions in place of 2,274 |
+| the file of the compiler, two rows | 2,348,321 bytes | 2,529,185 bytes | +7.7 % | the same |
+| the machine code of the compiler | 2,057,489 bytes | 2,254,737 bytes | +9.6 % | the same |
+| the compiler as a file compiles its own source | 11.29 G instructions | 12.46 G | +10.4 % | its source is larger. With the source of 2bb1785, the change is less than 1.5 %. |
+| the memory of this run, two rows | 435,664 kB | 455,932 kB | +4.7 % | the same |
+| the memory that a small program has alone | 144 kB | 148 kB | +2.8 % | one page |
+| the memory that a new instance has alone | 204 kB | 212 kB | +3.9 % | two pages |
+
+These rows hold the three branches together: `names-as-values`, `four-signs` and this step. Each row that is worse needs the word of the owner before the land.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
