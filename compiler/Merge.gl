@@ -15,8 +15,10 @@ const PART_PROVIDES = 6
 const PART_DECLARES = 7
 const PART_KEEPS = 8
 const PART_COUNT = 8
+const CONFLICT_STRUCT = 9                    # no part of a thing: the two sides have a field in two structs
 
-# A conflict, with the version of each side as an agent reads it in the merged program. The version is "" where a side deleted the thing.
+# A conflict, with the version of each side as an agent reads it in the merged program. The version is "" where a side deleted the thing. A conflict about the
+# struct of a field has the definitions of the two structs.
 struct MergeConflict
     slot::String                             # the thing: a method as `wrap(Int)`, and a field as `State.speed`
     part::Int
@@ -32,6 +34,13 @@ struct OpenConflict
     target::String
 end
 
+# A field that a struct of the target keeps, and the new one of the struct that the merge brings with it.
+struct SeparateField
+    index::Int                               # the struct that the merge brings
+    field::Int
+    new_field::Int
+end
+
 mutable struct Merge
     bound::BoundProgram                      # the target, which becomes the merged program
     is_request::Bool                         # whether the source is the edit of one request
@@ -43,6 +52,9 @@ mutable struct Merge
     taken_things::Vector{Int}                # the things that have the content of the source
     emptied_things::Vector{Int}              # the functions and the groups that one side deleted, as an index of `places`; each one stays
                                              # only while something is in it
+    old_names::Vector{Int}                   # the name of each thing in the target before the merge
+    old_fields::Vector{Vector{Int}}          # the fields of each struct there
+    separate_fields::Vector{SeparateField}   # the fields that two structs had for a moment
 end
 
 # Merge the source into a program. `numbers` are the things with another part in the source, when the source changed the part or the program
@@ -57,8 +69,13 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
     for number in numbers
         push!(places, get_thing!(bound, get_number!(bound.program.names, number)))
     end
-    merge = Merge(bound, is_request, places, versions, base_count, String[], OpenConflict[], Int[], Int[])
+    merge = Merge(bound, is_request, places, versions, base_count, String[], OpenConflict[], Int[], Int[], Int[], Vector{Int}[], SeparateField[])
     for item in 1:length(places)
+        push!(merge.old_names, load_thing!(bound, places[item]).name)
+        push!(merge.old_fields, Int[])
+        if is_struct_thing(load_thing!(bound, places[item]))
+            merge.old_fields[item] = list_struct_fields(bound, places[item])
+        end
         choose_versions!(merge, item)
     end
     for item in 1:length(places)
@@ -90,8 +107,11 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
     for index in merge.taken_things
         drop_double_method!(merge, index)
     end
+    separate_fields!(merge)
     decide!(bound, removed, text)
     remove_emptied_things!(merge)
+    join_fields!(merge)
+    separate_fields!(merge)
     if bound.fault != "" || length(bound.error_lines) > 0
         return MergeConflict[]
     end
@@ -200,10 +220,18 @@ function has_fitting_parts(merge::Merge, item::Int, parts::DefinitionParts)
         return true
     elseif is_source_definition(merge, item, parts)
         return true
+    elseif !can_have_side_parts(read_content_text(merge.bound, parts.content).tree, parts)
+        # One side wrote a function with a set, and the other one a constant or a struct in the place of the same thing.
+        return false
     end
     names = merge.bound.program.names
     reading = read_definitions(join_definition(names, parts), names)
     return length(reading.definitions) == 1 && length(reading.error_lines) == 0
+end
+
+# Whether a definition of this kind can have these side parts: a method can have each one, a function only its set, and the others have none.
+function can_have_side_parts(tree::Node, parts::DefinitionParts)
+    return tree.kind == NODE_FUNCTION || tree.kind == NODE_FUNCTION_NAME && parts.requires == "" && parts.provides == "" && parts.declares == ""
 end
 
 function is_source_definition(merge::Merge, item::Int, parts::DefinitionParts)
@@ -307,9 +335,8 @@ function has_only_new_names(merge::Merge, item::Int, part::Int, text::String, is
     return true
 end
 
-# A side part whose open names have the things of another version of it, or "" when the two versions do not have the same uses. Each part stands in the
-# content that it came with, so that the reader knows the arguments, and only the uses of the side parts count. `is_source` says whose the other
-# version is.
+# A side part whose open names have the things of another version of it, or "" when one of the two is no side part. Each part stands in the content that
+# it came with, so that the reader knows the arguments, and only the uses of the side parts count. `is_source` says whose the other version is.
 function bind_side_part(merge::Merge, content::String, text::String, other_content::String, other_text::String, part::Int, is_source::Bool)
     if content == "" || text == "" || other_content == "" || other_text == ""
         return ""
@@ -318,18 +345,7 @@ function bind_side_part(merge::Merge, content::String, text::String, other_conte
     names = bound.program.names
     definition = read_content_text(bound, join_side_part(names, content, part, text))
     other_definition = read_content_text(bound, join_side_part(names, other_content, part, other_text))
-    uses = collect_side_uses(names, definition.tree)
-    other_uses = collect_side_uses(names, other_definition.tree)
-    if length(uses) != length(other_uses)
-        return ""
-    end
-    for index in 1:length(uses)
-        name = get_used_name(names, uses[index])
-        other_name = get_used_name(names, other_uses[index])
-        if is_open_name(names, name) && !is_open_name(names, other_name) && get_side_name(merge, other_name, is_source) == get_text(names, name)
-            set_used_name!(names, uses[index], other_name)
-        end
-    end
+    bind_to_version!(merge, collect_side_uses(names, definition.tree), collect_side_uses(names, other_definition.tree), is_source)
     return get_side_text(split_definition(names, definition.tree, definition.notes), part)
 end
 
@@ -508,34 +524,43 @@ function is_bound_form(merge::Merge, content::String, old_content::String, is_so
     definition = read_content_text(bound, content)
     old_uses = collect_uses(names, old_definition.tree)
     uses = collect_uses(names, definition.tree)
-    if length(uses) != length(old_uses)
-        return false
-    end
     bind_to_version!(merge, old_uses, uses, is_source)
     return print_content(names, old_definition.tree, old_definition.notes) == content
 end
 
-# Give the open names in the uses of a definition the things that another version of it has. `is_source` says whose version it is.
+# Give the open names in the uses of a definition the things that another version of it has. `is_source` says whose version it is. A type can have more
+# than one use, and they are beside each other. Their count and their order can differ from those of the other version: a union sorts its members, and
+# an open name can get a thing that the type has already. So the types are compared one by one, and not the uses.
 function bind_to_version!(merge::Merge, uses::Vector{Use}, others::Vector{Use}, is_source::Bool)
     names = merge.bound.program.names
-    for index in 1:length(uses)
-        open_name = get_used_name(names, uses[index])
-        if is_open_name(names, open_name)
-            # A union has more than one use. They are beside each other, and their order is not that of the other version.
-            node = uses[index].node.number
-            place = index
-            while place > 1 && others[place - 1].node.number == node
-                place = place - 1
-            end
-            while place <= length(others) && others[place].node.number == node
-                name = get_used_name(names, others[place])
-                if !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, open_name)
-                    set_used_name!(names, uses[index], name)
+    start = 1
+    other_start = 1
+    while start <= length(uses) && other_start <= length(others)
+        stop = find_node_stop(uses, start)
+        other_stop = find_node_stop(others, other_start)
+        for index in start:stop
+            open_name = get_used_name(names, uses[index])
+            if is_open_name(names, open_name)
+                for place in other_start:other_stop
+                    name = get_used_name(names, others[place])
+                    if !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, open_name)
+                        set_used_name!(names, uses[index], name)
+                    end
                 end
-                place = place + 1
             end
         end
+        start = stop + 1
+        other_start = other_stop + 1
     end
+end
+
+# The last use of the node that has the use at `start`.
+function find_node_stop(uses::Vector{Use}, start::Int)
+    stop = start
+    while stop < length(uses) && uses[stop + 1].node.number == uses[start].node.number
+        stop = stop + 1
+    end
+    return stop
 end
 
 function is_open_name(names::TextTable, name::Int)
@@ -683,6 +708,117 @@ function keep_members!(merge::Merge, owner::Int)
     end
 end
 
+# ----------------------------------------------------------------------------------------------------------- the fields of two structs
+
+# A field belongs to one struct. But one side can delete a struct and give a field of it to another struct by its number, while the other side keeps the first
+# struct. Then the struct of the target keeps the field, and the one that the merge brings gets a new field with the name that the source gave it. This is a
+# conflict until an agent gives the definition of one of the two: a use of the old field in a definition of the source means the other struct now, and only an
+# agent knows which use must change. A program with such a field before the merge has the errors of `check_field_owner!`, and asks nothing here.
+function separate_fields!(merge::Merge)
+    bound = merge.bound
+    if bound.fault != "" || length(bound.error_lines) > 0
+        return
+    end
+    for item in 1:length(merge.places)
+        index = merge.places[item]
+        if is_struct_thing(load_thing!(bound, index))
+            for field in list_struct_fields(bound, index)
+                keeper = 0
+                if !has_number(merge.old_fields[item], field)
+                    keeper = find_keeping_struct(merge, index, field)
+                end
+                if keeper != 0 && !is_emptied(merge, index)
+                    separate_field!(merge, index, field, keeper)
+                end
+            end
+        end
+    end
+end
+
+# The other struct that has a field, when the target had it there before the merge, or 0.
+function find_keeping_struct(merge::Merge, index::Int, field::Int)
+    for other in list_sharing_structs(merge.bound, index, field)
+        item = find_item(merge, other)
+        if (item == 0 || has_number(merge.old_fields[item], field)) && !is_emptied(merge, other)
+            return other
+        end
+    end
+    return 0
+end
+
+# The place of a thing in the lists of the merge, or 0 for a thing that is not in them.
+function find_item(merge::Merge, index::Int)
+    for item in 1:length(merge.places)
+        if merge.places[item] == index
+            return item
+        end
+    end
+    return 0
+end
+
+# Whether a struct goes away at the end of the merge, as `remove_emptied_things!` does it.
+function is_emptied(merge::Merge, index::Int)
+    item = find_item(merge, index)
+    return item != 0 && has_number(merge.emptied_things, item) && length(list_thing_methods(merge.bound, index)) == 0 && !has_number(merge.bound.given_things, index)
+end
+
+function separate_field!(merge::Merge, index::Int, field::Int, keeper::Int)
+    bound = merge.bound
+    names = bound.program.names
+    name = load_thing!(bound, field).name
+    item = find_item(merge, field)
+    if item != 0
+        # Each side can have a name of its own for the field, and now there are two fields for the two names.
+        if get_version(merge, item, 0, PART_NAME) != ""
+            name = get_number!(names, get_version(merge, item, 0, PART_NAME))
+        end
+        if merge.old_names[item] != 0
+            set_name!(bound, field, merge.old_names[item])
+        end
+        drop_conflict!(merge, field, PART_NAME)
+    end
+    new_field = get_thing!(bound, make_thing_number!(bound))
+    name_new_thing!(bound, new_field, name)
+    replace_field!(bound, index, field, new_field)
+    add_conflict!(merge, new_field, CONFLICT_STRUCT, get_text(names, load_thing!(bound, index).number), get_text(names, load_thing!(bound, keeper).number))
+    push!(merge.separate_fields, SeparateField(index, field, new_field))
+end
+
+# Put one field into the definition of a struct in the place of another one.
+function replace_field!(bound::BoundProgram, index::Int, field::Int, new_field::Int)
+    names = bound.program.names
+    definition = read_content(bound, index)
+    for use in collect_uses(names, definition.tree)
+        if use.role == USE_MEMBER && use.node.name == load_thing!(bound, field).number
+            use.node.name = load_thing!(bound, new_field).number
+        end
+    end
+    set_definition_tree!(bound, index, definition.tree, definition.notes)
+end
+
+# The first struct can have the field no more after an agent decided. Then the second one gets the field, as the source has it.
+function join_fields!(merge::Merge)
+    bound = merge.bound
+    for separate in merge.separate_fields
+        has_owner = load_thing!(bound, separate.field).owner != 0
+        if bound.fault == "" && !has_owner && load_thing!(bound, separate.new_field).owner == separate.index
+            set_name!(bound, separate.field, load_thing!(bound, separate.new_field).name)
+            replace_field!(bound, separate.index, separate.new_field, separate.field)
+            drop_conflict!(merge, separate.new_field, CONFLICT_STRUCT)
+        end
+    end
+end
+
+function drop_conflict!(merge::Merge, index::Int, part::Int)
+    conflicts = OpenConflict[]
+    for conflict in merge.conflicts
+        if conflict.index != index || conflict.part != part
+            push!(conflicts, conflict)
+        end
+    end
+    merge.conflicts = conflicts
+end
+
 # --------------------------------------------------------------------------------------------------------------------- the conflicts
 
 # The conflicts that no agent decided, with the text of both versions. After it, the program has the contents of the source in them.
@@ -690,7 +826,7 @@ function show_conflicts!(merge::Merge)
     bound = merge.bound
     conflicts = OpenConflict[]
     for conflict in merge.conflicts
-        if merge.is_request || is_live(load_thing!(bound, conflict.index)) && !is_given(bound, conflict.index)
+        if merge.is_request || is_live(load_thing!(bound, conflict.index)) && !is_decided(bound, conflict)
             push!(conflicts, conflict)
         end
     end
@@ -706,9 +842,12 @@ function show_conflicts!(merge::Merge)
             kind = load_thing!(bound, conflict.index).kind
             source = ""
             if conflict.part == PART_CONTENT && kind != NODE_FUNCTION && kind != NODE_FUNCTION_NAME && kind != KIND_GROUP && conflict.source != ""
-                # A field that only the source has gets its number here, so the text can bring it back.
-                definition = show_names!(bound, read_content_text(bound, conflict.source), Int[], false)
-                source = print_content(bound.program.names, definition.tree, definition.notes)
+                definition = read_content_text(bound, conflict.source)
+                if definition.tree.kind != NODE_FUNCTION_NAME
+                    # A field that only the source has gets its number here, so the text can bring it back.
+                    shown_definition = show_names!(bound, definition, Int[], false)
+                    source = print_content(bound.program.names, shown_definition.tree, shown_definition.notes)
+                end
             end
             push!(sources, source)
         end
@@ -730,6 +869,11 @@ function show_conflicts!(merge::Merge)
         end
     end
     return shown
+end
+
+# Whether an agent gave the definition of the thing of a conflict, or the definition of one of the two structs that had a field.
+function is_decided(bound::BoundProgram, conflict::OpenConflict)
+    return is_given(bound, conflict.index) || conflict.part == CONFLICT_STRUCT && is_given(bound, get_thing!(bound, get_number!(bound.program.names, conflict.target)))
 end
 
 # Whether an agent gave the definition of a thing, or of a method of it, or of the struct of this field.
@@ -757,6 +901,8 @@ end
 function show_version(bound::BoundProgram, conflict::OpenConflict, version::String)
     if version == "" && !is_side_part(conflict.part) || conflict.part == PART_NAME
         return version
+    elseif conflict.part == CONFLICT_STRUCT
+        return show_definition(bound, get_thing!(bound, get_number!(bound.program.names, version)))
     elseif conflict.part == PART_PLACE
         return get_shown_name(bound, get_thing!(bound, get_number!(bound.program.names, get_text_part(version, 1, THING_NUMBER_SIZE))))
     elseif load_thing!(bound, conflict.index).kind == KIND_GROUP

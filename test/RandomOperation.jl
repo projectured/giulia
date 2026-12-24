@@ -4,7 +4,7 @@
 # not compare two values with it, also not through `!=`, because the method can call this function, and then the call has no end.
 
 # The operators with the numbers of their arguments, and the ones among them with a result that must be a `Bool`, because other operators use it.
-const OPERATORS = ["+" => 2, "-" => 2, "-" => 1, "*" => 2, "/" => 2, "&" => 2, "|" => 2, "!" => 1, "<<" => 2, ">>>" => 2,
+const OPERATORS = ["+" => 2, "-" => 2, "-" => 1, "*" => 2, "/" => 2, "&" => 2, "|" => 2, "!" => 1, "<<" => 2, ">>>" => 2, "∘" => 2, "|>" => 2,
                    "==" => 2, "==" => 2, "==" => 2, "!=" => 2, "<" => 2, "<=" => 2, ">" => 2, ">=" => 2]
 const COMPARISON_NAMES = ["==", "!=", "<", "<=", ">", ">=", "isless", "isequal"]
 

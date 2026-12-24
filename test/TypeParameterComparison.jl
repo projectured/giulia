@@ -48,13 +48,23 @@ const TYPE_COUNTS = ["Vector" => 1, "Holder" => 1, "NamedHolder" => 2, "Box" => 
 "The text of the type of a tuple with names, whose parts have types that `make_part` gives."
 make_random_named_type(make_part, random) = string("@NamedTuple{", join((string(name, "::", make_part()) for name in rand(random, ["a", "a", "b", "ab", "ba"])), ","), "}")
 
+"The text of the type of a tuple without names, whose parts have types that `make_part` gives. Only the run knows the count of the parts of some of them."
+function make_random_tuple_type(make_part, random)
+    choice = rand(random, 1:8)
+    choice == 1 && return "Tuple"
+    choice == 2 && return "Tuple{}"
+    parts = [make_part() for _ in 1:(choice <= 5 ? 2 : rand(random, 0:2))]
+    choice >= 6 && push!(parts, string("Vararg{", make_part(), "}"))
+    return string("Tuple{", join(parts, ","), "}")
+end
+
 "The text of a random type, with at most `depth` types inside each other."
 function make_random_type(random, depth)
     choice = rand(random, 1:16)
     (depth <= 1 || choice <= 3) && return rand(random, PLAIN_TYPES)
     choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}"])
     choice == 5 && return string("Union{Nothing,", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
-    choice == 6 && return string("Tuple{", make_random_type(random, depth - 1), ",", make_random_type(random, depth - 1), "}")
+    choice == 6 && return make_random_tuple_type(() -> make_random_type(random, depth - 1), random)
     choice == 7 && return string("ItemBox", rand(random, ["", "{Item}", "{Label}", "{<:Label}", "{Image}"]))
     choice >= 15 && return rand(random, 1:5) == 1 ? "NamedTuple" : make_random_named_type(() -> make_random_type(random, depth - 1), random)
     name, count = rand(random, TYPE_COUNTS)
@@ -97,6 +107,14 @@ function compare_random_types(random, count)
             is_right || push!(differences, "one of $text and $other_text is no type in Julia")
             continue
         end
+        for (compiler_type, written) in [(type, text), (other, other_text)]
+            # The text of a type in the compiler and the one that the printer writes mean the same type. `ItemBox{<:Any}` and `ItemBox` have the same values, but
+            # `==` of Julia does not say it.
+            meaning = read_julia_type(program_module, replace(written, "ItemBox{<:Any}" => "ItemBox"))
+            for shown in [program.names.texts[compiler_type], Compiler.get_printed_name(program.names, compiler_type)]
+                read_julia_type(program_module, shown) == meaning || push!(differences, "$written gets the text $shown")
+            end
+        end
         Compiler.is_subtype(program, type, other) == (julia_type <: julia_other) || push!(differences, "$text <: $other_text is $(julia_type <: julia_other)")
         shared = typeintersect(julia_type, julia_other)
         can_meet = Compiler.can_meet(program, type, other)
@@ -105,7 +123,8 @@ function compare_random_types(random, count)
             shared === Union{} || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared")
         else
             narrowed = program.names.texts[Compiler.narrow_type(program, type, other)]
-            shared <: read_julia_type(program_module, narrowed) || push!(differences, "$text and $other_text share $shared, and not only $narrowed")
+            # A part that repeats can have such a type, and then only a tuple without this part has a value.
+            shared <: read_julia_type(program_module, narrowed) || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared, and not only $narrowed")
         end
     end
     return differences

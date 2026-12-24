@@ -10,10 +10,13 @@ get_address(object) = UInt(ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), object))
 # Julia has only one empty text.
 is_object(value) = Giulia.is_content_object(value) || value isa String && !isempty(value)
 
+"Whether a value has no part that can be an object."
+is_plain_value(value) = value isa Union{String,Symbol,Type,Module} || isprimitivetype(typeof(value)) || nfields(value) == 0
+
 "Give the object that a value is to `action`, or each object that a struct holds which can not change."
 function visit_objects(action, value)
     is_object(value) && return action(value)
-    (value isa Union{String,Symbol,Type,Module} || isprimitivetype(typeof(value))) && return nothing
+    is_plain_value(value) && return nothing
     foreach(index -> isdefined(value, index) && visit_objects(action, getfield(value, index)), 1:nfields(value))
 end
 
@@ -40,12 +43,12 @@ struct CallStart
 end
 
 """
-The check of the calls of a program: the summary of each method, whether its result has an open type, the objects of the constants, which each method
-reaches without its arguments, the texts that a literal gave, the faults, and what the check saw. `calls` has the calls of each method that the check read.
+The check of the calls of a program: the summary of each method, the objects of a result, the objects of the constants, which each method reaches without its
+arguments, the texts that a literal gave, the faults, and what the check saw. `calls` has the calls of each method that the check read.
 """
 mutable struct KeptCheck
     find_summary::Any
-    is_open_result::Any
+    list_results::Any
     const summaries::Dict{String,Any}
     const constants::Set{UInt}
     const literals::Dict{UInt,String}
@@ -58,10 +61,10 @@ end
 
 const KEPT_CHECK = KeptCheck(nothing, nothing, Dict{String,Any}(), Set{UInt}(), Dict{UInt,String}(), String[], Dict{String,Int}(), 0, 0, 0)
 
-"Start the check of a program. `find_summary` gives the summary of a slot, and `is_open_result` whether its result has an open type."
-function start_kept_check!(find_summary, is_open_result)
+"Start the check of a program. `find_summary` gives the summary of a slot, and `list_results` the objects of a result of a slot, as `list_result_objects`."
+function start_kept_check!(find_summary, list_results)
     foreach(empty!, (KEPT_CHECK.summaries, KEPT_CHECK.constants, KEPT_CHECK.literals, KEPT_CHECK.faults, KEPT_CHECK.calls))
-    KEPT_CHECK.find_summary, KEPT_CHECK.is_open_result = find_summary, is_open_result
+    KEPT_CHECK.find_summary, KEPT_CHECK.list_results = find_summary, list_results
     KEPT_CHECK.kept = KEPT_CHECK.results = KEPT_CHECK.fresh = 0
     return KEPT_CHECK
 end
@@ -256,12 +259,10 @@ end
 check_kept_call(::Nothing, result) = nothing
 
 """
-Check a result that the compiler finds fresh: each object that it gives is new and no text of the program, and after the call only the result refers to it. A
-struct that can not change lies in a box when its place has an open type. The box is then the object, which stock Julia does not show, so the check reads no such result.
+Check a result that the compiler finds fresh: each object that it gives is new and no text of the program, and after the call only the result refers to it.
 """
 function check_fresh_result!(start::CallStart, summary, result)
-    is_object(result) || !KEPT_CHECK.is_open_result(start.slot) || return nothing
-    objects = list_objects(visit_objects, result)
+    objects = KEPT_CHECK.list_results(start.slot, result)
     isempty(objects) && return nothing
     KEPT_CHECK.fresh += 1
     addresses = map(get_address, objects)
@@ -281,8 +282,22 @@ function check_fresh_result!(start::CallStart, summary, result)
     return nothing
 end
 
-"Whether the result of a method of a program has an open type, so that a value of it lies in a box."
-is_open_result(program, slot) = Compiler.is_open_type(program, Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).result_type)
+"The objects of a result of the method in a slot of a program."
+list_result_objects(program, slot, result) =
+    list_placed_objects(program, Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).result_type, result)
+
+"""
+The object that a value is in a place of a type, or the objects that it holds when it can not change. A struct or a tuple that can not change lies in a box when
+its place has an open type. The box is then the object, which stock Julia does not show, so the list has nothing of this value.
+"""
+function list_placed_objects(program, type, value)
+    is_object(value) && return Any[value]
+    (is_plain_value(value) || Compiler.is_open_type(program, type)) && return Any[]
+    types = Compiler.ask_layout(program, type).field_types
+    # A struct of the language can have other fields in Julia.
+    length(types) == nfields(value) || return list_objects(visit_objects, value)
+    return Any[object for (index, part) in enumerate(types) for object in list_placed_objects(program, part, getfield(value, index))]
+end
 
 function add_kept_fault!(start::CallStart, summary, text, addresses)
     names = [object > Compiler.ARGUMENT_LIMIT ? "a part of the argument $(object - Compiler.ARGUMENT_LIMIT)" : "the argument $object"
@@ -292,68 +307,126 @@ function add_kept_fault!(start::CallStart, summary, text, addresses)
 end
 
 """
-The text of a program in which each method that makes no value declares it, and how many methods do. A run at level 2 then ends when such a method made
-a value, so the outcome of its call differs from stock Julia.
+The text of a program in which each method that makes no value declares it, and each other one whose bytes the compiler knows declares them, and how many methods do
+each of the two. A run at level 2 then ends when such a method made a value or more bytes, so the outcome of its call differs from stock Julia. `change` makes
+another number of the bytes.
 """
-function declare_made_nothing(program, text)
-    lines, declared = split(text, '\n'), 0
+function declare_made_bytes(program, text; change = identity)
+    lines, declared = split(text, '\n'), Dict("makes_nothing" => 0, "makes" => 0)
     parts = Meta.parseall(text).args
     for (place, expression) in zip(parts[1:2:end], parts[2:2:end])
         Meta.isexpr(expression, :function) || continue
         slot = describe_body_slot(expression.args[1])
         # A method with keywords takes no declaration.
         occursin(';', slot) && continue
-        Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) == Compiler.FACT_YES || continue
+        value = Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))
+        bytes = only(read_made_bytes(program, [slot]))
+        # The bytes are 0 exactly when the method makes no value.
+        (value in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)) == (bytes == 0) || error("$slot makes $bytes bytes, and the fact is $value")
+        (value == Compiler.FACT_YES || !(bytes in (nothing, 0))) || continue
         # A declaration stands after the conditions.
         line = place.line
         while occursin(r"^\s*(requires|provides)\(", lines[line + 1])
             line += 1
         end
-        lines[line] *= "\n    declares(makes_nothing)"
-        declared += 1
+        lines[line] *= bytes == 0 ? "\n    declares(makes_nothing)" : "\n    declares(makes, bytes = $(change(bytes)))"
+        declared[bytes == 0 ? "makes_nothing" : "makes"] += 1
     end
-    return join(lines, '\n'), declared
+    return join(lines, '\n'), declared["makes_nothing"], declared["makes"]
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
-const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|take_part|take_named_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
+const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|collect_tuple|take_part|take_named_part|list_field_names|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
 # The constant of a box, such as that of a number of the text, in a place of an open type.
 has_constant_box(text) = contains(text, r"^@b\$0_"m)
-# These take memory only for a value that needs a box, or for a number that changes, which the code does not say. The run at level 2 checks a method that has one and
-# makes nothing.
-const FIELD_CALL = r"call [^\n]*@(read_field|write_field|convert_value)\("
+# These take memory only for a value that needs a box, for a number that changes, or for the last index of a value of an open type, which the code does not say.
+# The run at level 2 checks a method that has one and makes nothing.
+const FIELD_CALL = r"call [^\n]*@(read_field|write_field|take_called_field|write_called_field|convert_value|compute_operation)\("
+
+"The bytes and the alignment of a value of a type of LLVM, as `{ i64, [2 x i32], ptr }`, from the place in the text on, and the next place."
+function read_type_size(text, place = 1)
+    if text[place] == '{'
+        place, size, alignment = nextind(text, place), 0, 1
+        while true
+            place = findnext(character -> !(character in " ,"), text, place)
+            text[place] == '}' && return cld(size, alignment) * alignment, alignment, place + 1
+            part, part_alignment, place = read_type_size(text, place)
+            size, alignment = cld(size, part_alignment) * part_alignment + part, max(alignment, part_alignment)
+        end
+    elseif text[place] == '['
+        count = match(r"\G(\d+) x ", text, place + 1)
+        size, alignment, place = read_type_size(text, place + 1 + ncodeunits(count.match))
+        return parse(Int, count[1]) * size, alignment, place + 1
+    end
+    name = match(r"\G\w+", text, place).match
+    size = Dict("ptr" => 8, "i64" => 8, "double" => 8, "i32" => 4, "float" => 4, "i16" => 2, "i8" => 1, "i1" => 1)[name]
+    return size, size, place + ncodeunits(name)
+end
+
+"The bytes of a size in the code: a number, or the constant that LLVM computes for a type."
+read_code_size(text) = (found = match(r"getelementptr \((.*), ptr null, i64 1\)", text); found === nothing ? parse(Int, text) : read_type_size(found[1])[1])
+
+"""
+The bytes of the objects and of the arrays that the code of a method makes on a way to its end, or `nothing` when it calls another function that takes memory. The code
+that LLVM copies into it does not count.
+"""
+function count_code_bytes(text)
+    body = first(split(match(r"^define (?!internal)[^@\n]*@[^\n]*\n(.*)"ms, text)[1], "\n}"))
+    blocks = find_ending_blocks(body, true)
+    bytes = 0
+    round_size(size) = 8 * cld(size, 8)
+    for block in blocks, line in split(block, '\n')
+        object = match(r"@make_object\(ptr %table, i64 [^,]*, i64 (.*)\)$", line)
+        array = match(r"@make_array\(ptr %table, i64 [^,]*, i64 (\d+), i64 (.*)\)$", line)
+        if object !== nothing
+            bytes += 8 + round_size(read_code_size(object[1]))
+        elseif array !== nothing
+            bytes += 48 + round_size(parse(Int, array[1]) * read_code_size(array[2]))
+        elseif occursin(MEMORY_CALL, line)
+            return nothing
+        end
+    end
+    return bytes
+end
+
+"""
+The blocks of the code of a function from which its end can be reached. Without `comes_back`, those from which a block can be reached that does not end in an exception.
+"""
+function find_ending_blocks(body, comes_back)
+    # The first block of a function of the machine can have no name.
+    blocks = Dict("" => "")
+    name = ""
+    for line in split(body, '\n')
+        label = match(r"^([\w.$]+):", line)
+        if label === nothing
+            blocks[name] *= line * "\n"
+        else
+            name = String(label[1])
+            blocks[name] = ""
+        end
+    end
+    ending = Set(name for (name, block) in blocks if comes_back ? occursin(r"^\s*ret "m, block) : !occursin(r"^\s*unreachable"m, block))
+    while true
+        before = length(ending)
+        union!(ending, name for (name, block) in blocks if any(label -> label[1] in ending, eachmatch(r"label %([\w.$]+)", block)))
+        length(ending) == before && break
+    end
+    return [blocks[name] for name in ending]
+end
 
 """
 Whether the code of a method takes memory. This includes the functions that LLVM copies into it. With `comes_back` it counts only the blocks from which the end of the
-function can be reached, and else each block that does not end in an exception. Only then a use of a field that the run process finds counts too.
+function can be reached, and else each block that does not end in an exception. Only then a use of a field that the run process finds counts too, and an operation that it computes.
 """
 function takes_memory(text; comes_back)
     functions = Dict(match(r"@[^(]*", part).match => first(split(part, "\n}")) for part in split(text, r"^define "m)[2:end])
     method = match(r"^define (?!internal)[^@\n]*(@[^(]*)"m, text)[1]
     pending, seen = [method], Set([method])
     while !isempty(pending)
-        # The first block of a function of the machine can have no name.
-        blocks = Dict("" => "")
-        name = ""
-        for line in split(functions[pop!(pending)], '\n')[2:end]
-            label = match(r"^([\w.$]+):", line)
-            if label === nothing
-                blocks[name] *= line * "\n"
-            else
-                name = String(label[1])
-                blocks[name] = ""
-            end
-        end
-        ending = Set(name for (name, block) in blocks if comes_back ? occursin(r"^\s*ret "m, block) : !occursin(r"^\s*unreachable"m, block))
-        while true
-            before = length(ending)
-            union!(ending, name for (name, block) in blocks if any(label -> label[1] in ending, eachmatch(r"label %([\w.$]+)", block)))
-            length(ending) == before && break
-        end
-        for name in ending
-            occursin(MEMORY_CALL, blocks[name]) && return true
-            !comes_back && occursin(FIELD_CALL, blocks[name]) && return true
-            for called in eachmatch(r"call [^@\n]*(@f\$\d+)\(", blocks[name])
+        for block in find_ending_blocks(split(functions[pop!(pending)], '\n'; limit = 2)[2], comes_back)
+            occursin(MEMORY_CALL, block) && return true
+            !comes_back && occursin(FIELD_CALL, block) && return true
+            for called in eachmatch(r"call [^@\n]*(@f\$\d+)\(", block)
                 haskey(functions, called[1]) && !(called[1] in seen) && push!(pending, called[1])
                 push!(seen, called[1])
             end
@@ -366,7 +439,8 @@ end
 The methods of a program whose fact "makes nothing" is not that of their code. A yes is wrong if a call that comes back takes memory. A no because of a step of the method
 itself is wrong if no step takes memory. Three causes of a no do not count: a `catch`, which takes the exception from a function that no other step calls, `Symbol(text)`,
 which has the code of a symbol in the text of the program, and a box that is a constant of the code: the facts know this for a number of the text, and not for a value such
-as `UInt64(127)`.
+as `UInt64(127)`. It is also wrong when the code of a method makes more bytes than its facts say. Each way through a `finally` has a copy of its code, so a method with
+one does not count here.
 """
 function find_memory_differences(program)
     return filter(filter(endswith(')'), get_slots(program))) do slot
@@ -378,6 +452,11 @@ function find_memory_differences(program)
             Compiler.is_make_step(cause.kind) && !(cause.name in (Compiler.NAME_EXCEPTION, Compiler.NAME_SYMBOL)) || return false
         end
         text = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot)).text
+        facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+        if facts.unknown_make == 0 && !contains(get_answer(program, Compiler.ASK_SOURCE, slot), "finally")
+            bytes = count_code_bytes(text)
+            bytes === nothing || bytes <= facts.made_bytes || return true
+        end
         value == Compiler.FACT_YES && return takes_memory(text; comes_back = true)
         return !takes_memory(text; comes_back = false) && !(cause.kind == Compiler.STEP_MAKE_BOX && has_constant_box(text))
     end
@@ -386,8 +465,8 @@ end
 # The random programs of this check. Their values are objects of a few types, and their functions put them into each other, so many calls let an object of an
 # argument hold one of another argument. Each function `k1` to `k6` can call each other one, with a smaller `depth`, so there are cycles of calls too. They also call
 # the functions of this text, each of which needs one rule of the summaries: a write into one argument that a read of another argument sees, a part of a part of an
-# argument, a new value that a result or an argument holds and that holds an argument, a write into a part of an argument, and a closure that puts a value into
-# an argument or into a shared variable, or that a result or an argument holds.
+# argument, a new value that a result or an argument holds and that holds an argument, a write into a part of an argument, a closure that puts a value into
+# an argument or into a shared variable, or that a result or an argument holds, and a call of a struct without the braces of its type parameters.
 const OBJECT_PROGRAM = """
     mutable struct Item
         name::String
@@ -397,6 +476,12 @@ const OBJECT_PROGRAM = """
     struct Both
         item::Item
         items::Vector{Item}
+    end
+    struct Box{T}
+        value::T
+    end
+    mutable struct Cell{T}
+        value::T
     end
     function get_item(items::Vector{Item}, item::Item)::Item
         if length(items) > 0
@@ -459,13 +544,17 @@ const OBJECT_PROGRAM = """
         end
         return read
     end
+    function read_box(item::Item)::Item
+        cell = Cell(Box(item))
+        return cell.value.value
+    end
     """
 # The functions of this text with the types of their arguments and of their result. They have no `depth`.
 const OBJECT_FUNCTIONS = [("read_other", ["Item", "Item", "Item"], "Any"), ("get_deep", ["Item"], "Item"), ("make_holder", ["Item"], "Item"),
                           ("read_holder", ["Item"], "Item"), ("read_held", ["Item"], "Vector{Item}"), ("keep_new", ["Item", "Item"], ""),
                           ("read_kept", ["Item", "Item"], "Vector{Item}"), ("keep_in_part", ["Vector{Item}", "Item", "Item"], ""),
                           ("keep_by_closure", ["Item", "Item"], ""), ("keep_closure", ["Item", "Item"], ""), ("read_shared", ["Item", "Item"], "Item"),
-                          ("make_reader", ["Item", "Item"], "Any")]
+                          ("make_reader", ["Item", "Item"], "Any"), ("read_box", ["Item"], "Item")]
 const OBJECT_TYPES = ("Item", "Item", "Item", "Item", "Vector{Item}", "Vector{Item}", "Any", "Any", "Both", "String", "Vector{Any}")
 
 "The functions of a program that can be called, each with the types of its arguments and of its result, and the calls that the text of a function can still get."
@@ -591,7 +680,7 @@ function compare_kept_objects(random, count; change! = identity)
         program = ask_about(text)
         errors = find_errors(program)
         isempty(errors) || error("$(join(errors, '\n')) in the program:\n$text")
-        check = start_kept_check!(slot -> is_open_result(program, slot)) do slot
+        check = start_kept_check!((slot, result) -> list_result_objects(program, slot, result)) do slot
             summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
             change!(summary)
             return summary

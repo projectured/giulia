@@ -382,6 +382,11 @@ end
         "a, b = DivideError(), ErrorException(argument)\nreturn string(hash(a) == hash(DivideError()), isequal(b, ErrorException(\"a\")), hash(b) == hash(Any[b][1]))",
         "a, b = C_NULL, Ptr{UInt8}(C_NULL)\nreturn string(a == b, isequal(a, b), isequal(Any[a][1], b), isequal(a, a), hash(a) == hash(C_NULL))",
         "types = Any[Int, Vector{Int}, Tuple{Int,String}]\nreturn string(hash(Int) == hash(types[1]), hash(Vector{Int}) == hash(types[2]), hash(Tuple{Int,String}) == hash(types[3]), hash(Int) == hash(String))",
+        # A tuple whose count of parts only the run knows has the key of the tuple that it is.
+        "rows = Tuple[(1, argument), (1.0, \"a\"), (1,), (), (NaN, 2), (NaN, 2.0), (-0.0,), (0.0,)]\nall = \"\"\nfor a in rows\nfor b in rows\n" *
+        "all = string(all, isequal(a, b), hash(a) == hash(b), a == b, \",\")\nend\nend\nreturn all",
+        "a = (1, 2.0, argument)\nb = Tuple{Int,Vararg{Any}}[(1, 2, \"a\")][1]\nc = Tuple{Vararg{Real}}[(NaN, 1)][1]\n" *
+        "return string(isequal(a, b), hash(a) == hash(b), hash(b, UInt64(3)) == hash(a, UInt64(3)), isequal(c, c), c == c, hash(c) == hash((NaN, true)), isequal(b, c))",
         # An array is equal to itself, also when it holds itself.
         "items = Any[NaN]\npush!(items, items)\nreturn string(isequal(items, items))"]
     text = join("function run_$place(argument::String)\n$body\nend\n" for (place, body) in enumerate(bodies))

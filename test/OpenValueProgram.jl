@@ -241,6 +241,23 @@ const TUPLE_TEST_PROGRAM = """
         add_open!(items, 4)
         return counter.total == 4
     end
+    function add_counter(counters::Tuple{Vararg{Counter}}, counter::Counter)::Tuple{Vararg{Counter}}
+        return (counters..., counter)
+    end
+    function test_counters()
+        return add_counter((Counter(1), Counter(2)), Counter(3))[3].total == 3
+    end
+    function catch_index(numbers::Vector{Int}, index::Int)
+        try
+            return numbers[index]
+        catch exception
+            return exception
+        end
+    end
+    function test_index()
+        exception = catch_index([1, 2], 3)
+        return exception isa BoundsError && exception.i === (3,)
+    end
     """
 
 # Tuples with names whose types the code knows, and tuples with names in places of `NamedTuple` and of `Any`.
@@ -309,6 +326,30 @@ const NAMED_TUPLE_TEST_PROGRAM = """
     end
     """
 
+# After the change of `start_writer`, `add_more!` starts a task that did not run before.
+const NEW_TASK_PROGRAM = """
+    function start_writer(steps::Vector{Int}, count::Int)
+        task = Task(() -> push!(steps, count))
+        schedule(task)
+        return task
+    end
+    function add_more!(steps::Vector{Int})
+        if steps[1] > 3
+            extra = Task(() -> push!(steps, 0))
+            schedule(extra)
+            wait(extra)
+        end
+        return nothing
+    end
+    function test_more()
+        steps = Int[]
+        wait(start_writer(steps, 3))
+        add_more!(steps)
+        return length(steps) == 1
+    end
+    """
+const NEW_TASK_EDIT = replace(NEW_TASK_PROGRAM, "push!(steps, count)" => "push!(steps, count + 1)")
+
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
 change_tuples(edit) = (TUPLE_TEST_PROGRAM, replace(TUPLE_TEST_PROGRAM, edit))
 change_named_tuples(edit) = (NAMED_TUPLE_TEST_PROGRAM, replace(NAMED_TUPLE_TEST_PROGRAM, edit))
@@ -369,6 +410,10 @@ const OPEN_VALUE_CASES = [
     ("test_items()", change_tuples("text, (2, 3.5)))\n" => "text))\n"),
      ("make_items(\\\"a\\\")", "result[1]", "(UInt8(1), \\\"a\\\", (2, 3.5))", "(UInt8(1), \\\"a\\\")")),
     ("test_open()", change_tuples("total = number" => "total = number + 1"), ("add_open!([(5, Counter(1))], 4)", "items[1][2].total", "4", "5")),
+    # A tuple whose count of parts only the run knows, the tuple in a field of an exception, and a tuple that the run throws.
+    ("test_counters()", change_tuples("(counters..., counter)" => "(counters..., Counter(4))"), ("add_counter((Counter(1), Counter(2)), Counter(3))", "result[3]", "Counter(3)", "Counter(4)")),
+    ("test_index()", change_tuples("numbers[index]" => "numbers[index + 1]"), ("catch_index([1, 2], 3)", "result.i[1]", "3", "4")),
+    ("test_split()", change_tuples("return (div(number, 10)" => "if number > 40\n throw((number, \"a\"))\n end\n return (div(number, 10)"), ("split_number(47)", nothing, "(4, 7)", "(47, \\\"a\\\")")),
     # The same for tuples with names. A tuple with other names, a tuple without parts and a tuple with another written type of a part are other values.
     ("test_size()", change_named_tuples("height = 2 * number" => "height = 3 * number"), ("make_size(3)", "result.height", "6", "9")),
     ("test_steps()", change_named_tuples("+ row.step" => "+ 1"), ("add_steps!([(counter = Counter(1), step = 2)])", "rows[1].counter.total", "3", "2")),
@@ -379,6 +424,8 @@ const OPEN_VALUE_CASES = [
     ("test_notes()", change_named_tuples("make_note(1))" => "(value = 1,))"), ("make_notes()", "result[1].value", "1", "1 of another type")),
     ("test_open()", change_named_tuples("total = number" => "total = number + 1"), ("add_open!([(step = 5, counter = Counter(1))], 4)", "items[1].counter.total", "4", "5")),
     ("test_hold()", change_named_tuples("second = 1)" => "second = 2)"), ("hold_value(Counter(4))", "result.second", "1", "2")),
+    # The function of a task gives something else, and then a function without a change starts a task that only the new program runs.
+    ("test_more()", (NEW_TASK_PROGRAM, NEW_TASK_EDIT), ("closure 1 of start_writer(Vector{Int}, Int)()", "steps[1]", "3", "4")),
     # A new method changes the call that selects, and the method that it selects calls a changed function.
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),

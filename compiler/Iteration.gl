@@ -8,14 +8,15 @@
 #     end
 #
 # The checker puts a list with the parts of this text in the place of the values of the loop, and the facts and the code read each part as they read it in a method. The variables
-# `items` and `next` are hidden: their names have a space and the number of the loop. The state is the second part of `next`, which nothing changes in a pass, so it needs no variable.
+# `items`, `next` and `state` are hidden: their names have a space and the number of the loop. The state gets its value before the body, as in Julia: a tuple with one part ends the loop there.
 
 # The parts in the list. Behind them stands the node with the values of the loop: each part has the number of the loop, and the numbers in a tree grow from child to child. When
 # `iterate(items)` always gives `nothing`, or never comes back, the list has only the first part and the values, and the body never runs.
 const ITERATION_START = 1                    # `next = iterate(items)`, or only the call when it never comes back
 const ITERATION_TEST = 2                     # `next !== nothing`
 const ITERATION_ELEMENT = 3                  # `next[1]`
-const ITERATION_STEP = 4                     # `next = iterate(items, next[2])`, or only the call when it never comes back
+const ITERATION_STATE = 4                    # `state = next[2]`
+const ITERATION_STEP = 5                     # `next = iterate(items, state)`, or only the call when it never comes back
 
 # Whether a node is the list of a loop that calls `iterate`.
 function is_iteration(node::Node)
@@ -27,7 +28,7 @@ function has_iteration(loop::Node)
     return loop.kind == NODE_FOR && is_iteration(loop.children[1])
 end
 
-# The list with the parts. Its `target` is the variable `items`, and the next variable is `next`.
+# The list with the parts. Its `target` is the variable `items`, and the next two variables are `next` and `state`.
 function get_iteration(loop::Node)::Node
     requires(has_iteration(loop))
     return loop.children[1]
@@ -101,6 +102,7 @@ end
 function check_iteration!(checker::FunctionChecker, loop::Node, type::Int)
     items = add_loop_variable!(checker, loop, "items", type)
     next = add_loop_variable!(checker, loop, "next", 0)
+    state = add_loop_variable!(checker, loop, "state", 0)
     values = loop.children[1]
     call = make_iteration_node(loop, NODE_CALL, NAME_ITERATE, [make_loop_name(checker, loop, items)])
     element_type = 0
@@ -120,10 +122,10 @@ function check_iteration!(checker::FunctionChecker, loop::Node, type::Int)
     else
         check_loop_body!(checker, loop, element_type)
     end
-    checker.variables[items] = 0
-    checker.variables[next] = 0
-    checker.whole_reads[items] = 0
-    checker.whole_reads[next] = 0
+    for variable in [items, next, state]
+        checker.variables[variable] = 0
+        checker.whole_reads[variable] = 0
+    end
 end
 
 # Add the other parts to the list of a loop, and return the type of its elements, or 0 after an error. The type of `next` comes from the first call and from the call after each pass,
@@ -142,11 +144,12 @@ function check_passes_of_loop!(checker::FunctionChecker, loop::Node, first_type:
         end
         set_test_types!(checker, test, true)
         element = make_iteration_node(loop, NODE_INDEX, 0, [make_loop_name(checker, loop, next), make_iteration_node(loop, NODE_INTEGER, 1, Node[])])
-        state = make_iteration_node(loop, NODE_INDEX, 0, [make_loop_name(checker, loop, next), make_iteration_node(loop, NODE_INTEGER, 2, Node[])])
         find_value_type!(checker, element)
-        items = make_loop_name(checker, loop, list.target)
-        call = make_iteration_node(loop, NODE_CALL, NAME_ITERATE, [items, state])
-        if !check_iterate_method!(checker, loop, [checker.variable_types[list.target], find_value_type!(checker, state)])
+        state = make_iteration_node(loop, NODE_INDEX, 0, [make_loop_name(checker, loop, next), make_iteration_node(loop, NODE_INTEGER, 2, Node[])])
+        checker.variable_types[next + 1] = find_value_type!(checker, state)
+        checker.now_types[next + 1] = 0
+        call = make_iteration_node(loop, NODE_CALL, NAME_ITERATE, [make_loop_name(checker, loop, list.target), make_loop_name(checker, loop, next + 1)])
+        if !check_iterate_method!(checker, loop, [checker.variable_types[list.target], state.type])
             remove_iteration!(loop)
             return element.type
         end
@@ -160,7 +163,8 @@ function check_passes_of_loop!(checker::FunctionChecker, loop::Node, first_type:
             joined = join_results(checker.program, whole, type)
         end
         if joined == whole
-            list.children = [list.children[ITERATION_START], test, element, make_next_statement(checker, loop, call, next, type), get_loop_values(loop)]
+            list.children = [list.children[ITERATION_START], test, element, make_hidden_statement(checker, loop, next + 1, state),
+                make_next_statement(checker, loop, call, next, type), get_loop_values(loop)]
             return element.type
         end
         whole = joined
@@ -172,8 +176,13 @@ function make_next_statement(checker::FunctionChecker, loop::Node, call::Node, n
     if type == NEVER
         return call
     end
-    statement = make_iteration_node(loop, NODE_ASSIGNMENT, 0, [make_loop_name(checker, loop, next), call])
-    statement.target = next
+    return make_hidden_statement(checker, loop, next, call)
+end
+
+# The assignment of a value to a hidden variable of a loop.
+function make_hidden_statement(checker::FunctionChecker, loop::Node, variable::Int, value::Node)
+    statement = make_iteration_node(loop, NODE_ASSIGNMENT, 0, [make_loop_name(checker, loop, variable), value])
+    statement.target = variable
     return statement
 end
 
@@ -206,12 +215,12 @@ function check_iterate_method!(checker::FunctionChecker, loop::Node, types::Vect
     return false
 end
 
-# Check that a call of `iterate` gives only `nothing` and tuples with two parts: the element and the state. Julia takes the fields of each other value, such as the size of an array,
-# which is no state that a method means.
+# Check that a call of `iterate` gives only `nothing` and tuples with two parts: the element and the state. The run throws a `BoundsError` for a tuple with fewer parts when only the run knows
+# their count. Julia takes the fields of each other value, such as the size of an array, which is no state that a method means.
 function check_pair!(checker::FunctionChecker, loop::Node, type::Int)
     names = checker.program.names
     for member in get_member_types(names, type)
-        if member != NAME_NOTHING_TYPE && member != NAME_NAMED_TUPLE && !(is_tuple_type(names, member) && length(get_part_types(names, member)) >= 2)
+        if member != NAME_NOTHING_TYPE && member != NAME_NAMED_TUPLE && !is_open_tuple_type(names, member) && !(is_tuple_type(names, member) && length(get_part_types(names, member)) >= 2)
             add_check_error!(checker, loop, combine_texts(["`for` needs `nothing` or a tuple with the element and the state from `iterate`, which gives ", get_text(names, type)]))
             return false
         end
@@ -229,7 +238,7 @@ function add_iterate_error!(checker::FunctionChecker, node::Node, types::Vector{
         return
     elseif is_own_type(names, types[1])
         add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, NAME_ITERATE, types)), "; write `Base.iterate`"]))
-    elseif is_open_type(program, types[1])
+    elseif !gives_elements(names, types[1]) && is_open_type(program, types[1])
         add_open_value_error!(checker, node.children[1], types[1], "`iterate`")
     elseif !gives_elements(names, types[1])
         add_check_error!(checker, node, combine_texts(["`iterate` needs an array, a text or a tuple, or a method of the program, ", describe_value(checker, node.children[1]), " gives ",
@@ -255,7 +264,9 @@ function add_iteration_steps!(facts::LocalFacts, checker::FunctionChecker, loop:
     add_step!(facts, STEP_WHILE, 0, 0, loop)
     add_value_steps!(facts, checker, list.children[ITERATION_TEST])
     element = list.children[ITERATION_ELEMENT]
-    add_element_steps!(facts, checker, loop, add_value_steps!(facts, checker, element), element.type)
+    value = add_value_steps!(facts, checker, element)
+    add_statement_steps!(facts, checker, list.children[ITERATION_STATE])
+    add_element_steps!(facts, checker, loop, value, element.type)
     add_block_steps!(facts, checker, loop.children[2])
     add_statement_steps!(facts, checker, list.children[ITERATION_STEP])
 end
@@ -294,7 +305,9 @@ function write_iteration!(writer::LlvmWriter, loop::Node)
     add_line!(writer, ["br i1 ", condition, ", label %body", number, ", label %end", number])
     add_label!(writer, "body", number)
     element = list.children[ITERATION_ELEMENT]
-    write_loop_variable!(writer, loop, write_value!(writer, element), element.type)
+    value = write_value!(writer, element)
+    write_statement!(writer, list.children[ITERATION_STATE])
+    write_loop_variable!(writer, loop, value, element.type)
     write_loop_body!(writer, loop.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     write_statement!(writer, list.children[ITERATION_STEP])

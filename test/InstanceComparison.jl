@@ -172,9 +172,12 @@ is_shown_value(given, expected::LongPrint) = given === :time_over || given isa S
 
 """
 Whether the name of the type of an exception is the one of the model. A program can throw a value that is no exception, and the name of its type
-is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model has the type itself.
+is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model has the type itself. A tuple has only the name `Tuple` or `NamedTuple`,
+without the types of its parts, as the document of the language says.
 """
 is_same_exception(model, given, expected) = given == expected
+is_same_exception(model, given, expected::Type{<:Tuple}) = given == "Tuple"
+is_same_exception(model, given, expected::Type{<:NamedTuple}) = given == "NamedTuple"
 is_same_exception(model, given, expected::Type) = Base.invokelatest(Core.eval, model.program, Meta.parse(given)) === expected
 
 "Whether a request assigns a variable inside a block, such as a loop: `v = 1`, or the parts of a tuple as in `(v, _) = pair`."
@@ -261,7 +264,7 @@ function run_in_model(model, text, edit_answer)
         exception isa StackOverflowError && return (outcome = "stack_full", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
+                            OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError,DimensionMismatch} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # Another exception is a fault of the model. A value that is no exception is one that the program throws.
         exception isa Exception && rethrow()
         return (outcome = "stopped", text = "", exception = typeof(exception), state = before, edits = String[], is_no_value = false)
@@ -386,12 +389,6 @@ function make_request_statements(generator, variables; must_continue = false)
         isempty(text) || occursin(r"\breturn\b", text) || must_continue && !continues || return replace(text, r"^    "m => "")
     end
     return "0\n"
-end
-
-"The texts of new bodies of some functions of the program."
-function make_new_texts(generator, count)
-    indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
-    return [make_new_text(generator, index) for index in indexes]
 end
 
 """

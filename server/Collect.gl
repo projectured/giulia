@@ -141,6 +141,9 @@ function find_kept_work(store::Store, instances::Vector{Int})
             if has_builds && has_slot_start(program.names, slot, SELECT_SLOT_START)
                 keep_answer!(work, find_question_answer!(program, ASK_DIRECT_CODE, slot))
                 add_made_slots!(program, made_slots, waiting, ASK_DIRECT_CODE, slot)
+            elseif has_builds && has_slot_start(program.names, slot, ENDED_SLOT_START)
+                # An executable has the function for the text of a value that can end its run.
+                add_made_slot!(made_slots, waiting, get_end_text_slot(program.names, slot))
             end
         end
         add_kept_results!(work, program)
@@ -151,31 +154,23 @@ end
 # Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet. `kind` is `ASK_CODE` or `ASK_DIRECT_CODE`.
 function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, kind::Int, slot::Int)
     code = ask(program, kind, slot)
-    called_slots = list_called_slots(program, code)
+    called_slots = read_code_slots(program, code)
     if code == "" && !has_made_code(program.names, slot)
         # A function with an error has no code. The answer about it has the slots that it calls, and their code stays for the edit that repairs the function.
         called_slots = read_function_answer(program, ask(program, ASK_FUNCTION, slot)).called_slots
     end
     for called in called_slots
-        if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
-            set_value!(made_slots, called, 1)
-            push!(waiting, called)
+        if is_made_slot(program.names, called)
+            add_made_slot!(made_slots, waiting, called)
         end
     end
 end
 
-# The slots whose numbers a code text needs: the functions that it calls, and the types of the values that it makes. Only its head names them, so the
-# rest of the text stays unread.
-function list_called_slots(program::Program, text::String)
-    slots = Int[]
-    if text != ""
-        reader = TextReader(text, 1)
-        count = read_number_field!(reader)
-        for index in 1:count
-            push!(slots, read_name_field!(reader, program))
-        end
+function add_made_slot!(made_slots::NumberMap, waiting::Vector{Int}, slot::Int)
+    if find_value(made_slots, slot) == 0
+        set_value!(made_slots, slot, 1)
+        push!(waiting, slot)
     end
-    return slots
 end
 
 function keep_answer!(work::KeptWork, answer::Int)
@@ -194,7 +189,8 @@ function add_kept_results!(work::KeptWork, program::Program)
                 is_complete = true
                 for used in run.names
                     name = load_name!(program, used)
-                    is_complete = is_complete && (ask(program, ASK_SOURCE, name) != "" || is_made_slot(program.names, name) || is_selected_name(program.names, name))
+                    is_complete = is_complete && (ask(program, ASK_SOURCE, name) != "" || is_made_slot(program.names, name) || is_selected_name(program.names, name) ||
+                                                  is_input_name(program.names, name))
                 end
                 if is_complete
                     push!(work.runs, run.number)

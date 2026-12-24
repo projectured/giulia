@@ -356,6 +356,124 @@ const NOT_YET_CALLS = Set([
     @test all(((_, _, result),) -> result.outcome == Giulia.stopped && result.exception == "ErrorException", differences)
 end
 
+# Julia has methods for each type below `Number`, `AbstractString`, `AbstractChar`, `IO` and `Function`, so an operation on a value of such a type of the program
+# gives a value there, or throws another exception than a `MethodError`. A method of the program for the operation can also give a value that the place does not take.
+const SUPERTYPE_PROGRAM = """
+    struct Point
+        place::Int
+    end
+    struct Money <: Number
+        cents::Int
+    end
+    struct Pair <: Number
+        first::Int
+        second::Int
+    end
+    struct Level <: Integer
+        level::Int
+    end
+    struct Word <: AbstractString
+        text::String
+    end
+    struct Letter <: AbstractChar
+        code::Int
+    end
+    struct Stream <: IO
+        count::Int
+    end
+    struct Compute <: Function
+        count::Int
+    end
+    struct Row
+        place::Int
+    end
+    function Base.length(row::Row)
+        return 7
+    end
+    function Base.getindex(row::Row, index::Int)
+        return index
+    end
+    mutable struct Slot{T}
+        value::T
+        count::Int
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function get_one(value)
+        return 1
+    end
+    function name_exception(exception)
+        if exception isa MethodError
+            return "MethodError"
+        end
+        return "another exception"
+    end
+    """
+
+# Each operation on `a` and `b`, with the values for which the language does not have what Julia does, and with the values for which Julia has no method.
+const SUPERTYPE_CALLS = [
+    ("isless(a, b)", [":b, :a", "Level(1), 1"], ["Point(1), Point(2)", ":b, 1", "nothing, 1"]),
+    ("a < b", [":b, :a", "Level(1), 1", "Word(\"b\"), Word(\"b\")"], ["Point(1), 1", "1, \"b\""]),
+    ("a + b", ["Money(1), 1", "2.5, Level(1)"], ["Point(1), 1", "Money(1), Point(1)", "\"a\", 1"]),
+    ("div(a, b)", ["Level(1), 2"], ["Point(1), 2"]),
+    ("xor(a, b)", ["Level(1), 2"], ["Point(1), 2"]),
+    ("fetch(a)", ["Point(1), 1", "2, 1", "nothing, 1"], []),
+    ("round(a)", ["Level(1), 1"], ["Point(1), 1"]),
+    ("length(a)", ["Money(1), 1", "Letter(98), 1"], ["Point(1), 1", "nothing, 1"]),
+    ("a[1]", ["Money(1), 1", "Stream(1), 1"], ["Point(1), 1", ":b, 1"]),
+    ("!a", ["Compute(1), 1"], ["Point(1), 1", "Money(1), 1"]),
+    ("a ∘ b", ["double, Point(1)", "Point(1), :b"], []),
+    ("a |> b", ["Point(1), get_one"], []),
+    ("<(a)", ["Point(1), 1"], []),
+    ("push!(Money[], a)", ["1, 1", "2.5, 1"], ["Point(1), 1", "\"a\", 1"]),
+    ("push!(Union{Money,Nothing}[], a)", ["1, 1"], ["Point(1), 1", ":b, 1"]),
+    ("push!(Union{Int,Nothing}[], a)", [], ["Point(1), 1", "\"a\", 1"]),
+    ("push!(Word[], a)", ["\"a\", 1"], ["Point(1), 1"]),
+    ("Slot{Letter}(Letter(1), 1).value = a", ["98, 1"], ["Point(1), 1"]),
+    ("Slot{Nothing}(nothing, 1).value = a", ["1, 1", "Point(1), 1"], []),
+    ("Pair(a, b)", [], ["Point(1), 1"]),
+    ("Int(a)", [], ["\"a\", 1", "[1], 1", "Point(1), 1", ":b, 1"]),
+    ("invoke(double, Tuple{Int}, a)", ["2.5, 1", "Point(1), 1"], []),
+    ("true && get_one(a)", ["1, 1"], []),
+    ("true && length(a)", ["Row(1), 1"], ["Point(1), 1"]),
+    ("true && a[b]", ["Row(1), 1"], ["Point(1), 1", "Row(1), :b"]),
+    ("for part in length(a) end", ["Row(1), 1"], ["Point(1), 1"]),
+]
+
+@testset "an exact code throws a MethodError only where Julia has no method" begin
+    text, names, missing_calls = SUPERTYPE_PROGRAM, Dict{String,String}(), Set{String}()
+    for (place, (operation, others, missing_methods)) in enumerate(SUPERTYPE_CALLS)
+        text *= """
+            function act_$place(a::T, b::S) where {T,S}
+                $(occursin(r" = |^for ", operation) ? "" : "result = ")$operation
+                return "a value"
+            end
+            """
+        for (index, values) in enumerate([others; missing_methods])
+            name = "call_$(place)_$index"
+            names[name] = "$operation with $values"
+            index > length(others) || push!(missing_calls, names[name])
+            text *= """
+                function $name(text::String)::String
+                    try
+                        return act_$place($values)
+                    catch exception
+                        return name_exception(exception)
+                    end
+                end
+                """
+        end
+    end
+    differences = find_differences(text, [(name, "") for name in sort!(collect(keys(names)))])
+    @test Set(names[call] for ((call, _), _, _) in differences) == missing_calls
+    # No `catch` takes such a stop.
+    @test [names[call] => result.text for ((call, _), _, result) in differences if result.outcome != Giulia.stopped || result.exception != "ErrorException"] == []
+    results = run_calls(compile_program(text), [("call_$(place)_$index", "") for (place, (_, others, missing_methods)) in enumerate(SUPERTYPE_CALLS)
+                                                for index in length(others) .+ eachindex(missing_methods)])
+    @test Set(result.text for result in results) == Set(["MethodError"])
+end
+
 # A method can call itself with a type around the type of its value. Each call has an exact code of its own, up to 5 types inside each other.
 @testset "the exact codes of a method that calls itself have an end" begin
     text = STOP_PROGRAM * """

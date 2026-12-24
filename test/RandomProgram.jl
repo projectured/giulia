@@ -52,8 +52,8 @@ end
 # The functions of the language that get own methods, with the numbers of their arguments. The first argument is always a struct. For `::`, it is the called value.
 const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "isequal" => 2, "div" => 2, "copy" => 1, "Int" => 1,
                              "::" => 1, "::" => 2, "::" => 2, "::" => 3]
-write_method_head(name, arguments) = write_method_head(name, first.(OPERATION_FUNCTIONS), arguments)
-takes_own_methods(name) = is_operator_name(name) || any(==(name) ∘ first, OPERATION_FUNCTIONS)
+write_method_head(name, arguments) = write_method_head(name, ["show"; first.(OPERATION_FUNCTIONS)], arguments)
+takes_own_methods(name) = is_operator_name(name) || name == "show" || any(==(name) ∘ first, OPERATION_FUNCTIONS)
 
 choose_type(generator) = rand(generator.random) < 0.7 || isempty(generator.structs) ?
                          rand(generator.random, ("Int", "Int", "Bool")) : first(rand(generator.random, generator.structs))
@@ -135,10 +135,11 @@ can_call(generator, callee) =
 A random program as a text. Functions with one name differ in the types of their arguments, and they have one result type. With `open_types`, a
 program has abstract types, and arguments, fields, results and variables of open types. `condition_chance` is the chance that a function gets a condition,
 and then a condition more. `operation_chance` is the chance that a function is an own method of an operator or of a function of the language, whose
-arguments have exact types. With `has_open_fields`, a program finds fields by their names in values of open types, so a call can throw a `FieldError`.
+arguments have exact types. `print_chance` is the chance that a struct has an own `show`, and with it a program has functions that read the text of a value. With
+`has_open_fields`, a program finds fields by their names in values of open types, so a call can throw a `FieldError`.
 """
 function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), open_types = true, condition_chance = 0.0, operation_chance = 0.0,
-                             has_open_fields = false)
+                             print_chance = 0.0, has_open_fields = false)
     generator = ProgramGenerator(random, [], [], 0; can_add_helpers = open_types, has_operations = operation_chance > 0, has_open_fields)
     parts = String[]
     for index in 1:struct_count
@@ -169,12 +170,48 @@ function make_random_program(random; struct_count = rand(random, 0:4), function_
         push!(generator.functions, RandomFunction(name, argument_types, result_type))
         filter!(!=((name, argument_types)), generator.planned)
     end
+    # Without a chance, the generator draws no number here either.
+    print_chance > 0 && struct_count > 0 && append!(parts, make_print_functions(generator, print_chance))
     # A function `as_<type>` gives a value the open type. An argument of an open type has one too, so a test can call the function with a value of it.
     for function_type in generator.functions, type in function_type.argument_types
         is_open_type(generator, type) && push!(generator.helpers, type)
     end
     append!(parts, (write_helper(type) for type in sort!(collect(generator.helpers))))
     return join(shuffle(random, parts), "\n")
+end
+
+# A number from each byte of a text, so another name, another number or another order of the parts gives another result.
+const READ_TEXT = """
+    function read_text(text::String)
+        number = 0
+        for index in 1:ncodeunits(text)
+            number = 31 * number + Int(codeunit(text, index))
+        end
+        return number
+    end
+    """
+
+"""
+Own methods of `show` for some structs, and functions that give a number from the text of a value, also of one with an open type. The functions before them do not call
+them, so each print ends.
+"""
+function make_print_functions(generator, print_chance)
+    random = generator.random
+    parts = [READ_TEXT]
+    for (name, fields) in generator.structs
+        rand(random) < print_chance || continue
+        generator.call_count = 1
+        generator.method = RandomFunction("show", ["IO", name], "Nothing")
+        make_part() = isempty(fields) || rand(random) < 0.4 ? make_expression(generator, Dict("a2" => name), rand(random, ("Int", "Bool")), 2) : "a2.$(first(rand(random, fields)))"
+        push!(parts, "function Base.show(a1::IO, a2::$name)\n    print(a1, \"$(lowercase(name)) \", $(make_part()), ' ')\n    show(a1, $(make_part()))\nend\n")
+        push!(generator.functions, generator.method)
+    end
+    for index in 1:rand(random, 1:3)
+        type = generator.can_add_helpers && rand(random) < 0.5 ? choose_open_type(generator) : first(rand(random, generator.structs))
+        push!(parts, "function p$index(a1::$type)\n    return read_text($(rand(random, ("repr(a1)", "string(a1)", "\"<\$a1>\""))))\nend\n")
+        push!(generator.functions, RandomFunction("p$index", [type], "Int"))
+    end
+    return parts
 end
 
 "The head of an own method of an operator or of a function of the language. A struct is at one place or more."

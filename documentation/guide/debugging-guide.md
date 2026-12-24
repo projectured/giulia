@@ -41,6 +41,7 @@ An executable and the server have no profile yet ([profile.md](../package/runtim
 | `the store has the form …` | the store is of another version | [setup-guide.md](setup-guide.md#a-store-of-another-version) |
 | `the system has no library of LLVM …` | no LLVM from 20 to 23 | install one, or set `GIULIA_LLVM` |
 | `collect wrote a new code file after the start of the instance …` | an instance can not take new code after a `collect` | start a new instance |
+| a field without a name in a struct, such as `₀::Int` | the program in the store has no name for the field | find each one with `giulia list <branch> "₀"`. Write the whole struct again with `set` from the newest program. Each field gets its name and a new number. |
 
 In the server in Julia, which only the tests and the comparisons use, a crash of the compiler ends the server. Start it again: the store keeps each
 program, and the first request of a branch checks its program again.
@@ -50,7 +51,7 @@ program, and the first request of a branch checks its program again.
 1. Run the file alone: `julia --project test/runtests.jl <Name>Test`.
 2. Read the lines below the name of the file. They have the test, the expression and the values. For a file over its limit, they have the test
    that ran and its lines.
-3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 13 % of the budget, 180 s and 3,500 MB for each file, and 4,500 MB for `KeptAnswerTest`.
+3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 13 % of the budget, 180 s and 3,500 MB for each file, and 4,500 MB for `KeptAnswerTest` and `SelfCompileTest`.
 
 ## A random comparison finds a difference
 

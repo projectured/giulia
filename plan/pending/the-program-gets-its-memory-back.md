@@ -1315,6 +1315,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The command `uses` kept one call for each node.** A loop has two, so the list of the calls can have more than one list now.
     - **A fault of before that this part reached:** a later pass of the check gave the types of the pass before to the variables by their places. A hidden variable, such as the array of an `end` in an index, then moved them, and a correct
       program got an error about another type. Only a variable with a name takes its type from the pass before now.
+    - **The merge with the tuples whose count only the run knows** ([decision 194](../../documentation/design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)):
+      an own `iterate` can give such a tuple, and `iterate` of the language takes one. A program with a tuple of one part showed that the loop read the state after the body, and Julia reads it before. The state has a hidden variable now.
   - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;

@@ -123,6 +123,26 @@ const COLLECTIONS = """
         end
         return (item = 5, state = state + 1, note = "a")
     end
+    # The state is `nothing`.
+    struct Once
+        value::Int
+    end
+    function Base.iterate(items::Once)
+        return (items.value, nothing)
+    end
+    function Base.iterate(items::Once, state::Nothing)
+        return nothing
+    end
+    # Only the run knows how many parts each tuple has.
+    struct Rows
+        rows::Vector{Tuple}
+    end
+    function Base.iterate(items::Rows, state::Int = 1)
+        if state > length(items.rows)
+            return nothing
+        end
+        return items.rows[state]
+    end
     """
 
 "The program with one function `run_<place>` for each body, in which `count` is the size of the argument."
@@ -152,6 +172,13 @@ find_wrong_loops(bodies) =
         "all = 0\nfor link in Link[Head(count, Head(2, End())), End()]\nfor item in link\nall = all * 10 + item\nend\nend\nreturn string(all)",
         "all = 0\nfor items in Union{Stack,Head}[Stack([count, 2]), Head(4, End())]\nfor item in items\nall = all * 10 + item\nend\nend\nreturn string(all)",
         "all = 0\nfor items in Any[Stack([count, 2]), 5, Head(4, End())]\nif items isa Union{Stack,Link}\nfor item in items\nall = all * 10 + item\nend\nend\nend\nreturn string(all)",
+        # A state that is `nothing`.
+        "all = 0\nfor item in Once(count)\nall = all * 10 + item\nend\nreturn string(all)",
+        # A tuple whose count of parts only the run knows. A tuple with one part ends the loop before the body of its pass.
+        "all = \"\"\nfor item in Rows(Tuple[(count, 2), (\"a\", 3, 4), (1.5, 4)])\nall = string(all, item isa Int, item isa String, \",\")\nend\nreturn all",
+        "all = \"\"\ntry\nfor item in Rows(Tuple[(count, 2), (\"a\",)])\nall = string(all, item isa Int, item isa String, \",\")\nend\ncatch exception\nreturn string(all, exception isa BoundsError)\nend\nreturn all",
+        "all = 0\ntry\nfor item in Rows(Tuple[(count,)])\nall = all + 1\nbreak\nend\ncatch exception\nreturn string(all, exception isa BoundsError)\nend\nreturn string(all)",
+        "for item in Rows(Tuple[()])\nreturn \"a\"\nend\nreturn \"b\"",
         # The end of a pass and of the loop.
         "all = 0\nfor item in Endless()\nif item == 3\ncontinue\nend\nif item > count + 5\nbreak\nend\nall = all * 10 + item\nend\nreturn string(all)",
         "for item in Endless()\nif item > count + 5\nreturn string(item)\nend\nend\nreturn \"b\"",
@@ -192,6 +219,7 @@ end
         "pair = (count, 5)\nfirst = iterate(pair)\nif first === nothing\nreturn \"b\"\nend\nnamed = iterate((width = count, height = 2), 2)\nif named === nothing\nreturn \"c\"\nend\n" *
         "return string(first[1], first[2], named[1], named[2], iterate(pair, 3) === nothing, iterate(()) === nothing)",
         "part = iterate((1, argument), 2)\nif part === nothing\nreturn \"b\"\nend\nvalue = part[1]\nreturn string(value isa String, part[2])",
+        "rows = Tuple[(count, \"a\"), ()]\nall = \"\"\nfor row in rows\nnext = iterate(row)\nwhile next !== nothing\nvalue, state = next\nall = string(all, value isa Int, value isa String, state, \",\")\nnext = iterate(row, state)\nend\nend\nreturn all",
         "states = Any[2, 3]\nreturn string(iterate([1], states[1]) === nothing, iterate((1, 2), states[2]) === nothing, iterate(\"a\", states[1]) === nothing)"]
     @test find_wrong_loops(bodies) == []
 end
@@ -302,6 +330,7 @@ end
         last.(find_errors(ask_about(text * "function check(items::$type)\n    keeps($words)\n    count = 0\n    for item in items\n        $body\n    end\n    return count\nend\n")))
     @test keep("Stack", "reads_only, no_outside_effect, same_result") == []
     @test keep("Endless", "throws_nothing") == []
+    @test startswith(only(keep("Rows", "throws_nothing")), "`check(Rows)` keeps `throws_nothing`, and ")
     # No rule says that `iterate` gives `nothing` at the end.
     @test keep("Stack", "ends") == ["`check(Stack)` keeps `ends`, and a `for` that calls `iterate` has no known last pass"]
     @test startswith(only(keep("Taken", "reads_only")), "`check(Taken)` keeps `reads_only`, and this call can change items: ")

@@ -64,9 +64,10 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
     return LANGUAGE_NONE
 end
 
-# Whether the language has the elements of a value: of an array, of a text and of a tuple. A loop takes them without a call of `iterate`.
+# Whether the language has the elements of a value: of an array, of a text and of a tuple, also when only the run knows the count of its parts. A loop takes them
+# without a call of `iterate`.
 function gives_elements(names::TextTable, type::Int)
-    return type == NAME_STRING || is_vector_type(names, type) || is_tuple_type(names, type)
+    return type == NAME_STRING || is_vector_type(names, type) || holds_tuples(names, type)
 end
 
 # Whether a value of a type can be the state of `iterate` for an array, a text or a tuple, which is an `Int`. The state that a struct passes on can have an open type.
@@ -413,7 +414,13 @@ function make_language_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
+    source = find_language_definition(names, name, call)
     types = get_slot_types(names, call)
+    if source != ""
+        return read_language_tree(program, name, source)
+    elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR || name == NAME_END_TEXT
+        return make_print_tree(program, name, types)
+    end
     arguments_text = "a::Int, b::Int"
     if length(types) == 1
         arguments_text = "a::Int"
@@ -428,7 +435,12 @@ function make_language_tree(program::Program, slot::Int)
 end
 
 # The result type of a slot such as `language !=(Color, Color)`. An error in its body is an error of each call, such as the missing `isless` behind `a < b`.
+# A method of the language with a written result type, or without a result, needs no body for it, so two of them can call each other.
 function compute_language_result_type(program::Program, slot::Int)
+    tree = ask_tree(program, slot)
+    if tree.kind == NODE_FUNCTION && (tree.children[2].kind != NODE_NONE || !has_result(tree.children[3]))
+        return compute_method_result_type(program, slot, tree)
+    end
     text = ask(program, ASK_BODY, slot)
     if program.needed != 0 || text == ""
         return ""
@@ -443,23 +455,21 @@ function compute_language_result_type(program::Program, slot::Int)
 end
 
 # The definition that blocks a slot which is not valid: for `language !=(Color, Color)` the one that its body needs, and for each other slot that the compiler
-# makes the one of `find_made_definition`. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types bring, because
-# the definition of that code has no error.
+# makes the one of `find_made_definition`. The code of `default f(Shape)` selects its method, which can be another one than its definition, so without an error
+# of its own it is blocked by the one that this code needs. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types
+# bring, because the definition of that code has no error. An exact code answers for itself, without a question about its definition: the check of `f(x::T)` with the
+# call `f(nothing)` asks for this slot too, and would then block itself.
 function find_blocking_method(program::Program, slot::Int)
     names = program.names
     definition = find_made_definition(program, slot)
+    is_default = has_slot_start(names, slot, DEFAULT_SLOT_START)
     if has_slot_start(names, slot, NEW_SLOT_START)
         # The struct can be valid when only one type of a union in a field is not. Then the body of the constructor needs that type.
         is_valid = definition != 0 && is_layout_valid(ask_layout(program, definition))
         if program.needed != 0 || !is_valid
             return definition
         end
-    elseif is_exact_slot(names, slot)
-        text = ask(program, ASK_BODY, definition)
-        if program.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
-            return definition
-        end
-    elseif !has_slot_start(names, slot, LANGUAGE_SLOT_START)
+    elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
         return definition
     end
     text = ask(program, ASK_BODY, slot)
@@ -470,7 +480,7 @@ function find_blocking_method(program::Program, slot::Int)
     obstacle = answer.obstacle
     if is_exact_slot(names, slot) && length(answer.error_nodes) > 0
         return 0
-    elseif obstacle == 0
+    elseif obstacle == 0 || is_default && length(answer.error_nodes) > 0
         return definition
     end
     definition = find_made_definition(program, obstacle)

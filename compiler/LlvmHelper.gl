@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 140 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 180 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -22,7 +22,8 @@
 # `objectid` of an array or of a struct that can change uses the last one:
 #   17     compute_object_number(table, value)           gives the number of the value, and the next number of the run at the first ask
 # A call with values of open types, `===` with two of them and `hasmethod` with `typeof` of one use the last three:
-#   18     select_method(table, select, methods, types, count)   gives the entry of the method that wins for the types, or ends the run
+#   18     select_method(table, select, methods, types, count)   gives the entry of the method that wins for the types, or a function that throws the
+#                                                        `MethodError` of the values
 #   19     is_same_value(table, value, other)            whether two values are the same, as `===` says
 #   20     has_method(table, select, methods, types, count)      whether a method wins for the types, or ends the run when two fit and none wins
 # `^` with an exponent that is not written as a number uses the last three:
@@ -137,11 +138,32 @@
 #                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
 #   140    is_given(table, entry, values, count, uncounted)   says whether one of `count` arguments at `values`, pairs of a type and an address, is or holds the
 #                                                        value of an entry. `count_memory` counts `uncounted` bytes less from then on
-# The random numbers use three more:
+# The random numbers use the next three:
 #   143    draw_number(table, first, last, types)        gives a number of a range, or ends the run for an empty one
 #   144    fill_array(table, array, values, first, last, types)   writes random elements into a new array: those of `values`, or when it is null, floats
 #                                                        into an array of floats, and else numbers of a range
 #   145    seed_numbers(table, seed)                     starts the numbers of the task again
+# `call_system` uses the next one:
+#   146    call_system(table, call, first, second, number, other)   calls a function of Linux for files, whose number is the place in `list_system_calls`
+# `write` into an `IOBuffer` uses the next one. The entries 141, 142, 147 to 152, 154 and 158 are empty.
+#   153    append_text(table, array, text)               adds the bytes of a text to the end of an array of bytes
+# The print of a value of an open type uses the next three. `runtime/ShownValue.h` has the questions.
+#   155    read_part(table, value, index)                gives the field of a struct at a place, as a value of an open type
+#   156    describe_value(table, question, value, index)   answers a question about a value, such as its kind and the count of its fields
+#   157    get_part_type(table, type, index)             gives the type of the elements of an array type, or that of a part of a tuple type
+# The functions that find a field by its name, such as `getfield`, use the next four. `name` is the symbol of a name that is a value, or null: then
+# `slot` is the slot `field X` of the name. `asked` is a type as a value:
+#   159    take_called_field(table, slot, value, name, gives_address)   gives the field of a value of an open type, as a value of an open type, or its address
+#   160    write_called_field(table, slot, value, name, new_value)   writes a value of an open type into the field, and gives null. For a value that has
+#                                                        not the type of the field, it writes nothing and gives this type
+#   161    ask_fields(table, slot, question, asked, name)   gives the answer of a `FIELD_QUESTION_` of `FieldName.gl`
+#   162    list_field_names(table, slot, asked, tuple_type, symbol_type)   gives an open tuple with the names of all fields of a type
+# `isa` and the place of a tuple whose count of parts only the run knows use the next one. The entries 163 to 168 and 170 to 178 are empty.
+#   169    holds_value(table, type, value)               whether a value of an open type is one of a type
+# A tuple such as `(steps..., step)` uses the next one:
+#   179    collect_tuple(table, type, count, values, are_lists)   gives an open tuple with the values and with the elements of each value that is a list
+# A call that no method takes uses the last one:
+#   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -158,7 +180,7 @@ const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign
 const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
-const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
+const FAULT_NUMBER = 4                       # the number that does not fit, and the number of `make_conversion_number` for the two types
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` or `popfirst!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
@@ -179,8 +201,6 @@ const FAULT_THROWN = 20                      # an exception that no `catch` took
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
 const FAULT_STACK = 24                       # a full stack, which the run process finds
-const FAULT_CALL = 25                        # the call of a value that takes no such values: the address of the called value, and the number of
-                                             # the values, or this number below 0 when a value has another type than the function takes
 const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type, or
                                              # for a condition the number of `Bool` with a `-` before it
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
@@ -196,7 +216,8 @@ const FAULT_MAINTAINS = 35                   # a condition of a struct that is f
                                              # times `CONDITION_PLACE_UNIT`, and the address of the value
 const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
 const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
-const FAULT_KIND_COUNT = 37
+const FAULT_KIND_COUNT = 37                  # of the kinds that can be an exception
+const FAULT_FILE = 39                        # a test that did with a file what no test can do: 0 and 0, because the machine has the text. It is no exception
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
 const OPEN_HASH_PLACE = 173
@@ -231,6 +252,8 @@ const SCOPED_VALUES_PLACE = 106
 const TOUCHED_VALUES_PLACE = 137
 const TOUCH_VALUE_PLACE = 138
 const IS_GIVEN_PLACE = 140
+# The place of the first of the four functions for a call such as `getfield(x, name)`.
+const CALLED_FIELD_PLACE = 159
 const TOUCHED_NUMBER_PLACE = 5                # the word of an entry of the list that has its number
 # The mark of a method in this list: the number of the newest entry at the start of the method, and the number of the entry up to which the values of the
 # method need no check before the next call.
@@ -242,8 +265,20 @@ const MAKE_TASK_PLACE = 119
 const STOP_DELAYS_PLACE = 132
 # The place of the first of the three functions for the random numbers.
 const DRAW_NUMBER_PLACE = 143
+# The place of the function for `call_system`.
+const CALL_SYSTEM_PLACE = 146
+# The places of the test of a value of an open type, and of the function that makes a tuple with the elements of a list.
+const HOLDS_VALUE_PLACE = 169
+const COLLECT_TUPLE_PLACE = 179
+# The place of the function that gives, for a call that no method takes, the function that the code calls with the values. The first number for it is the address of the
+# called value, the address of the text of the reason, or the number of the slot of the block of a call that no method fits.
+const REFUSE_CALL_PLACE = 180
+const REFUSED_VALUE = 1
+const REFUSED_TEXT = 2
+const REFUSED_SELECTION = 3
+const REFUSED_CONVERSION = 4
 
-# How a run broke the declaration `ends` of a method or of a loop.
+# How a run broke the declaration `ends` of a method or of a loop. A method with a depth has only the second one.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
 const MEASURE_NOT_SMALLER = 2                # the measure is not smaller than that of the nearest call of the same method that did not end yet, or
                                              # than that of the pass before
@@ -341,11 +376,23 @@ const HELPER_TOUCH_VALUE = 89
 const HELPER_CHECK_TOUCHED = 90
 const HELPER_PARSE_NUMBER = 91
 const HELPER_CHECK_GIVEN = 92
-const HELPER_DRAW_NUMBER = 95                # the random numbers; the numbers 93 and 94 are empty
-const HELPER_FILL_ARRAY = 96
-const HELPER_SEED_NUMBERS = 97
-const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 98 to 124 are empty
-const HELPER_COUNT = 125
+const HELPER_TAKE_CALLED_FIELD = 93           # the functions that find a field by its name
+const HELPER_WRITE_CALLED_FIELD = 94
+const HELPER_ASK_FIELDS = 95
+const HELPER_LIST_FIELD_NAMES = 96
+const HELPER_DRAW_NUMBER = 97                # the random numbers
+const HELPER_FILL_ARRAY = 98
+const HELPER_SEED_NUMBERS = 99
+const HELPER_CALL_SYSTEM = 100
+const HELPER_APPEND_TEXT = 101
+const HELPER_READ_PART = 102                  # the print of a value of an open type
+const HELPER_DESCRIBE_VALUE = 103
+const HELPER_GET_PART_TYPE = 104
+const HELPER_HOLDS_VALUE = 120               # whether a value of an open type is one of a type; the numbers from 105 to 119 are empty
+const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers from 121 to 124 and from 126 to 130 are empty
+const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
+const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
+const HELPER_COUNT = 132
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -361,9 +408,10 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "", "", "@draw_number", "@fill_array", "@seed_numbers",
-             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-             "@compute_open_hash"]
+             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@take_called_field", "@write_called_field", "@ask_fields",
+             "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
+             "@append_text", "@read_part", "@describe_value", "@get_part_type", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+             "@holds_value", "", "", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call"]
     return names[helper]
 end
 
@@ -387,7 +435,9 @@ function get_needed_helpers(helper::Int)
         return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_FIND_CHARACTER_START, HELPER_READ_CONTINUED]
     elseif helper == HELPER_NEXT_CHARACTER
         return [HELPER_READ_CONTINUED]
-    elseif helper == HELPER_FIND_ENTRY || helper == HELPER_CHECK_TOUCHED
+    elseif helper == HELPER_FIND_ENTRY
+        return [HELPER_REFUSE_CALL]
+    elseif helper == HELPER_CHECK_TOUCHED
         return [HELPER_STOP]
     elseif helper == HELPER_CHECK_GIVEN
         return [HELPER_STOP, HELPER_STACK_SAVE, HELPER_SET_JUMP, HELPER_TOUCH_VALUE, HELPER_COUNT_MEMORY]
@@ -554,6 +604,18 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_WRITE_FIELD
         return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
             "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret void\n}\n"])
+    elseif helper == HELPER_TAKE_CALLED_FIELD
+        return combine_texts(["define internal ptr @take_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %gives_address) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %gives_address)\n  ret ptr %field\n}\n"])
+    elseif helper == HELPER_WRITE_CALLED_FIELD
+        return combine_texts(["define internal ptr @write_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE + 1), "  %expected = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value)\n  ret ptr %expected\n}\n"])
+    elseif helper == HELPER_ASK_FIELDS
+        return combine_texts(["define internal i64 @ask_fields(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE + 2), "  %answer = call i64 %f(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name)\n  ret i64 %answer\n}\n"])
+    elseif helper == HELPER_LIST_FIELD_NAMES
+        return combine_texts(["define internal ptr @list_field_names(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE + 3), "  %names = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type)\n  ret ptr %names\n}\n"])
     elseif helper == HELPER_TAKE_NAMED_PART
         return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
             "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])
@@ -591,6 +653,18 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_PRINT_PARTS
         return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(136),
             "  call void %f(ptr %table, ptr %parts, i64 %count, i64 %has_line_end)\n  ret void\n}\n"])
+    elseif helper == HELPER_APPEND_TEXT
+        return combine_texts(["define internal void @append_text(ptr %table, ptr %array, ptr %text) alwaysinline #0 {\n", read_machine(153),
+            "  call void %f(ptr %table, ptr %array, ptr %text)\n  ret void\n}\n"])
+    elseif helper == HELPER_READ_PART
+        return combine_texts(["define internal ptr @read_part(ptr %table, ptr %value, i64 %index) alwaysinline #0 {\n", read_machine(155),
+            "  %part = call ptr %f(ptr %table, ptr %value, i64 %index)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_DESCRIBE_VALUE
+        return combine_texts(["define internal i64 @describe_value(ptr %table, i64 %question, ptr %value, i64 %index) alwaysinline #0 {\n", read_machine(156),
+            "  %answer = call i64 %f(ptr %table, i64 %question, ptr %value, i64 %index)\n  ret i64 %answer\n}\n"])
+    elseif helper == HELPER_GET_PART_TYPE
+        return combine_texts(["define internal ptr @get_part_type(ptr %table, ptr %type, i64 %index) alwaysinline #0 {\n", read_machine(157),
+            "  %part_type = call ptr %f(ptr %table, ptr %type, i64 %index)\n  ret ptr %part_type\n}\n"])
     elseif helper == HELPER_PARSE_NUMBER
         return combine_texts(["define internal i1 @parse_number(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 %can_miss, ptr %word) alwaysinline #0 {\n", read_machine(139),
             "  %is_found = call i1 %f(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 zeroext %can_miss, ptr %word)\n  ret i1 %is_found\n}\n"])
@@ -603,6 +677,18 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_SEED_NUMBERS
         return combine_texts(["define internal void @seed_numbers(ptr %table, i64 %seed) alwaysinline #0 {\n", read_machine(DRAW_NUMBER_PLACE + 2),
             "  call void %f(ptr %table, i64 %seed)\n  ret void\n}\n"])
+    elseif helper == HELPER_CALL_SYSTEM
+        return combine_texts(["define internal i64 @call_system(ptr %table, i64 %call, ptr %first, ptr %second, i64 %number, i64 %other) alwaysinline #0 {\n",
+            read_machine(CALL_SYSTEM_PLACE), "  %result = call i64 %f(ptr %table, i64 %call, ptr %first, ptr %second, i64 %number, i64 %other)\n  ret i64 %result\n}\n"])
+    elseif helper == HELPER_HOLDS_VALUE
+        return combine_texts(["define internal i1 @holds_value(ptr %table, i64 %type, ptr %value) alwaysinline #0 {\n", read_machine(HOLDS_VALUE_PLACE),
+            "  %is_held = call i1 %f(ptr %table, i64 %type, ptr %value)\n  ret i1 %is_held\n}\n"])
+    elseif helper == HELPER_COLLECT_TUPLE
+        return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks) alwaysinline #0 {\n",
+            read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks)\n  ret ptr %tuple\n}\n"])
+    elseif helper == HELPER_REFUSE_CALL
+        return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
+            read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])
     end
     return write_trace_helper(helper)
 end
@@ -665,7 +751,8 @@ no:
 end
 
 # The entry of the call of a value with a count of arguments, from the description of the type of the value. Its list of calls has a pair for each
-# count: the count, and the slot of the entry. When it has none for this count, the run stops, and the mark of the type says that a test read the list.
+# count: the count, and the slot of the entry. When it has none for this count, the run process gives a function that throws the `MethodError`, and the mark of the
+# type says that a test read the list.
 function write_find_entry_helper()
     return combine_texts(["define internal ptr @find_entry(ptr %table, ptr %value, i64 %count) #0 {
 start:
@@ -706,8 +793,8 @@ none:
   %mark = getelementptr i8, ptr %table, i64 %mark_place
   store i8 1, ptr %mark
   %called = ptrtoint ptr %value to i64
-  call void @stop(ptr %table, i64 ", make_number_text(FAULT_CALL), ", i64 %called, i64 %count)
-  unreachable
+  %refused = call ptr @refuse_call(ptr %table, i64 ", make_number_text(REFUSED_VALUE), ", i64 %called, i64 %count, i64 0)
+  ret ptr %refused
 }
 "])
 end
@@ -758,12 +845,15 @@ end
 const CHECK_PASSES = 1024
 
 # Check the condition of each touched value that is newer than the entry with the number `%old`, and that has a mark below `%limit`. The run ends at the first one
-# that is false. The entry of a value stays in the list while its condition runs, without its condition, so a `catch` that takes an exception of the check does not
-# check it again. The condition can call a method that touches values of its own, whose entries come and go behind the newest one, and the entry itself stays at
-# its place. At the end, each entry that needs no check goes out of the list, up to the newest one that does.
+# that is false. The entry of a value stays in the list while its condition runs, without its condition and with a mark in the frame of the check. So the machine
+# knows the check that an exception ends, and no `catch` checks the value again. The condition can call a method that touches values of its own, whose entries come
+# and go behind the newest one, and the entry itself stays at its place. At the end, each entry that needs no check goes out of the list, up to the newest one that
+# does. The end of a method looks only at its own entries. A `catch` looks at all of them, because the exception can end the check of a value for each method, and a
+# loop with a `catch` would make the list longer in each pass.
 function write_check_touched_helper()
-    return combine_texts(["define internal void @check_touched(ptr %table, ptr %limit, i64 %old) #0 {
+    return combine_texts(["define internal void @check_touched(ptr %table, ptr %limit, i64 %old) noinline #0 {
 start:
+  %frame = alloca i64
 ", read_machine(TOUCHED_VALUES_PLACE), "  %newest = load ptr, ptr %f
   br label %loop
 loop:
@@ -783,6 +873,7 @@ read:
   br i1 %is_taken, label %check, label %next
 check:
   store ptr null, ptr %condition_address
+  store ptr %frame, ptr %mark_address
   %slot_address = getelementptr ", TOUCHED_CONDITION_TYPE, ", ptr %condition, i32 0, i32 2
   %slot = load i64, ptr %slot_address
   %code_address = getelementptr ptr, ptr %table, i64 %slot
@@ -803,20 +894,28 @@ next:
   %before = load ptr, ptr %entry
   br label %loop
 clean:
+  %is_end = icmp eq ptr %limit, inttoptr (i64 -1 to ptr)
+  %lowest = select i1 %is_end, i64 %old, i64 0
+  br label %take
+take:
   %last = load ptr, ptr %f
   %last_number_address = getelementptr i64, ptr %last, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
   %last_number = load i64, ptr %last_number_address
-  %is_last_new = icmp sgt i64 %last_number, %old
+  %is_last_new = icmp sgt i64 %last_number, %lowest
   br i1 %is_last_new, label %look, label %end
 look:
   %last_condition_address = getelementptr ptr, ptr %last, i64 2
   %last_condition = load ptr, ptr %last_condition_address
-  %is_done = icmp eq ptr %last_condition, null
+  %last_mark_address = getelementptr ptr, ptr %last, i64 1
+  %last_mark = load ptr, ptr %last_mark_address
+  %has_no_condition = icmp eq ptr %last_condition, null
+  %has_no_mark = icmp eq ptr %last_mark, null
+  %is_done = and i1 %has_no_condition, %has_no_mark
   br i1 %is_done, label %drop, label %end
 drop:
   %last_before = load ptr, ptr %last
   store ptr %last_before, ptr %f
-  br label %clean
+  br label %take
 end:
   ret void
 }
@@ -828,9 +927,10 @@ end
 # condition with a handler of its own, and an exception counts as a broken condition. For a given value it then computes the condition again without this
 # handler, so the exception leaves the method.
 #
-# An entry stays at its place while its condition runs, because it has none then, as in `check_touched`. The value of a call that stops goes into the list again:
-# a `catch` in the method can take the exception, and the end of the method then checks the value. The second word of the mark at the end is the number of
-# the newest entry, or the one before the oldest value whose condition is broken.
+# An entry stays at its place while its condition runs, because it has none then, as in `check_touched`. A call that stops ends the check of a new entry of the
+# value, with a mark in the frame of this check. No other entry of the value needs a check then, so the end of the method says nothing more about it when a
+# `catch` in the method takes the exception. The second word of the mark at the end is the number of the newest entry, or the one before the oldest value whose
+# condition is broken.
 function write_check_given_helper()
     machine_entry = "  %machine = load ptr, ptr %table\n"
     return combine_texts(["define internal void @check_given(ptr %table, ptr %mark, ptr %values, i64 %count) noinline #0 {
@@ -891,7 +991,18 @@ entered:
 thrown:
   store <2 x i64> %active, ptr %active_place, align 8
   store i64 %delays, ptr %delays_place
-  store ptr %last, ptr %list
+  br label %back
+back:
+  %left = load ptr, ptr %list
+  %left_number_address = getelementptr i64, ptr %left, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %left_number = load i64, ptr %left_number_address
+  %is_later = icmp sgt i64 %left_number, %last_number
+  br i1 %is_later, label %later, label %returned
+later:
+  %left_before = load ptr, ptr %left
+  store ptr %left_before, ptr %list
+  br label %back
+returned:
   %now = call i64 @count_memory(ptr %table)
   %thrown_size = sub i64 %now, %counted
   br label %broken
@@ -899,7 +1010,7 @@ good:
   store ptr %condition, ptr %condition_address
   br label %next
 broken:
-  %uncounted = phi i64 [ 0, %entered ], [ %thrown_size, %thrown ]
+  %uncounted = phi i64 [ 0, %entered ], [ %thrown_size, %returned ]
 ", write_machine_place("given", IS_GIVEN_PLACE), "  %is_given_code = load ptr, ptr %given_place
   %found = call i64 %is_given_code(ptr %table, ptr %entry, ptr %values, i64 %count, i64 %uncounted)
   %is_given = icmp ne i64 %found, 0
@@ -909,10 +1020,16 @@ kept:
   %before_number = sub i64 %number, 1
   br label %next
 given:
-  call i64 @touch_value(ptr %table, ptr %mark, ptr %condition, ptr %value)
-  %is_good_now = call i1 %code(ptr %table, ptr %value)
+  call i64 @touch_value(ptr %table, ptr %handler, ptr %condition, ptr %value)
+  %ended = load ptr, ptr %list
+  %ended_condition_address = getelementptr ptr, ptr %ended, i64 2
+  store ptr null, ptr %ended_condition_address
+  store ptr null, ptr %mark_address
+  %ended_value_address = getelementptr ptr, ptr %ended, i64 3
+  %ended_value = load ptr, ptr %ended_value_address
+  %is_good_now = call i1 %code(ptr %table, ptr %ended_value)
   %first = load i64, ptr %condition
-  %second = ptrtoint ptr %value to i64
+  %second = ptrtoint ptr %ended_value to i64
   call void @stop(ptr %table, i64 ", make_number_text(FAULT_MAINTAINS), ", i64 %first, i64 %second)
   unreachable
 next:

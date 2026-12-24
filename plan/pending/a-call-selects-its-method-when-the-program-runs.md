@@ -542,7 +542,7 @@ plans ran.
 **The steps for the JSON editor** are those that lead to "Port 4" in
 [the picture of the language plans](../../documentation/requirement/plan-map.md#the-language-up-to-the-json-editor): steps 2 to 4 of this plan, steps 3 and 4 of plan C, steps 2 to 5 of
 [plan A](the-language-gets-the-values-of-julia.md), steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), steps 2 to 6 of
-[the operations](an-operation-is-a-call-of-a-function.md), steps 3 and 4 of [the window](a-program-opens-a-window.md), and part 2 of the converter in the repository of projectured.
+[the operations](an-operation-is-a-call-of-a-function.md), steps 3 and 4 of [the window](../done/a-program-opens-a-window.md), and part 2 of the converter in the repository of projectured.
 
 ## 17. The design of step 2
 
@@ -2076,7 +2076,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 | Part on `main` | What can start |
 |---|---|
-| 2 | `Ref`, step 4 of [the window](a-program-opens-a-window.md) |
+| 2 | `Ref`, step 4 of [the window](../done/a-program-opens-a-window.md) |
 | 3 | the dictionaries, step 4 of [plan C](the-program-gets-its-memory-back.md); the index of an array of unknown elements in step 5 of the operations; the tuples of each length, part 6.2 of step 2 of [plan A](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples) |
 | 4 | `Type{T}` and `Val{key}` in step 6 of the operations |
 | 5 | the cells, step 3 of the port, when the other steps that they need are ready too |
@@ -2391,6 +2391,45 @@ forms of such a call only by the written name. The checker now refuses each such
   the comparison of the executables did not order the types of a union with braces, and the comparison of the selections wrote `Tuple{}` as `Tuple` and knew no winner for a call with an open `NamedTuple`.
 - **The helpers of two more comparisons did not know a struct or a code with type parameters:** `binder` did not find the definition of an exact code, and the model of `instances` had no print for a struct with
   type parameters below `AbstractString`.
+
+**The faults of the stops that the tests after the land found,** on 2026-12-24, on the branch `stops-in-exact-codes`. A session that searches for faults found the first three, and two probes with
+many small programs found the others:
+
+- **A stop in a value of a `with` lost the edit.** The pair `DEPTH => value` became the stop, and the check then wrote the slot of the scoped value into the kind of this stop. The values of a pair are now parts of the
+  call around it (`list_strict_parts` of `Stop.gl`), as those of a keyword are.
+- **A stop behind an `end` lost the edit** when the object of the index has no name, as in `[1, 2, 3][end - length(value)]`. The stop took the place of the index, and the code of `end` did not find the object. The stop
+  now keeps the object for the `end`, as the index does. The same fault came when the object itself has no last index, such as a struct or `nothing`. The stop now stands at the `end`, where Julia throws.
+- **`T(1)` with an array type for `T` made an array with one element.** The node of `Vector{Int}(undef, count)` keeps only the count, so both calls looked the same. The call is now a `MethodError`, as in Julia. `T()`
+  and `T([1])` with an array type stop the run with a message about what to write.
+- **`setfield!(slot, :value, value)` with a stop in the last value** was an error of the check, because the name of the field counted as a value.
+- **`T()` with a number, a character, an array or an address for `T`** stopped the compiler. It is a `MethodError` for a number and a character.
+- **A default value that has no method for the type of the call was an error of each exact code of the method,** also for a call that gives the value itself, as `f(:a, 2)` for `f(x::T, y::Int = length(x)) where {T}`. The
+  code that computes the default value has a check of its own, so an exact code does not check it again.
+- **Six stops say now that Julia throws a `MethodError`:** a value of a `with` and an element of `Int[value]` that has no change to the type of the place, a call of a value that is no function in `with` and in
+  `disable_sigint`, and a call of a type of the language with a wrong count of values.
+
+A table of about 110 forms in `test/TypeParameterFormTest.jl` puts a stop into each form of the language and compares with stock Julia. It fails when a new kind of node or a new function of the language has no form
+in it, so each new form gets its test.
+
+**An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
+number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
+
+**A `MethodError` only where Julia has no method,** on 2026-12-24, on the branch `stops-as-julia`. An exact code threw a `MethodError`, which a `catch` takes, where stock Julia gives a value or throws another exception.
+`has_no_method` of `Stop.gl` looked only whether a type is one of the program. A matrix of about 190 operations and 30 types, with 43,420 calls, compared each such stop with stock Julia. It found these cases, and now no other:
+
+- **A type of the program below `Number`, `AbstractString`, `AbstractChar`, `IO` or `Function`** has the methods of Julia for this supertype: `length(Money(1))` is 1, `Money(1) + 1` throws an `ErrorException`, and
+  `push!(Money[], 1)` calls the constructor (`has_methods_above`). For the change of a type, such a type is in the group of the numbers or of the texts (`get_conversion_group`).
+- **Operations that take all values:** `fetch(x)`, `f ∘ g`, `x |> f` and `<(x)`. Two symbols have an order, and a change to `Nothing` throws an `ErrorException`.
+- **An own method of a function of the language,** such as `Base.length`, whose value does not fit the place: `true && length(row)`.
+- **A value of an `invoke` that has not the written type:** Julia throws a `TypeError`.
+
+Each of these places is a stop now that no `catch` takes, as for each other thing that Julia has and the language does not have yet. The price: for a type below one of the five supertypes, the code stops also where Julia
+does throw a `MethodError`, as for `Money(1) + Compute(1)`. A type without such a supertype keeps its `MethodError`. `Int("a")` is a `MethodError` now too.
+
+**A method in a circle with its own exact code,** on 2026-12-24, on the branch `circle-of-exact-codes`. For `g(x::P) where {P}` with only `return g(nothing)`, the edit had no error and one blocked function, and before the
+repair of the walk to an error the server never answered. The check of `g(Any)` asked what blocks `g(Any) where {Nothing}`, and this question asked for the check of `g(Any)` again, so the method blocked itself. An exact code
+answers for itself now (`find_blocking_method`), and a method that an exact code blocks does not hide the error of this code (`write_blocked_code`). The error is `with P = Nothing: g(Any) calls itself and has no written result
+type`. The same repair names the real reason when the exact code is blocked by the error of another function.
 
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
