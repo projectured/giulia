@@ -1235,6 +1235,35 @@ end
 - **An older fault of `giulia explain`** is repaired with it, which the comparison `tasks` found in the night. A changed value led the new run to a function that no changed function calls, such as that of a new task. The request had no code
   for it, the run ended there, and both servers then failed at an empty list of calls.
 
+**How part 3 is built, the design of the assistant (2026-12-24):**
+
+```julia
+function test_save()                                         # no `declares(outside_effect)`
+    folder = mktempdir()                                     # "/tmp/giulia-test/jl_1", in each run
+    write(joinpath(folder, "a.txt"), "text")
+    return read(joinpath(folder, "a.txt"), String) == "text"
+end
+```
+
+- **The run process makes one real folder for a test** at the first use, such as `/tmp/giulia-4711-3`, and it is the root of all paths of the test. In it stands `tmp/giulia-test`. So the path `/tmp/giulia-test/jl_1` needs no
+  change: the kernel finds it below the root, with `openat2` and `RESOLVE_IN_ROOT`. A link keeps the text that the test gave it, and `readlink` and `realpath` give what the test expects.
+- **No path leaves the root.** The probe [closed-folder.c](../../probe/closed-folder.c) tried `..`, links with an absolute name, links with `..`, and links to a name that does not exist: each one ended at the root. An open with its close costs 530 ns.
+- **A link that leaves the folder names nothing** for the test, as a link to a file that someone deleted. Section "The temporary folder" says that it counts as another place and ends the run. The way of the kernel is safer, because no
+  code of the run process has to follow a link.
+- **A path of another place** ends the run with the reason of this section, for a write and a change. A read of another place ends it too until part 4 makes it an input.
+- **What `stat` gives depends only on the test:** the times come from the clock of the test, the inodes are 1, 2, 3 in the order of the questions, the device is 1, a folder has 4,096 bytes, and the blocks come from the size. The
+  rights of a new file do not depend on the `umask` of the agent.
+- **`tempdir()` asks the run process,** with one more name for `call_system`. It gives `/tmp/giulia-test` in a test, and else the folder of the environment variable `TMPDIR`, or `/tmp`, as Julia does.
+- **A test can write 1 GB in all.** `/tmp` can lie in the memory of the machine, and a loop without an end fills it in seconds. Then the run ends with a reason.
+- **A small process deletes the folder.** The run process starts it when it makes the folder. It waits until the run process ends in any way, and then it deletes the folder. So a crash, a time limit and a kill leave
+  nothing, and a test without files pays nothing. `explain` has one folder for each of its two runs. *Rejected:* the process that waits for the test deletes the folder. Then a kill of this process leaves it.
+- **The number of an open file** is the smallest free one from 3 on, for each test alone. A test can only use the files that it opened, so it can not close a file of the run process.
+- **`tempname` gets its letters from `call_system(:getrandom, bytes)`,** which gives numbers of the system, and in a test the same ones in each run. The file `/dev/urandom` is another place for a test.
+- **An effect that a test can have:** one more value of a fact, `FACT_ONLY_FILES`, beside `FACT_ONLY_PRINTS`. Both are a no that a test can have. Section "The word for an input is no new word" says that one name fits both, but a test that
+  declares `outside_effect` and only prints gets a warning, and one that uses files can need the declaration for the real files.
+- **A path of another place is a fault of a new kind,** which no `catch` takes, as the break of a declaration.
+- **The code stands in a file of its own,** `runtime/TestFolder.c`, which an executable does not have.
+
 **What part 5 built (2026-12-23), with the decisions of the assistant:**
 
 - **The generator is a copy of the rules of Julia in C** ([Random.c](../../runtime/Random.c)): the numbers of 64 bits, the ranges, the arrays of floats with their 8 generators in turn, the seeds with SHA-256, and the state of a new
