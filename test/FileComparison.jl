@@ -206,9 +206,9 @@ const CHANGES = ["mkdir", "mkpath", "mkdir with a mode", "mkdir with a wrong mod
                  "mv", "mv with force", "touch", "chmod", "chmod recursive", "write", "write lines", "write bytes", "symlink"]
 const QUESTIONS = ["read", "read bytes", "readlines", "readlines with ends", "eachline", "readlink", "realpath", "abspath", "relpath", "filemode", "samefile", "readdir",
                    "readdir with join", "walkdir", "walkdir from below", "stat", "mktempdir", "tempname", "pwd"]
-# No path and no link leaves the folder, and no link names a folder above it.
 # These ask for the folder of the process, which a test does not have.
 const FOLDER_QUESTIONS = ["abspath", "relpath", "pwd"]
+# No path and no link leaves the folder, and no link names a folder above it.
 const PATHS = ["a", "b", "c", "a/b", "a/c", "b/c", "a/b/c", "a/c/d", "a/", "a//b", "./b", "a/../b", "missing/x", "é \$x", "a\0b"]
 const LINK_TARGETS = ["a", "b", "c", "c/d", "missing", ""]
 
@@ -245,7 +245,10 @@ run_three_ways(actions) = map(call -> run_in_folder(call, actions), (run_in_modu
 function run_two_ways(actions)
     old_mask = @ccall umask(0o022::Cuint)::Cuint
     expected = try
-        run_in_folder(run_in_module(get_file_base_module()), actions)
+        mktempdir() do folder
+            chmod(folder, 0o755)                # the rights of `/tmp/giulia-test`
+            run_in(folder, run_in_module(get_file_base_module()), actions)
+        end
     finally
         @ccall umask(old_mask::Cuint)::Cuint
     end
@@ -272,7 +275,9 @@ function compare_files(random, count, action_count)
         thrown += Base.count(r"^[^:\n]+: (IOError|SystemError|ArgumentError) "m, first(logs))
         is_different = show_difference(drawn, ("Julia", "Julia with the library", "Giulia"), logs)
         without_folder = filter(action -> first(action) ∉ FOLDER_QUESTIONS, drawn)
-        is_different |= show_difference(without_folder, ("Julia", "a test of Giulia"), run_two_ways(without_folder))
+        test_logs = run_two_ways(without_folder)
+        # `cp` and `mv` with `force` ask for the folder of the process too, when they say that a relative link names the target. The run of a test then ends.
+        is_different |= !contains(last(test_logs), "its run called `getcwd`") && show_difference(without_folder, ("Julia", "a test of Giulia"), test_logs)
         different += is_different
     end
     return (; actions, thrown, different)
