@@ -124,8 +124,14 @@ function has_deep_type(names::TextTable, slot::Int)
     return false
 end
 
-function describe_deep_call(program::Program, slot::Int)
-    return combine_texts(["a call of ", describe_exact_slot(program, slot), ", which has more than ", make_number_text(TYPE_DEPTH_LIMIT), " types inside each other,", NOT_IN_RUN_YET])
+# The result type of an exact code with a type above the limit: the error of each call of it, or `NO_FUNCTION` when an edit took the type parameters or the method away.
+function compute_deep_result_type(program::Program, slot::Int)
+    names = program.names
+    parameters = ask_signature(program, get_positional_slot(names, get_general_slot(names, slot))).parameters
+    if length(parameters) != length(get_exact_types(names, slot))
+        return NO_FUNCTION
+    end
+    return make_call_error(["a call of ", describe_exact_slot(program, slot), ", which has more than ", make_number_text(TYPE_DEPTH_LIMIT), " types inside each other,", NOT_IN_RUN_YET])
 end
 
 # Put the types of an exact slot into the tree of its method. The other nodes keep their numbers, because the type parameters come after them.
