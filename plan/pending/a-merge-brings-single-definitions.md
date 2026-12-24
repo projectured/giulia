@@ -892,7 +892,8 @@ have no exact run of their own yet.
 
 ## 14. A field of two structs
 
-In work since 2026-12-24, on the branch `two-owners`. The owner approved the two parts of the repair on this day, without a land.
+Built on 2026-12-24, on the branch `two-owners`. The owner approved the two parts of the repair on this day, and later on the same day the land, with a new seed and with up to 3 % more memory for the compile of the
+compiler.
 
 **12. A merge could give two structs one field,** also a full merge, in both servers. This fault is older than this plan, and `main` has it. A use of a field has only its number, so the compiler
 could not say which struct a use means.
@@ -941,8 +942,8 @@ What could occur in such a program:
 | the compiler as a file compiles its own source, largest memory, kB | 437,456 | 447,956 | +2.40 % |
 
 So the check costs nearly nothing: an answer of `ASK_SHARED_FIELDS` is an empty text for each struct of a normal program. The last four rows grow with the source of the compiler, which has 231 lines more
-(0.53 % of its bytes). The largest memory grows in steps of about 10 MB: the exact runs of 2026-12-24 have values near 436, 447 and 456 MB. This change passes one step. This row is above the limit of 2 %, so it
-needs the word of the owner. The three rows about the memory of 16 programs also differ by more than 2 %, such as 304 against 364 kB that a program has alone. This is not from this change: these values change
+(0.53 % of its bytes). The largest memory grows in steps of about 10 MB: the exact runs of 2026-12-24 have values near 436, 447 and 456 MB. This change passes one step. This row is above the limit of 2 %, and
+the owner accepted up to 3 % on 2026-12-24. The three rows about the memory of 16 programs also differ by more than 2 %, such as 304 against 364 kB that a program has alone. This is not from this change: these values change
 between the runs of one commit too, such as 304, 340 and 368 kB at `74375d18`.
 
 **The checks at `c75ec337`** on 2026-12-24:
