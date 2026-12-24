@@ -2407,19 +2407,22 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
 
 static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
-// The slot of the entry of the method that wins for the types, 0 when no method fits, or -1 when two fit and none wins. A new row goes into the table and into the record of
-// a test. `select` is the slot of `select f(T)` or of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a
-// method is its place in the block.
+// The entry of a row for types that two methods fit and where none wins.
+enum { NO_WINNER = -1 };
+
+// The slot of the entry of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
+// a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)` or
+// of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block.
 static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
     for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
-    if (selection_room) {
-        Selection *row = find_selection_row(methods, key, count);
-        if (row->methods) return row->entry;
-    }
+    const Selection *row = selection_room ? find_selection_row(methods, key, count) : NULL;
+    bool is_known = row && row->methods;
+    if (is_known && row->entry != NO_WINNER) return row->entry;
     int64_t entry = 0;
-    if (find_winner(table, methods_slot, types, count, &entry) == -2) return -1;
+    if (find_winner(table, methods_slot, types, count, &entry) == -2) entry = NO_WINNER;        // each such call needs the text of its reason
+    if (is_known) return entry;
     if (selection_record) add_to_record(table, select_slot, types, count);
     add_selection_row(methods, key, count, entry);
     return entry;
@@ -2435,7 +2438,7 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
-    if (entry < 0) refuse_values(table, 0, 0, NULL);
+    if (entry == NO_WINNER) refuse_values(table, 0, 0, NULL);
     return entry != 0;
 }
 // ---------------------------------------------------------------------------------------------- the fields that a run finds by their names
