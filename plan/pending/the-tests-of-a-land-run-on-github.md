@@ -236,6 +236,9 @@ way on 2026-12-23.
 - **The limit is 110 % until the branches that wait on 2026-12-23 are on `main`,** and 100 % after that.
 - **When step 6 of the plan of the measures is done,** its guard takes this check over.
 
+**The sum has no limit any more.** On 2026-12-24, the owner decided that one file and one job have a limit. So [check-test-files.sh](../../test/check-test-files.sh) takes the place of `check-budget.sh`, and it has no
+limit for the sum ([the plan of the limits](the-tests-have-a-limit-for-one-file-and-for-one-job.md)).
+
 ## 15. What the first night of use changed (2026-12-23)
 
 The entry `queue/1182-waiting-calls` hung in the job of the comparisons `again` and `harmless`, past the limit of 15 minutes, and GitHub gave no log. One process of

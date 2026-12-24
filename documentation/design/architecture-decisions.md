@@ -3354,27 +3354,21 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   invoke it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl), and the random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), whose calls of families have both forms.
 
-## 146. The tests before a land have a budget, and GitHub does the heavy work
+## 146. GitHub does the heavy work of the tests
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
 of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [its plan](../../plan/pending/the-tests-of-a-land-run-on-github.md). **The owner**, on
-2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, the budget is 60 s with 8 free cores, one file can use
-13 % of it, and GitHub refuses a commit on `main` without a green run. **Proposals of the assistant**, approved with the plans: the rest.
+2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, and GitHub refuses a commit on `main` without a green run. The limits of the
+test files are in [decision 211](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none). **Proposals of the assistant**, approved with the plans: the rest.
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
-  changes the budget.
 - **Fourteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
   `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
   `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest` and `ReaderProgramTest`. **The owner**, on
-  2026-12-23, for the first ten, and on 2026-12-24 for the last four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`. The budget does not count these files, and the
-  check of each day also gives the share of all files.
+  2026-12-23, for the first ten, and on 2026-12-24 for the last four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
-- **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
-  session whose land added the most makes room. The last run counts, because the first run of new code also pays for the work of Julia to compile it. There are two runs, and up
-  to four when the second one is over the limit, until two runs differ by less than 1 point.
 - **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
 - **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The one of a night
   is the most rounds that a night makes.
@@ -3386,14 +3380,14 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
-- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A smaller count of a night for each slow kind, because
+- **Rejected:** a smaller count of a night for each slow kind, because
   its speed changes with each change of the compiler, and a count that is too large opens a false issue again. A runner on the machine of the agents, because a
   pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
   fault of a night. A complete run on this machine before each land, because on 2026-12-22 a land waited 10 minutes for free cores. The queue of GitHub, because
   a public repository needs an organization for it. A second try for each red run, because it hides the tests that fail by chance.
-- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. The budget can be over its limit for one day. A
+- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. A
   land needs about 5 minutes, and a land behind a red one needs two runs. A fault that only this machine shows is found after the land.
-- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
+- **Shown by:** [LandTest.jl](../../test/LandTest.jl) for the queue, and sections 14 to 16 of
   the first plan and 11 to 13 of the second one for the measures.
 
 ## 147. A read of the memory of C is one instruction, and its function counts as a C function
@@ -4947,6 +4941,26 @@ answer on 2026-12-24: it names the function, only the tests that reach it have n
 - **The store keeps nothing about the fault.** The next request tries again.
 - **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), and "a process of the server that
   gets SIGKILL stops only its own work".
+
+## 211. A test file has a limit, and the sum of all files has none
+
+**Built** in step 1 of [the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) ([TestFiles.jl](../../test/TestFiles.jl),
+[check-test-files.sh](../../test/check-test-files.sh)). **The owner**, on 2026-12-24: one test file has a limit, and one job on GitHub has a limit of 10 minutes of tests, in place of a limit for the sum of all
+files. The limit of the jobs is **not built** yet. **Proposals of the assistant**, approved with the plan: the rest.
+
+- **Why:** each feature of the language adds tests, so a limit for the sum breaks again and again. In two days, 14 files moved out of the sum, and it still grew from 103 to 136 % of its limit. But nobody waits for the sum.
+  An agent waits for the files that its change reaches, and a land waits for the longest job.
+- **A file has 429 G instructions, and `CloneTest` has 462 G.** The limit counts instructions in user mode, because the clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the
+  owner changes a limit.
+- **The line of a file shows its share of its own limit,** so an agent sees how near it is.
+- **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
+  file too expensive makes room. All files run two times and the last run counts, because the first run of new code also pays for the work of Julia to compile it.
+- **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
+- **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
+- **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says
+  nothing about the limit of the file.
+- **Cost:** a file that reaches its limit can be divided, so the work of all files can grow. Only the time and the number of the jobs on GitHub stop this growth. A file can be over its limit on `main` for one day.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count and the limits, and [LandTest.jl](../../test/LandTest.jl) for the check of each day.
 
 ## 212. A write to an open file goes to the file at once
 
