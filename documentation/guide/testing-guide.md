@@ -106,9 +106,10 @@ Without this run, a fault costs more: a red branch leaves the queue of the lands
 ### The check of each day
 
 GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
-budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the second run. The first run of new code also
-pays for the work of Julia to compile it, which was 24 points of the budget in one case. [check-budget.sh](../../test/check-budget.sh) keeps the shares of each run in
-`budget.tsv` in this folder. When the files of a run without a name need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
+budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the last run. The first run of new code also
+pays for the work of Julia to compile it, which was 24 points of the budget in one case. In a new folder, the second run was 6 to 7 points too high, and the cause is not known.
+So when the second run is over the limit, the script runs the files again, at most two times, until two runs one after the other differ by less than 1 point.
+[check-budget.sh](../../test/check-budget.sh) keeps the shares of each check in `budget.tsv` in this folder. When the files of a run without a name need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
 It always gives two shares: the one that has the limit, and the one of all files with those that only GitHub runs. So a file that moves to GitHub is no gain of work.
 
 - **The session whose land added the most makes room,** in a commit of its own, before the next branch with more test work lands. It makes a test cheaper, or it moves random
