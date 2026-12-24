@@ -135,6 +135,7 @@ Step 5 is one run for the whole entry, so it waits for the parts of other branch
 
 - `union-check`: each type of a union is checked, so the errors do not depend on the random numbers of the types. It is merged.
 - `print-repair-on-tuples`: a call of `print` as a value that only Julia takes ends the run, and a stronger comparison `collect`. It is merged.
+- `plain-print`: a print and a text go through their parts one time. It is merged, and the row of the towers of Hanoi in the exact measures gets a new record.
 - `red-commits-stay-out`: a branch with the commits of a red entry does not enter the land queue again by itself. It is merged.
 - `missing-errors`: the answer of an edit has the errors and the warnings of an exact code also when another definition with an error blocks its caller. It is merged.
 - The message for the symbol of a sign, such as `:(=)`: the reader named a value that is missing. It is repaired, and the comparison `reader` has no exception for it.
