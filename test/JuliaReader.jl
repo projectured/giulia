@@ -290,7 +290,7 @@ end
 
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
-    type isa Symbol && return (check(!(type in (:Ptr, :Union, :Tuple, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
+    type isa Symbol && return (check(!(type in (:Ptr, :Union, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
     type.args[1] === :Tuple && return string("Tuple{", join(map(describe_type, type.args[2:end]), ","), "}")
@@ -450,7 +450,7 @@ function describe_value(value)
     is_symbol(value) && return repr(value.value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
-    value in (:Vector, :Type, :Val) && return describe_name(value)
+    value in (:Vector, :Tuple, :Type, :Val) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
