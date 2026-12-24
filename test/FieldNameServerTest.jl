@@ -198,6 +198,30 @@ end
     end
 end
 
+@testset "an answer lists the fields of a struct that got one name" begin
+    program = "struct Point\n    left::Int\n    top::Int\n    depth::Int\nend\nfunction get_top(point)\n    return point.top\nend\n"
+    has_pair(answer, name) = contains(answer, Regex("\"same_names\": \\[\\[\"Point\\.$name[₀-₉]+\", \"Point\\.$name[₀-₉]+\"\\]\\]"))
+    with_server() do server
+        with_new_server(mktempdir()) do send
+            ask_first(arguments...; input = "") = ask_server(server, arguments...; input).text
+            ask_second(arguments...; input = "") = last(send(arguments...; input))
+            for ask in (ask_first, ask_second)
+                ask("set", "main"; input = program)
+                foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol", "dora"))
+                @test has_pair(ask("rename", "carol", "Point.left", "top"), "top")
+                # The next edit gives no field this name. The use can mean both fields, and `uses` has it one time.
+                @test !contains(ask("rename", "carol", "Point.depth", "size"), "same_names")
+                @test count("get_top(Any)", ask("uses", "carol", "Point.top")) == 1
+                ask("rename", "alice", "Point.left", "place")
+                foreach(branch -> ask("rename", branch, "Point.top", "place"), ("bob", "dora"))
+                # The server in Julia has no merge of single definitions.
+                ask === ask_second && @test has_pair(ask("merge", "alice", "dora", "--only", "Point"), "place")
+                @test has_pair(ask("merge", "alice", "bob"), "place")
+            end
+        end
+    end
+end
+
 const TYPE_PARAMETER_STORE_PROGRAM = """
     mutable struct Slot{T}
         value::T

@@ -153,7 +153,7 @@ history of the branch. When another agent changed the same part of a definition,
 ```
 
 `from` is what the request wants, and `into` is what program 14 has. Both texts have the names of program 14, so the agent can change one of them and send it with
-`--from 14`. `null` is a definition that is deleted. When an edit gives more than one thing the same name, the answer lists them under `same_names`.
+`--from 14`. `null` is a definition that is deleted. When an edit gives more than one thing the same name, the answer lists them under `same_names`. Two fields of one struct with the same name are there too, such as `["Point.top₁₂", "Point.top₁₃"]`.
 
 ## A git branch that follows
 

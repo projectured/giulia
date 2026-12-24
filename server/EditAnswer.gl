@@ -745,25 +745,49 @@ function get_name_text(bound::BoundProgram, name::Int)
     return get_text(bound.program.names, name)
 end
 
+# The fields of the struct of a field that have its name.
+function find_same_fields(bound::BoundProgram, field::Thing)
+    found = Int[]
+    for index in load_members!(bound, field.owner)
+        member = load_thing!(bound, index)
+        if is_field(member) && member.name == field.name
+            push!(found, index)
+        end
+    end
+    return found
+end
+
 # The names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
-# functions for one purpose after a merge, and no error says so.
+# functions for one purpose after a merge, and no error says so. The name of a field counts in its struct.
 function list_same_names(bound::BoundProgram, changed::ChangedThings)
     names = Int[]
+    is_listed = make_number_map()            # the fields in `found`
+    found = Vector{Int}[]
     for place in 1:length(changed.indices)
         thing = load_thing!(bound, changed.indices[place])
         before = changed.befores[place]
-        if thing.content != "" && thing.name != 0 && (before.content == "" || before.name != thing.name) && !has_number(names, thing.name)
+        if is_field(thing) && before.name != thing.name && find_value(is_listed, changed.indices[place]) == 0
+            fields = find_same_fields(bound, thing)
+            for index in fields
+                set_value!(is_listed, index, 1)
+            end
+            push!(found, fields)
+        elseif thing.content != "" && thing.name != 0 && (before.content == "" || before.name != thing.name) && !has_number(names, thing.name)
             push!(names, thing.name)
+            push!(found, find_things(bound, get_text(bound.program.names, thing.name)))
         end
     end
     lists = Vector{String}[]
     keys = String[]
-    for name in names
-        things = find_things(bound, get_text(bound.program.names, name))
+    for things in found
         if length(things) > 1
             shown = String[]
             for index in things
-                push!(shown, get_exact_name(bound, index))
+                if is_field(load_thing!(bound, index))
+                    push!(shown, show_slot(bound, index))
+                else
+                    push!(shown, get_exact_name(bound, index))
+                end
             end
             shown = sort_shown_texts(shown)
             push!(lists, shown)

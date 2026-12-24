@@ -397,14 +397,25 @@ end
 
 """
 The names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
-functions for one purpose after a merge, and no error says so.
+functions for one purpose after a merge, and no error says so. The name of a field counts in its struct.
 """
 function find_same_names(before::CheckedProgram, after::CheckedProgram, changes::Vector{PartChange})
     is_named(program, thing, name) = haskey(program.contents, thing) && get(program.names, thing, nothing) == name
     names = Set(name for (; thing) in changes for name in (get(after.program.names, thing, nothing),)
                 if name !== nothing && is_named(after.program, thing, name) && !is_named(before.program, thing, name))
-    found = [find_things(after, name) for name in names]
-    return sort!([sort!(show_names(after, "~" .* things)) for things in found if length(things) > 1])
+    found = ["~" .* find_things(after, name) for name in names]
+    # A field has no content of its own.
+    has_new_name(thing) = !haskey(after.program.contents, thing) && get(before.program.names, thing, nothing) != get(after.program.names, thing, nothing)
+    fields = unique(find_same_fields(after.program, change.thing) for change in changes if has_new_name(change.thing))
+    return sort!([sort!(show_names(after, things)) for things in [found; fields] if length(things) > 1])
+end
+
+"The fields of the struct of a field that have its name, as `get_thing_slot` names them."
+function find_same_fields(program::Program, field::String)
+    owner = find_field_owner(program, field)
+    owner === nothing && return String[]
+    get_name(thing) = get(program.names, thing, nothing)
+    return ["$owner.$(other.name)" for other in program.contents[owner].definition.fields if get_name(other.name) == get_name(field)]
 end
 
 """
