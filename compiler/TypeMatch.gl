@@ -604,7 +604,7 @@ function fit_member!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::B
         end
     end
     if !leaves_part_open(match.program, type)
-        # An open type, as in the limit of `Vector{<:Union{Nothing,T}}`, fits no `T` in a union.
+        # A type that leaves a part open fits no `T` in a union, as in Julia.
         for parameter in parameters
             push!(open_members, parameter)
         end

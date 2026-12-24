@@ -1375,8 +1375,21 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         for exception in [NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
             add_throw!(facts, checker, exception, node)
         end
-        for field_type in list_open_field_types(checker.program, target.name, target.children[1].type)
+        field_types = list_open_field_types(checker.program, target.name, target.children[1].type)
+        for field_type in field_types
             add_change_make!(facts, checker, type, field_type, node)
+        end
+        add_part_boxes!(facts, checker, type, field_types, node)
+    end
+end
+
+# The run process writes a value of a type into a field that only the run finds, which has one of some types. A part of a tuple gets a box there when its place
+# has an open type.
+function add_part_boxes!(facts::LocalFacts, checker::FunctionChecker, type::Int, field_types::Vector{Int}, node::Node)
+    program = checker.program
+    for field_type in field_types
+        if type != 0 && is_tuple_type(program.names, field_type) && holds_open_type(program, field_type) && can_meet(program, type, field_type)
+            add_make!(facts, checker, field_type, node)
         end
     end
 end

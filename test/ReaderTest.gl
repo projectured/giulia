@@ -866,6 +866,14 @@ function test_reader_refuses_a_bad_form_of_type_parameters()
         RefusedText("f(x::T) where {T} = x", 1, "write the function with `function`")])
 end
 
+function test_reader_refuses_a_union_with_a_type_parameter_as_a_limit()
+    return are_refused([
+        RefusedText("function f(x::Vector{S}) where {T, S<:Union{Nothing,T}}\n return x\nend", 1,
+                    "`Union{Nothing,T}`: a union with the type parameter T can not be a limit"),
+        RefusedText("function f(x::Vector{<:Union{T,Int}}) where {T}\n return x\nend", 1, "`Union{T,Int}`: a union with the type parameter T can not be a limit"),
+        RefusedText("struct Two{T, S<:Union{Nothing,T}}\n one::T\n two::S\nend", 1, "`Union{Nothing,T}`: a union with the type parameter T can not be a limit")])
+end
+
 function test_reader_refuses_a_bad_method_of_a_type_in_braces()
     form = "a method of a type in braces"
     return are_refused([

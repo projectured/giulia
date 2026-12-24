@@ -764,6 +764,7 @@ checks in Giulia, one time. Each merge has its own commit:
 | `struct-conditions` 73cb804b | the form, the slot and the print of a `maintains`, the errors of a condition, what a condition can read, the steps of a method that can break a condition |
 | `exact-types` 4083209c, in two merges | methods of a type in braces, the own check of a method with type parameters, two methods with the same calls, unions and types in braces, the errors of a type with type parameters, calls that wait, a call that closes a circle and that the run can not select, names for types, the pieces of text with `@async[x]` and `rand` |
 | `buffer-and-native` 6c294813 | none: it changes no part of the compiler that `exact-types` does not have |
+| `buffer-and-native` d838276b, with `exact-types` cfcf3a96 and `open-write-box` | the reader refuses a union with a type parameter as a limit, and a condition keeps nothing of the check before a call that never comes back |
 
 - **The copies of the texts had a gap.** The merge before had missed the pieces of text of a tuple with names: `LanguageText.gl` had 1,037 of the 1,372 pieces, and 38 of the 39 places. Now it has all,
   and a test set of `PrinterTest.jl` compares the two files. The comparison with the parser of Julia had all pieces the whole time, so no check was lost.

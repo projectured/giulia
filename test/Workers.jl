@@ -38,6 +38,7 @@ struct JobResult
 end
 
 const ENDED_BY_SYSTEM = "ended by the system, as it does when the memory is full"
+const ENDED_BY_TIME = "the time of all jobs ended"
 
 "The command that starts Julia with the packages of a project."
 make_julia_command(project = Base.active_project()) = `$(Base.julia_cmd()) --startup-file=no --threads=2 --gcthreads=1 --project=$project`
@@ -73,8 +74,8 @@ function run_job(job; limits...)
     return result
 end
 
-"Run a job one time. `memory` is the most memory that it had in the tries before."
-function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int))
+"Run a job one time, and stop it at `end_time`. `memory` is the most memory that it had in the tries before."
+function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int), end_time = Inf)
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece = start
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
@@ -102,6 +103,8 @@ function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instructi
             fault = "over the limit of $(memory_limit ÷ 2^20) MB of memory"
         elseif position(output) > OUTPUT_LIMIT
             fault = "over the limit of $(OUTPUT_LIMIT ÷ 2^20) MB of output"
+        elseif time() > end_time
+            fault = ENDED_BY_TIME
         end
         isempty(fault) || break
     end
@@ -228,14 +231,14 @@ end
 
 """
 Do pieces of work in many processes, and call `show_result` with the result of each piece. A process gets at most `piece_count` pieces, and
-`make_command` makes its command from them. When a process ends in a piece, another process does the pieces after it. Return the results of the
-processes, in the order of their ends.
+`make_command` makes its command from them. When a process ends in a piece, another process does the pieces after it. At `end_time`, the pieces that
+still run stop, and they and the ones that did not start have no result. Return the results of the processes, in the order of their ends.
 """
-function run_pieces(show_result, make_command, pieces; piece_count, process_count = find_process_count(), limits...)
+function run_pieces(show_result, make_command, pieces; piece_count, process_count = find_process_count(), end_time = Inf, limits...)
     process_results = JobResult[]
     asyncmap(collect(Iterators.partition(pieces, piece_count)); ntasks = process_count) do some_pieces
-        while !isempty(some_pieces)
-            result = run_job(Job(join(some_pieces, ' '), make_command(some_pieces)); limits...)
+        while !isempty(some_pieces) && time() < end_time
+            result = run_job(Job(join(some_pieces, ' '), make_command(some_pieces)); end_time, limits...)
             push!(process_results, result)
             results = split_pieces(result, some_pieces)
             foreach(show_result, results)
@@ -245,14 +248,14 @@ function run_pieces(show_result, make_command, pieces; piece_count, process_coun
     return process_results
 end
 
-"The results of the pieces that a process did. When it did not end well, the last one has the fault."
+"The results of the pieces that a process did. When it did not end well, the last one has the fault. The end of the time is no fault of a piece."
 function split_pieces((; fault, places, output), pieces)
     results, start = PieceResult[], 1
     for found in eachmatch(Regex("^$RESULT_MARK(\\S+): (.*)\\n", "m"), output)
         push!(results, PieceResult(found[1], found[2], "", String[], output[start:prevind(output, found.offset)]))
         start = found.offset + ncodeunits(found.match)
     end
-    isempty(fault) && length(results) == length(pieces) && return results
+    (fault == ENDED_BY_TIME || isempty(fault) && length(results) == length(pieces)) && return results
     # The end of a process can fail after its last piece.
     length(results) == length(pieces) && pop!(results)
     isempty(fault) && (fault = "the process ended before the piece")

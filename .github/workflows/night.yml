@@ -75,7 +75,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
       - name: The build
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
-      # The step ends before its job, so that a run over the time still gives its issue.
+      # A comparison ends itself after 45 minutes, and says how many rounds it made. The step ends before its job, so that a comparison that hangs still gives its issue.
       - name: The rounds
         id: rounds
         shell: bash
@@ -84,7 +84,7 @@ jobs:
           if [ "$KIND" = faults ]; then
             julia --project test/run-faults.jl report "${COUNT:-20}" --seed "$SEED" --limit 360 --memory 3500 2>&1 | tee output.txt
           else
-            julia --project test/run-comparisons.jl "$KIND" ${COUNT:---night} --seed "$SEED" --limit 360 2>&1 | tee output.txt
+            julia --project test/run-comparisons.jl "$KIND" ${COUNT:---night} --seed "$SEED" --limit 360 --time 2700 2>&1 | tee output.txt
           fi
       - name: The summary
         if: ${{ !cancelled() }}
