@@ -195,6 +195,8 @@ end
 function is_code_part(checker::FunctionChecker, node::Node, child::Node)
     if node.kind == NODE_BLOCK || node.kind == NODE_KEYWORD || node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
         return true
+    elseif is_iteration(node)
+        return child === node.children[length(node.children)]
     elseif node.kind == NODE_IF || node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CLOSURE
         return child.kind == NODE_BLOCK || is_listed(list_strict_parts(checker, node), child)
     elseif node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR)
@@ -225,7 +227,9 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
                 add_arguments!(parts, target, 1)
             end
         end
-    elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FOR || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
+    elseif kind == NODE_FOR
+        push!(parts, get_loop_values(node))
+    elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY ||
            kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT
@@ -601,8 +605,8 @@ function make_refused_slot!(program::Program, node::Node, target::Int)
     if node.kind == NODE_ASSIGNMENT
         return make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_SETINDEX, list_changed_types(node)))
     elseif node.kind == NODE_FOR
-        name = get_number!(names, "iterate")
-        values = [node.children[1]]
+        name = NAME_ITERATE
+        values = [get_loop_values(node)]
     elseif node.kind == NODE_INDEX
         name = NAME_GETINDEX
     elseif node.kind == NODE_LAST_INDEX
@@ -675,8 +679,8 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif node.kind == NODE_LAST_INDEX
         return length(node.children) > 0 && lacks_methods(program, node.children[1].type)
     elseif node.kind == NODE_FOR
-        values = node.children[1]
-        return values.type != 0 && lacks_methods(program, values.type)
+        values = get_loop_values(node)
+        return values.type != 0 && lacks_methods(program, values.type) && !has_possible_method(program, get_slot!(names, NAME_ITERATE, [values.type]))
     elseif node.kind == NODE_VALUE_CALL
         # A call of a type makes a value of it, so a type is no value without a method.
         type = node.children[1].type
@@ -688,6 +692,11 @@ function has_no_method(checker::FunctionChecker, node::Node)
     types = list_value_types(node.children)
     if node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         return lacks_operation(checker, node.name, types)
+    elseif node.name == NAME_HASH
+        return length(types) > 2 || length(types) == 2 && types[2] != NAME_UINT64 && !is_open_type(program, types[2]) ||
+               length(types) > 0 && find_own_equality(program, types[1]) != 0
+    elseif node.name == NAME_ISEQUAL
+        return length(types) > 2
     elseif node.name <= LAST_TYPE && takes_methods(node.name) && length(types) != 1
         return node.name != NAME_SYMBOL
     elseif is_number_type(node.name) || node.name == NAME_CHAR
@@ -775,7 +784,7 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
     if length(types) == 0 || name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA
         return false
     elseif needs_program_method(name, length(types))
-        return false                         # `f ∘ g`, `x |> f` and `<(x)` take all values in Julia
+        return false                         # `f ∘ g`, `x |> f`, `x in items` and `<(x)` take all values in Julia
     elseif has_open_type(program, types) || has_own_type(names, types) && length(find_possible_methods(program, get_slot!(names, name, types))) > 0
         return false
     elseif name == NAME_NOT
@@ -836,8 +845,27 @@ end
 
 function place_inner_stops!(plan::StopPlan, node::Node)
     for index in 1:length(node.children)
-        node.children[index] = place_node_stop!(plan, node.children[index])
+        child = node.children[index]
+        if is_made_text(child) && is_listed(plan.checker.never_calls, child) && has_other_values(node, child)
+            # The other values and texts come before the end of this call, so it is no stop.
+            place_inner_stops!(plan, child)
+            if child.children[1].kind == NODE_STOP
+                node.children[index] = child.children[1]
+            end
+        else
+            node.children[index] = place_node_stop!(plan, child)
+        end
     end
+end
+
+# Whether a joined text or a print has a value beside one of its parts.
+function has_other_values(node::Node, part::Node)
+    for child in node.children
+        if child !== part && child.kind != NODE_TEXT
+            return true
+        end
+    end
+    return false
 end
 
 # The node with the stops in it, or the stop that takes its place. The statements after a stop never run, and the next check finds this. A `return` keeps its place, so
@@ -864,7 +892,7 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
     end
     for index in 1:length(parts)
         if parts[index].kind == NODE_STOP && node.kind != NODE_RETURN
-            return make_call_stop(node, copy_nodes(parts, 1, index))
+            return make_call_stop(node, list_values_before(parts, index))
         elseif parts[index].kind == NODE_STOP
             return node
         end
@@ -878,6 +906,19 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
         return make_call_stop(node, [node])
     end
     return node
+end
+
+# The parts of a node up to a stop. The text of a value comes after all values of a joined text or of a print, so the code before the stop has only the value.
+function list_values_before(parts::Vector{Node}, last::Int)
+    values = Node[]
+    for index in 1:last
+        if is_made_text(parts[index])
+            push!(values, parts[index].children[1])
+        else
+            push!(values, parts[index])
+        end
+    end
+    return values
 end
 
 # The stop for a node whose last part never gives a value.

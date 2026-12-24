@@ -992,6 +992,10 @@ const STOP_BODIES = [
     "text = \"a\$(V)\"", "text = \"a\$(N) \$(V) \$(N)\"", "text = \"a\$(\"b\$(V)\")\"", "items = Any[N, \"c\$(V)\"]", "text = string(N, V)", "items = [V]", "items = Any[N, V, N]",
     "items = Int[N, V]", "items = Int[N, values[1]]", "items = Any[N, values[1].missing, N]", "items = Any[N, values[1]::Int, N]", "pair = ([N, 2]..., V)", "pair = ([V]..., N)", "pair = (N, V)", "pair = (a = V, b = N)", "one, two = N, V", "count = invoke(helper, Tuple{Int}, V)", "count = helper(N; size = V)",
     "count = (V)::Int", "count = (item -> item)(V)", "numbers[N] = V", "numbers[V] = N", "for place in N:V\n  count = place\n end", "for item in [N, V]\n  count = item\n end",
+    # The text of a value comes after all values, so an own `show` runs only when no later value stops. A text in the text is whole before the next value.
+    "text = string(Loud(notes), V)", "text = string(Loud(notes), N, V, Loud(notes))", "text = \"\$(Loud(notes)) \$(V)\"", "text = string(\"\$(Loud(notes))\", V)", "text = string(\"a\$(Loud(notes))\", Loud(notes), V)",
+    "text = string(N, Loud(notes), Label(V))", "print(Loud(notes), V)", "println(N, Loud(notes), V)", "output = IOBuffer()\n print(output, Loud(notes), V)",
+    "for place in eachindex([N, V])\n  count = place\n end", "test = V in Label(1)", "test = N in Label(V)", "test = ismutable(V)", "test = isbits(V)",
     "test = N == 1 && V == 1", "test = N == 9 && V == 1", "test = N == 2 || V == 1", "while V == 1\n  break\n end", "if N == 2\n  count = 2\n elseif V == 1\n  count = 3\n end",
     "test = V isa Int", "test = !(V == 1)", "test = V === 1", "count = V |> helper", "print(N, V)", "println(N, V)", "box = Box(helper(V))", "box = Box{Int}(V)", "count = -V", "count = Slot(N, V).items",
     "try\n  text = \"a\$(V)\"\n finally\n  N\n end", "try\n  throw(ArgumentError(\"a\"))\n catch exception\n  count = V\n end",
@@ -1019,7 +1023,10 @@ const STOP_BODIES = [
     "if N == 1\n  error(string(V))\n end", "if N == 1\n  throw(ArgumentError(string(V)))\n end", "if N == 1\n  return V\n end",
     # The stop comes before the call reads or writes the memory of C.
     "number = ccall((:labs, LIBRARY), Clong, (Clong,), V)", "byte = unsafe_load(Ptr{UInt8}(C_NULL), V)", "unsafe_store!(Ptr{UInt8}(C_NULL), UInt8(1), V)", "text = unsafe_string(Ptr{UInt8}(C_NULL), V)",
-    "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)"]
+    "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",
+    "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
+    "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
+    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
@@ -1048,12 +1055,31 @@ end
         function read_depth()::Int
             return DEPTH[]
         end
+        struct Walk
+            first::Int
+        end
+        function Base.iterate(items::Walk, state::Int = items.first)
+            if state == 4
+                return nothing
+            end
+            return (state, state + 1)
+        end
         function helper(value::Int; size::Int = 1)::Int
             return value + size
         end
         function note!(notes::Vector{Int})::Int
             push!(notes, 1)
             return 1
+        end
+        function Base.in(count::Int, label::Label)::Bool
+            return count == label.size
+        end
+        struct Loud
+            notes::Vector{Int}
+        end
+        function Base.show(io::IO, loud::Loud)
+            note!(loud.notes)
+            return print(io, "loud")
         end
         """
     uses = join("function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $(fill_body(body))\n return count\nend\n"
@@ -1187,6 +1213,61 @@ end
             "function use(shape::Shape{T}) where {T}\n return shape(shape.size, 1, 2)\nend" =>
                 "there is no ::(Shape{T}, T, Int, Int); the methods for this value are ::(Shape, Any, Any), ::(Shape, Int), ::(Shape{#1}, #1, #1), ::(Shape{Int}, String)")
         @test find_messages(definitions) == [message]
+    end
+end
+
+# The definitions of `==`, `isequal` and `hash` for a struct, each one with a type parameter, and the types and some values of two arguments. Each definition calls the same function for a
+# value whose type only the run can know, so it needs a written result type.
+const KEY_TYPES = """
+    abstract type Shown end
+    struct Name <: Shown
+        size::Int
+    end
+    struct Mark{T} <: Shown
+        value::T
+    end
+    struct Plain
+        size::Int
+    end
+    """
+const KEY_METHODS = Dict("==" => "function Base.:(==)(a::Mark{T}, b::Mark{T})::Bool where {T}\n return a.value == b.value\nend\n",
+                         "isequal" => "function Base.isequal(a::Mark{T}, b::Mark{T})::Bool where {T}\n return isequal(a.value, b.value)\nend\n",
+                         "hash" => "function Base.hash(a::Mark{T}, seed::UInt64)::UInt64 where {T}\n return hash(a.value, seed)\nend\n")
+# Whether the compiler knows a type with braces, so that a missing `hash` is an error of the check. In each other call, the run selects the method or finds that there is none.
+const KEY_ARGUMENTS = [("a, b", false, ["1, 2.0"]), ("a::Shown, b::Shown", false, ["Name(1), Name(1)"]), ("a::Shown, b", false, ["Name(1), 2"]),
+                       ("a::Vector{Any}, b::Vector{Any}", false, ["Any[1], Any[1.0]"]), ("a::Vector{Shown}, b::Vector{Shown}", false, ["Shown[], Shown[]"]),
+                       ("a::Tuple{Any,Int}, b::Tuple{Any,Int}", false, ["(1, 2), (1, 2)"]), ("a::Tuple, b::Tuple", false, ["(1, 2), (1, 2)"]),
+                       ("a::Plain, b", false, ["Plain(1), Plain(1)", "Plain(1), 1", "Plain(1), Mark(1)", "Plain(1), Plain(2)"]),
+                       ("a::Union{Int,Mark{Int}}, b::Int", false, ["1, 1", "Mark(1), 1", "2, 1"]), ("a::Union{Int,String}, b::Int", false, ["1, 1", "\"a\", 1"]),
+                       ("a::Mark{Int}, b::Mark{Int}", true, ["Mark(1), Mark(1)", "Mark(1), Mark(2)"]),
+                       ("a::Mark{Float64}, b::Mark{Float64}", true, ["Mark(NaN), Mark(NaN)", "Mark(0.0), Mark(-0.0)"]),
+                       ("a::Vector{Mark{Int}}, b::Vector{Mark{Int}}", true, ["[Mark(1)], [Mark(1)]", "[Mark(1)], [Mark(2)]"]),
+                       ("a::Mark{T}, b::Mark{T}", false, ["Mark(1), Mark(1)", "Mark(\"a\"), Mark(\"b\")"]),
+                       ("a::T, b::S", false, ["Mark(1), Mark(1)", "Mark(1), Mark(\"b\")", "Plain(1), Mark(1)", "1, 1.0"])]
+const KEY_QUESTIONS = ["a == b", "a != b", "isequal(a, b)", "hash(a) == hash(b)", "hash(a, UInt64(1)) == hash(b, UInt64(1))"]
+
+# `isequal` calls `==`, and `hash` asks whether one of the two has a method. Each call without an error gives the result of Julia.
+@testset "`==`, `isequal` and `hash` beside own methods with a type parameter" begin
+    for names in (["=="], ["isequal"], ["hash"], ["==", "hash"], ["isequal", "hash"], ["==", "isequal", "hash"])
+        start, has_hash = KEY_TYPES * join(KEY_METHODS[name] for name in names), "hash" in names
+        accepted, calls = "", Tuple{String,String}[]
+        for (place, (arguments, is_known, values)) in enumerate(KEY_ARGUMENTS), (index, question) in enumerate(KEY_QUESTIONS)
+            name, is_hash = "use_$(place)_$index", startswith(question, "hash")
+            parameters = [parameter for parameter in ("T", "S") if occursin(Regex("\\b$parameter\\b"), arguments)]
+            text = "function $name($arguments)::Bool$(isempty(parameters) ? "" : " where {$(join(parameters, ", "))}")\n return $question\nend\n"
+            messages = unique(message for (_, _, message) in find_errors(ask_about(start * text)))
+            if is_known && is_hash && !has_hash
+                @test startswith(only(messages), "there is no method hash(Mark{")
+            else
+                @test (arguments, question, messages) == (arguments, question, [])
+                accepted *= text
+                # Without an own `hash`, the run stops for a struct with its own equality, where Julia gives the hash of `objectid`.
+                append!(calls, [(name, value) for value in values if has_hash || !is_hash || !occursin("Mark", value)])
+            end
+        end
+        text = start * accepted * join("function run_$number(text::String)::String\n return string($name($value))\nend\n" for (number, (name, value)) in enumerate(calls))
+        differences = find_differences(text, ["run_$number" => "" for number in eachindex(calls)])
+        @test [(names, calls[parse(Int, chopprefix(call, "run_"))], julia, result.text) for ((call, _), julia, result) in differences] == []
     end
 end
 

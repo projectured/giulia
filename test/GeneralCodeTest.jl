@@ -397,7 +397,7 @@ end
         """
     @test find_differences(text, ["run" => "a"]) == []
     @test find_errors(ask_about("abstract type Item end\nfunction walk(item::Item)\n for part in item\n end\n return 1\nend")) ==
-          [("walk(Item)", 2, "`for` needs a value of an exact type, item gives Item; test it with `isa` first")]
+          [("walk(Item)", 2, "there is no method iterate(Item); `for` calls it for the first element, so write `Base.iterate`")]
 end
 
 # The array `[(value, 1)]` in a general code has the type of the tuple that the run makes.

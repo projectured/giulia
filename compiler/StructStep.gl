@@ -221,9 +221,14 @@ function add_variable_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}
             end
         end
     elseif node.kind == NODE_FOR
-        found = list_array_reads(checker, held, node.children[1])
-        is_changed = give_reads!(checker, held, node.target, found)
-        if node.name == 0
+        found = list_array_reads(checker, held, get_loop_values(node))
+        if has_iteration(node)
+            # The hidden variable of the values goes to the calls of `iterate`, and a call gives no array of a read.
+            is_changed = give_reads!(checker, held, get_iteration(node).target, found)
+        else
+            is_changed = give_reads!(checker, held, node.target, found)
+        end
+        if node.name == 0 && !has_iteration(node)
             for place in list_given_places(node)
                 if give_reads!(checker, held, place.target, found)
                     is_changed = true
@@ -252,10 +257,12 @@ function give_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}, variab
     return length(held[variable]) > count
 end
 
-# Add the steps of a tree that can break a condition. A side statement of the method and a closure have none: the first only reads, and the second has its
-# own code.
+# Add the steps of a tree that can break a condition. A condition of the method and a measure only read and make values. A closure has its own code.
 function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node)
-    if is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS || node.kind == NODE_CLOSURE
+    if is_condition(node) || node.kind == NODE_DECLARES
+        add_make_steps!(checker, node)
+        return
+    elseif node.kind == NODE_KEEPS || node.kind == NODE_CLOSURE
         return
     end
     if node.kind == NODE_ASSIGNMENT
@@ -280,9 +287,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
             push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
         end
     elseif makes_struct(checker.program, node) || makes_run_struct(checker, node)
-        for type in list_made_conditions(checker, node.type)
-            push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, type, 0, Int[]))
-        end
+        add_make_step!(checker, node)
     elseif node.kind == NODE_C_CALL
         for index in 4:length(node.children)
             add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[index]), 0)
@@ -290,6 +295,21 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
     end
     for child in node.children
         add_struct_steps!(checker, held, child)
+    end
+end
+
+function add_make_steps!(checker::FunctionChecker, node::Node)
+    if makes_struct(checker.program, node)
+        add_make_step!(checker, node)
+    end
+    for child in node.children
+        add_make_steps!(checker, child)
+    end
+end
+
+function add_make_step!(checker::FunctionChecker, node::Node)
+    for type in list_made_conditions(checker, node.type)
+        push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, type, 0, Int[]))
     end
 end
 

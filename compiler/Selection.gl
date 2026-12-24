@@ -910,6 +910,18 @@ function compute_select_result_type(program::Program, slot::Int)
         end
         joined = join_results(program, joined, get_number!(names, text))
     end
+    equality = find_called_equality(program, call)
+    if equality != 0
+        text = ask(program, ASK_RESULT_TYPE, equality)
+        if program.needed != 0 || text == "" || is_call_error(text)
+            return text
+        elseif text == get_text(names, NAME_NOTHING)
+            return make_call_error([combine_texts(["`isequal` needs the value of ", get_text(names, get_inner_slot(names, equality)), ", and a method of `==` can come back without one"])])
+        end
+    end
+    if find_hash_obstacle(program, call) != 0
+        return ""
+    end
     errors = String[]
     for method in find_possible_codes(program, call)
         text = ask(program, ASK_RESULT_TYPE, method)

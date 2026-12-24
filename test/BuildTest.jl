@@ -1651,6 +1651,39 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         @test builds.different == 0 && builds.built + builds.refused == 4 && builds.built >= 2
     end
 
+    @testset "the comparison of a file takes two other methods only when three fit and none wins" begin
+        julia_module = define_in_julia("""
+            abstract type Shape end
+            struct Circle <: Shape end
+            struct Label end
+            pick(shape::Shape) = 1
+            pick(shape::Union{Nothing,Circle}) = 2
+            pick(shape::Union{Label,Circle}) = 3
+            pick(shape::Label) = 4
+            pick(shape) = 5
+            take(shape::Shape) = 1
+            take(shape::Union{Nothing,Circle}) = 2
+            take(shape::Label) = 3
+            run_1(text::String) = pick(Circle())
+            run_2(text::String) = take(Circle())
+            """; is_interpreted = true)
+        write_end(first, second; call = "pick(Shape)", code = 1, place = "main") =
+            (code, "", "file: the call $call fits $first and $second with the types of its values, and none of them accepts fewer types\nfile: made from $place\n")
+        expected = write_end("pick(Shape)", "pick(Union{Nothing,Circle})")
+        is_same(found; expected = expected, name = "run_1") = is_same_end(found, expected, julia_module, name, "")
+        @test is_same(expected) && is_same(write_end("pick(Union{Circle,Nothing})", "pick(Shape)"))
+        @test is_same(write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"))
+        # A method that does not fit, one that another method beats, one method two times, another call, another exit code and another program stay a difference.
+        @test !any(is_same, [write_end("pick(Shape)", "pick(Label)"), write_end("pick(Any)", "pick(Union{Label,Circle})"), write_end("pick(Shape)", "pick(Shape)"),
+                             write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"; call = "pick(Any)"),
+                             write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"; code = 2),
+                             write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"; place = "other")])
+        # Only two methods fit here, so each other pair is a difference.
+        expected = write_end("take(Shape)", "take(Union{Nothing,Circle})"; call = "take(Shape)")
+        @test is_same(expected; expected, name = "run_2")
+        @test !is_same(write_end("take(Shape)", "take(Label)"; call = "take(Shape)"); expected, name = "run_2")
+    end
+
     @testset "the server in Julia does not build" begin
         mktempdir() do folder
             with_open_server(folder) do server, send

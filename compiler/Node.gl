@@ -29,7 +29,8 @@ const NODE_INDEX = 21                        # the array, and the index; or a ty
                                              # The checker makes `name` the variable that holds the array for each `end`, when it needs one.
 const NODE_WHILE = 22                        # the condition, and the block
 const NODE_FOR = 23                          # the array, or a call of `:` with the first number, the step when it is written, and the last number;
-                                             # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0
+                                             # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0.
+                                             # In a checked loop that calls `iterate`, the first child is a `NODE_LIST` with the parts of `Iteration.gl` and the values.
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
@@ -114,6 +115,11 @@ end
 # Whether an argument of a closure is taken apart into names, as in `((a, b),) -> a + b`.
 function has_part_names(argument::Node)
     return argument.kind == NODE_TYPED_NAME && length(argument.children) == 3
+end
+
+# Whether the values of a loop are the numbers of a range: `first:last`, `first:step:last`, or `eachindex(items)` for `1:length(items)`.
+function is_range(values::Node)
+    return values.kind == NODE_CALL && (values.name == NAME_COLON || values.name == NAME_EACHINDEX)
 end
 
 # The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
@@ -317,6 +323,11 @@ end
 # Whether a name is `parse` or `tryparse`.
 function is_parse_name(name::Int)
     return name == NAME_PARSE || name == NAME_TRYPARSE
+end
+
+# Whether a name is a function of the language that tests the type of its value: `ismutable` or `isbits`.
+function tests_type(name::Int)
+    return name == NAME_ISMUTABLE || name == NAME_ISBITS
 end
 
 # Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `fieldnames`.

@@ -606,6 +606,51 @@ end
     end
 end
 
+# A `requires`, a `provides`, a measure and a condition of a struct that make a struct with a condition of its own.
+const MADE_TEXT = """
+    struct Box
+        size::Int
+    end
+    maintains(Box, box -> box.size < 5)
+    struct Crate
+        size::Int
+    end
+    maintains(Crate, crate -> Box(crate.size).size > 0)
+    function make_in_requires(text::String)
+        requires(Box(ncodeunits(text)).size > 0)
+        return text
+    end
+    function make_in_provides(text::String)
+        provides(result -> Box(ncodeunits(result)).size > 0)
+        return text
+    end
+    function make_in_measure(text::String)
+        count = ncodeunits(text)
+        while count > 0
+            declares(ends, measure = Box(count).size)
+            count = count - 1
+        end
+        return text
+    end
+    function make_in_maintains(text::String)
+        crate = Crate(ncodeunits(text))
+        return text
+    end
+    """
+
+@testset "a condition and a measure check the struct that they make" begin
+    names = ["make_in_requires", "make_in_provides", "make_in_measure", "make_in_maintains"]
+    for copy_limit in (100, 0)
+        program = compile_program(MADE_TEXT; copy_limit)
+        @test [result.text for result in run_calls(program, [name => "abcd" for name in names])] == fill("abcd", 4)
+        slots = ["make_in_requires(String)", "make_in_provides(String)", "make_in_measure(String)", "maintains(Crate)"]
+        @test [result.text for result in run_calls(program, [name => "abcdefg" for name in names])] == ["`$slot` broke `box.size < 5` of `Box`, with box = Box(7)" for slot in slots]
+    end
+    for safety_level in (1, 0)
+        @test [result.text for result in run_calls(compile_program(MADE_TEXT; safety_level), [name => "abcdefg" for name in names])] == fill("abcdefg", 4)
+    end
+end
+
 @testset "the facts of a method count the checks of the conditions of structs" begin
     questions = ask_about(STRUCT_TEXT)
     find_types(slot) = (summary = Compiler.read_summary(get_answer(questions, Compiler.ASK_SUMMARY, slot)); (summary.thrown, summary.late_thrown))

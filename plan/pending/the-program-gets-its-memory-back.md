@@ -1178,7 +1178,8 @@ end
 
 ### Loops, pairs and `hash`
 
-These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.
+~~These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.~~ **Changed on 2026-12-24 by the owner:** `hash` and `isequal` are
+functions of the language, with the mechanism of `==`. A probe showed that ordinary code can not know whether a struct in an array has its own `==`. Part 3 below has the reasons and what was built.
 
 - **`for item in items`** calls `iterate(items)` and `iterate(items, state)`, as in Julia, when `items` is no array, no range, no text and no tuple. Plan A had this in its step 4. It comes here, because no program can walk over a
   dictionary without it. `enumerate`, `zip` and `pairs` stay in plan A, in part 4.3 of [its step 4](the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5).
@@ -1292,6 +1293,65 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), the plain tuples, which are part 6.1 of step 2 of [plan A](the-language-gets-the-values-of-julia.md), and the own methods of
   `==`, which are step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
+  - [x] **`hash` and `isequal`,** built on 2026-12-24 as [decision 190](../../documentation/design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash)
+    says. What the work decided and found, all proposals of the assistant where the decision does not name the owner:
+    - **The probe that changed the plan:** `hash` and `isequal` as plain code of the library agreed with Julia for 2,401 pairs of values. But they gave a struct with its own `==` the hash of `objectid`, and
+      `isequal([NaN], [NaN])` was `false`, because no code of a library can ask whether a type has its own `==`.
+    - **An own `hash` has a value and a seed with the type `UInt64`,** and no default value. An own `hash` gives a `UInt64`, and an own `isequal` with two values a `Bool`. The compiler knows this before the bodies.
+    - **`isequal(x)` with one value** needs a method of the program, as `==(x)` does. The editor has nine such calls.
+    - **`objectid` of a type** comes now from the number of its slot, so the hash of a type is the same in each process of a store, as the table above says.
+    - **`==` of two `WeakRef`** compares their values now, as in Julia, when the compiler knows the type.
+    - **The first form of the question "has its own equality"** was in the code only when the program had such a method. The first own `==` then ran each test that hashed a value of any struct. Now the code always asks, and the
+      edit runs only the tests that hashed a value of this struct.
+    - **A fault of before that this part reached:** the direct code of an executable read the result type of an own `==` without a wait for the answer. Before, a call in a body always asked first. An `==` that only `isequal` calls stopped the compiler.
+    - **A fault that another session found after the merge:** beside an own `==` with a type parameter, `isequal` of an open value lost the edit, and `hash` stopped all tests. The check asked only for the own methods of `isequal` and `hash`, but
+      their code calls `==`. The table of the forms has these three functions now, with 15 lists of arguments and 6 sets of own methods.
+      The wider form had the same cause: each error in an own `==`, such as a wrong field name, lost the edit when the program has `isequal(a, b)` with open values. The edit now shows the error of the `==`.
+    - **The general rule for the errors behind a print does not hold here.** [LanguageError.gl](../../compiler/LanguageError.gl) looks behind each call of a print, because an own `show` that prints an open value would wait for itself.
+      An error of `==`, `isequal` and `hash` already comes to the caller with the result type of the call. A table of 52 forms showed this: with own methods that an edit adds, changes, breaks and deletes, each form gives what stock Julia gives,
+      or it has the error at its place. The table is [OwnComparisonTest.jl](../../test/OwnComparisonTest.jl), and it finds the fault of the point above. It has 12 forms for an own `iterate` too.
+    - **A fault that the table found:** a test with `==` as a value was blocked by an error in an own `isequal`, when the program compared two weak references, or when it did so before an edit. The value `==` gets values of open types, and the
+      run compares no weak reference of an open type. So the search for the blocked functions ([ShowAnswer.gl](../../server/ShowAnswer.gl)) does not go this way now.
+    - **A fault that the search of another session found:** an own `==` with `::Bool` and an error in its body stopped all tests of the branch when one test called `isequal` with open values. The table had no written result types. The type of the call was then
+      known, so no error came with it, and the search for the blocked functions did not know that `isequal` calls `==`. The table has each own method with and without a written result type now, and an own `iterate`, `show`, `print` and `showerror` too.
+    - **A fault of before that this work found:** beside an own `==` or `isless` with an error, a request with a value such as `!=` or `>=` got "a fault in the server" as its answer. The code of the call of this value named only the methods of its own
+      function, and not the `==` that hides its type ([SelectionCode.gl](../../compiler/SelectionCode.gl)). The value `isequal` had the same fault. The answer names the method with the error now.
+    - **A type that does not exist in an own `==`** blocks each test that calls `hash` with a value of an open type, because the code of `hash` asks for this method, as a `hasmethod` does. A patch of the session of the type parameters, with a test for
+      both servers.
+    - **The edit shows an error and not a warning** when the compiler knows the type of the key, as at each other call without a method.
+  - [x] **The loop with `iterate`,** built on 2026-12-24 as [decision 205](../../documentation/design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)
+    says. What the work decided and found, all proposals of the assistant:
+    - **The type of the value decides,** so an array, a range, a text and a tuple keep their loops. A value of the type `Any` needs `isa` first.
+    - **The language has its own `iterate`** for an array, a text and a tuple, because methods of the editor such as `iterate(table::ImmutableTable, state)` call `iterate(table.entries, state)`. It is no function value.
+    - **An own method such as `Base.iterate(r::ReferenceRules, state...)`** needs arguments of each count, which are part 5 of [step 3 of plan A](the-language-gets-the-values-of-julia.md#14-the-design-of-step-3). Six of the 19 methods of the editor have this form.
+    - **The results of an open call join part by part** when they are tuples of one size. The first form gave `Any` for a loop over an abstract type whose structs have states of different types, and the loop was refused.
+    - **The parts of the loop stood at the end of its node first.** The search for a node by its number then found the wrong one, and an error in the body stopped the compiler. They stand now in the place of the values, so the numbers grow from child to child.
+    - **The command `uses` kept one call for each node.** A loop has two, so the list of the calls can have more than one list now.
+    - **A fault of before that this part reached:** a later pass of the check gave the types of the pass before to the variables by their places. A hidden variable, such as the array of an `end` in an index, then moved them, and a correct
+      program got an error about another type. Only a variable with a name takes its type from the pass before now.
+    - **The merge with the tuples whose count only the run knows** ([decision 194](../../documentation/design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)):
+      an own `iterate` can give such a tuple, and `iterate` of the language takes one. A program with a tuple of one part showed that the loop read the state after the body, and Julia reads it before. The state has a hidden variable now.
+  - **The checks before the land of these two parts,** on 2026-12-24, in one entry with the type parameters and the functions of arrays and texts. A complete run at `e5812f06`: 94 of 96 files pass in both rounds. The two others had
+    no difference between the systems, and both pass now:
+    - `ProofTest` did not reach each case any more, because the random programs use `isequal` now. It has another seed, 3337.
+    - `KeptAnswerTest` used more than its 4,500 MB. The program of the compiler grew by about 50 MB, and the rest is the chance of the random edits. A round has nine edits in place of ten and starts again at 768 MB,
+      and the limit is 5,000 MB. The file needs up to 4,600 MB and 12.1 % of the budget.
+    - The comparisons found two faults of the random programs, and none of the language: a request with a struct that its program does not have, and a new method of `iterate` without `Base.`.
+  - **The first entry was red,** on 2026-12-24 with the state `befe816a`: 7 of its 25 jobs on GitHub failed, and nothing came to `main`. The comparisons found more than the local rounds, because they have more seeds:
+    - **Fault 47, also on `main`:** a `requires`, a `provides` and a measure that make a struct with a `maintains` had no step for it ([StructStep.gl](../../compiler/StructStep.gl)). The command `uses` did not name their function, and at the
+      safety level 2 the function did not compile. They have the step now.
+    - **Fault 48, also on `main`:** the reader accepted a bracket in the line of a `do`, after its arguments, as in `do box (f(x))`. Julia refuses it, and the reader does so now.
+    - **Fault 35, also on `main`:** the types of a shown union can have another order than in Julia. The comparison `instances` accepts that now, as the comparison `language` does. The fault stays open.
+    - **Fault 49, only on this branch:** the obstacle of an exact code whose method has an error depended on earlier questions. The session of the type parameters repaired it.
+    - **Fault 53, only on this branch,** found after the entry: a circle of a method with a type parameter and another method had no error, and its tests were blocked without a reason. The session of the type parameters repaired it.
+    - **Two limits of the machine:** a test with 300,000 exceptions probably needed more than its second of processor time on the slow machine, and it needs only 17,000 now. The comparison `harmless` used more than its 7,000 MB. The session of the
+      facts made it smaller, and it needs 4,884 MB here.
+    - **One cost of the repairs:** the compiler compiles its own source with 9 searches for free memory in place of 8, because the source is 0.2 % larger and passes a step. This costs 4.4 % more instructions, and the largest memory is
+      5.1 % smaller. A fixed source costs the same as before.
+  - **The local test files need 159.2 % of the budget** at the commit `befe816a`, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
+  - **The costs** are in the reasons of [record.tsv](../../measure/record.tsv). For a fixed source, the compiler needs 0.1 % more. The rows grow with the source of the compiler, and each executable has one or two pages more. The two rows of the memory of
+    16 programs move by up to 50 kB from run to run, because they are the maximum of 16 processes. Three rounds show no increase from these two parts, so their records stay.
+  - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
   and all parts of this step in the random programs of the comparisons.

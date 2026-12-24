@@ -278,7 +278,7 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, a field that the run finds by its name, a question about the fields of a type, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+box, a tuple whose count only the run knows, a field that the run finds by its name, a question about the fields of a type, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
 exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
@@ -291,7 +291,11 @@ function list_open_steps(program, slot)
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
                              place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|take_called_field|write_called_field|ask_fields|list_field_names|convert_value)\b", code.text)
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|collect_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|take_called_field|write_called_field|ask_fields|list_field_names|convert_value)\b", code.text)
+    # `ismutable` and `isbits` ask about the type of a value.
+    for question in (Compiler.ASK_HAS_IDENTITY, Compiler.ASK_IS_BITS)
+        occursin("call i64 @describe_value(ptr %table, i64 $question, ", code.text) && push!(steps, "a question about the type of a value")
+    end
     # `fieldnames(Label)` asks the run for the names of now, but the compiler knows the type: its slot is in the two lines before the call.
     known_type = r"(%\w+) = getelementptr ptr, ptr %table, i64 \$(\d+)\n  (%\w+) = load ptr, ptr \1\n  %\w+ = call ptr @list_field_names\(ptr %table, i64 \$\d+, ptr \3,"
     known_calls = [found.offset + first(findfirst("call", found.match)) - 1 for found in eachmatch(known_type, code.text) if startswith(slots[parse(Int, found[2])+1], Compiler.TYPE_SLOT_START)]
@@ -613,9 +617,10 @@ For the sets, return the functions that keep their set and those that break it, 
 those with a call that selects its method and has the facts of a set. For the fact "exact types", return the functions with it, and those with a
 step of their own against it. For the condition of the tally, return the functions with a step that can break it. For the depth of the calls, return the
 functions with a call whose depth the compiler finds, those of them whose depth rests on a declared one, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
-does not agree with the exact types, and steps that do not agree with the text of a function count as a difference.
+does not agree with the exact types, and steps that do not agree with the text of a function count as a difference. The program starts again with new questions
+when it has more than `largest_memory` bytes before an edit.
 """
-function compare_questions(random, edit_count)
+function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -629,6 +634,11 @@ function compare_questions(random, edit_count)
     Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
     try
         for _ in 1:edit_count
+            if Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(questions.program)) > largest_memory
+                known = questions.known
+                free_questions!(questions)
+                questions = make_new_questions(known, limit)
+            end
             choice = rand(random)
             if choice < 0.2
                 switch_compiler!(questions, rand(random, eachindex(COMPILER_CHANGES)))
@@ -732,11 +742,6 @@ function compare_questions(random, edit_count)
                 is_right || println("The steps of $slot that can break the condition of the tally do not agree with its text:\n$(questions.known.definitions[slot].text)")
                 different += !is_right
             end
-            if Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(questions.program)) > LARGEST_MEMORY
-                known = questions.known
-                free_questions!(questions)
-                questions = make_new_questions(known, limit)
-            end
         end
     finally
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
@@ -753,7 +758,7 @@ end
 set_copy_limit!((; program), limit) =
     Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(program.names, "copy limit"), limit)
 
-# The memory of a program in Julia only grows. When it has this size after an edit, the program starts again with new questions, so a process has an end of its memory.
+# The memory of a program in Julia only grows. When it has this size before an edit, the program starts again with new questions, so a process has an end of its memory.
 const LARGEST_MEMORY = 2^30
 
 "New questions about a program, which have no answer from an earlier one."

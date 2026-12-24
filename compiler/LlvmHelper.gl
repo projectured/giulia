@@ -229,6 +229,7 @@ const FAULT_KIND_COUNT = 37                  # of the kinds that can be an excep
 const FAULT_FILE = 39                        # a test that did with a file what no test can do: 0 and 0, because the machine has the text. It is no exception
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
+const OPEN_HASH_PLACE = 173
 
 # The first number of `FAULT_ARGUMENT`. `runtime/Runtime.h` has the same numbers.
 const ARGUMENT_STEP = 1                      # the step 0 of a loop
@@ -403,7 +404,8 @@ const HELPER_COLLECT_VALUES = 119
 const HELPER_HOLDS_VALUE = 120               # whether a value of an open type is one of a type
 const HELPER_ITERATE_VALUE = 121             # the next element of a value of an open type
 const HELPER_IS_SUBTYPE = 122                # whether a type is below another one
-const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`; the numbers from 123 to 130 are empty
+const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 123 and 124 and from 126 to 130 are empty
+const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
 const HELPER_COUNT = 132
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
@@ -428,7 +430,7 @@ function get_helper_name(helper::Int)
              "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@take_called_field", "@write_called_field", "@ask_fields",
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
-             "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "", "", "", "", "", "", "@collect_tuple", "@refuse_call"]
+             "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call"]
     return names[helper]
 end
 
@@ -642,6 +644,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_TEST_OPERATION
         return combine_texts(["define internal i64 @test_operation(ptr %table, i64 %operation, ptr %first, ptr %second, ptr %types) alwaysinline #0 {\n",
             read_machine(OPERATION_PLACE + 1), "  %answer = call i64 %f(ptr %table, i64 %operation, ptr %first, ptr %second, ptr %types)\n  ret i64 %answer\n}\n"])
+    elseif helper == HELPER_COMPUTE_OPEN_HASH
+        return combine_texts(["define internal i64 @compute_open_hash(ptr %table, ptr %value, i64 %seed, ptr %types) alwaysinline #0 {\n",
+            read_machine(OPEN_HASH_PLACE), "  %hash = call i64 %f(ptr %table, ptr %value, i64 %seed, ptr %types)\n  ret i64 %hash\n}\n"])
     elseif helper == HELPER_CONVERT_VALUE
         return combine_texts(["define internal ptr @convert_value(ptr %table, i64 %type, ptr %value, ptr %types) alwaysinline #0 {\n",
             read_machine(OPERATION_PLACE + 2), "  %converted = call ptr %f(ptr %table, i64 %type, ptr %value, ptr %types)\n  ret ptr %converted\n}\n"])

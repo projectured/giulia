@@ -422,8 +422,11 @@ static const char *get_type_name(char **table, int64_t value) {
     return name ? name : "of an unknown type";
 }
 
-// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers.
+// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers. In Julia, `print` takes each count, and
+// `show` takes one value and writes it to the output of the program.
 static bool has_julia_count(const char *type_name, int64_t count) {
+    if (strcmp(type_name, "typeof(print)") == 0) return count != 2;
+    if (strcmp(type_name, "typeof(show)") == 0) return count == 1;
     static const char *const many[] = {"typeof(+)", "typeof(*)", "typeof(&)", "typeof(|)", "typeof(xor)", "typeof(push!)"};
     for (size_t index = 0; index < sizeof many / sizeof many[0]; index++)
         if (count > 2 && strcmp(type_name, many[index]) == 0) return true;
@@ -528,6 +531,12 @@ static RARE void finish_method_text(char **table) {
     add_method_text(&method_text, ")");
 }
 
+// Writes the reason of a call of `print` as a value with two values and no output, which Julia writes to the output of the program, and returns the kind of the fault.
+static int64_t write_output_reason(void) {
+    snprintf(fault_text, sizeof fault_text, "Giulia has no call of typeof(print) with a first value that is no `IO` yet, and Julia has one");
+    return FAULT_LANGUAGE_LIMIT;
+}
+
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
@@ -537,6 +546,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
         snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with %" PRId64 " %s yet, and Julia has one", name, count, count == 1 ? "value" : "values");
         return FAULT_LANGUAGE_LIMIT;
     }
+    if (kind == VALUE_FUNCTION && !fits_count && strcmp(name, "typeof(print)") == 0) return write_output_reason();
     start_call_text(table, (const char *)called);
     if (kind == VALUE_DATA_TYPE)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
@@ -1252,19 +1262,33 @@ static int64_t write_part(char *bytes, const TextPart *part) {
     return size + write_digits(bytes + size, rest);
 }
 
+static void open_part(char **table, TextPart *part, int64_t text_type);
+
+// The memory for the texts of the parts that are no text, when they are more than a few: memory of C. To open a part can end the run, and then nobody frees
+// this memory, so the parts are open before it is there.
+static RARE char *make_part_memory(char **table, TextPart *parts, int64_t count, int64_t text_type) {
+    for (TextPart *part = parts; part < parts + count; part++)
+        if (part->kind >= PART_SHOWN_VALUE) open_part(table, part, text_type);
+    return reallocate(NULL, count * PART_SIZE);
+}
+
 // Writes the texts of the parts that are no text, and gives the size of the texts of all parts. A part that is no text becomes the size and the address of
-// its text.
-static int64_t write_parts(TextPart *parts, int64_t count, char *written) {
+// its text. `text_type` is the number of the type `String`, or 0 in a print to the output, whose parts are no names of tuples and no functions.
+static inline int64_t write_parts(char **table, TextPart *parts, int64_t count, int64_t text_type, char *written) {
     int64_t size = 0;
     for (TextPart *part = parts; part < parts + count; part++) {
-        if (part->kind == PART_TEXT) {
-            size += ((const Text *)part->word)->count;
-        } else {
-            part->kind = write_part(written, part);
-            part->word = (int64_t)written;
-            written += part->kind;
-            size += part->kind;
+        // Most parts of a line are a text, which needs only this comparison. An open part can become a text.
+        if (part->kind != PART_TEXT) {
+            if (part->kind >= PART_SHOWN_VALUE) open_part(table, part, text_type);
+            if (part->kind != PART_TEXT) {
+                part->kind = write_part(written, part);
+                part->word = (int64_t)written;
+                written += part->kind;
+                size += part->kind;
+                continue;
+            }
         }
+        size += ((const Text *)part->word)->count;
     }
     return size;
 }
@@ -1346,13 +1370,10 @@ static TextPart make_printed_part(char **table, const char *value) {
     return part;
 }
 
-static void open_parts(char **table, TextPart *parts, int64_t count, int64_t text_type);
-
 // Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there.
 static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
-    open_parts(table, parts, count, type);
-    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
-    int64_t size = write_parts(parts, count, written);
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : make_part_memory(table, parts, count, type);
+    int64_t size = write_parts(table, parts, count, type, written);
     Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
     text->count = size;
     *copy_parts(text->bytes, parts, count) = 0;
@@ -1366,9 +1387,8 @@ static void print_parts(char **table, TextPart *parts, int64_t count, int64_t ha
     const Machine *run = get_machine(table);
     if (run->active_declaration > 0) stop(table, FAULT_DECLARES, run->active_declaration, (int64_t)(has_line_end ? "println" : "print"));
     if (!run->take_output) return;
-    open_parts(table, parts, count, 0);
-    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
-    int64_t size = write_parts(parts, count, written) + has_line_end;
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : make_part_memory(table, parts, count, 0);
+    int64_t size = write_parts(table, parts, count, 0, written) + has_line_end;
     char line[SMALL_LINE_SIZE], *bytes = size <= SMALL_LINE_SIZE ? line : reallocate(NULL, size);
     char *end = copy_parts(bytes, parts, count);
     if (has_line_end) *end = '\n';
@@ -2313,6 +2333,7 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     const char *names = find_block_names(table, methods_slot);
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
+    if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
     if (first < 0) {
         snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call);
     } else {
@@ -2580,8 +2601,8 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_INT:
     case VALUE_UINT64:
     case VALUE_FLOAT64:
-    case VALUE_POINTER:
-    case VALUE_DATA_TYPE: memcpy(&bits, value, sizeof bits); break;
+    case VALUE_POINTER: memcpy(&bits, value, sizeof bits); break;
+    case VALUE_DATA_TYPE: bits = find_julia_part(*(const TypeDescription *const *)value)->type; break;
     case VALUE_INT32:
     case VALUE_UINT32:
     case VALUE_FLOAT32:
@@ -3431,6 +3452,7 @@ _Static_assert(offsetof(Machine, find_field) == 112 * sizeof(void *), "the code 
 _Static_assert(offsetof(Machine, compute_operation) == 132 * sizeof(void *), "the code calls `compute_operation` at the wrong place");
 _Static_assert(offsetof(Machine, append_text) == 152 * sizeof(void *), "the code calls `append_text` at the wrong place");
 _Static_assert(offsetof(Machine, read_part) == 154 * sizeof(void *), "the code calls `read_part` at the wrong place");
+_Static_assert(offsetof(Machine, compute_open_hash) == 172 * sizeof(void *), "the code calls `compute_open_hash` at the wrong place");
 _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code of `unsafe_string` reads the wrong place");
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
@@ -3494,6 +3516,7 @@ MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(compute_operation, "");
 MAKE_ENTRY(test_operation, "");
+MAKE_ENTRY(compute_open_hash, "");
 MAKE_ENTRY(convert_value, "");
 MAKE_ENTRY(holds_value, "");
 MAKE_ENTRY(collect_tuple, "");
@@ -3555,7 +3578,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
                      .sleep_task = enter_sleep_task, .read_time = enter_read_time, .read_clock = enter_read_clock,
                      .add_waiter = enter_add_waiter, .monitor_task = enter_monitor_task,
-                     .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
+                     .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .compute_open_hash = enter_compute_open_hash, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_struct = enter_make_struct, .make_array = enter_make_array,

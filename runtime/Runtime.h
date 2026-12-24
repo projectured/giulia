@@ -116,7 +116,7 @@ static inline bool is_address_kind(int64_t kind) {
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
-    int64_t seed;                       // the number with which `objectid` starts for the type
+    int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
     int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
@@ -660,8 +660,11 @@ typedef struct {
     // A loop over a value of an open type, and `a, b = value`, use this one. It gives the next element of the value, or NULL after the last one. `place` starts with a 0. The run
     // throws when the value does not have its element `needed`, which is 0 in a loop. `types` is that of the operations.
     char *(*iterate_value)(char **table, char *value, int64_t *place, int64_t needed, const int64_t *types);
-    // The entries 171 to 178 are empty.
-    void *last_empty_entries[8];
+    // The entries 171, 172 and 174 to 178 are empty.
+    void *more_empty_entries[2];
+    // `hash` of a value of an open type, which `test_operation` does not leave to a method of the program. For an array or a tuple, it is the start for the tree of the elements.
+    int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
+    void *last_empty_entries[5];
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
     // `are_lists` has a 1 gives its elements, and each other value is one part.
     char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists);

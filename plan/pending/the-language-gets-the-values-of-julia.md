@@ -199,7 +199,7 @@ a tuple of floats in the registers.
 | arguments | a default value `f(a, b = 2)`, keywords `f(a; b = 2)`, a variable number `f(items...)`, also in the call |
 | texts | `"$name: $count"`, `"""..."""`, `string(...)`, a part of a text without a copy |
 | lists from a rule | `[width(item) for item in items if is_shown(item)]`, the same without brackets in a call, and `f.(items)` |
-| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia. Part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) brings it, and `enumerate`, `zip` and `pairs` come in part 4.3 of this plan. |
+| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia. Part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) brings it (built on 2026-12-24), and `enumerate`, `zip` and `pairs` come in part 4.3 of this plan. |
 | print | `print(io, x)`, `show(io, x)`, `repr`, `sprint`, and a method of `Base.show` for a struct |
 | regular expressions | `r"[a-z]+"`, `match`, `eachmatch`, `replace`, `occursin` |
 
@@ -961,7 +961,7 @@ the branch of the type parameters, as its session says.
 - [x] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers. The test of the exceptions is
   `ExceptionFieldTest`, which compares 24 calls with stock Julia and uses 1.0 % of the budget. The comparison of two runs gives each type of a tuple of each length the kind of `Tuple`, because a value of it has the same
   form. The update of an instance walks over the types in the braces of such a type, and `Tuple` can hold each struct, as `NamedTuple` can.
-- [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100. Work of 2026-12-24:
+- [x] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100. Work of 2026-12-24:
   - [x] **The documents:** the section "Tuples of each length" of [language.md](../../documentation/package/compiler/language.md), and the decisions 194, 195 and 196.
   - [x] **The generator of random programs** has these types in 35 % of the programs, with random numbers of its own. So a program without them stays as it was. It found two faults of the steps 2 and 3:
     `steps[2]` with a written index had the fact "makes nothing", although its code can make a value; and `(steps..., walk)` with a `Walk <: Step` had the type `Tuple` in place of `Tuple{Vararg{Step}}`.
@@ -990,8 +990,31 @@ the branch of the type parameters, as its session says.
     - A type parameter that stands two times in the limit of another one takes one exact type in Julia: `pick(x::T) where {S, T<:Tuple{S,S}}` does not take `(1, "a")`. Giulia takes it. The rule is in
       `put_limit!` of `TypeParameter.gl`, and in `fit_tuple!` and `make_general_call` of `TypeMatch.gl`.
     - With `struct Box{T<:Union{Int,String}}`, `take(::Box{<:Union{Int,Float64}})` is not narrower than `take(::Box)` in Julia, because Julia does not use the limit of the struct there. Giulia uses it.
-  - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it. The owner approved on
-    2026-12-24 one common land of this part with the bounds of the calls and `Ref`, when all checks pass and no measure is more than 2 % worse.
+  - [x] **The seed and the checks of the common land,** 2026-12-24, at 64e8056f, with the bounds of the calls, `Ref`, the two owners, the caught broken values, the files of a test and the own `show` methods. The seed has
+    4,461 functions in 4,258,239 bytes. All 90 test files pass, with about 36,600 checks. The comparisons `again`, `language`, `operations`, `servers`, `type-parameters` and `conditions` have no difference from
+    the seed 1000, in 72 rounds. The last of three runs with 3 processes used 136.1 % of the budget. The owner allowed up to 150 % for this entry on 2026-12-24, in the session of the coordinator. In this run, `FaultsTest` failed one
+    time: the job was at its limit of 8 GB, and the system ended processes of it. The file passes alone.
+  - [x] **The exact measures of 64e8056f,** beside own-show 1dfbeea0 and beside 6bd9a4b8, which has own-show and the files and the inputs of a test. The entry has these parts more: the tuples of each length,
+    the bounds of the calls, `Ref`, the two owners and the caught broken values:
+
+    | measure | own-show | 6bd9a4b8 | entry | beside 6bd9a4b8 |
+    | --- | --- | --- | --- | --- |
+    | `CompilerRounds`, instructions of a round | 12,682 M | 12,741 M | 13,525 M | +6.2 % |
+    | the compiler as a file compiles its source, instructions | 12,547 M | 12,543 M | 13,257 M | +5.7 % |
+    | the first build of the compiler, instructions | 169,170 M | 169,244 M | 176,250 M | +4.1 % |
+    | a build without an edit, instructions | 874 M | 874 M | 910 M | +4.1 % |
+    | a build after an edit, instructions | 970 M | 971 M | 1,007 M | +3.7 % |
+    | functions that the first build compiles | 2,479 | 2,480 | 2,573 | +3.8 % |
+    | the compiler as a file, bytes | 2,547,745 | 2,558,945 | 2,645,281 | +3.4 % |
+    | the machine code of the compiler as a file, bytes | 2,269,201 | 2,272,209 | 2,350,353 | +3.4 % |
+    | the seed, bytes | 4,114,919 | 4,124,321 | 4,258,239 | +3.2 % |
+    | `giulia`, bytes | 590,680 | 636,040 | 657,528 | +3.4 % |
+    | the small run process, bytes | 221,856 | 227,504 | 236,624 | +4.0 % |
+    | the `set` of one edit, instructions | 12.86 M | 12.88 M | 13.13 M | +2.0 % |
+
+    The files of small programs are two or three pages of 4,096 bytes larger, 3.5 % to 5.2 %. The instructions of the compiled programs changed by at most 1.9 %, in `TextWork`.
+    `CompilerRounds` as a file has 1,152 bytes more than the compiler as a file, so it grew by the same share, and the memory of its work grew by 0.4 %, or 2.2 % beside own-show.
+    **The owner, 2026-12-24:** "Yes", to the question about these rows and the files of small programs, for the common land and push, and "Yes" to a second question about the two rows of `CompilerRounds`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
@@ -1361,7 +1384,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
-- [ ] **Part 4.4: print.** *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
+- [x] **Part 4.4: print.** *(done, on `main` since 37738e65, 2026-12-24)* *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
   [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
   2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
@@ -1371,7 +1394,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 5.1: the folder, the branch and the two comparisons, with the texts and the numbers.** *Done when* `giulia load` brings the library into a new store, and each function of `text.gl` and `number.gl` that Giulia accepts now is
   in it, with both comparisons. *Needs* nothing that is open. Done on 2026-12-22 ([what it found](#what-part-51-found)).
 - [ ] **Part 5.2: arrays, functions that take a function, and the order.** *Done when* the functions of these groups that the cells and the thin chain call have both comparisons. *Needs* parts 4.2 and 4.3 for the second comparison, and
-  nothing for the first one. The first comparison is done on 2026-12-22 ([what it found](#what-the-first-half-of-part-52-found)). The second one, in Giulia, waits.
+  nothing for the first one. The first comparison is done on 2026-12-22 ([what it found](#what-the-first-half-of-part-52-found)). The functions of the cells for arrays came into the library on 2026-12-24, with the second comparison: `isempty`, `in`, `any`, `foreach`, `findfirst`,
+  `resize!`, `empty!`, `sort!`, and `eachindex` as the list of a `for` ([decision 204](../../documentation/design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language)). The other functions wait for the ranges and `AbstractVector{T}`.
 - [ ] **Part 5.3: the list is complete.** *Done when* the converter finds no missing function in the methods of the cells and of the thin chain. *Needs* part 2 of the converter, and the parts above.
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
@@ -1796,6 +1820,37 @@ The file of a small program with `--small` has 196,699 bytes, one page more than
   seeds 1000 and 1001.
 - **Rejected:** the error in `ASK_BODY` of each caller. An own `show` that prints a value of an open type would wait for itself.
 
+**The checks of the repairs, at 0893b60d and with the new seed at 1dfbeea0:** 28 near test files pass with 8,206 checks, and so do `SelfCompileTest`, `KeptAnswerTest`, `BuildTest`, `CollectTest`, `TestProgramTest`, `SeedTest` and `CloneTest`, the last
+one with 12.0 % of the budget. The old seed needed 14.3 %, more than its limit, so the branch has a new one with 4,318 functions in 4,114,919 bytes. The random comparisons have no difference from the seed 3000: `prints` 8 rounds,
+`printer` 16, `programs` 8, `language` 6, `servers` 3, `type-parameters` 4, `operations` 4, `structs` 4 and `questions` 2, and `again` 3 rounds from the seed 1000.
+
+**The exact measures of 1dfbeea0 against 83ff6dfb:** no row of instructions and no size changed by more than 0.6 %. The largest memory of the compiler that compiles its source grew by 0.9 %. The memory that one of 16 programs has
+alone went from 148 to 152 kB. That is the spread of the runs, because one commit gave 156 to 200 kB. So the two tables above hold for the last code, with these last digits: a build without an edit has 874 M instructions, +26.3 %, and
+one after an edit 970 M, +23.1 %.
+
+**The first entry at GitHub, 2026-12-24, was red only for the time of `collect`:** 17 of 18 jobs passed, and `collect` reached the limit of 15 minutes. It had no difference. A round read the definitions of a branch about 450 times, and each read checked the whole
+program from nothing, 60 to 70 % of the round. A random program with a print also checks the print of the language, so each read got slower. Now the comparison takes the definitions from the command `show`, because the server keeps the checked program.
+A round needs about a quarter of the time, with the same counts for each seed. Two checks are new, so the comparison does not get weaker: the texts of each branch in the store before and after a delete, and a cold check of each branch at the end. Three planted
+faults in [Collect.jl](../../src/Collect.jl) are found by the old and by the new form.
+
+**The comparison `collect` now looks at what a delete leaves for each branch,** on the branch `collect-reads-the-store`. The owner approved its land with the next small entry on 2026-12-24, and also that of the repair of fault 25, both after `own-show` is on `main`. It compares the texts, the machine code and the results of its tests. Before, it only counted `kept_work` and compared it with nothing. So a delete
+that took the machine code of one branch, `checked_programs[2:end]` in `collect_code!`, gave no difference, because the next command compiles the code again.
+The check reads the rows of the store itself. The command `test` does not show a lost result, because the server has the results of each branch in its memory too.
+Five planted faults in `Collect.jl` are found, two of them only by this check: the machine code of one branch, and the results of one branch. The 24 rounds have no difference and the same counts as before, in 236 s in place of 229 s.
+
+**The second entry at GitHub, 2026-12-24, was red for two limits of time, and no program of Giulia was at fault.** 16 of 18 jobs passed.
+- `programs` had a difference for the seeds 1007 and 1014. The comparison gave the program that runs 30 s for all 50 edits together. The program runs 12.6 s here, but a round at GitHub needed about 27 s on average, so the limit ended the two slowest programs.
+  With a limit of 4 s, both seeds give the same picture here. Now each line of the program has the limit of 30 s, and a program with 150 edits runs 38 s and passes. A program that hangs and a program that crashes are faults with a text of their own, and both
+  stay red: a stop signal gives "the program gave no line in 30 s", and the signal 6 gives "the program ended, with the exit code 0 and the signal 6". The 24 rounds have no difference.
+- The job `builds store prints` had no difference and reached its 15 minutes in the second in which it ended. The table of the seconds in `tests.yml` had no number for `prints`, which needs 258 s, and 220 s for `builds`, which needed 407 s.
+
+**The same commands need 2.0 and 2.6 % more instructions than on `main`,** for two recorded rounds of `collect` without a print. That is the size of the rows "from the edit to its results" above. The answers are the same, apart from the line breaks of the printer.
+
+**Fault 25, which lands with the next small entry:** `print` as a value of an open type threw a `MethodError` for 0, 1, 3 or more values, and for two values without an `IO`. So did `show` for one value. A `catch` took it, and the
+program went on, where Julia prints. Now the run ends with "Giulia has no call of typeof(print) with 3 values yet, and Julia has one", as for `+`, and no `catch` takes this end ([Machine.c](../../runtime/Machine.c)). `OwnPrintTest` compares 27 calls
+with stock Julia. **Rejected for now:** the call itself. The entry of a value has a fixed count of values, so each count needs an entry of its own. It changes only the run process in C, so the seed stays.
+On the base of `tuples-of-each-length`, the condition for two values without an `IO` is `!fits_count` in place of a `count` below 0, because the types of the refused values are in `refused_call` there.
+
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
@@ -1804,7 +1859,13 @@ The file of a small program with `--small` has 196,699 bytes, one page more than
 - [x] The merge with the last commit of `later-search`, 5bc118e4, about the answer of `profile`. It changes only the run process in C, and not the seed. `own-show` enters the queue only when `later-search` is on `main`.
 - [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
 - [x] After the last merge: all test files, 21 kinds of random comparisons, and the exact measures against the table above.
-- [ ] The word of the owner for the new values, and then their records.
+- [x] The repair of the three faults, with a new seed, the near test files, the comparisons and the exact measures.
+- [x] The word of the owner for the new values, and then their records. **The owner, 2026-12-24:** "Yes", to the question about the values of 1dfbeea0 against `main`, their records, the land of `own-show` and the push. The question
+  named each worse row that the tables above have, with a build without an edit at +26.3 % and one after an edit at +23.1 %.
+
+**The third entry at GitHub landed on 2026-12-24 at 16:57** as 37738e65: 25 jobs with all 39 kinds of random comparisons, each one green, in 19 minutes. The owner approved the new seconds of `tests.yml` that it needed: "Yes, land and push the new table of times together with own-show."
+
+**For stores of trials:** a store that a build of this branch before 0893b60d used can hold wrong kept results. `giulia test --again` corrects them. `main` never had such a build.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
@@ -2020,7 +2081,7 @@ mutable structs. Below 16 floats and for whole numbers, no order makes a differe
 | It waits for | Which functions |
 |---|---|
 | part 3 of the type parameters, and part 4.2 for `AbstractVector{T}` | all |
-| part 4.2: a range as a value, and a part of a list or of a text | `eachindex`, `first` and `last` with a count, `reverse` of a range |
+| part 4.2: a range as a value, and a part of a list or of a text | `eachindex` as a value, and own methods of it; `first` and `last` with a count, `reverse` of a range |
 | part 4.3: a list from a rule | `map`, `collect` of a collection that is no array |
 | part 2 of the closures | the groups `function.gl` and `order.gl`, `in(items)` |
 | part 4 of the type parameters: a type as an argument | `collect(Any, items)`, `zeros(Int, count)`, `vcat` |

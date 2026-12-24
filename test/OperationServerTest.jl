@@ -129,6 +129,219 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "a new equality of a struct runs the tests that hash its values" begin
+        program = """
+            struct Color
+                red::Int
+            end
+            struct Point
+                x::Int
+            end
+            function has_one_hash(a, b)
+                return hash(a) == hash(b)
+            end
+            function is_same(a, b)
+                return isequal(a, b)
+            end
+            function test_color()
+                return has_one_hash(Color(1), Color(1)) && !has_one_hash(Color(1), Color(2))
+            end
+            function test_point()
+                return has_one_hash(Point(1), Point(1))
+            end
+            function test_same()
+                return is_same(Color(1), Color(1)) && !is_same(Color(1), Color(2))
+            end
+            function test_same_point()
+                return is_same(Point(1), Point(1))
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 4")
+            answer = set("function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend")
+            @test contains(answer, "no method fits the call hash(Color, UInt64)") && find_failed(answer) == Set(["color"]) && last(find_edit_counts(answer)) == 2
+            answer = set("function Base.hash(color::Color, seed::UInt64)\n    return hash(color.red, seed)\nend")
+            @test contains(answer, "\"passed\": 4") && last(find_edit_counts(answer)) == 1
+            answer = set("function Base.hash(color::Color, seed::UInt64)\n    return hash(1, seed)\nend")
+            @test find_failed(answer) == Set(["color"]) && last(find_edit_counts(answer)) == 1
+            # `isequal` calls the own `==` until the struct has an own `isequal`, which hashes nothing.
+            answer = set("function Base.isequal(a::Color, b::Color)\n    return true\nend")
+            @test find_failed(answer) == Set(["color", "same"]) && last(find_edit_counts(answer)) == 1
+            # A call with an exact type has the error at the edit.
+            answer = set("function hash_color(color::Color)\n    return hash(color)\nend")
+            @test find_edit_counts(answer)[2] == 0 && !contains(answer, "there is no method hash(Color, UInt64)")
+            @test contains(ask("delete", "hash(Color, UInt64)"), "there is no method hash(Color, UInt64), and two equal values need one hash: the program has the method ==(Color, Color)")
+        end
+    end
+
+    # A call with a value of an open type can not select a method with a type parameter yet. This is an error at the three calls, and the other tests run.
+    @testset "a new equality with a type parameter is an error of the functions that compare or hash a value of an open type" begin
+        box = "struct Box{T}\n    value::T\nend\n"
+        questions = """
+            function is_equal(a, b)
+                return a == b
+            end
+            function is_same(a, b)
+                return isequal(a, b)
+            end
+            function get_hash(a)
+                return hash(a)
+            end
+            function test_equal()
+                return is_equal(1, 1.0)
+            end
+            function test_same()
+                return is_same(1, 1.0)
+            end
+            function test_hash()
+                return get_hash(1) == get_hash(1.0)
+            end
+            function test_sum()
+                return 1 + 1 == 2
+            end
+            """
+        wait_for(method) = "the selection of $method for a value of the type Any"
+        for (name, method, text, blocked) in (
+                ("==", "==(Box{#1}, Box{#1})", "function Base.:(==)(a::Box{T}, b::Box{T}) where {T}\n    return a.value == b.value\nend\n", ["is_equal", "is_same", "get_hash"]),
+                ("isequal", "isequal(Box{#1}, Box{#1})", "function Base.isequal(a::Box{T}, b::Box{T}) where {T}\n    return isequal(a.value, b.value)\nend\n", ["is_same", "get_hash"]),
+                ("hash", "hash(Box, UInt64)", "function Base.hash(a::Box{T}, seed::UInt64) where {T}\n    return hash(a.value, seed)\nend\n", ["get_hash"]))
+            with_both_servers() do ask
+                check(answer) = @test count(wait_for(method), answer) == length(blocked) && all(name -> contains(answer, name), blocked) && !contains(answer, "a fault in the server")
+                # The method comes with a second edit, after the program ran, and then in one edit with the program.
+                @test contains(ask("set"; input = box * questions), "\"passed\": 4")
+                check(ask("set"; input = text))
+                @test contains(ask("test", "--all"), "\"passed\": $(4 - length(blocked))")
+                @test contains(ask("delete", method), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 4")
+                foreach(name -> ask("delete", name), ["is_equal(Any, Any)", "is_same(Any, Any)", "get_hash(Any)"])
+                check(ask("set"; input = text * questions))
+                @test contains(ask("test", "--all"), "\"passed\": $(4 - length(blocked))")
+            end
+        end
+    end
+
+    @testset "an error in an own equality blocks the functions that compare a value of an open type" begin
+        program = """
+            struct Name
+                text::String
+                other
+            end
+            function is_same(a, b)
+                return isequal(a, b)
+            end
+            function is_other(a, b)
+                return !isequal((a, 1), b)
+            end
+            function is_known(a)
+                return isequal(a, 1)
+            end
+            function find_same(items::Vector{Any}, value)
+                return any(item -> isequal(item, value), items)
+            end
+            function test_same()
+                return is_same(Name("a", 1), Name("a", 1)) && is_other(1, 2) && is_known(1.0) && find_same(Any[2, "a"], "a")
+            end
+            function test_sum()
+                return 1 + 1 == 2
+            end
+            """
+        equality(value; type = "") = "function Base.:(==)(a::Name, b::Name)$type\n    return $value\nend\n"
+        circle = "==(Name, Name) calls itself and has no written result type"
+        with_both_servers() do ask
+            foreach(text -> ask("set"; input = text), ("function any(test, items::Vector{Any})::Bool\n    for item in items\n        if test(item)::Bool\n            return true\n        end\n    end\n    return false\nend\n", program))
+            for (value, message) in ("a.txt == b.text" => "Name has no field txt", "a.other == b.other" => circle, "isequal(a.other, b.other)" => circle)
+                answer = ask("set"; input = equality(value))
+                @test contains(answer, message) && !contains(answer, "a fault in the server") && contains(ask("show", "==(Name, Name)"), value)
+                @test contains(ask("test", "--all"), "\"passed\": 1")
+                @test contains(ask("set"; input = equality(replace(value, "txt" => "text"); type = "::Bool")), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 2")
+            end
+        end
+    end
+
+    @testset "an edit of `iterate` runs the tests with a loop over its values" begin
+        program = """
+            abstract type Items end
+            struct Stack <: Items
+                values::Vector{Int}
+            end
+            struct Countdown <: Items
+                first::Int
+            end
+            function Base.iterate(stack::Stack, state::Int = 1)
+                if state > length(stack.values)
+                    return nothing
+                end
+                return (stack.values[state], state + 1)
+            end
+            function Base.iterate(countdown::Countdown)
+                return iterate(countdown, countdown.first)
+            end
+            function Base.iterate(countdown::Countdown, state::Int)
+                if state == 0
+                    return nothing
+                end
+                return (state, state - 1)
+            end
+            function add_stack(stack::Stack)
+                sum = 0
+                for item in stack
+                    sum = sum + item
+                end
+                return sum
+            end
+            function add_items(items::Items)
+                sum = 0
+                for item in items
+                    sum = sum + item
+                end
+                return sum
+            end
+            function find_last(countdown::Countdown)
+                last = 0
+                for step in countdown
+                    last = step
+                end
+                return last
+            end
+            function test_stack()
+                return add_stack(Stack([1, 2, 3])) == 6
+            end
+            function test_countdown()
+                return add_items(Countdown(3)) == 6
+            end
+            function test_array()
+                sum = 0
+                for item in [1, 2, 3]
+                    sum = sum + item
+                end
+                return sum == 6
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 3")
+            answer = set("function Base.iterate(stack::Stack, state::Int = 1)\n    if state > length(stack.values)\n        return nothing\n    end\n    return (stack.values[state], state + 2)\nend")
+            @test find_failed(answer) == Set(["stack"]) && last(find_edit_counts(answer)) == 1
+            answer = set("function Base.iterate(countdown::Countdown, state::Int)\n    if state == 1\n        return nothing\n    end\n    return (state, state - 1)\nend")
+            @test find_failed(answer) == Set(["stack", "countdown"]) && last(find_edit_counts(answer)) == 1
+            # Another type of the element is an error in the loop.
+            answer = set("function Base.iterate(stack::Stack, state::Int = 1)\n    if state > length(stack.values)\n        return nothing\n    end\n    return (string(stack.values[state]), state + 1)\nend")
+            @test contains(answer, "`+` needs two numbers, it gets Int and String")
+            # A new method is the more special one for a value whose type only the run knows.
+            answer = set("function Base.iterate(stack::Stack, state::Int = 1)\n    if state > length(stack.values)\n        return nothing\n    end\n    return (stack.values[state], state + 1)\nend\n" *
+                         "struct Short <: Items\nend\nfunction Base.iterate(short::Short)\n    return nothing\nend\nfunction test_short()\n    return add_items(Short()) == 0\nend")
+            @test find_failed(answer) == Set(["countdown"])
+            # A loop uses the methods of both calls.
+            for method in ("iterate(Countdown)", "iterate(Countdown, Int)")
+                @test contains(ask("uses", method), "for step in countdown")
+            end
+            # The deletion of a method that a loop needs is an error of the loop.
+            @test contains(ask("delete", "iterate(Stack, Int)"), "there is no method iterate(Stack); `for` calls it for the first element, so write `Base.iterate`")
+        end
+    end
+
     @testset "an edit of a method of `∘` or `|>` runs only the tests that call it" begin
         make_compose(body, type = "") = "function Base.:∘(first$type, second$type)\n    return $body\nend\n"
         make_pipe(body, type = "") = "function Base.:|>(value$type, f)\n    return $body\nend\n"
@@ -291,6 +504,55 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "a type that does not exist in an own comparison blocks only the tests that call hash with an open value" begin
+        program = """
+            struct Square
+                size::Int
+            end
+            function hide(value)
+                return value
+            end
+            function call_one(f, value)
+                return f(value)
+            end
+            function hash_either(value::Union{Int,Square})
+                return hash(value)
+            end
+            function test_open()
+                return hash(hide(1)) == hash(1)
+            end
+            function test_seed()
+                return hash(hide(1), UInt64(3)) == hash(1, UInt64(3))
+            end
+            function test_elements()
+                return hash(Any[1, 2]) == hash([1, 2])
+            end
+            function test_value()
+                return call_one(hash, 1) == hash(1)
+            end
+            function test_either()
+                return hash_either(1) == hash(1)
+            end
+            function test_equal()
+                return isequal(hide(1), 1)
+            end
+            """
+        open_tests = Set(["open", "seed", "elements", "value"])
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            ask("set"; input = program)
+            for (name, types, blocked) in (("==", "Circle, Circle", open_tests), ("isequal", "Circle, Circle", open_tests), ("==", "Union{Circle,Square}, Square", union(open_tests, ["either"])))
+                first_type, second_type = match(r"(.*), (.*)", types)
+                answer = ask("set"; input = "function Base.:($name)(a::$first_type, b::$second_type)\n    return true\nend\n")
+                @test list_blocked(answer) == blocked && contains(answer, "\"error_in\": \"$name($types)\"")
+                @test contains(ask("test", "--all"), "\"passed\": $(6 - length(blocked)), \"problems\": []")
+                ask("delete", "$name($types)")
+            end
+            # The question needs no code of the method.
+            @test isempty(list_blocked(ask("set"; input = "function Base.:(==)(a::Square, b::Square)\n    return missing_name\nend\n")))
+        end
+    end
+
     @testset "the result of a test depends on each selection without a winner whose exception it takes" begin
         # Two methods fit the open values, and none wins. A `catch` takes the exception, so the test passes, and it must run again when an edit gives the call another end.
         program = """
@@ -312,18 +574,26 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             end
             """
         first_methods = "function add_part(first::Int, second)\n    return 1\nend\nfunction add_part(first, second::Int)\n    return 2\nend\n"
-        # The record of a test has one row for the same selection.
+        # The record of a test has one row for the same selection. A row has the types of all arguments, so 17,000 rows of this call do not fit into the record.
+        others = join((", a$index" for index in 3:62))
         many = """
+            function add_many(first::Int, second$others)
+                return 1
+            end
+            function add_many(first, second::Int$others)
+                return 2
+            end
             function test_many()
                 count = 0
-                for index in 1:300000
+                value = open_value(1)
+                for index in 1:17000
                     try
-                        count = count + add_part(open_value(index), open_value(index))::Int
+                        count = count + add_many(value$(", value"^61))::Int
                     catch
                         count = count + 3
                     end
                 end
-                return count == 900000
+                return count == 51000
             end
             """
         make_method(result) = "function add_part(first::Int, second::Int)\n    return $result\nend\n"

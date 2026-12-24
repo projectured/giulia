@@ -20,8 +20,8 @@
 #              one in `kept` with the reason `origins`. An older server writes no such file.
 #   waiting_origins   the entries of `origins` whose program the store does not have, by the hash of its files; `SavedOrigins.gl` uses both tables
 #   commits    the program of each commit of git that `load` read, for one folder of its repository
-#   kept       each program that `collect` must keep for another reason than a branch or git, with this reason: `waiting commit <number>`, `origins`, or
-#              `candidate <number of a branch>` for a program whose tests run before the branch has it
+#   kept       each program that `collect` must keep for another reason than a branch or git, with this reason: `waiting commit <number>`, `origins`,
+#              `candidate <number of a branch>` for a program whose tests run before the branch has it, or `instance` for one that a request gives to an instance
 #   branch_settings   each setting of a branch, by the number of the branch: its name, `git` or `tests`, and its value. An older server moves the branch without it.
 #   git_branches      for a branch with the setting `git`: the newest commit of the git branch that the store made or from which it went on, or "" before the
 #              first one, and why commits wait, or "". An older server makes no commit, and the next one of a newer server has all edits of this time.
@@ -224,7 +224,9 @@ const QUERY_BEHIND = 118
 const QUERY_FORMER_PLACES = 119
 const QUERY_KEEP_SAVED_ORIGINS = 120
 const QUERY_LEFT_CANDIDATES = 121
-const QUERY_COUNT = 121
+const QUERY_INSTANCE_ROWS = 122
+const QUERY_KEEP_NO_INSTANCE = 123
+const QUERY_COUNT = 123
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

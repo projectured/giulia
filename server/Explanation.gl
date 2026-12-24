@@ -109,7 +109,7 @@ function find_test_result(program::Program, test::Int)
     if result.outcome >= 0
         return result
     end
-    return run_and_keep_tests!(program, [test], Int[], false)[1]
+    return run_and_keep_tests!(program, [test], false)[1]
 end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
