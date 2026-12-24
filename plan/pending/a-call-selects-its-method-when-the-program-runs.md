@@ -2476,6 +2476,11 @@ repair of the walk to an error the server never answered. The check of `g(Any)` 
 answers for itself now (`find_blocking_method`), and a method that an exact code blocks does not hide the error of this code (`write_blocked_code`). The error is `with P = Nothing: g(Any) calls itself and has no written result
 type`. The same repair names the real reason when the exact code is blocked by the error of another function.
 
+**The obstacle of an exact code that did not depend only on the program,** on 2026-12-24 (fault 49), on the branch `blocked-exact-codes`. When the method has an error, the answer about the
+function of the exact code names the method and does not ask for the body of the exact code. `find_blocking_method` asked for this body also outside of the questions. So the obstacle was the
+method, or none when an earlier question had asked for the body. Both servers take the obstacle from the answer about the function first now (`find_answered_obstacle`). *Rejected:* a question
+for the body in each case, because it costs a check of a code that no call can run.
+
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
 in place of 4.3 %. The new test files cost about 7 %.

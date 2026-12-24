@@ -315,7 +315,7 @@ names the slot, because it does not ask for the error of the call yet, and nothi
 """
 function find_made_obstacle(questions::Questions, slot::String)
     (; program) = questions
-    definition = Compiler.find_blocking_method(program, Compiler.get_number!(program.names, slot))
+    definition = Compiler.find_answered_obstacle(program, Compiler.get_number!(program.names, slot))
     (definition == 0 || isempty(get_answer_text(questions, slot)) || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
     return program.names.texts[definition]
 end

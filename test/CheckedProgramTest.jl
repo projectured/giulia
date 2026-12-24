@@ -90,4 +90,23 @@ end
         obstacles = Giulia.find_obstacles(check_program(make_program(text)))
         @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)
     end
+
+    # The limit of `P` has an error, so the check of the method ends before it asks for the body of the exact code. Another question, of an earlier program or of a report, can ask for it.
+    @testset "the obstacle of an exact code does not depend on the questions before" begin
+        text = "struct Item\n size::Missing\nend\nfunction count_items(size::Int) where {P<:Item}\n return count_items(8)\nend\n"
+        slot = "count_items(Int) where {_}"
+        checked = make_checked_program(make_program(text))
+        @test checked.checks[slot].blocked_by == "count_items(Int)"
+        @test Giulia.find_obstacles(checked.checks)["count_items(Int)"] == "Item"
+        body = @lock Giulia.COMPILER_LOCK begin
+            questions = Giulia.use_questions!(checked)
+            Compiler.find_answer!(questions.program, Compiler.get_question!(questions.program, Compiler.ASK_BODY, Compiler.get_number!(questions.program.names, slot)))
+            Giulia.make_made_check(questions, slot)
+        end
+        @test (body.errors, body.blocked_by) == ([], "count_items(Int)")
+        # The type is right first, and an edit brings the error.
+        before = make_checked_program(make_program(replace(text, "Missing" => "Int")))
+        program = make_program_like(before.program, text)
+        @test is_same(make_checked_program(program, before), make_checked_program(program))
+    end
 end
