@@ -4630,6 +4630,27 @@ build it is a choice of the assistant. In the process of a request, a search tha
 - **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
   [HolderTest.jl](../../test/HolderTest.jl).
 
+## 188. A method with type parameters has one general code for the types that only the run knows
+
+**Built** by part 3 of step 4 of [a call selects its method](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) ([SelectionCode.gl](../../compiler/SelectionCode.gl),
+[MadeType.gl](../../compiler/MadeType.gl), [TypeMatch.h](../../runtime/TypeMatch.h), [MadeType.h](../../runtime/MadeType.h)). **The owner** approved the design of step 4 on 2026-12-22. **The owner** decided on 2026-12-24
+that a general code runs a condition without the check of the compiler: "Run a condition without the check when only the run knows the type." The other points are decisions of the assistant.
+
+- **The rule:** a call whose values have types that the compiler knows runs an exact code, one for each list of types. A call that selects its method in the run reaches the general code of the method, which is one for all
+  types. [machine-code.md](../package/compiler/machine-code.md#the-exact-codes-and-the-general-code-of-a-method) has both codes.
+- **Why no exact code for the types of the run:** an executable has no compiler, so it can not make a code for a type that it meets first in the run. Julia compiles such a code while the program runs.
+- **The run finds the types of the type parameters** when it selects the method, with the rules of the compiler, and gives the general code a list of them. So `Vector{T}`, `Box{T}` and `value isa T` mean the types of
+  this call.
+- **The run makes a type that no text of the program names,** such as `Box{Box{Int}}` in a function that puts a value into one box more at each call. The type has a number, a description and a name as each other type.
+- **Only a run whose program never changes makes a type:** a test, a call, a profile and an executable. An instance and `giulia run` stop there, because the number of such a type means nothing after an update.
+- **A stop is no wrong result.** A form that the general code does not have ends the run with "not in the language yet", at the place of the form and not before it.
+- **Cost for a call:** a selection in the run needs 216 instructions, also without type parameters. `Box{T}(value)` needs 596 and `value isa Box{T}` 416, measured on 2026-12-24.
+- **Cost for an executable:** the code that matches and makes types is a part of the small run process, so each executable has it, also when its program has no general code: 273,608 bytes in place of 241,200.
+- **Rejected:** the match of the types in the general code itself. Each caller would then write a match for each method that can fit.
+- **Rejected:** the forms of the fields and of the limits in the description of each struct. Each program with a `Box{Int}` would have them, and only a general code reads them.
+- **Shown by:** [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl), [GeneralConditionTest.jl](../../test/GeneralConditionTest.jl), [HiddenComparisonTest.jl](../../test/HiddenComparisonTest.jl) and the random comparison
+  `type-parameters` of [run-comparisons.jl](../../test/run-comparisons.jl), beside stock Julia. A run process with `-DCHECK_MADE_TYPES` makes each type of the program again and compares its description with that of the compiler.
+
 ## 189. Two signs are operators without a meaning in the language
 
 **Built** in step 2 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl),

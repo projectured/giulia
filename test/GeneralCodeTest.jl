@@ -1179,3 +1179,135 @@ const EMPTY_CALLS = [["$name(hide($value))" for name in ("read_empty", "read_arr
     @test contains(results[3], "broke `slot.size < 9` of `Slot`, with slot = Slot{Int64}(") && contains(results[4], "broke `counted.count > 0` of `Counted`, with counted = Counted{String}(")
     @test contains(results[5], "broke `counted.count > 0` of `Counted`, with counted = Counted{Int64}(1, 0)")
 end
+
+# A call of a function that is a value, whose methods have a type with an open part, such as `Vector`, `Box{<:Real}` and `Union{Nothing,Vector}`. No type parameter of a method names this
+# part, and the run process finds the method for each type that it accepts.
+const LIMIT_FORMS = """
+    struct Box{T}
+        value::T
+    end
+    struct Label
+        size::Int
+    end
+    function hide(value)::Any
+        return value
+    end
+    function apply(action, value)::String
+        return action(value)::String
+    end
+    function apply_two(action, value, other)::String
+        return action(value, other)::String
+    end
+    function measure_box(box::Box{<:Real})
+        return "a limit"
+    end
+    function measure_box(box::Box{Int})
+        return "Box{Int}"
+    end
+    function measure_box(text::String)
+        return "String"
+    end
+    function measure_array(values::Vector{<:Real})
+        return "a limit"
+    end
+    function measure_array(values::Vector{Int})
+        return "Vector{Int}"
+    end
+    function measure_array(value)
+        return "Any"
+    end
+    function measure_plain_array(values::Vector)
+        return "a limit"
+    end
+    function measure_plain_array(number::Int)
+        return "Int"
+    end
+    function measure_union(value::Union{Int,Box{<:Box}})
+        if value isa Int
+            return "Int"
+        end
+        return "a limit"
+    end
+    function measure_union(text::String)
+        return "String"
+    end
+    function measure_alone(box::Box{<:Real})
+        return "alone"
+    end
+    function measure_two(box::Box{<:Real}, number::Int)
+        return "a limit"
+    end
+    function measure_two(number::Int, box::Box{<:Real})
+        return "a limit"
+    end
+    function measure_two(value, other)
+        return "Any"
+    end
+    struct Scale
+        size::Int
+    end
+    function (scale::Scale)(box::Box{<:Real})
+        return "a limit"
+    end
+    function (scale::Scale)(text::String)
+        return "String"
+    end
+    function Base.length(box::Box{<:Real})
+        return "a limit"
+    end
+    function Base.length(label::Label)
+        return "Label"
+    end
+    function count_all(values::Vector)
+        return string(length(values), " elements")
+    end
+    function count_all(value)
+        return "Any"
+    end
+    function measure_maybe(value::Union{Nothing,Vector})
+        if value === nothing
+            return "nothing"
+        end
+        return string(length(value), " elements")
+    end
+    function measure_maybe(value::Union{Nothing,Vector{Int}}, other)
+        return "two values"
+    end
+    """
+const LIMIT_VALUES = ["Box{Int}(1)", "Box{Float64}(1.5)", "Box{String}(\"a\")", "Box{Box{Int}}(Box{Int}(1))", "[1]", "[1.5]", "[\"a\"]", "\"a\"", "1", "nothing", "Label(1)"]
+const LIMIT_CALLS = [["apply($action, hide($value))" for action in ("measure_box", "measure_array", "measure_plain_array", "measure_union", "measure_alone", "Scale(1)", "count_all", "measure_maybe") for value in LIMIT_VALUES];
+                     ["apply(length, hide($value))" for value in LIMIT_VALUES[[1, 2, 3, 5, 11]]];
+                     ["apply_two(measure_two, hide($value), hide($other))" for value in LIMIT_VALUES[[1, 2, 3, 9]] for other in LIMIT_VALUES[[1, 2, 3, 9]]]]
+
+@testset "the call of a value selects a method whose type has an open part" begin
+    @test find_call_differences(LIMIT_FORMS, LIMIT_CALLS) == []
+end
+
+"The general codes that the calls of a program reach, without an answer about one of their facts."
+function find_missing_facts(definitions, calls)
+    text, _ = make_call_program(definitions, calls)
+    slots = filter(contains(" where {*"), collect(keys(compile_program(text).slot_numbers)))
+    slots = filter(slot -> !startswith(slot, r"(select|methods|open|called|forms) "), slots)
+    @test !isempty(slots)
+    program = ask_about(text)
+    kinds = (Compiler.ASK_LOCAL_FACTS, Compiler.ASK_SUMMARY, Compiler.ASK_CHANGED_READS, Compiler.ASK_TRACED_CODE)
+    return [(slot, kind, exception) for slot in slots for kind in kinds for exception in [find_answer_fault(program, kind, slot)] if exception !== nothing]
+end
+
+"The exception of a question, or `nothing`."
+function find_answer_fault(program, kind, slot)
+    try
+        get_answer(program, kind, slot)
+        return nothing
+    catch exception
+        return sprint(showerror, exception)
+    end
+end
+
+@testset "the compiler finds the facts of each general code" begin
+    @test find_missing_facts(GENERAL_PROGRAM, GENERAL_CALLS[1:7:end]) == []
+    @test find_missing_facts(MADE_TYPES, MADE_CALLS[1:7:end]) == []
+    @test find_missing_facts(OTHER_WAYS, OTHER_CALLS[1:7:end]) == []
+    @test find_missing_facts(HELD_VALUES, HELD_CALLS[1:7:end]) == []
+    @test find_missing_facts(EMPTY_PROGRAM, EMPTY_CALLS) == []
+end

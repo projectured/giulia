@@ -177,3 +177,29 @@ end
     sure = "function count_all(values::Vector{T}, others::Vector{Int}) where {T}\n requires(change!(others))\n return length(values)\nend\n"
     @test_throws replace(error, "change values" => "change others") compile_program(sure * use("count_all(hide([1]), [1])"))
 end
+
+# The code asks for the facts of the method when it gives an array of a struct with a condition to another method. The new array has no element whose size the facts could count.
+@testset "a general code with `$body` checks the condition of a struct" for body in ("list = T[]", "pile.items = T[]", "list = T[3]", "list = Vector{T}(undef, 0)")
+    make_program(condition) = """
+        mutable struct Pile{T}
+            items::Vector{T}
+        end
+        maintains($condition)
+        function change!(pile::Pile{T}) where {T}
+            push!(pile.items, 3)
+            $body
+            return length(pile.items)
+        end
+        function hide(value)::Any
+            return value
+        end
+        function use(text::String)
+            return string(change!(hide(Pile([1]))))
+        end
+        """
+    for (condition, text) in ["Pile{Int}, pile -> length(pile.items) < 9" => body == "pile.items = T[]" ? "0" : "2", "Pile, pile -> length(pile.items) < 9" => body == "pile.items = T[]" ? "0" : "2"]
+        @test only(run_calls(compile_program(make_program(condition); safety_level = 2), ["use" => ""])).text == text
+    end
+    body == "pile.items = T[]" && continue
+    @test contains(only(run_calls(compile_program(make_program("Pile{Int}, pile -> length(pile.items) < 2"); safety_level = 2), ["use" => ""])).text, "broke `length(pile.items) < 2`")
+end
