@@ -751,7 +751,14 @@ So the land adds 9.9 points to the budget. Most of `TestProgramTest` is one step
 compiler takes 8 s of it. An edit that ran 112 tests again without new code of the compiler took 1.6 s, so all 644 tests need less than 10 s. About 33 s are left for the machine code of the compiler, or
 about 6 points. The build of the server for the tests makes machine code of the same functions. The tests in Giulia do not use it yet.
 
-**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. On 2026-12-24 the owner approved the land again, with a limit of 135 % for the branches that wait for their land at that time. Before the land it takes the newest `main`, and the tests run again.
+A second measure on 2026-12-24, with 742 tests, gave the parts of `TestProgramTest` as shares of the budget: the edit of the compiler with its check 2.2 %, all tests again without new code 1.6 %, the start of
+the server 0.4 %, and about 8 % for the machine code of 3,778 functions. `RequestTest.gl` alone needs 1,719 of them. Two ways to make it cheaper were tried and not taken:
+
+- **The memory settings of an agent for the program `tests`** in place of the strict ones: 10.5 % in place of 12.4 %. With 24 random faults in the compiler (seeds 4200 to 4223), both settings found the same 15
+  faults and missed the same 9. This says nothing about a fault in the search for free memory, because each random fault is in `compiler/` and this search is in `runtime/`.
+- **A store that starts from the seed in git.** The start needs 10.6 %, and the tests then find no code in it: the seed has code for each x86-64 processor, and a test gets code for this one.
+
+**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. On 2026-12-24 the owner approved the land again, with a limit of 135 % for the branches that wait for their land at that time. Before the land it takes the newest `main`, and the tests run again. It landed on 2026-12-24 as bb4b1725.
 
 **The merges before the land (2026-12-23).** This branch lands directly after `exact-types`, because the branches before it still change the shortened Julia files. So only this branch writes their new
 checks in Giulia, one time. Each merge has its own commit:
@@ -787,3 +794,40 @@ checks in Giulia, one time. Each merge has its own commit:
 5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
 6. Give each new piece of text of `LanguageText.jl` also to `LanguageText.gl`. `PrinterTest` fails without it.
 7. Run `julia --project test/runtests.jl TestProgramTest LanguageProgramTest` and the Julia files that you changed.
+
+### Part 6: the folder `comparison/`, the design
+
+A probe ran on 2026-12-24 with only the commands of `giulia` and stock Julia, without `src/`. Each choice below is a proposal of the assistant inside of section 4.
+
+**How a comparison asks the compiler.** An answer of `evaluate` has at most 10,000 bytes of a value or of an output, so it can not give the trees of many texts. An executable has no such limit. So
+`comparison/` makes a store with `giulia start`, which begins with the seed of the repository. It makes a branch from the branch `server`, which holds the compiler, puts a small driver in Giulia into it, and
+builds the driver as an executable. The driver reads a file with many questions and prints the answers. Stock Julia writes the questions and compares the answers.
+
+| Comparison | Commands of `giulia` | What the driver does | State |
+|---|---|---|---|
+| the reader | `start`, `branch`, `set`, `build` | reads each text, and prints its trees or its errors | the probe works |
+| the names | the same | prints the names that no function can have, and the rank of each operator | not built |
+| the compiler | the same | compiles a text, and prints the text for LLVM of each function and the type of its result | not built; a probe of the executables already builds the compiler as a file |
+| the language and its library | `start`, `branch`, `set`, and `build` or `evaluate` | nothing: the random program itself is the program of the branch | not measured |
+
+**The measures of the reader,** on 2 cores with a peak of 0.8 GB:
+
+| Step | Time |
+|---|---|
+| compile the program `giulia` | 3.2 s |
+| the first start from the seed | 26 s |
+| the branch and the edit with the driver | 0.4 s |
+| the first build, with 575 functions | 2.6 s |
+| a build without an edit | 0.05 s |
+| 500 random texts with 357,495 bytes in the executable | 25 ms |
+| the same texts in stock Julia, after its first run | 184 ms |
+
+So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and the fixed costs come one time for each run.
+
+- **The driver has names of its own.** The first driver of the probe had a function `append_tree!`, as the compiler has. The edit then changed the compiler, and the build gave an error. So the program that starts
+  the comparison reads the answer of `set`, and stops when the edit changed something that was there.
+- **No file moves in this part.** `comparison/` loads the helpers of `test/` that need nothing of `src/`, such as the module `JuliaReader`, `RandomProgram.jl`, `RandomTypeParameter.jl`, `RandomOperation.jl` and `Example.jl`. The rest of
+  part 7 moves them. So this part gives no conflict to a branch that changes `test/`, and there is one copy of each helper.
+- **The comparisons of today stay in `test/`** until the rest of part 7. A comparison in `comparison/` must find each fault that the old one finds, on the same random seeds, before the old one goes away.
+- **`add_condition_checks` of `src/`** gives a program in stock Julia the checks of its conditions. The comparison of the language and the one of the compiler need it, so it gets a copy in `comparison/`, and step 5 removes the one in `src/`.
+- **Next:** a probe of the language. It must show if one program is cheaper with `build` or with `evaluate`, and how many programs a minute allows.
