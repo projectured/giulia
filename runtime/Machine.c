@@ -416,8 +416,11 @@ static const char *get_type_name(char **table, int64_t value) {
     return name ? name : "of an unknown type";
 }
 
-// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers.
+// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers. In Julia, `print` takes each count, and
+// `show` takes one value and writes it to the output of the program.
 static bool has_julia_count(const char *type_name, int64_t count) {
+    if (strcmp(type_name, "typeof(print)") == 0) return count != 2;
+    if (strcmp(type_name, "typeof(show)") == 0) return count == 1;
     static const char *const many[] = {"typeof(+)", "typeof(*)", "typeof(&)", "typeof(|)", "typeof(xor)", "typeof(push!)"};
     for (size_t index = 0; index < sizeof many / sizeof many[0]; index++)
         if (count > 2 && strcmp(type_name, many[index]) == 0) return true;
@@ -522,6 +525,12 @@ static RARE void finish_method_text(char **table) {
     add_method_text(&method_text, ")");
 }
 
+// Writes the reason of a call of `print` as a value with two values and no output, which Julia writes to the output of the program, and returns the kind of the fault.
+static int64_t write_output_reason(void) {
+    snprintf(fault_text, sizeof fault_text, "Giulia has no call of typeof(print) with a first value that is no `IO` yet, and Julia has one");
+    return FAULT_LANGUAGE_LIMIT;
+}
+
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
@@ -531,6 +540,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
         snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with %" PRId64 " %s yet, and Julia has one", name, count, count == 1 ? "value" : "values");
         return FAULT_LANGUAGE_LIMIT;
     }
+    if (kind == VALUE_FUNCTION && !fits_count && strcmp(name, "typeof(print)") == 0) return write_output_reason();
     start_call_text(table, (const char *)called);
     if (kind == VALUE_DATA_TYPE)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
@@ -2117,6 +2127,7 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
+    if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
     if (first < 0) {
         snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call);
     } else {

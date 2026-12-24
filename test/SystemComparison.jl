@@ -663,7 +663,16 @@ function compare_with_twin(random, command_count)
     with_server(server -> with_server(; draw_seed) do twin
         # The server keeps the checked program of each branch. A read of the store alone would check the whole program again.
         read_definitions(branch) = make_named_program(remove_group_lines(Giulia.remove_head(ask_server(server, "show", branch).text))).definitions
-        read_stored_texts(branch) = Dict(thing => content.text for (thing, content) in get_program(server.store, branch).contents)
+        # What a branch has in the store: its texts, the keys of its machine code, and its tests with a kept result. The answers do not show a lost row, because
+        # the server compiles lost code again and has the results of each branch in its memory too.
+        function read_stored_parts(branch)
+            (; store, runtime_version) = server
+            (; checked) = server.branches[branch]
+            texts = Dict(thing => content.text for (thing, content) in get_program(store, branch).contents)
+            code = intersect(Set(key for (key,) in run_query!(store.database, "SELECT key FROM code")), values(checked.keys))
+            tests = filter(slot -> haskey(checked.keys, slot) && Giulia.is_test(checked.program, slot), keys(checked.program.definitions))
+            return (; texts, code, results = filter(test -> Giulia.find_result(store, checked, runtime_version, test) !== nothing, tests))
+        end
         function ask(arguments...; input = "")
             seed[] = rand(random, UInt64)
             answer, expected = (ask_server(one, arguments...; input) for one in (server, twin))
@@ -713,9 +722,11 @@ function compare_with_twin(random, command_count)
             rand(random) < 0.3 || continue
             foreach(name -> ask("test", name), branches)
             ask_collect() = ask_server(server, "collect").text
-            stored_texts = map(read_stored_texts, branches)
+            stored_parts = map(read_stored_parts, branches)
             counts.deleted[] += parse(Int, match(r"\"programs\": (\d+)", ask_collect())[1])
-            map(read_stored_texts, branches) == stored_texts || (println("a branch has other texts in the store after `collect`"); counts.different[] += 1)
+            for (branch, before, after) in zip(branches, stored_parts, map(read_stored_parts, branches)), part in keys(before)
+                before[part] == after[part] || (println("the branch $branch has other $part in the store after `collect`"); counts.different[] += 1)
+            end
             # Nothing more goes, and each test that a branch has is still answered.
             answer = ask_collect()
             nothing_deleted = """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}"""
