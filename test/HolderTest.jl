@@ -164,19 +164,27 @@ end
     # An edit with the text of `get_size` gives the method another tree until the field has its struct. Then the method has its old tree and its old answer again.
     # The holder of main read the records of the method for this, and after it agent-a stores one more.
     @testset "a holder finds an answer that another branch stored" begin
-        with_holders() do send, server, folder
-            size = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
-            step(value) = "function get_step()\n    return $value\nend\n"
-            for (command, input, count) in (("set main", size * step("1"), 1), ("branch agent-a main", "", 1), ("set main", size * "const AFTER = 1\n", 1),
-                                            ("set agent-a", step("1.5"), 2), ("set main", step("1.5"), 2))
-                @test (command, first(send(split(command)...; input))) == (command, 0)
-                # Each branch that got an edit has its holder, and no next one is on its way.
-                has_holders() = filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count)
-                @test (command, wait_until(has_holders)) == (command, true)
+        size = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
+        step(value) = "function get_step()\n    return $value\nend\n"
+        # The number behind each command is the count of the branches that got an edit.
+        in_an_edit = [("set main", size * step("1"), 1), ("branch agent-a main", "", 1), ("set main", size * "const AFTER = 1\n", 1),
+                      ("set agent-a", step("1.5"), 2), ("set main", step("1.5"), 2)]
+        # `uses` checks a caller again when the function has two methods. Each holder computes the same answer for it, and the next edit of each branch keeps it.
+        other_method = "function get_step(scale::Int)\n    return scale\nend\n"
+        in_a_read = [("set main", size * step("1") * other_method, 1), ("branch agent-a main", "", 1), ("set agent-a", "const FIRST = 1\n", 2), ("uses main get_step()", "", 2),
+                     ("uses agent-a get_step()", "", 2), ("set agent-a", "const NEXT = 1\n", 2), ("set main", "const OTHER = 1\n", 2)]
+        for commands in (in_an_edit, in_a_read)
+            with_holders() do send, server, folder
+                for (command, input, count) in commands
+                    @test (command, first(send(split(command)...; input))) == (command, 0)
+                    # Each branch that got an edit has its holder, and no next one is on its way.
+                    has_holders() = filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count)
+                    @test (command, wait_until(has_holders)) == (command, true)
+                end
+                made_again = run_store_query(folder, """SELECT new.question % 64, text FROM records AS new JOIN records AS old ON old.question = new.question
+                    AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number JOIN texts ON texts.number = new.question / 64""")
+                @test made_again == []
             end
-            made_again = run_store_query(folder, """SELECT new.question % 64, text FROM records AS new JOIN records AS old ON old.question = new.question
-                AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number JOIN texts ON texts.number = new.question / 64""")
-            @test made_again == []
         end
     end
 

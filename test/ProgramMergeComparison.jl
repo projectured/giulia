@@ -205,7 +205,7 @@ function check_program!(programs, from, into, number, named, is_small; is_decide
         push!(get!(() -> String[], things_by_starts, find_thing_starts(programs, from, into, Symbol(thing))), thing)
     end
     for (starts, things) in things_by_starts
-        check_merged_parts([programs[start].checked.program for start in starts], source, target, merged; things, is_decided, skips_left_names = true, options...)
+        check_merged_parts([programs[start].checked.program for start in starts], source, target, merged; things, is_decided, options...)
     end
 end
 

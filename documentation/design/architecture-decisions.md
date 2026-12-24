@@ -901,9 +901,16 @@ Julia with many random arguments.
   keywords as each other one. [Decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) gives the calls that select when the program runs.
 - **A made slot is blocked by its definition.** An agent reads and edits only definitions, so the obstacle of a function and the walk to an
   error name the definition of the method in place of a slot with keywords or of `default f(Int)` (`find_made_method`). The check of the
-  definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
+  definition covers each default value and the body, so the definition is not valid when a slot with keywords is not valid. Both servers take such a
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
+  The code of `default f(Shape)` ends with a call that selects its method, and this can be another method than the definition. So when the code has no
+  error of its own, the slot is blocked by the definition that the code needs (`find_blocking_method`), as a method of the language is. An example is a
+  valid `f(Shape, Int)` beside an `f(Box, Int)` with an error: `f(Box, Int)` blocks each caller of `f(shape)`.
+  This call can also have an error that no definition has, for example when it fits two methods (`has_own_errors`). The error then stands at the first line of
+  the method with the default values, with the names of the arguments that the call leaves out, and only when a definition makes such a call. The walk to the error
+  (`find_error_slot`) ends at this method, also when it calls itself. A place at each call was rejected: one error would then stand many times, and an edit of the
+  method corrects it.
   A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
   struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
   function calls the constructor, so the answer of the edit stopped with a fault.
@@ -1512,7 +1519,7 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
   A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
   texts that the store got since the holder read its program. For the same reason a question reads its records again when it read them for an earlier
-  request: another branch can have stored one.
+  request: another branch can have stored one. And an answer that an earlier read left in memory gets no second record when another branch stored it since then.
 - **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
   locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
 - **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.

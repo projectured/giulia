@@ -1023,6 +1023,47 @@ function test_checker_finds_the_errors_of_default_values()
         make_error_case("function f(a::Int, b::Int = 2)\n return b\nend\nfunction g()\n return f()\nend", "g()", 2, "there is no f(); f exists as f(Int, Int)")]) == ""
 end
 
+const TWO_SHAPES = "abstract type Shape end\nstruct Box <: Shape size::Int end\nstruct Ring <: Shape size::Int end\n"
+
+# The errors of `measure(Box, Int)`, of `measure(Shape, Int)` and of `label(Ring)`, which calls `measure` without the scale. The method for a shape has a default
+# value for the scale. `box_default` is the default value of the method for a box, `keywords` are the keywords of both methods, and `given` those of the call.
+function find_errors_of_default_call(box_default::String, keywords::String, given::String)::String
+    text = combine_texts([TWO_SHAPES, "function measure(shape::Box, scale::Int", box_default, keywords, ")\n return no_such_function(shape, scale)\nend\n",
+                          "function measure(shape::Shape, scale::Int = 1", keywords, ")\n return shape\nend\n",
+                          "function label(shape::Ring)\n return measure(shape", given, ")\nend\n"])
+    errors = find_slot_errors(check_text(text))
+    return combine_texts([describe_errors_of_slot(errors, "measure(Box, Int)"), " | ", describe_errors_of_slot(errors, "measure(Shape, Int)"), " | ",
+                          describe_errors_of_slot(errors, "label(Ring)")])
+end
+
+# The method for a box has an error, and the values of the call can select it when the program runs.
+function test_checker_blocks_a_call_without_a_default_value_by_the_method_that_its_values_can_select()
+    expected = "2: there is no function or struct no_such_function |  | blocked by measure(Box, Int)"
+    for box_default in ["", " = 1"]
+        if find_errors_of_default_call(box_default, "", "") != expected || find_errors_of_default_call(box_default, "; mark::Int = 1", "") != expected ||
+           find_errors_of_default_call(box_default, "; mark::Int = 1", "; mark = 2") != expected
+            return false
+        end
+    end
+    return true
+end
+
+# A method with a written result type can call itself without the default value. The search for the obstacle does not wait for the method itself.
+function test_checker_finds_the_obstacle_of_a_method_that_calls_itself_without_a_default_value()
+    text = combine_texts([TWO_SHAPES, "function measure(shape::Box, scale::Int = 1)\n return no_such_function(shape, scale)\nend\n",
+                          "function measure(shape::Shape, scale::Int = 1)::Shape\n return measure(shape)\nend\n"])
+    errors = find_slot_errors(check_text(text))
+    return describe_errors_of_slot(errors, "measure(Box, Int)") == "2: there is no function or struct no_such_function" &&
+           describe_errors_of_slot(errors, "measure(Shape, Int)") == "blocked by measure(Box, Int)"
+end
+
+# An error in the default value itself is an error of the definition.
+function test_checker_blocks_a_call_by_an_error_in_the_default_value()
+    text = combine_texts([TWO_SHAPES, "function measure(shape::Shape, scale::Int = no_such_value())\n return shape\nend\n",
+                          "function label(shape::Ring)\n return measure(shape)\nend\n"])
+    return find_errors_of_slot(text, "label(Ring)") == "blocked by measure(Shape, Int)"
+end
+
 # Keywords
 
 function make_keywords_text()::String
