@@ -369,6 +369,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Fact 8, no shared state, of [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md) is a part of this step (the owner, 2026-12-24).
   *Done when* the second part of the proof holds, and the start of a task on another thread warns about a method with shared state.
   *Needs* step 2 of plan B, and the search of plan C.
+  **`@atomic` comes to the language in this step** (the owner, 2026-12-24). Until then, Giulia refuses it with a message, and the converter of the projectured editor writes a plain field, a plain read and a plain write in place of
+  the three simple forms, which is right on one thread. The converter refuses all other forms, such as `@atomic x.count += value()`, because `value()` can wait, and `@atomicswap`. A check of the converter fails when Giulia gets `@atomic`.
 - [ ] **Step 6: instances and updates.** Sections 10 and 11.
   *Done when* each row of the table of section 10 has a test, and each refusal of section 11 too.
   *Needs* the instances of [the tools of an agent](../done/the-tools-of-an-agent-are-functions.md), and the check of plan C.
