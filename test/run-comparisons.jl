@@ -155,9 +155,9 @@ const OUTPUT_OF_A_ROUND = 200_000
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
-# does not show here. A process of `harmless` with four rounds needed 6,275 MB. A round of `instances` needs up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
+# does not show here. A process of `harmless` and a round of `instances` need up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
 # processes. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 6.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4)
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws has a fault."
