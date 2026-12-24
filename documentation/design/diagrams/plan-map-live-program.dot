@@ -19,12 +19,12 @@ digraph plan_map_live_program {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  E3 [label="E3 · tests that\nrepeat exactly\n(2 of 6 parts done)", group=E];
+  E3 [label="E3 · tests that\nrepeat exactly\n(5 of 6 parts done)", group=E];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   E4 [label="E4 · processes,\nsockets, files", group=E];
-  E5 [label="E5 · threads", group=E];
+  E5 [label="E5 · threads,\nno shared state", group=E];
   E6 [label="E6 · instances\nwith tasks", group=E];
   L2 [label="Update 2 · a program that\na person starts", group=L];
   L3 [label="Update 3 · the list", group=L];
