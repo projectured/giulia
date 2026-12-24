@@ -34,8 +34,9 @@ without an instance writes the new file, also when it deletes no row itself.
    that starts beside a `collect` has its row in this list, or it reads the number of the file after the transaction.
 2. **Which `collect` writes a new file:** one without such a program, when the file is larger than the blocks of the store need. Today the condition is that this `collect` deleted a
    block. With the old condition, the space of a `collect` beside an instance would stay until another block goes away.
-3. **New code goes to the end of the file,** and not behind the last block that the store knows. An instance can still run a block behind it whose row is gone, and a write there would change the
-   code of the instance while it runs.
+3. **New code goes to the end of the file,** and not behind the last block that the store knows. A request can start in an instance after the instance answered `collect`. Then `collect` deletes the
+   rows of the code that this request runs, and a write to its places would change the code while it runs. A test shows it: with the old place, the request ends with a crash. The code
+   of a closure in a variable is not such a case, because each request that calls it makes this code again.
 4. **The answer says what waits:** `"unused_code": {"bytes": 8192, "instances": ["work"]}`. The field comes only when `collect` kept a file with unused space because of an instance. So an agent
    sees which instances keep the space.
 5. **The refusal in `evaluate` and `update` stays,** as a check that costs nothing. No order of the commands reaches it.

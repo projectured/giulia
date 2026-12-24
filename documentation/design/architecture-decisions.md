@@ -4862,7 +4862,8 @@ instance writes the new file.
   instance. The agent would lose the variables of the instance after the `collect` of any other agent.
 - **An instance lives** when it answered `collect`, or when a request gives it a program now. The rows of
   [decision 202](#202-a-request-that-gives-a-program-to-an-instance-gives-it-a-row-first) say the second one, so an instance that starts beside a `collect` keeps its file too.
-- **New code goes to the end of the file.** An instance can still run a block that has no row, such as the code of a closure in a variable. So the place behind the last row is not free.
+- **New code goes to the end of the file.** A request can start in an instance after the instance answered `collect`. Then `collect` deletes the rows of the code that this request runs. So the place
+  behind the last row is not free: new code there would end the instance.
 - **`collect` compares the size of the file with the blocks of the store,** and not only with its own work. So the space of an earlier `collect` goes away when the last instance ended.
 - **The field `unused_code`** of the answer has the bytes that wait and the names of the instances. An agent can then stop an instance that nobody needs.
 - **Rejected: the instance takes the new file beside the old one.** Each entry of its table then needs the file of its place. This is the way for an instance that lives for days
@@ -4870,8 +4871,8 @@ instance writes the new file.
 - **Rejected: `collect` is refused while an instance lives.** One forgotten instance would keep the old programs of all agents.
 - **Rejected: the lock of the code file says who uses it.** Each request holds this lock too, so a `collect` beside a test would keep the file without a need.
 - **What it costs:** the disk space of the unused blocks, as long as an instance lives.
-- **Shown by:** "an instance takes new code after a collect, and the first collect without an instance makes the file small" in [CollectTest.jl](../../test/CollectTest.jl), and the random
-  comparison `instances`, which makes a `collect` before some requests.
+- **Shown by:** "an instance takes new code after a collect, and the first collect without an instance makes the file small" and "a request that runs in an instance beside a collect keeps its code" in
+  [CollectTest.jl](../../test/CollectTest.jl), and the random comparison `instances`, which makes a `collect` before some requests.
 
 ## Open decisions
 

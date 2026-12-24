@@ -311,7 +311,7 @@ end
                 set_next(1)
                 process = ask_json(send, "start", "main", "a")["process"]
                 files = list_code_files(folder)
-                # The code of the closure belongs to no program. Its row goes away, and the instance can still call it after new code came.
+                # The code of the closure belongs to no program, so its rows go away. The next request that calls the closure makes its code again.
                 @test ask_json(send, "evaluate", "a", "step = (value::Int) -> value * 3")["outcome"] == "passed"
                 unused = find_unused_code()
                 @test unused["bytes"] > 0 && unused["instances"] == ["a"] && list_code_files(folder) == files
@@ -340,6 +340,40 @@ end
                 @test isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) > size + 1001
                 send("stop", "c")
                 @test find_unused_code() === nothing && isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) < size + 1001
+            end
+        end
+    end
+
+    # `collect` asked the instance, and then a request starts in it. The rows of the code of this request go away, and other new code must not go to its places.
+    @testset "a request that runs in an instance beside a collect keeps its code" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                started, go = joinpath(folder, "wait.started"), joinpath(folder, "wait.go")
+                send("set", "main"; input = """
+                    const LIBC = "libc.so.6"
+                    function wait_for_test(started::String, go::String)
+                        ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), started, UInt32(448))
+                        while ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), go, Int32(0)) != Int32(0)
+                            ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(2000))
+                        end
+                        return 0
+                    end""")
+                # The first `collect` deletes the row of `start`. So the second one writes only after it asked the instance.
+                send("start", "main", "a"), send("evaluate", "a", "1 + 1"), send("collect")
+                code = "wait_for_test($(repr(started)), $(repr(go)))\ntotal = 0\nfor index in 1:9\n    total = total + index\nend\ntotal"
+                running = Ref{Task}()
+                function start_request()
+                    running[] = @async ask_json(send, "evaluate", "a", code)
+                    @test wait_until(() -> isdir(started))
+                end
+                @test contains(act_before_write(start_request, folder, "collect"), "\"unused_code\"")
+                send("branch", "other", "main")
+                send("set", "other"; input = join("function test_$index()\n    return $index * 3 == $(3index)\nend\n" for index in 1:40))
+                @test contains(last(send("test", "other")), "\"passed\": 40")
+                write(go, "")
+                answer = fetch(running[])
+                @test (answer["outcome"], get(answer, "value", "none")) == ("passed", "45")
+                @test isempty(find_block_faults(folder))
             end
         end
     end
