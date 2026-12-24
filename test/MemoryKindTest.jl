@@ -34,6 +34,31 @@ const KIND_PROGRAM = """
         number::Int
     end
 
+    mutable struct Slot
+        number::Int
+        label::String
+        function Slot(number::Int)
+            return new(number)
+        end
+    end
+
+    function read_label(slot::Slot)
+        return slot.label
+    end
+
+    function write_label!(slot::Slot, label::String)
+        slot.label = label
+        return
+    end
+
+    function has_label(slot::Slot)
+        return isdefined(slot, :label)
+    end
+
+    function make_slot(number::Int)
+        return Slot(number)
+    end
+
     function read_element(values::Vector{Int}, index::Int)
         return values[index]
     end
@@ -114,10 +139,15 @@ const KIND_PROGRAM = """
                           "read_number(Place)" => ["field"],
                           "write_number!(Place, Int)" => ["field"],
                           "write_called_number!(Place, Int)" => ["field"],
-                          "read_open_number(Union{Other,Place})" => ["field"]]
+                          "read_open_number(Union{Other,Place})" => ["field"],
+                          "read_label(Slot)" => ["field"],
+                          "write_label!(Slot, String)" => ["field"],
+                          "has_label(Slot)" => ["field"]]
         # Each function starts with the write of its mark.
         @test (slot, read_kinds(program, slot)) == (slot, ["mark"; kinds])
     end
+    # The writes of `new` have no kind, also that of a field without a value, so each read sees them.
+    @test "none" in read_kinds(program, "make_slot(Int)") && !("field" in read_kinds(program, "make_slot(Int)"))
 end
 
 # Each function gets the same object two times. It writes with one name and reads with the other one, before and after the write.
@@ -212,6 +242,64 @@ const WRITE_PROGRAM = """
         return 1000 * place.values[1] + place.number
     end
 
+    mutable struct Cell
+        number::Int
+    end
+
+    mutable struct Slot
+        number::Int
+        label::String
+        next::Cell
+        function Slot(number::Int)
+            return new(number)
+        end
+    end
+
+    # `new` writes that the field is empty, the next line fills it, and each question reads the same place.
+    function see_new_slot(number::Int)
+        slot = Slot(number)
+        before = isdefined(slot, :label)
+        slot.label = "a"
+        return string(before, isdefined(slot, :label), slot.label, isdefined(slot, :next), slot.number)
+    end
+
+    function see_empty_field(slot::Slot, same::Slot)
+        before = isdefined(same, :label)
+        slot.label = "b"
+        after = isdefined(same, :label)
+        text = same.label
+        same.label = string(text, "c")
+        return string(before, after, slot.label, isdefined(slot, :next))
+    end
+
+    function see_empty_loop(slot::Slot, same::Slot, values::Vector{Int})
+        sum = 0
+        for turn in 1:6
+            if isdefined(same, :next)
+                sum = 10 * sum + same.next.number
+            end
+            slot.next = Cell(turn)
+            same.next.number = same.next.number + 1
+            values[1] = slot.next.number
+            push!(values, sum)
+            if turn == 4
+                same.next = Cell(sum)
+                slot.next.number = same.next.number + 2
+            end
+        end
+        return string(sum, " ", values, " ", isdefined(slot, :next), same.next.number)
+    end
+
+    function see_missed_read(slot::Slot, same::Slot)
+        text = ""
+        try
+            text = same.label
+        catch exception
+            slot.label = string(exception isa UndefRefError)
+        end
+        return string(text, same.label, isdefined(slot, :label))
+    end
+
     function make_place()
         return Place(4, [3, 1, 2], 0.0)
     end
@@ -225,7 +313,10 @@ const WRITE_PROGRAM = """
             text = string(text, result, " ")
         end
         values = [3, 1, 2]
-        return string(text, see_swaps(values, values))
+        slot = Slot(7)
+        missed = Slot(8)
+        return string(text, see_swaps(values, values), " ", see_new_slot(6), " ", see_empty_field(slot, slot), " ", see_empty_loop(slot, slot, values), " ",
+                      see_missed_read(missed, missed))
     end
     """
 
