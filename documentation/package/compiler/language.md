@@ -251,8 +251,19 @@ place of an open type is an address also, and a number there gets a box
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
 
 A call of C takes and gives only numbers, `Bool` and addresses. An argument with the type `Ptr{T}` takes an address of each type and an array of
-numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. This is the rule of Julia. C gets a struct only by its
-address, so a program gives C an array with this struct as its element, such as `[rectangle]`.
+numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. A `Ptr{S}` and a `Ptr{Cvoid}` take a `Ref{S}` of [the library](../library/library.md#ref),
+when `S` is a number, an address or a plain struct. This is the rule of Julia. C gets a struct only by its address, so a program gives C a `Ref` or an array:
+
+```julia
+exponent = Ref{Cint}(0)
+fraction = ccall((:frexp, LIBM), Cdouble, (Cdouble, Ptr{Cint}), 40.0, exponent)
+exponent[]                           # 6, which C wrote
+ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}), renderer, Ref(rectangle))
+```
+
+- **The compiler knows a `Ref` by its name and its form:** a `mutable struct` with the name `Ref`, one type parameter, and one field of the type of this parameter. Each other struct that can
+  change is an error there, as in Julia ([decision 179](../../design/architecture-decisions.md#179-the-compiler-knows-a-ref-by-its-name-and-its-form)).
+- **C can write into a `Ref` and into an array.** So the call changes them, unless the C function has the pure declaration. `declares(writes, Ref{Int32}.x)` names the change of a `Ref`.
 
 An address comes only from C. It is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. So a test
 that depends on an address reached a C function, and the server keeps no result of it
@@ -1032,6 +1043,7 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``Box is no `mutable struct`, so its fields can not change`` | a field of `writes` whose struct can not change |
 | ``this assignment changes counter, and the method declares `reads_only` `` | a step that changes an object of an argument in a method that declares `reads_only`. A function of the language gets `` `push!` changes values, and … ``, and a call gets ``add_zero!(Vector{Int}) can change values, and …`` |
 | ``this assignment changes counter, and the `writes` of the method does not have it`` | a step that changes an object or a field that the `writes` of the method does not name |
+| ``this call of C changes bytes, and the method declares `reads_only` `` | a `ccall` that gives C an array or a `Ref` of an argument, in a method that declares what it changes |
 | `` `GC.gc` changes the memory of the run, and no `writes` can have it`` | a step that changes the memory of the run in a method that declares what it changes |
 | ``a `requires` keeps `reads_only` of `condition`, and this call can change values: in add_zero!(Vector{Int}), `push!` changes a value`` | a condition with a step that writes, or that calls a method that writes. The step itself gets ``…, and `pop!` changes values`` |
 | ``a `requires` keeps `reads_only` of `condition`, and the compiler can not say what this call changes: …; the function `describe` can keep `reads_only`, or get_total(Vector{Shape}, Counter) can declare `reads_only` `` | a condition that calls a method about which the compiler can not say what it changes, because a call in it selects its method when the program runs. The end of the message says what helps: a word that the function of this call can keep, or one that the called method can declare. For the other fact it is ``… keeps `no_outside_effect` of `condition`, and the compiler can not say whether this call has an effect outside of the program: …`` |
@@ -1234,6 +1246,8 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``a type is `Int`, `UInt8`, …`` | another type |
 | ``C takes and gives only numbers, `Bool` and addresses; …`` | another type in a `ccall` |
 | ``C takes and gives a struct only by its address; …`` | a struct as a type in a `ccall`. A struct of at most 8 bytes can also go as a `UInt32` or a `UInt64`. |
+| ``C needs Ptr{UInt8}, count gives Ref{Int32}; a `Ref{Int32}` goes only to a `Ptr{Int32}` or a `Ptr{Cvoid}` `` | a `Ref` for the address of a value of another type |
+| ``C needs Ptr{Nothing}, value gives Ref{Any}; a `Ref{T}` goes to C when `T` is a type of numbers, …`` | a `Ref` of a value that C can not have, such as a text or a `Bool`. Julia takes it, and C then sees the memory of Julia. |
 | `` `Ptr{T}` is the address of a value of C: …`` | `Ptr{T}` with another `T`, such as `Ptr{String}`, `Ptr{Bool}` or a struct that is not plain. For a struct, the message starts with its name. |
 | ``Ptr{UInt8} needs another address, x gives Int; …`` | `Ptr{T}(x)` with a number, an array or a text |
 | `` `+` moves an address by a whole number of bytes, as in `address + 4`, …`` | an address with another value than a whole number after it, `n + address`, and `address - address` |
@@ -1257,7 +1271,6 @@ Each of them has a plan:
 | the name of a field as a value: `getfield`, `hasfield`, `fieldnames`, and a `getproperty` of the program | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | tuples of each length, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
-| `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict`, the text of an exception and of the calls that waited (`showerror`) | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -1315,6 +1328,8 @@ Each of them has a plan:
   read the table itself.
 - An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number and `pointer(values)` do not exist.
   Julia has all of them.
+- `Ref{T}()` throws the `UndefRefError` for a type such as `String`, where Julia throws it at the first read. `Ref` is a struct and no abstract type, so `string(Ref(3))` gives `Ref{Int64}(3)`,
+  and an index of an array gives no `Ref`: `Ref(values, 2)` does not exist.
 - `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.
 - Two `WeakRef` have `===` and no `==`. In Julia, `==` compares their values.
 - The mark `@noinline` stands only before the `function` of a method. Julia also takes it before a call.

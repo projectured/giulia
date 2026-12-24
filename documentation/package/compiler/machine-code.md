@@ -145,7 +145,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 - **A test that declares `outside_effect`.** Its text has the line `; a test with the clocks of the system`, because its machine code can be equal to that of the test without the declaration. So a result
   that the store keeps for one of them does not hold for the other one ([decision 180](../../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
-- **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
+- **Fixed values.** A `ccall` that gives C the address of a text, of the elements of an array or of a `Ref` sets the bit of C in the value, so the value does not
   move any more, as in Julia ([decision 96](../../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
   moves. When C gets an address in another way, for example in a struct, the program calls `fix_address!(x)` before. `free_address!(x)` ends a fix or
   the bit, so the value can move again. Both are functions of the language. The machine keeps a list of the fixed values with a count for each, so two

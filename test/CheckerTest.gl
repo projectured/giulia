@@ -3460,6 +3460,40 @@ function test_checker_finds_the_step_that_changes_more_than_declared()
         StepCase("reads_only", "invoke(add_zero!, Tuple{Vector{Int}}, values)", combine_texts(["add_zero!(Vector{Int}) can change values", reads]))])) == ""
 end
 
+# A method that gives a `Ref` and an array to C, after a call that the compiler can not follow.
+function make_c_change_cases(steps::Vector{StepCase})::Vector{MessageCase}
+    cases = MessageCase[]
+    for step in steps
+        text = combine_texts(["const LIBC = \"libc.so.6\"\n", make_reference_text(), make_counter_text(),
+                              "function f(shapes::Vector{Shape}, counter::Counter, time::Ref{Int}, bytes::Vector{UInt8})\n declares(", step.declaration, ")\n ",
+                              make_unknown_line(), "\n ", step.line, "\n return 1\nend"])
+        slot = "f(Vector{Shape}, Counter, Ref{Int}, Vector{UInt8})"
+        if step.message == ""
+            push!(cases, make_silent_case(text, slot))
+        else
+            push!(cases, make_message_error_case(text, slot, 4, step.message))
+        end
+    end
+    return cases
+end
+
+# C can change what a `Ref` and an array hold. The field of the `Ref` can be declared as each other field, and the element of an array has no name.
+function test_checker_finds_what_a_call_of_c_changes()
+    reads = ", and the method declares `reads_only`"
+    other = ", and the `writes` of the method does not have it"
+    give_time = "ccall((:time, LIBC), Int, (Ptr{Int},), time)"
+    give_bytes = "ccall((:time, LIBC), Int, (Ptr{Int},), bytes)"
+    return find_first_wrong_message_case(make_c_change_cases([
+        StepCase("reads_only", give_time, combine_texts(["this call of C changes time", reads])),
+        StepCase("reads_only", give_bytes, combine_texts(["this call of C changes bytes", reads])),
+        StepCase("reads_only", "time.x = 1", combine_texts(["this assignment changes time", reads])),
+        StepCase("writes, bytes", give_time, combine_texts(["this call of C changes time", other])),
+        StepCase("writes, time", give_bytes, combine_texts(["this call of C changes bytes", other])),
+        StepCase("writes, Counter.total", give_time, combine_texts(["this call of C changes time", other])),
+        StepCase("writes, time", give_time, ""), StepCase("writes, bytes", give_bytes, ""), StepCase("writes, Ref{Int}.x", "time.x = 1", ""),
+        StepCase("writes, Ref{Int}.x", give_time, "")])) == ""
+end
+
 # What the declaration has, and each value that the method made, can change.
 function test_checker_takes_the_changes_that_are_declared()
     return find_first_wrong_message_case(make_step_cases([
@@ -4530,6 +4564,81 @@ function test_checker_finds_the_errors_of_addresses_in_calls_of_c()
         StatementCase("ccall((:free, LIBC), Cvoid, (Ptr{Cint},), x)", "C needs Ptr{Int32}, x gives Int"),
         StatementCase("ccall((:free, LIBC), Cvoid, (Ptr{Cint},), [\"a\"])", "C needs Ptr{Int32}, the value gives Vector{String}"),
         StatementCase("ccall((:abs, LIBC), Cint, (Cint,), p)", "C needs Int32, p gives Ptr{Int32}")]) == ""
+end
+
+# The `Ref` of the library, and structs that differ from it in one thing: the name, a second field, a field of another type, and no change of the field.
+function make_reference_text()::String
+    return "mutable struct Ref{T}\n x::T\nend\n"
+end
+
+function find_first_wrong_reference_statement(definitions::String, statements::Vector{StatementCase})::String
+    start = combine_texts(["const LIBC = \"libc.so.6\"\nstruct Row\n count::Cint\n next::Ptr{Row}\nend\n", definitions])
+    cases = MessageCase[]
+    for entry in statements
+        text = combine_texts([start, "function f()\n ", entry.statement, "\nend\n"])
+        if entry.message == ""
+            push!(cases, make_silent_case(text, "f()"))
+        else
+            push!(cases, make_message_error_case(text, "f()", 3, entry.message))
+        end
+    end
+    return find_first_wrong_message_case(cases)
+end
+
+# Two lines that give C a value for a type.
+function make_free_text(type::String, value::String)::String
+    return combine_texts(["item = ", value, "\n ccall((:free, LIBC), Cvoid, (", type, ",), item)"])
+end
+
+function test_checker_takes_a_reference_for_an_address_of_its_value()
+    return find_first_wrong_reference_statement(make_reference_text(), [
+        StatementCase(make_free_text("Ptr{Cint}", "Ref{Cint}(1)"), ""), StatementCase(make_free_text("Ptr{Cvoid}", "Ref{Cint}(1)"), ""),
+        StatementCase(make_free_text("Ptr{Float64}", "Ref(1.5)"), ""), StatementCase(make_free_text("Ptr{Row}", "Ref(Row(1, Ptr{Row}(C_NULL)))"), ""),
+        StatementCase(make_free_text("Ptr{Ptr{Cvoid}}", "Ref{Ptr{Cvoid}}(C_NULL)"), ""), StatementCase(make_free_text("Ptr{Cvoid}", "Ref{Ptr{Cvoid}}(C_NULL)"), "")]) == ""
+end
+
+function test_checker_finds_the_errors_of_a_reference_in_a_call_of_c()
+    rule = "; a `Ref{Int32}` goes only to a `Ptr{Int32}` or a `Ptr{Cvoid}`"
+    memory = "; a `Ref{T}` goes to C when `T` is a type of numbers, an address, or a struct that can not change and has only fields of these types"
+    return find_first_wrong_reference_statement(make_reference_text(), [
+        StatementCase(make_free_text("Ptr{UInt8}", "Ref{Cint}(1)"), combine_texts(["C needs Ptr{UInt8}, item gives Ref{Int32}", rule])),
+        StatementCase(make_free_text("Ptr{UInt32}", "Ref{Cint}(1)"), combine_texts(["C needs Ptr{UInt32}, item gives Ref{Int32}", rule])),
+        StatementCase(make_free_text("Ptr{Ptr{Cint}}", "Ref{Cint}(1)"), combine_texts(["C needs Ptr{Ptr{Int32}}, item gives Ref{Int32}", rule])),
+        StatementCase(make_free_text("Ptr{Cvoid}", "Ref{Any}(1)"), combine_texts(["C needs Ptr{Nothing}, item gives Ref{Any}", memory])),
+        StatementCase(make_free_text("Ptr{Cvoid}", "Ref(true)"), combine_texts(["C needs Ptr{Nothing}, item gives Ref{Bool}", memory])),
+        StatementCase(make_free_text("Ptr{Cvoid}", "Ref(\"a\")"), combine_texts(["C needs Ptr{Nothing}, item gives Ref{String}", memory])),
+        StatementCase(make_free_text("Ptr{Cvoid}", "Ref([1])"), combine_texts(["C needs Ptr{Nothing}, item gives Ref{Vector{Int}}", memory])),
+        StatementCase(make_free_text("Cint", "Ref{Cint}(1)"), "C needs Int32, item gives Ref{Int32}")]) == ""
+end
+
+# In a method with type parameters, the exact code knows the type of the value, and a call with a wrong type stops there. In a method for each `Ref`, only the run knows it.
+function test_checker_takes_a_reference_of_a_type_parameter()
+    call = "ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), item)"
+    start = combine_texts(["const LIBC = \"libc.so.6\"\n", make_reference_text(), "function give(item::Ref{T}) where {T}\n ", call, "\nend\n"])
+    memory = "; a `Ref{T}` goes to C when `T` is a type of numbers, an address, or a struct that can not change and has only fields of these types"
+    return find_first_wrong_message_case([
+        make_silent_case(start, "give(Ref)"),
+        make_silent_case(combine_texts([start, "function f()\n give(Ref{Cint}(1))\nend\n"]), "give(Ref) where {Int32}"),
+        make_message_warning_case(combine_texts([start, "function f()\n give(Ref(\"a\"))\nend\n"]), "give(Ref) where {String}", 2,
+                                combine_texts(["C needs Ptr{Nothing}, item gives Ref{String}", memory, ", so the run stops there"])),
+        make_message_error_case(combine_texts([start, "function f(item::Ref)\n ", call, "\nend\n"]), "f(Ref)", 2, "C needs Ptr{Nothing}, item gives Ref")]) == ""
+end
+
+# A struct that differs from the `Ref` of the library in one thing does not go to C.
+function test_checker_gives_c_no_other_struct_that_can_change()
+    call = make_free_text("Ptr{Cint}", "Ref{Cint}(1)")
+    others = ["struct Ref{T}\n x::T\nend\n", "mutable struct Ref{T}\n x::Cint\nend\n",
+              "mutable struct Ref{T}\n x::T\n y::Int\n function Ref{T}(value) where {T}\n  return new{T}(value, 1)\n end\nend\n"]
+    for other in others
+        if find_first_wrong_reference_statement(other, [StatementCase(call, "C needs Ptr{Int32}, item gives Ref{Int32}")]) != ""
+            return false
+        end
+    end
+    pair = StatementCase(make_free_text("Ptr{Cint}", "Ref{Cint, Int}(1)"), "C needs Ptr{Int32}, item gives Ref{Int32,Int}")
+    return find_first_wrong_reference_statement("mutable struct Ref{S, T}\n x::S\nend\n", [pair]) == "" &&
+           find_first_wrong_reference_statement("mutable struct Box{T}\n x::T\nend\nmutable struct Item\n x::Cint\nend\n", [
+        StatementCase(make_free_text("Ptr{Cint}", "Box{Cint}(1)"), "C needs Ptr{Int32}, item gives Box{Int32}"),
+        StatementCase(make_free_text("Ptr{Cint}", "Item(1)"), "C needs Ptr{Int32}, item gives Item")]) == ""
 end
 
 function find_first_wrong_memory_statement(statements::Vector{StatementCase})::String

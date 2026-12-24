@@ -30,7 +30,7 @@ function count_in_loops(text::String)
 end
 "
 
-# TYPE and RESULT stand for the types of a case.
+# TYPE and RESULT stand for the types of a case, and PLACE for the type that the call of C names.
 const FLOAT_CALL_TEXT = "const LIBC = \"libc.so.6\"
 struct Point
     x::Float64
@@ -44,8 +44,11 @@ struct Row
     number::Int
     next::Ptr{Row}
 end
+mutable struct Ref{T}
+    x::T
+end
 function use_value(value::TYPE)
-    return ccall((:use, LIBC), RESULT, (TYPE,), value)
+    return ccall((:use, LIBC), RESULT, (PLACE,), value)
 end
 function use_later(value::TYPE)
     return use_value(value)
@@ -121,17 +124,21 @@ function test_code_text_of_a_function_without_copies_has_its_own_checks()
     return count_checks(twice.text, 0) == 1 && count_checks(small.text, 0) == 0
 end
 
-function has_float_line(name::String, type::String, result::String, limit::String)::Bool
-    program = make_program_with_copy_limit(replace_text(replace_text(FLOAT_CALL_TEXT, "TYPE", type), "RESULT", result), limit)
+function has_float_line(name::String, type::String, place::String, result::String, limit::String)::Bool
+    program = make_program_with_copy_limit(replace_text(replace_text(replace_text(FLOAT_CALL_TEXT, "PLACE", place), "TYPE", type), "RESULT", result), limit)
     code = get_answer_of(program, ASK_CODE, combine_texts([name, "(", type, ")"]))
     return has_text_part(code, combine_texts(["\n  ", C_FLOAT_LINE, "\n"]))
 end
 
-# The types among `types` whose value makes a call of C one that gets a float.
-function list_float_types(types::Vector{String})::String
+# The types among `types` whose value makes a call of C one that gets a float. `place` is the type that the call names, or "" for the type of the value.
+function list_float_types(types::Vector{String}, place::String)::String
     found = String[]
     for type in types
-        if has_float_line("use_value", type, "Int", "")
+        named = place
+        if place == ""
+            named = type
+        end
+        if has_float_line("use_value", type, named, "Int", "")
             push!(found, type)
         end
     end
@@ -140,15 +147,21 @@ end
 
 function test_code_text_says_that_c_gets_a_float()
     return list_float_types(["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}",
-                             "Ptr{Row}"]) == "Float32, Float64, Ptr{Float64}, Ptr{Ptr{Float32}}, Ptr{Point}, Ptr{Shape}"
+                             "Ptr{Row}"], "") == "Float32, Float64, Ptr{Float64}, Ptr{Ptr{Float32}}, Ptr{Point}, Ptr{Shape}"
+end
+
+# The call names `Ptr{Cvoid}`, so only the type of the value says that C gets a float.
+function test_code_text_says_that_c_gets_a_float_in_an_array_or_a_reference()
+    types = ["Vector{Int}", "Vector{Float64}", "Ref{Int}", "Ref{Float32}", "Ref{Float64}", "Ref{Ptr{Float32}}", "Ref{Shape}", "Ref{Row}"]
+    return list_float_types(types, "Ptr{Cvoid}") == "Vector{Float64}, Ref{Float32}, Ref{Float64}, Ref{Ptr{Float32}}, Ref{Shape}"
 end
 
 function test_code_text_says_that_c_gives_a_float()
-    return has_float_line("use_value", "Int", "Float64", "") && has_float_line("use_value", "Int", "Ptr{Shape}", "") &&
-           !has_float_line("use_value", "Int", "Ptr{Row}", "")
+    return has_float_line("use_value", "Int", "Int", "Float64", "") && has_float_line("use_value", "Int", "Int", "Ptr{Shape}", "") &&
+           !has_float_line("use_value", "Int", "Int", "Ptr{Row}", "")
 end
 
 # A function with a copy of the small one has the line too. A function that only calls it has none.
 function test_code_text_with_a_copy_of_a_call_of_c_says_that_c_gets_a_float()
-    return has_float_line("use_later", "Float64", "Int", "") && !has_float_line("use_later", "Float64", "Int", "0")
+    return has_float_line("use_later", "Float64", "Float64", "Int", "") && !has_float_line("use_later", "Float64", "Float64", "Int", "0")
 end
