@@ -34,7 +34,7 @@ end
 
 # Give an instance the newest program of its branch, or of another branch, to which it belongs from then on. A value that can not stay in this program
 # refuses the update, and the answer says how many such values each type has, and where the first ones are. The instance looks at its values and takes the program in one request.
-function answer_update(store::Store, holder::Holder, name::String, new_branch::String)
+function answer_update(store::Store, holder::Holder, name::String, new_branch::String)::Answer
     instance = take_instance(store, name)
     connection = instance.connection
     state = instance.state
@@ -64,8 +64,10 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     if read_code_file_number(store) != state.code_file
         refuse_request(store, CODE_FILE_REFUSAL)
     end
+    lock_instances()
+    merged = find_instance_program!(store, branch)
+    number = find_instance_branch_program(store, merged)
     tools = find_tools_program(store)
-    merged = find_instance_program!(store, number, tools)
     bound = open_program(store, state.program)
     use_safety_level!(bound, state.safety_level)
     newest = open_program(store, merged)
@@ -82,6 +84,12 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     lost = list_lost_variables!(comparison, state, reached)
     append_old_types!(bytes, store, comparison, state, found, reached, lost, has_changes)
     append_bytes!(bytes, changes)
+    if !is_program_current(bound)
+        # A `collect` ended between two transactions of this request, so the description of a type can look as if one of the programs did not have it. The program of the
+        # instance is the older one in the memory, so it tells this for both.
+        close_file(connection)
+        return answer_update(store, holder, name, new_branch)
+    end
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
@@ -105,6 +113,9 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
         write_number_field!(writer, "newest", number)
         write_old_values!(writer, bound, old_values)
         close_object!(writer)
+        if !is_program_current(bound)
+            return answer_update(store, holder, name, new_branch)
+        end
         return make_answer(false, writer)
     end
     if branch != state.branch
