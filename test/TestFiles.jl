@@ -65,17 +65,6 @@ function check_names(names)
 end
 
 """
-The files of a part, such as `2/3` for the second of three parts. Of three parts, each one takes each third file, so all of them get some of the long files,
-which come first. Stop the command when the text is no part, or when the part has no file.
-"""
-function select_part(files, text)
-    found = match(r"^(\d+)/(\d+)$", text)
-    number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
-    1 <= number <= min(count, length(files)) || (println(stderr, "there is no part $text of $(length(files)) files. A part is a text such as 2/3"); exit(2))
-    return files[number:count:end]
-end
-
-"""
 The files that the test command runs: the named files, or all of them, and of these the ones of the part. Without a name and a part, it is `LOCAL_FILES`,
 because an agent waits for this run.
 """

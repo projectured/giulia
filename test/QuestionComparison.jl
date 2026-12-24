@@ -278,7 +278,7 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, a field that the run finds by its name, a question about the fields of a type, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+box, a tuple whose count only the run knows, a field that the run finds by its name, a question about the fields of a type, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
 exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
@@ -291,7 +291,7 @@ function list_open_steps(program, slot)
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
                              place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|take_called_field|write_called_field|ask_fields|list_field_names|convert_value)\b", code.text)
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|collect_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|take_called_field|write_called_field|ask_fields|list_field_names|convert_value)\b", code.text)
     # `fieldnames(Label)` asks the run for the names of now, but the compiler knows the type: its slot is in the two lines before the call.
     known_type = r"(%\w+) = getelementptr ptr, ptr %table, i64 \$(\d+)\n  (%\w+) = load ptr, ptr \1\n  %\w+ = call ptr @list_field_names\(ptr %table, i64 \$\d+, ptr \3,"
     known_calls = [found.offset + first(findfirst("call", found.match)) - 1 for found in eachmatch(known_type, code.text) if startswith(slots[parse(Int, found[2])+1], Compiler.TYPE_SLOT_START)]
