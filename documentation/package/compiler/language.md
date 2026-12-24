@@ -247,6 +247,7 @@ place of an open type is an address also, and a number there gets a box
 | a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
 | the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
 | random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `Random.seed!(number)` ([below](#random-numbers)) |
+| a function of Linux for files | `call_system(:mkdir, path, mode)` ([below](#a-call-of-the-system)). A program uses the functions of the library, such as `mkdir(path)`. |
 | a call that a stop does not end | `disable_sigint(f)` and `disable_sigint() do … end` ([below](#the-stop-by-a-person)) |
 | a condition on which tasks wait | `Base.Condition()`, `wait(condition)`, `notify(condition)`, `Base.isempty(condition)` |
 | the end of another task | `errormonitor(task)`, `Base._wait2(task, waiter)` ([below](#tasks)) |
@@ -618,6 +619,8 @@ end
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
 - **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘` and `|>`
   ([the signs without a meaning](#the-signs-without-a-meaning)).
+- **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
+  text and for bytes.
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of
@@ -1067,6 +1070,41 @@ Random.seed!(1234)   # starts the numbers again, and gives no value
 
 **Differences from Julia.** The numbers of a range have the type `Int`, and the range has no step. There is no `rand(Bool)`, `randn`, `shuffle` or `Xoshiro`, and `Random.seed!` needs a number. A program writes no `using Random`.
 
+### A call of the system
+
+```julia
+result = call_system(:mkdir, "results", 511)     # 0, or -17 when something with this name exists
+bytes = Vector{UInt8}(undef, 4096)
+count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements after it
+```
+
+`call_system` calls a function of Linux for files and folders. A program does not need it: [the library](../library/library.md#files) has `mkdir`, `read`, `readdir` and the other functions of Julia, which are made from it. Julia has no such function
+([decision 192](../../design/architecture-decisions.md#192-one-function-of-the-language-calls-the-system-for-files)).
+
+- **The first value is the name of the function,** written as a symbol. The other values have these types:
+
+| Name | Values |
+| --- | --- |
+| `:open` | the path, the flags and the mode of a new file. The result is the number of the open file. |
+| `:close`, `:futimens`, `:ftruncate` | the number of the file, and for `:ftruncate` the new size. `:futimens` gives the file the time of now. |
+| `:pread`, `:pwrite` | the number of the file, a `Vector{UInt8}`, and a place in the file, where the first byte has the place 0. A place below 0 means the place where the file stands. `:pwrite` also takes a `String`. |
+| `:stat`, `:lstat`, `:fstat` | the path or the number of the file, and a `Vector{Int}` with room for 14 numbers: the device, the inode, the mode, the links, the user, the group, the device of a device file, the size, the size of a block, the blocks, and the seconds and the nanoseconds of the last change of the file and of its status |
+| `:scandir`, `:readlink`, `:realpath`, `:getcwd` | the path, but not for `:getcwd`, and a `Vector{UInt8}` for the answer. `:scandir` gives the names in a folder in the order of their bytes, each one with a byte 0 after it. |
+| `:openread` | the path of a file that the program only reads. The result is the number of the open file. |
+| `:getmode`, `:getlinkmode`, `:getsize` | the path. The result is the mode, the mode of a link itself, or the size: one part of what `:stat` and `:lstat` give. A test that asks for one part [does not depend on the others](../library/library.md#the-files-of-the-machine-in-a-test). |
+| `:mkdir`, `:chmod` | the path and the mode |
+| `:rmdir`, `:unlink`, `:rename`, `:symlink` | the path, or the two paths |
+| `:mkdtemp` | a path that ends with `XXXXXX`, and a `Vector{UInt8}` for the name of the new folder |
+| `:getrandom` | a `Vector{UInt8}`, which gets random bytes of the system |
+| `:tempdir` | a `Vector{UInt8}` for the name of the folder for files that nobody needs later: the value of the first environment variable of `TMPDIR`, `TMP`, `TEMP` and `TEMPDIR` that exists, or `/tmp` |
+
+- **The result** is a number that is not negative, or the number of an error of Linux below 0, such as -2 for a path that does not exist. A path with a byte 0 gives -4096.
+- **An array for an answer** has exactly the bytes of the answer after the call. When it is too small, it does not change, and the result is the number of bytes that the answer needs.
+- **A signal can end a call** that waits, with the result -4. The library then calls again.
+- **The facts of a method.** Each call can give another result each time. A call that changes files or folders is an effect outside of the program. A call that only reads them is no such effect, but it changes the memory of the run, as a read of the
+  clock does: `:openread`, `:close`, `:pread`, `:stat`, `:lstat`, `:fstat`, `:getmode`, `:getlinkmode`, `:getsize`, `:scandir`, `:readlink`, `:realpath`, `:getcwd`, `:getrandom` and `:tempdir`.
+- **A test needs no statement for a call,** as for a print. It has [files of its own](../library/library.md#the-files-of-a-test), and what it reads from the machine is [an input of its result](../library/library.md#the-files-of-the-machine-in-a-test).
+
 ### The stop by a person
 
 Ctrl-C stops the run of a program with an `InterruptException`, also in a loop without calls. A `catch` can take it, and each `finally` runs.
@@ -1515,6 +1553,7 @@ reach the method.
 | ``write `schedule(task)`, …``, ``write `notify(condition)` or …`` | another number of values, or a keyword that Julia does not have there |
 | ``write `errormonitor(task)` ``, ``write `Base.isempty(condition)` ``, ``write `Base._wait2(task, waiter)` `` | another number of values, or a keyword |
 | ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is no number |
+| ``write `call_system(:name, values...)` with a function of Linux for files, …`` | another name, or a first value that is no written symbol |
 | ``write `rand()`, `rand(count)`, …``, ``write `Random.seed!(number)` `` | another number of values, a keyword, or a range with a step |
 | ``rand needs an array, …`` | a `rand` of a text, of a type, or of a count with a second count |
 | ``write `disable_sigint() do … end` or `disable_sigint(f)` `` | a `disable_sigint` without a function, or with two values |

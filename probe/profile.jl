@@ -72,7 +72,7 @@ function build_program(folder, file, rounds)
     counts = [length(program.slot_numbers), length(program.offsets)]
     for (name, factor) in FACTORS
         argument = string(max(1, round(Int, rounds * factor)))
-        write("$path.$name.run", Int64[counts; 1; program.caller_offset; 300_000_000; 2^32; program.slot_numbers[TEXT_SLOT]; entries; 0; program.slot_numbers["run_rounds(String)"]; ncodeunits(argument)], argument)
+        write("$path.$name.run", Int64[counts; 1; program.caller_offset; 300_000_000; 2^32; program.slot_numbers[TEXT_SLOT]; 0; entries; 0; program.slot_numbers["run_rounds(String)"]; ncodeunits(argument)], argument)
         write("$path.$name.profile", Int64[counts; program.slot_numbers["profile_$name()"]; caller_offset; 300_000_000; 1; entries; 0])
     end
     cp(program.code_path, "$path.code"; force = true)
@@ -105,7 +105,7 @@ end
 
 "A profile of one run: the count of the samples, the time in the code, the machine, the search and C functions, that without a list, and the time of each slot whose code ran."
 function run_profile(path, rounds; before = ``)
-    numbers = reinterpret(Int64, read(pipeline(`$before $RUNTIME run-profile $path.code`; stdin = "$path.$rounds.profile", stderr = devnull)))
+    numbers = reinterpret(Int64, read(pipeline(`$before $RUNTIME run-profile $path.code /`; stdin = "$path.$rounds.profile", stderr = devnull)))
     numbers[1:2] == [0, 0] && numbers[7] == 1 || error("$path ended with $(numbers[1:7])")
     own, place = Dict{Int,Int}(), 18
     for _ in 1:numbers[16]

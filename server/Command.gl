@@ -16,6 +16,7 @@ const MESSAGE_OPTION = "--message"           # the text for the commit of git co
 # Answer one request. A request that fails changes nothing.
 function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
     store.move = make_branch_move()
+    store.input_keys = make_number_map()
     try
         return answer_command(store, holder, arguments, input)
     catch exception

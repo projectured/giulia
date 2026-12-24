@@ -3280,6 +3280,8 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_task_call_type!(checker, node)
     elseif is_random_name(node.name)
         return find_random_type!(checker, node)
+    elseif node.name == NAME_CALL_SYSTEM
+        return find_system_type!(checker, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return find_language_call_type!(checker, node)
     elseif is_print_helper(checker.program.names, node.name)

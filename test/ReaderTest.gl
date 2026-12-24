@@ -248,6 +248,19 @@ function test_reader_refuses_a_method_of_the_language_without_an_argument_of_onl
         make_refused_signature("Base.:(+)(x::Union{Function,Nothing}, y)", "takes only structs and abstract types of the program, or `Function`, so that")])
 end
 
+# The language writes only into an `IO`, so a `write` with a path first has no meaning in the language.
+function test_reader_takes_a_method_of_write_with_a_path_first()
+    return are_read([make_signature_text("Base.write(path::String, text::String)"), make_signature_text("Base.write(path::String, bytes::Vector{UInt8})")])
+end
+
+function test_reader_refuses_a_method_of_write_with_another_type_first()
+    part = "the method of `Base.write` needs an argument that takes only structs"
+    return are_refused([
+        make_refused_signature("Base.write(x::Int, text::String)", part), make_refused_signature("Base.write(x, text::String)", part),
+        make_refused_signature("Base.write(x::Union{String,IO}, text::String)", part), make_refused_signature("Base.write(io::IO, x::Int)", part),
+        make_refused_signature("Base.write()", part)])
+end
+
 function test_reader_refuses_a_method_of_the_language_with_a_wrong_count_of_arguments()
     return are_refused([
         make_refused_signature("Base.:(+)(x::Row)", "a method of `Base.:(+)` has two arguments"),

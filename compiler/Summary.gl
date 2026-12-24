@@ -12,7 +12,8 @@ const STEP_HOLD = 5                          # the new object of the target can 
 const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values; the source is the sum of what
                                              # `CALL_LEAVES` and the numbers after it say
 const STEP_RETURN = 7                        # the result can be the objects of the source; the target is 1 when the result is a part of its place
-const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
+const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function; the
+                                             # target is 1 when a call of the system only reads files
 const STEP_CATCH = 9                         # the target is the exception that a `catch` gets
 const STEP_FOR = 10                          # a `for` over the elements of the source, an array; the target is the last step of its body
 const STEP_WHILE = 11                        # a `while`; the target is 1 when it has a measure, and else 0
@@ -129,6 +130,7 @@ const FACT_DECLARED_NO = 5                   # the compiler can not say, and the
 const FACT_ONLY_PRINTS = 6                   # a no of the facts "no effect outside of the program" and "the same result each time" that only a print makes. The
                                              # run process takes the text of a test, so a test without a statement can have it. Nothing in the reach of
                                              # the method shows another no; the compiler can still not know each method that it reaches
+const FACT_ONLY_FILES = 7                    # the same no when a call of `call_system` makes it, alone or beside a print. A test without a statement has files of its own
 
 # The words of the statement `declares` for the fact "no effect outside of the program": a yes, and a no.
 const NO_OUTSIDE_EFFECT_WORD = "no_outside_effect"
@@ -220,6 +222,7 @@ mutable struct FactSolution
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
     print_cause::Int                         # the first step that prints, or 0
+    file_cause::Int                          # the first step that calls a function of the system for files, or 0
     promises::Vector{Int}                    # as in the summary
 end
 
@@ -401,6 +404,16 @@ function make_called_summary(summary::Summary, is_in_cycle::Bool)
         called.thrown = String[]
     end
     return called
+end
+
+# Whether a value is a no.
+function is_no(value::Int)
+    return value == FACT_NO || value == FACT_DECLARED_NO || is_no_outside_test(value)
+end
+
+# Whether a value is a no that a test without a statement can have, because the run process keeps the effect inside.
+function is_no_outside_test(value::Int)
+    return value == FACT_ONLY_PRINTS || value == FACT_ONLY_FILES
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the local facts
@@ -2154,6 +2167,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return add_task_steps!(facts, checker, node)
     elseif is_random_name(name)
         return add_random_steps!(facts, checker, node)
+    elseif name == NAME_CALL_SYSTEM
+        return add_system_steps!(facts, checker, node)
     elseif is_language_function(name) && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
     elseif name == NAME_AND || name == NAME_OR
@@ -2675,8 +2690,8 @@ function is_under_one_of(program::Program, type::Int, others::Vector{Int})
 end
 
 # The value of a fact that is a no when a step shows it, with its cause. A no is stronger than a call about which nothing is known. A declaration
-# counts only behind such a call, where the compiler can not say, and the cause then stays that of the unknown. A print is weaker than each other no,
-# because it is no fault of a test, and stronger than an unknown and than a declared yes.
+# counts only behind such a call, where the compiler can not say, and the cause then stays that of the unknown. A print and a use of files are
+# weaker than each other no, because they are no fault of a test, and stronger than an unknown and than a declared yes.
 function set_stepped_value!(summary::Summary, facts::LocalFacts, solution::FactSolution, fact::Int)
     summary.values[fact] = FACT_YES
     summary.causes[fact] = 0
@@ -2693,7 +2708,12 @@ function set_stepped_value!(summary::Summary, facts::LocalFacts, solution::FactS
         end
     end
     value = summary.values[fact]
-    if solution.print_cause != 0 && (fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT) && value != FACT_NO && value != FACT_DECLARED_NO
+    if fact != FACT_NO_OUTSIDE_EFFECT && fact != FACT_SAME_RESULT || value == FACT_NO || value == FACT_DECLARED_NO
+        return
+    elseif solution.file_cause != 0
+        summary.values[fact] = FACT_ONLY_FILES
+        summary.causes[fact] = solution.file_cause
+    elseif solution.print_cause != 0
         summary.values[fact] = FACT_ONLY_PRINTS
         summary.causes[fact] = solution.print_cause
     end
@@ -2938,7 +2958,7 @@ end
 function make_fact_solution(facts::LocalFacts)
     solution = FactSolution(Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, false, facts.is_known, facts.is_known, String[], String[], String[],
                             compute_argument_bits(facts.argument_count), facts.holders,
-                            compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, fill_facts(0))
+                            compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, 0, fill_facts(0))
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -3400,7 +3420,8 @@ function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Ve
     if kind == STEP_WHILE
         return facts.targets[step] == 0
     elseif kind == STEP_EFFECT
-        return facts.sources[step] == NAME_CCALL || is_waiting_name(facts.sources[step])
+        name = facts.sources[step]
+        return name == NAME_CCALL || name == NAME_CALL_SYSTEM || is_waiting_name(name)
     elseif is_call_step(kind)
         value = summaries[facts.places[step]].values[FACT_ENDS]
         return runs_step(solution, facts, summaries, step) && value != FACT_YES && value != FACT_DECLARED_YES
@@ -3462,7 +3483,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif is_make_step(kind)
         return keep_no_cause!(solution, FACT_MAKES_NOTHING, step)
     elseif kind == STEP_EFFECT
-        return apply_effect!(solution, step, source)
+        return apply_effect!(solution, step, source, target)
     elseif kind == STEP_RUN_READ
         return apply_run_read!(solution, step, target)
     elseif kind == STEP_OPEN_READ
@@ -3518,34 +3539,37 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
 end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
-# result each time, and so are the functions of the clock and `errormonitor`. A print is an effect outside of the program too, but not in a test. `GC.gc`,
+# result each time, and so are the functions of the clock and `errormonitor`. A print and a change of files are effects outside of the program too, but not in a test. A read of files
+# is none, and it gives another result each time (`target` is 1). `GC.gc`,
 # `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no effect outside. Only `objectid` gives
 # a value of this memory, a number that the run gave at the first ask. `unsafe_store!` is both: it writes the memory of C, and C can have the address of a
 # value of the program. The functions of the tasks change the memory of the run too, and what they give depends on the other tasks.
-function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
+function apply_effect!(solution::FactSolution, step::Int, name::Int, target::Int)::Bool
     is_changed = false
     if is_print_name(name)
         return keep_print_cause!(solution, step)
-    elseif has_effect_outside(name)
+    elseif name == NAME_CALL_SYSTEM && target == 0
+        return keep_file_cause!(solution, step)
+    elseif has_effect_outside(name, target)
         is_changed = keep_no_cause!(solution, FACT_NO_OUTSIDE_EFFECT, step)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
-    if !changes_run_memory(name)
+    if !changes_run_memory(name, target)
         return is_changed
     end
     is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
-    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name) || is_random_name(name)
+    if name == NAME_OBJECTID || name == NAME_CALL_SYSTEM || is_task_name(name) || is_wait_name(name) || is_random_name(name)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock and a random number do, because
-# the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
-function changes_run_memory(name::Int)
-    return name != NAME_CCALL && !is_print_name(name)
+# Whether a function of the language with an effect changes the memory of the run. A C function, a change of files and a print do not. A read of files, a read of the clock and a random
+# number do, because the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
+function changes_run_memory(name::Int, target::Int)
+    return name != NAME_CCALL && (name != NAME_CALL_SYSTEM || target == 1) && !is_print_name(name)
 end
 
 # A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no
@@ -3585,13 +3609,24 @@ function keep_print_cause!(solution::FactSolution, step::Int)
     return true
 end
 
+# The same for a step that calls a function of the system for files.
+function keep_file_cause!(solution::FactSolution, step::Int)
+    if solution.file_cause != 0
+        return false
+    end
+    solution.file_cause = step
+    return true
+end
+
 # What the value of a fact of a called method says about the fact of the caller: a no is a no of the caller, and an unknown makes the caller
-# unknown where no step shows a no. A method that prints says so in its fact "no effect outside of the program".
+# unknown where no step shows a no. A method that prints or that uses files says so in its fact "no effect outside of the program".
 function apply_called_value!(solution::FactSolution, fact::Int, step::Int, value::Int)
     if value == FACT_NO || value == FACT_DECLARED_NO
         return keep_no_cause!(solution, fact, step)
     elseif value == FACT_ONLY_PRINTS && fact == FACT_NO_OUTSIDE_EFFECT
         return keep_print_cause!(solution, step)
+    elseif value == FACT_ONLY_FILES && fact == FACT_NO_OUTSIDE_EFFECT
+        return keep_file_cause!(solution, step)
     elseif value == FACT_UNKNOWN && solution.unknown_causes[fact] == 0
         solution.unknown_causes[fact] = step
         return true
@@ -4055,7 +4090,8 @@ end
 
 # A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
 # that is the cause. A `declares` that the compiler does not need gets a warning, and so does the `outside_effect` of a test that only prints: the run
-# process takes the text of a test. A test without a `declares` keeps the set `test` (`check_test_effect!`).
+# process takes the text of a test. A test with files needs its `outside_effect` when it means the files of the machine, because without it the run process
+# gives it a folder of its own. A test without a `declares` keeps the set `test` (`check_test_effect!`).
 function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     program = checker.program
     body = checker.tree.children[3]
@@ -4069,7 +4105,7 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     end
     summary = read_summary(text)
     value = summary.values[FACT_NO_OUTSIDE_EFFECT]
-    if declared == FACT_YES && (value == FACT_ONLY_PRINTS || value == FACT_NO)
+    if declared == FACT_YES && (value == FACT_NO || is_no_outside_test(value))
         ending = combine_texts([", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ending)
     elseif declared == FACT_YES && value == FACT_YES
@@ -4078,7 +4114,7 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the method declares `outside_effect`, and the compiler finds that it has none")
     elseif declared == FACT_NO && value == FACT_ONLY_PRINTS && is_test
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds only a print, which each test can have, so this `declares` is not needed")
-    elseif declared == FACT_NO && (value == FACT_NO || value == FACT_ONLY_PRINTS) && !is_test
+    elseif declared == FACT_NO && (value == FACT_NO || is_no_outside_test(value)) && !is_test
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program, so this `declares` is not needed")
     end
 end
@@ -4097,7 +4133,7 @@ function check_declared_result!(checker::FunctionChecker)
     end
     summary = read_summary(text)
     ending = combine_texts([", and the method declares `", SAME_RESULT_WORD, "`"])
-    if summary.values[FACT_SAME_RESULT] == FACT_NO
+    if summary.values[FACT_SAME_RESULT] == FACT_NO || summary.values[FACT_SAME_RESULT] == FACT_ONLY_FILES
         add_cause_error!(checker, FACT_SAME_RESULT, summary.causes[FACT_SAME_RESULT], ending)
     elseif summary.values[FACT_SAME_RESULT] == FACT_ONLY_PRINTS
         # The result is the same, but the text goes outside.
@@ -4232,7 +4268,7 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         end
     elseif kind == STEP_EFFECT && facts.sources[step] == NAME_UNSAFE_STORE
         insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts(["`unsafe_store!` changes the memory of C", run_ending]))
-    elseif kind == STEP_EFFECT && changes_run_memory(facts.sources[step])
+    elseif kind == STEP_EFFECT && changes_run_memory(facts.sources[step], facts.targets[step])
         insert_check_error!(checker, find_node(tree, facts.nodes[step]),
                             combine_texts(["`", get_text(names, facts.sources[step]), "` changes the memory of the run", run_ending]))
     end

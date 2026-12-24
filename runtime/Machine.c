@@ -100,7 +100,7 @@ static void copy_reason(const Text *reason) { snprintf(fault_text, sizeof fault_
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: case FAULT_FILE: return false;
     default: return true;
     }
 }
@@ -697,7 +697,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         fault.first = fault.second = 0;
         break;
     }
-    case FAULT_LANGUAGE_LIMIT: set_fault(strlen(fault_text)); break;
+    case FAULT_LANGUAGE_LIMIT: case FAULT_FILE: set_fault(strlen(fault_text)); break;
     case FAULT_WAIT: set_fault(sprintf(fault_text, "each task waits for another one")); break;
     case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
@@ -1822,7 +1822,7 @@ _Noreturn void throw_task_failure(char **table, Task *task) {
     throw_exception(table, make_word(table, get_machine(table)->tasks->types[TASK_FAILED_EXCEPTION], (int64_t)task));
 }
 
-// Each function of the tasks changes the memory of the run, and what a wait gives depends on the other tasks.
+// Each function of the tasks changes the memory of the run, and what a wait gives depends on the other tasks. A read of a file has the same facts as a wait.
 void check_task_use(char **table, const char *function_name, bool is_wait) {
     check_memory_change(table, function_name);
     if (is_wait) check_same_result(table, function_name);
@@ -1832,6 +1832,12 @@ void check_task_use(char **table, const char *function_name, bool is_wait) {
 void check_outside_effect(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+// Ends the run of a test that did with a file what no test can do.
+_Noreturn void stop_at_file(char **table, const char *text) {
+    snprintf(fault_text, sizeof fault_text, "%s", text);
+    stop(table, FAULT_FILE, 0, 0);
 }
 
 _Noreturn void throw_argument_error(char **table, const char *message) {
@@ -3256,6 +3262,7 @@ MAKE_OPEN_ENTRY(monitor_task, "");
 MAKE_OPEN_ENTRY(draw_number, "");
 MAKE_OPEN_ENTRY(fill_array, "");
 MAKE_OPEN_ENTRY(seed_numbers, "");
+MAKE_OPEN_ENTRY(call_system, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -3286,7 +3293,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .parse_number = enter_parse_number,
-                     .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
+                     .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,
                      .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple, .refuse_call = enter_refuse_call,
                      .append_text = enter_append_text,
                      .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,

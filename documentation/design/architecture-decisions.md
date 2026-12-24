@@ -992,14 +992,13 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 - **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
 - **The form of the declaration, built:** the statement `declares(outside_effect)` at the start of the test, with the reason in a comment
   ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). It is built for
-  the C functions, the fixed order of the tasks ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and the clock ([decision 180](#180-a-test-has-a-clock-of-its-own)). The random numbers are
-  planned.
+  the C functions, the fixed order of the tasks ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and for the clock and the random numbers ([decision 180](#180-a-test-has-a-clock-of-its-own)).
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. [task-system.c](../../probe/task-system.c) for the order: 1,000 random programs with tasks, locks,
   channels and timers ran 10 times each, half of the runs while other work took the processors, and no run differed from the first one.
 
 ## 62. A file that a test reads is an input of its result
 
-**Planned** in the same plan. **The owner.** The record of a test holds the path and a hash of what the test read. A list of a folder and the answer "it does not exist" are inputs too. Each run of a test has an empty
+**Built** in part 3 of the same plan, with the form of [decision 201](#201-the-record-of-a-test-holds-its-questions-about-files). **The owner.** The record of a test holds the path and a hash of what the test read. A list of a folder and the answer "it does not exist" are inputs too. Each run of a test has an empty
 temporary folder, and what is in it is no input.
 
 - **Why:** 107 of the 741 test files of projectured use files and nothing else from outside.
@@ -1007,7 +1006,7 @@ temporary folder, and what is in it is no input.
 - **Limit:** the system sees only files that the library of Giulia opens. A C library that opens a file is the outside.
 - **An input is no effect.** The owner confirmed it on 2026-12-22 for a file that the test reads through the library, for the clock of the test, and for its random numbers. So such a
   test needs no `declares(outside_effect)` ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
-- **Shown by:** [count-outside.jl](../../probe/count-outside.jl).
+- **Shown by:** [count-outside.jl](../../probe/count-outside.jl), [TestInputTest.jl](../../test/TestInputTest.jl).
 
 ## 63. The waits are our own code on the functions of Linux
 
@@ -2503,7 +2502,7 @@ the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl), [CFunction.gl](
 declare it, that a test with an effect fails before it runs unless it declares the outside, and that level 2 ends a call of a declared method
 that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-deterministic). The two words, the memory of the run, the error of a
 test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
-without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
+without the pure declaration of [decision 9](#9-a-library-is-a-definition), or `call_system` ([decision 192](#192-one-function-of-the-language-calls-the-system-for-files)). Processes and sockets go through C.
 
 **What the system records or replaces is no effect outside (the owner, 2026-12-22):** a file that the library reads, the clock of the test, and its random numbers. They
 are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
@@ -4606,6 +4605,65 @@ end
   why it can not" in [QuestionTest.gl](../../test/QuestionTest.gl); and those under "A method declares that it ends, with a depth for the calls of it inside each other" and "A method declares how many bytes a call of it can
   make" in [CheckerTest.gl](../../test/CheckerTest.gl).
 
+## 192. One function of the language calls the system for files
+
+**Built** in part 2 of step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([File.gl](../../compiler/File.gl), [File.c](../../runtime/File.c)), for whole files,
+questions about a path and changes of files and folders. **The owner** approved the files as functions of the language and of the library with section 21 of the plan on 2026-12-23. **That it is one function and not a few, and its
+form: a proposal.**
+
+```julia
+function mkdir(path::String; mode::Int = 511)::String        # a function of the library, with the name of Julia
+    check_mode(mode)
+    result = call_system(:mkdir, path, mode)                 # a function of the language: a number, or the number of an error below 0
+    if result < 0
+        throw_file_error(string("mkdir(", quote_name(path), "; mode=", make_octal_text(mode), ")"), result, path)
+    end
+    return path
+end
+```
+
+- **`write(path, text)` is a method of the library for a function of the language.** `write` belongs to the language ([decision 181](#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)), which writes only into an
+  `IO`. So a call with a `String` first has no meaning there, and a program can write a method for it, as for `∘` and `|>`. **Rejected:** the method in the text of the language, as the design of the prints planned it. Its exceptions, such as
+  `SystemError`, and its helpers belong to the library.
+- **Why the run process does the work, and not a `ccall` of the library:** a `ccall` can do all, so nobody knows what it reads. The run process sees each path that passes [File.c](../../runtime/File.c), so it can later write down the
+  inputs of a test ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)) and give the test a temporary folder of its own.
+- **Why one function:** each function of the language costs a name, a check, its facts, its code and an entry of the run process. The written symbol tells the compiler which function of Linux it is, and so the types of the other values.
+  **Rejected:** a function of the language for each function of Linux.
+- **The rules of Julia stand in the library,** in [file.gl](../../library/library/file.gl) and [path.gl](../../library/library/path.gl): the names, the keywords, the exceptions and their texts. An agent can read them and change them.
+- **It is no function of Julia.** The comparison gives stock Julia a `call_system` of its own, so the same code of the library runs there too.
+- **The run process makes no value.** It writes an answer into an array of the program, or says how many bytes the answer needs. So the call can not start a search for free memory, and no value moves in it.
+- **Limit:** a call that waits, such as the read of a pipe, holds all tasks of the program. Stock Julia with one thread does the same for a file that `open` made.
+- **Shown by:** [FileTest.jl](../../test/FileTest.jl), and the random comparison `files`, in which Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results, exceptions and files.
+
+## 193. A test has files of its own
+
+**Built** in part 3 of step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([TestFolder.c](../../runtime/TestFolder.c), [Summary.gl](../../compiler/Summary.gl)). **The owner** approved the temporary
+folder of a test with section 21 of the plan on 2026-12-23: the path that a test sees is the same in each run, and a path of another place ends the run. **The points below are proposals.**
+
+```julia
+function test_save()                                         # no `declares(outside_effect)`
+    folder = mktempdir()                                     # "/tmp/giulia-test/jl_1", in each run
+    write(joinpath(folder, "a.txt"), "text")
+    return read(joinpath(folder, "a.txt"), String) == "text"
+end
+```
+
+- **The kernel keeps the test in its folder,** with `openat2` and `RESOLVE_IN_ROOT`. The probe [closed-folder.c](../../probe/closed-folder.c) tried `..`, links with an absolute name, links with `..`, and links to a name that does not
+  exist: each one ended at the root. An open with its close costs 530 ns.
+- **The run process follows the links too,** only to find the place that a path names. So a link that leads out of the folder ends the run, and the reason has the place. **Rejected:** only this code and not the root of the kernel,
+  because the code can have a fault. **Rejected:** only the kernel, because a link to another place would then lead to nothing, and the test would go on with a wrong answer.
+- **All that a test sees comes from the test:** the times from its clock, the inodes from the order of its questions, the size of a folder from a constant, the letters of `tempname` from numbers that repeat. A result of a test that
+  the store keeps would else be true for one run only ([decision 14](#14-a-test-result-depends-only-on-the-code)).
+- **One more value of a fact.** `FACT_ONLY_FILES` is a no of `no_outside_effect` and of `same_result` that only files make, alone or beside a print. A test can have it without a statement, as `FACT_ONLY_PRINTS` of
+  [decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test). Two values and not one, because a test that declares `outside_effect` uses the files of the machine. So its statement gets no warning, and that of a test
+  that only prints gets one.
+- **A process deletes the folder, and not the test.** It waits until the run process ends in any way. **Rejected:** the process that waits for the test deletes the folder, because a kill of this process leaves it.
+- **A test can write 1 GB in all.** `/tmp` can lie in the memory of the machine, and a loop without an end fills it in seconds.
+- **The files are a part of what a call did,** so [the report](../package/runtime/fault-report.md#a-test-with-files) compares them at the end of each changed call. **Rejected:** only the values. An edit that writes other bytes and gives the same number then
+  has no changed call that gives something else, and the report can only say that the two runs differ.
+- **A question about another place is no change,** so it does not end the run: it is [an input](#201-the-record-of-a-test-holds-its-questions-about-files).
+- **Shown by:** [TestFolderTest.jl](../../test/TestFolderTest.jl), and the random comparison `files`, which runs the same calls in a test and in stock Julia.
+
 ## 194. A tuple of each length has an open type, and the form of a tuple in an open place
 
 **Built** in the first half of part 6.2 of the plan [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples). **The owner** approved
@@ -4698,6 +4756,34 @@ for each use, without a word. A `maintains` of the other struct was not checked,
 - **Shown by:** "a field that one branch gave to another struct" in [MergeTest.jl](../../test/MergeTest.jl), "a field of two structs is an error in both" in [BinderTest.jl](../../test/BinderTest.jl), "a stored program with one
   field in two structs has errors, runs no test, and one definition repairs it" in [NewServerTest.jl](../../test/NewServerTest.jl), and the comparisons `merges` and `program-merges`, whose random edits give the
   field of a deleted struct to another one.
+
+## 201. The record of a test holds its questions about files
+
+**Built** in part 4 of step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([Input.c](../../runtime/Input.c), [TestRun.gl](../../server/TestRun.gl)). **The owner** approved with section 21 of the plan on
+2026-12-23 that nobody declares an input, that a test reads a copy, and that a command sends the folder of the agent. **The form of the record and the points below are proposals.**
+
+```julia
+function test_person()
+    return filesize("person.json") == 2              # the record has the name `input getsize person.json` with the key `2`
+end
+```
+
+- **A question is one more name in the record,** beside the functions that ran. The key of a function is the answer `ASK_CODE`, and the key of a question is the answer of the machine. So the store has no new table, and the search for a kept
+  result has no second way. **Rejected:** a table for files with their time and size. Two tests can ask for different parts of one file, and the time is no proof of the bytes.
+- **The run process knows each input,** because each path passes one function ([decision 192](#192-one-function-of-the-language-calls-the-system-for-files)). **Rejected:** a word of the program that says that a function is an input. A
+  wrong word would keep a wrong result.
+- **One function asks the machine for both,** the test and the server that looks at a kept result. Two functions could give two keys for one answer.
+- **Three narrow questions,** `getmode`, `getlinkmode` and `getsize`. A `stat` also gives the time of the file. With `stat` alone, a test that calls only `isfile` runs again after each write of the file. **Rejected:** a `stat` whose
+  answer notes which numbers the program reads, because the numbers lie in an array of the program.
+- **`openread` stands beside `open`,** because the compiler does not know the flags of `open` in each call. So a method that only reads files has no effect outside.
+- **BLAKE2b with 256 bits, and not SHA-256.** Measured on 2026-12-24 for 100 files with 100 KB each: 0.3 ms for the reads alone, 7 ms with BLAKE2b in plain C, 25 ms with SHA-256 in plain C, and 6.2 ms with the instructions of the
+  processor for SHA-256, which not each processor has. The plan allows 20 ms.
+- **A question with two answers in one run** stands in the record with both. So a file that changed during the test gives a result that no later request can use. **Rejected:** the first copy for each later read. A test that waits for a
+  change of a file would then wait until its limit.
+- **Limits:** 1 GB from files, and 16 MB of questions. A file in `/proc`, `/sys` or `/dev`, a pipe and a socket end the run, because they give something else at each read.
+- **What `explain` can not say yet:** when only a file changed, no program of the history passes with the file of now. The report then says that no version passed, and it does not name the file.
+- **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers; and the random comparison `repeats`, in which each run of a test gives the same values in the same
+  order.
 
 ## Open decisions
 

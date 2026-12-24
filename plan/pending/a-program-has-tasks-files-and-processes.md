@@ -1174,10 +1174,13 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - [x] **Part 1: the clock of a test.** The clock, the jump, the facts of `time`, `time_ns` and `sleep`, the rule that a test with `declares(outside_effect)` runs each time, and the list of the tasks that wait.
   *Done when* 1,000 tests that each call `sleep(10)` need at most 1 s in all.
 - [ ] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
-- [ ] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above.
-- [ ] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server.
+- [x] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above. **Built on 2026-12-24** on the branch `test-folder`, on top of the
+  first half of part 2.
+- [x] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server. **Built on 2026-12-24** on the
+  branch `test-inputs`, on top of part 3.
 - [x] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks. **Built on 2026-12-23,** before part 2, which waits for `IO` and `write` of the plan of the values.
-- [ ] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
+- [x] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
+  **Done on 2026-12-24** on the branch `test-inputs`.
 
 **What part 1 built (2026-12-23), with the decisions of the assistant:**
 
@@ -1198,6 +1201,130 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - **`outside_count` counts only the tests that ran,** because the store keeps no result of such a test. The count over all tests made an edit in a program with 1,000 other tests 6.5 % more expensive.
 - **Measured:** 1,000 tests that each call `sleep(10)` need 0.83 s in all with the compile of their 1,042 functions, and 0.13 s when they run again, while 7 other jobs ran on the machine.
 
+**How part 2 is built (started on 2026-12-24), with the decisions of the assistant:**
+
+```julia
+function mkdir(path::String; mode::Int = 511)::String        # a function of the library, in library/file.gl
+    check_mode(mode)
+    result = call_system(:mkdir, path, mode)                 # a function of the language
+    if result < 0
+        throw_file_error(string("mkdir(", quote_name(path), "; mode=", make_octal_text(mode), ")"), result)
+    end
+    return path
+end
+```
+
+- **One function of the language and not a few: `call_system(:name, values...)`.** The first value is the written name of a function of Linux, such as `:open`, `:stat` or `:rename`, as `ccall` has the name of its C function. So the
+  compiler knows the types of the other values. The result is a number, or the number of the error below 0, as the kernel gives it. The table of section "Files" is library code on it.
+- **Why:** each path passes one place in the run process ([File.c](../../runtime/File.c)). Part 3 changes the path of the temporary folder there, and part 4 writes down the inputs there. It needs one entry of the run process, one helper
+  and one name, and not seven. Step 4 can add names for processes and sockets. **Rejected:** a function of the language for each function of Linux, because each one costs a name, a check, its facts and its code.
+- **It is no word of Julia.** A program can call it, but the functions of the library have the names of Julia. The tests give stock Julia a `call_system` of its own, so the library code runs there too.
+- **A function that gives bytes writes them into an array of the program** and sets its count. When the array is too small, the call gives the number of bytes that it needs. So the run process makes no value.
+- **The facts are those of a C function without the pure declaration:** an effect outside of the program, and another result each time. Part 4 makes the reads inputs, and it knows them by their names.
+- **The names of a folder come in the order of their bytes,** also with `sort = false`, so that a result does not depend on the disk.
+- **`walkdir` and `eachline` give an array.** Julia gives the values while the program goes on. The language has no loop over a value of an own type yet.
+- **`read(path, String)`** takes the type as a value of the type `DataType`, because a method can not have `::Type{String}` yet. Another type throws an `ArgumentError`.
+- **`tempdir()` is `/tmp`,** because `ENV` comes with step 4, and `mktempdir()` without a `do` deletes nothing at the end of the program. Part 3 changed `tempdir()`, and in a test nothing stays.
+- **The order of the work.** First the names of paths, the questions, the changes, and the read and the write of a whole file, which need nothing else. Then `open`, `eof`, `seek` and the others, when `IO` and `write` of the plan of the
+  values are on `main`.
+
+**The first half of part 2 is built (2026-12-24):**
+
+- **What a program can do:** ask about a path, change files and folders, copy and move them, read and write a whole file, list a folder and a tree of folders, make a temporary folder and a temporary name, and work with the names of paths.
+- **What it can not do yet:** hold a file open (`open`, `eof`, `seek`, `readline` of a part). That is the second half. A test with a file still needs `declares(outside_effect)`, until parts 3 and 4.
+- **Proof:** 600 rounds of the comparison `files`, each with 20 lists of 40 random calls, and 8 rounds of `library` with 680,000 calls. The last 400 rounds had no difference from stock Julia.
+- **The random calls found two rare differences,** which [FileTest.jl](../../test/FileTest.jl) now tests each time. `tempname` made a folder and deleted it, so it failed in a folder without the right to write. It now makes ten letters from
+  `/dev/urandom`, so the numbers of `rand()` do not change, as in Julia. And `mv` with `force` gave the error of the rename and not that of the copy, when its start went away with the old target, as in `mv("a/../b", "a"; force = true)`.
+- **An older fault of `giulia explain`** is repaired with it, which the comparison `tasks` found in the night. A changed value led the new run to a function that no changed function calls, such as that of a new task. The request had no code
+  for it, the run ended there, and both servers then failed at an empty list of calls.
+
+**How part 3 is built, the design of the assistant (2026-12-24):**
+
+```julia
+function test_save()                                         # no `declares(outside_effect)`
+    folder = mktempdir()                                     # "/tmp/giulia-test/jl_1", in each run
+    write(joinpath(folder, "a.txt"), "text")
+    return read(joinpath(folder, "a.txt"), String) == "text"
+end
+```
+
+- **The run process makes one real folder for a test** at the first use, `giulia-` with 16 hexadecimal digits in the folder of `TMPDIR` or in `/tmp`, and it is the root of all paths of the test. In it stands `tmp/giulia-test`. So the path `/tmp/giulia-test/jl_1` needs no
+  change: the kernel finds it below the root, with `openat2` and `RESOLVE_IN_ROOT`. A link keeps the text that the test gave it, and `readlink` and `realpath` give what the test expects.
+- **No path leaves the root.** The probe [closed-folder.c](../../probe/closed-folder.c) tried `..`, links with an absolute name, links with `..`, and links to a name that does not exist: each one ended at the root. An open with its close costs 530 ns.
+- **A link that leaves the folder counts as another place** and ends the run, as section "The temporary folder" says. The kernel alone would give "no such file" there. So `find_place` follows the links of a path first and finds the place
+  that it names. It costs one question to the kernel for each name in the path. The first design left this out, because no code of the run process should be the only guard. It is not: the root of the kernel stays behind it.
+- **A question about `/tmp` and `/`** gets an answer, because `mkpath` and `cp` ask about the folders above. They have the numbers of a folder that is always the same.
+- **A path of another place** ends the run, for a write and a change. A read of another place ends it too until part 4 makes it an input. The reason names the function of the system and the path: ``a test has no effect outside of the
+  program unless it declares `outside_effect`, and its run called `open` with the path /home/agent/a.txt``. It does not name the test, as section "The temporary folder" does, because the run process knows the test only at the safety
+  level 2, and the answer has the name in its field `test`.
+- **What `stat` gives depends only on the test:** the times come from the clock of the test, the inodes are 1, 2, 3 in the order of the questions, the device is 1, a folder has 4,096 bytes, and the blocks come from the size. The
+  rights of a new file do not depend on the `umask` of the agent.
+- **`tempdir()` asks the run process,** with one more name for `call_system`. It gives `/tmp/giulia-test` in a test, and else the folder of the environment variable `TMPDIR`, or `/tmp`, as Julia does.
+- **A test can write 1 GB in all.** `/tmp` can lie in the memory of the machine, and a loop without an end fills it in seconds. Then the run ends with a reason.
+- **A small process deletes the folder.** The run process starts it when it makes the folder. It waits until the run process ends in any way, and then it deletes the folder. So a crash, a time limit and a kill leave
+  nothing, and a test without files pays nothing. `explain` has one folder for each of its two runs. *Rejected:* the process that waits for the test deletes the folder. Then a kill of this process leaves it.
+- **The number of an open file** is the smallest free one from 3 on, for each test alone. A test can only use the files that it opened, so it can not close a file of the run process.
+- **`tempname` gets its letters from `call_system(:getrandom, bytes)`,** which gives numbers of the system, and in a test the same ones in each run. The file `/dev/urandom` is another place for a test.
+- **An effect that a test can have:** one more value of a fact, `FACT_ONLY_FILES`, beside `FACT_ONLY_PRINTS`. Both are a no that a test can have. Section "The word for an input is no new word" says that one name fits both, but a test that
+  declares `outside_effect` and only prints gets a warning, and one that uses files can need the declaration for the real files.
+- **A path of another place is a fault of a new kind,** which no `catch` takes, as the break of a declaration.
+- **The code stands in a file of its own,** [TestFolder.c](../../runtime/TestFolder.c), which an executable does not have.
+- **A report compares the files of its two runs,** at the end of each changed call. The test of the two servers showed the need: after an edit that wrote `;` in place of a new line, `explain` said that the two runs differ and that no changed function did
+  it. It names the call that wrote the file now, with the path and the byte.
+- **`run-functions` has one more number in its request:** whether the calls have the clock and the files of a test. So the comparison `files` runs the same random calls in a test too, against stock Julia. It leaves out `abspath`, `relpath` and
+  `pwd`, which ask for the folder of the agent.
+
+**How part 4 is built, the design of the assistant (2026-12-24):**
+
+```julia
+function test_person()                                        # no `declares`
+    return filesize("person.json") == 2 && read("person.json", String) == "{}"
+end
+```
+
+The record of this test has the functions that ran, and two more names:
+
+| Name in the record | Its key |
+|---|---|
+| `input getsize person.json` | `2` |
+| `input openread person.json` | the hash of the bytes |
+
+- **No new kind of question, no new table and no new entry of the run process.** A question about a file is a name with a key, as a function that ran is. The key comes from the machine and not from the program.
+- **The names are those of the calls of `call_system`,** and not `read`, `kind`, `size`, `time` and `list` of section "Files as inputs of a test". So one function, `ask_system` in [Input.c](../../runtime/Input.c), answers the test, and later the server.
+- **Four more calls:** `:getmode`, `:getlinkmode` and `:getsize` ask for one part of a `stat`, and `:openread` opens a file only for reads. With `stat` alone, a test with `isfile` would run again after each write of the file, because a `stat` also gives the time.
+  An `open` with the flags of a read counts as `openread`.
+- **The hash is BLAKE2b with 256 bits,** in plain C ([Hash.c](../../runtime/Hash.c)). Measured for 100 files with 100 KB each, with the reads: 7 ms. SHA-256 in plain C takes 25 ms, more than the limit of 20 ms. The reads alone take 0.3 ms.
+- **The folder of the agent is the last text of each request,** and an argument of `run-tests`, `run-profile` and `compare-test-runs`. When the agent deleted its folder, a relative path starts at `/`.
+- **An older `giulia` gets one sentence, and no wrong answer.** The number of the texts in the header is negative. Without this sign, a new server takes the last argument of an older
+  client as the folder, and `show main one` shows the whole program. An older server that gets a negative number reads no argument, and answers with its list of commands.
+- **Each `open` takes a new copy.** The first design kept the first copy for the whole run. Then a test that waits for a change of a file never sees it. A file that changed during the test stands in the record with two keys, so the result holds for no
+  later request.
+- **The facts:** a call that only reads is no effect outside, and changes the memory of the run, as section "The word for an input is no new word" says.
+- **The run ends** at a file of `/proc`, `/sys` or `/dev`, a pipe, a socket, more than 1 GB of files, and more than 16 MB of questions.
+- **The real folder of a test comes at the first path of the test.** A test that only reads files of the machine makes none.
+- **`collect` keeps the results that hold for the agent that sends it.** The results of an agent in another folder with other files go away, and its next `test` runs these tests again.
+- **Proof:** [TestInputTest.jl](../../test/TestInputTest.jl) has the rows of section 12 for both servers, in 14 steps with changes of functions, of files and of the agent. 100 rounds of the comparison `files`, which now asks for `pwd()`, `abspath` and
+  `relpath` in a test too, had no difference from stock Julia.
+- **Open:** when only a file changed, `explain` says that no version of the program passed. It does not name the file.
+
+- **A method that declares something about its effects** gets the same answer from the compiler and from the run at the safety level 2. The first version of part 4 ended a run with `declares(no_outside_effect)` at each read, and it let a read pass
+  in a run with `declares(reads_only)`. [FileTest.jl](../../test/FileTest.jl) now compares three declarations with the compiler for each of the 27 forms of `call_system`.
+
+**The proof of part 6 (2026-12-24):**
+
+- **The random comparison `repeats`** ([RepeatComparison.jl](../../test/RepeatComparison.jl)) makes the programs of the comparison `tasks`, with timers, sleeps, the clock, files and the first random numbers of a test. Each program writes one log with the values in
+  their order. It runs 10 times, for 4 arguments. In runs 6 to 10, other work takes all processors of the job. In each second run, the agent has another folder for temporary files and other rights for a new file, and more searches for free memory run.
+- **Result:** 1,000 programs, 40,000 runs, no difference, and no run reached a limit. With the clock and the random numbers of the machine, 3 of 6 programs gave another log in each of 3 runs, so the comparison can see a difference.
+- **The job had 2 processors.** So "all processors" means these 2, and not the 32 of the machine.
+
+| | Measure | Limit | Measured |
+|---|---|---|---|
+| 7 | 1,000 tests that each call `sleep(10)` | 1 s | 0.83 s with the compile of their functions, 0.13 s when they run again (part 1) |
+| 8 | the look at 100 files of 100 KB each, before the server uses kept results | 20 ms | 13 ms in `test`, 10 ms in an edit |
+
+- **Measure 8** is the difference between 100 tests that each read a file of their own and 100 tests that all read one small file, in the server in the language, the middle of 31 and of 21 runs, while 3 other jobs ran. It first took about 30 ms, because the
+  loops of the hash hid its constants from the C compiler. With the rounds written out, the hash takes a third of the time.
+
 **What part 5 built (2026-12-23), with the decisions of the assistant:**
 
 - **The generator is a copy of the rules of Julia in C** ([Random.c](../../runtime/Random.c)): the numbers of 64 bits, the ranges, the arrays of floats with their 8 generators in turn, the seeds with SHA-256, and the state of a new
@@ -1210,6 +1337,18 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - **The comparison `tasks`** has random numbers, elements, arrays and seeds in the tasks of its programs.
 - **Proof:** 24 rounds of the comparison `tasks` with 1,961 calls, and 5,000 seeds with 20 steps each for the C file alone, gave the results of stock Julia. Random faults in [Random.gl](../../compiler/Random.gl) showed two gaps of the
   tests, which are closed: the array that a drawn element belongs to, and the call of `rand` that the report of a failed test names. The faults that no test finds change nothing that a program can see.
+
+**The merge with the shared entry (2026-12-24),** the branches of the names as values, of the four signs and of the own `show` methods at 6e5d0631:
+
+- **Numbers:** the helper of `call_system` has the number 100 and the entry 146. The name `call_system` stands behind `Random.seed!` in the fixed names.
+- **`write(path, text)` is a method of the library for a function of the language.** The shared entry made `write` a function of the language, which writes into an `IO`, and a method of a program needed a type of its own. The reader takes a method of
+  `write` with a `String` first now, because the language gives such a call no meaning. **A proposal.** The design of the prints wanted this method in the language. Its exceptions and helpers belong to the library, so the language can not have it
+  without them.
+- **The value "only a use of files" of a fact** needs no rule in the sets `condition` and `test`: only a sure effect breaks the set `test`, and each no breaks the set `condition`.
+- **The library** comes from the other side, with the groups `library/path.gl` and `library/file.gl` given by `giulia set` and written by `giulia save`. Their things have new numbers.
+- **The stock Julia of the comparison `files`** has the two methods of `write` as functions of its own module, because a method of `Base.write` for two texts would replace the one of Julia in the whole process.
+- **The last merge** has the shared entry at 83ff6dfb, without a conflict, and a new seed. The first clone and the second clone wrote the same seed: 4,322 functions in
+  4,124,321 bytes, 17 functions and 22,707 bytes more than the seed of the shared entry.
 
 **Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
 

@@ -7,12 +7,13 @@
 
 int main(int argument_count, char **arguments) {
     set_value_print(print_open_value);
-    if (argument_count == 3 && strcmp(arguments[1], "run-tests") == 0) {
-        run_tests(arguments[2]);
+    call_test_files = call_system_in_test;
+    if (argument_count == 4 && strcmp(arguments[1], "run-tests") == 0) {
+        run_tests(arguments[2], arguments[3]);
         return 0;
     }
-    if (argument_count == 3 && strcmp(arguments[1], "run-profile") == 0) {
-        run_profile(arguments[2]);
+    if (argument_count == 4 && strcmp(arguments[1], "run-profile") == 0) {
+        run_profile(arguments[2], arguments[3]);
         return 0;
     }
     if (argument_count == 3 && strcmp(arguments[1], "run-functions") == 0) {
@@ -22,11 +23,15 @@ int main(int argument_count, char **arguments) {
     if (argument_count == 3 && strcmp(arguments[1], "run-instance") == 0) {
         run_instance(arguments[2]);
     }
-    if (argument_count == 3 && strcmp(arguments[1], "compare-test-runs") == 0) {
-        compare_test_runs(arguments[2]);
+    if (argument_count == 4 && strcmp(arguments[1], "compare-test-runs") == 0) {
+        compare_test_runs(arguments[2], arguments[3]);
         return 0;
     }
     if (argument_count == 3 && strcmp(arguments[1], "start") == 0) start_server(arguments[2]);
+    if (argument_count == 3 && strcmp(arguments[1], "find-input-keys") == 0) {
+        find_input_keys(arguments[2]);
+        return 0;
+    }
     if (argument_count == 2 && strcmp(arguments[1], "runtime-version") == 0) return puts(RUNTIME_VERSION) == EOF;
     return run_client(argument_count - 1, arguments + 1);
 }

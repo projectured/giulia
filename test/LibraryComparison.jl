@@ -6,9 +6,9 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
-# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `LibraryFunctionTest` has `Ref`, `SignTest` has `|>`,
-# and `ShowErrorTest` has the output.
-const OTHER_GROUPS = ("library/task.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/output.gl")
+# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` has that of the files, `LibraryFunctionTest` has `Ref`,
+# `SignTest` has `|>`, and `ShowErrorTest` has the output.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/output.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -17,6 +17,7 @@ const LIBRARY_TEXT = join((text for (_, text) in sort!(collect(read_library_grou
 # The random arguments
 
 const TEXT_PIECES = ["a", "b", "ab", "A", "Z", ",", ", ", " ", "\n", "0", "9", "é", "É", "ß", "ǅ", "Σ", "日", "\u301", "€", "😀", "\xc3", "\xa9", "\xe2\x82", "\xff", "\xf0\x9f", "\xe9", "\xc0\x80", "\xc1\x81", "\0"]
+const PATH_PIECES = ["/", "/", "/", ".", "..", "a", "b.c", ".d", "é", "//", "/../", "/./"]
 const SPECIAL_NUMBERS = [0, 1, -1, 2, -2, typemax(Int), typemin(Int), typemax(Int) - 1, typemin(Int) + 1]
 const SPECIAL_FLOATS = [0.0, -0.0, Inf, -Inf, NaN, -NaN, 0.5, -0.5, 1.0, -1.0, 1.5, 2.5, -2.5, floatmin(Float64), floatmax(Float64), -floatmax(Float64), nextfloat(0.0),
                         prevfloat(-0.0), 0.49999999999999994, 4503599627370495.5, 4503599627370497.0, 9007199254740993.0, 1.0e308, -1.0e-308]
@@ -57,6 +58,9 @@ function draw_end(random, text, is_start)
     count = min(ncodeunits(text), rand(random) < 0.9 ? rand(random, 0:6) : ncodeunits(text))
     return String(is_start ? codeunits(text)[1:count] : codeunits(text)[end-count+1:end])
 end
+
+"A name of a file with parts that have a meaning. Each part can be any text."
+draw_path(random) = join(rand(random) < 0.1 ? draw_pattern(random) : rand(random, PATH_PIECES) for _ in 1:rand(random, 0:9))
 
 draw_character_of(random, text) = isempty(text) || rand(random) < 0.4 ? draw_character(random) : rand(random, collect(text))
 draw_place(random, text) = rand(random) < 0.05 ? draw_number(random) : rand(random, -1:ncodeunits(text)+2)
@@ -113,6 +117,12 @@ const LIBRARY_CALLS = [
     LibraryCall("join", ["Vector{String}", "String", "String"], "String", random -> (draw_texts(random), draw_pattern(random), draw_pattern(random))),
     LibraryCall("repeat", ["String", "Int"], "String", random -> (text = draw_pattern(random); (text, rand(random, isempty(text) ? SPECIAL_NUMBERS : -2:9))); is_short = false),
     LibraryCall("repeat", ["Char", "Int"], "String", random -> (draw_valid_character(random), rand(random, -2:9)); is_short = false),
+    (LibraryCall(name, ["String"], "Bool", random -> (draw_path(random),)) for name in ("isabspath", "isdirpath"))...,
+    (LibraryCall(name, ["String"], "String", random -> (draw_path(random),)) for name in ("dirname", "basename", "normpath"))...,
+    (LibraryCall(name, ["String"], "Tuple{String,String}", random -> (draw_path(random),); is_short = false) for name in ("splitdir", "splitext"))...,
+    LibraryCall("splitpath", ["String"], "Vector{String}", random -> (draw_path(random),); is_short = false),
+    (LibraryCall("joinpath", fill("String", count), "String", random -> ntuple(_ -> draw_path(random), count)) for count in 2:6)...,
+    LibraryCall("joinpath", ["Vector{String}"], "String", random -> ([draw_path(random) for _ in 1:rand(random, 0:7)],)),
     (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1"))...,
     (make_number_call(name, 3) for name in ("max", "min", "clamp"))...,
     (make_number_call(name, 1) for name in ("abs", "sign"))...,
@@ -125,8 +135,8 @@ describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", 
 
 "The kinds of calls that the library has a method for, by the heads of its methods. A helper has no function in Julia."
 function list_library_methods()
-    heads = eachmatch(r"^function (\w+)\((.*)\)"m, LIBRARY_TEXT)
-    methods = [(String(name), [String(last(split(argument, "::"))) for argument in split(arguments, ", ")]) for (name, arguments) in heads]
+    heads = eachmatch(r"^function (\w+)\(([^()]*)\)"m, LIBRARY_TEXT)
+    methods = [(String(name), [String(last(split(argument, "::"))) for argument in split(arguments, r",\s+")]) for (name, arguments) in heads]
     return ["$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name))]
 end
 
@@ -214,6 +224,20 @@ end
 function write_result!(bytes::Vector{UInt8}, value::String)
     push!(bytes, UInt8(4))
     write_text!(bytes, value)
+end
+
+function write_result!(bytes::Vector{UInt8}, texts::Vector{String})
+    push!(bytes, UInt8(7))
+    write_bits!(bytes, UInt64(length(texts)))
+    for text in texts
+        write_text!(bytes, text)
+    end
+end
+
+function write_result!(bytes::Vector{UInt8}, pair::Tuple{String,String})
+    push!(bytes, UInt8(8))
+    write_text!(bytes, pair[1])
+    write_text!(bytes, pair[2])
 end
 
 function write_result!(bytes::Vector{UInt8}, value::Char)
@@ -325,6 +349,8 @@ function read_result(io)
     kind == 3 && return reinterpret(Float64, ntoh(read(io, UInt64)))
     kind == 4 && return read_text(io)
     kind == 6 && return Char(ntoh(read(io, Int)))
+    kind == 7 && return [read_text(io) for _ in 1:ntoh(read(io, Int))]
+    kind == 8 && return (read_text(io), read_text(io))
     name = read_text(io)
     return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
 end
@@ -339,7 +365,7 @@ function read_results(text)
 end
 
 # Two `NaN`s are equal, because no compiler promises the bits of a `NaN` that an operation makes (decision 9 of the plan of the values).
-is_same_result(a, b) = a === b || a isa Float64 && b isa Float64 && isnan(a) && isnan(b)
+is_same_result(a, b) = a === b || a isa Union{Tuple,Vector} && a == b || a isa Float64 && b isa Float64 && isnan(a) && isnan(b)
 
 """
 Make `count` random calls of each kind in the three ways. Return the number of the calls, of those that throw, of those whose results differ,
