@@ -3177,6 +3177,221 @@ end
           [Compiler.FACT_DECLARED_YES, Compiler.FACT_YES, Compiler.FACT_DECLARED_YES, Compiler.FACT_UNKNOWN]
 end
 
+@testset "the compiler says how many bytes a call can make, or why it can not" begin
+    source = """
+        struct Point
+            x::Int
+            y::Int
+        end
+        mutable struct Counter
+            total::Int
+            is_open::Bool
+        end
+        mutable struct Small
+            a::Int8
+            b::Int32
+            c::Bool
+        end
+        mutable struct Empty
+        end
+        struct Flags
+            first::Bool
+            second::Int32
+            third::Nothing
+        end
+        function make_point(n::Int)::Point
+            return Point(n, n)
+        end
+        function make_counter(n::Int)::Counter
+            return Counter(n, true)
+        end
+        function make_small(n::Int)::Small
+            return Small(Int8(1), Int32(2), true)
+        end
+        function make_no_field(n::Int)::Empty
+            return Empty()
+        end
+        function make_two(n::Int)::Int
+            first = make_counter(n)
+            second = make_counter(n + 1)
+            return first.total + second.total
+        end
+        function make_list(n::Int)::Vector{Int}
+            return [n, n + 1, n + 2]
+        end
+        function make_no_element(n::Int)::Vector{Int}
+            return Int[]
+        end
+        function make_points(n::Int)::Vector{Point}
+            return [Point(n, n)]
+        end
+        function make_flags(n::Int)::Vector{Bool}
+            return [n > 1, false]
+        end
+        function make_flag_items(n::Int)::Vector{Flags}
+            return [Flags(true, Int32(2), nothing), Flags(true, Int32(2), nothing)]
+        end
+        function make_room(n::Int)::Vector{Int32}
+            return Vector{Int32}(undef, 11)
+        end
+        function put_any(n::Int)::Any
+            return n
+        end
+        function put_literal(n::Int)::Any
+            return 5
+        end
+        function put_tuple(n::Int)::Any
+            return (n, n > 1)
+        end
+        function put_nested(n::Int)::Any
+            return (n, (n > 1, n))
+        end
+        function put_point(n::Int)::Any
+            return Point(n, n)
+        end
+        function put_flags(n::Int)::Any
+            return Flags(n > 1, Int32(n), nothing)
+        end
+        function put_parts(n::Int)::Tuple{Any,Any}
+            return (n, Point(n, n))
+        end
+        function choose(n::Int)::Int
+            if n > 0
+                return make_counter(n).total
+            end
+            return length(make_list(n))
+        end
+        function share(n::Int)::Int
+            total = 0
+            add = () -> (total = total + n)
+            add()
+            add()
+            return total
+        end
+        function leave(n::Int)::Int
+            if n > 100
+                error(string(n))
+            end
+            return length(make_list(n))
+        end
+        function loop_calls(n::Int)::Int
+            sum = 0
+            for index in 1:n
+                sum = sum + make_counter(index).total
+            end
+            return sum
+        end
+        function loop_makes(n::Int)::Int
+            while n > 0
+                n = n - length([n])
+            end
+            return n
+        end
+        function loop_nothing(n::Int)::Int
+            sum = 0
+            for index in 1:n
+                sum = sum + make_point(index).x
+            end
+            return sum + length([n])
+        end
+        function copy_items(items::Vector{Int})::Vector{Int}
+            declares(makes, bytes = 8 * length(items) + 48)
+            return copy(items)
+        end
+        function use_copy(n::Int)::Int
+            return length(copy_items([n]))
+        end
+        const MOST_BYTES = 100
+        function fix_items(items::Vector{Int})::Vector{Int}
+            declares(makes, bytes = MOST_BYTES)
+            return copy(items)
+        end
+        function use_fixed(n::Int)::Int
+            return length(fix_items([n]))
+        end
+        function make_text(n::Int)::String
+            return "\$n"
+        end
+        function grow(n::Int)::Int
+            if n == 0
+                return 0
+            end
+            return length([n]) + grow(n - 1)
+        end
+        function cut(n::Int)::Int
+            declares(makes, bytes = 1000)
+            if n == 0
+                return 0
+            end
+            return length([n]) + cut_other(n - 1)
+        end
+        function cut_other(n::Int)::Int
+            return cut(n) + length([n])
+        end
+        function use_cut(n::Int)::Int
+            return cut(n) + 1
+        end
+        function call_value(f::Function)::Int
+            return f(1)::Int
+        end
+        """
+    program = ask_about(source)
+    @test find_errors(program) == []
+    # The size of a struct is that of LLVM, with 8 bytes for its type. An array has 48 bytes and those of its elements.
+    of_int = ["make_point" => 0, "make_counter" => 24, "make_small" => 24, "make_no_field" => 8, "make_two" => 48, "make_list" => 72, "make_no_element" => 48,
+              "make_points" => 64, "make_flags" => 56, "make_flag_items" => 64, "make_room" => 96,
+              # A box has the bytes of its value, and a tuple in a tuple has a box of its own. The box of a number of the text is a constant.
+              "put_any" => 16, "put_literal" => 0, "put_tuple" => 40, "put_nested" => 80, "put_point" => 24, "put_flags" => 16, "put_parts" => 40,
+              # Both sides of an `if` count, and what only an exception needs does not. The variable that a closure shares has a box.
+              "choose" => 96, "share" => 16, "leave" => 72,
+              "loop_calls" => nothing, "loop_makes" => nothing, "loop_nothing" => 56, "make_text" => nothing, "grow" => nothing,
+              # A caller reads a declared number, and not an expression of the arguments. In a cycle of calls, the declared number cuts the cycle.
+              "use_copy" => nothing, "use_fixed" => 156, "cut" => 1000, "cut_other" => 1056, "use_cut" => 1000]
+    bytes = [["$name(Int)" => number for (name, number) in of_int]; "copy_items(Vector{Int})" => nothing; "fix_items(Vector{Int})" => 100; "call_value(Function)" => nothing]
+    @test [first(pair) => number for (pair, number) in zip(bytes, read_made_bytes(program, first.(bytes)))] == bytes
+    @test list_promised_bytes(program, first.(bytes)) == ["use_fixed(Int)", "cut(Int)", "cut_other(Int)", "use_cut(Int)", "fix_items(Vector{Int})"]
+    "The way from a method to the reason of its bytes: what each step does."
+    function read_way(slot)
+        number = Compiler.get_number!(program.names, slot)
+        return [part.text for part in Compiler.list_byte_parts(program, Compiler.find_call_bytes!(program, [number]), number)]
+    end
+    unknown = "makes a value of the type `Vector{Int}`, and the compiler does not know how many bytes"
+    ways = ["make_two(Int)" => [], "choose(Int)" => [], "cut(Int)" => [],
+            "loop_calls(Int)" => ["calls make_counter(Int), in a loop"],
+            "loop_makes(Int)" => ["makes a value of the type `Vector{Int}`, in a loop"],
+            "make_text(Int)" => ["makes a value of the type `String`, and the compiler does not know how many bytes"],
+            "grow(Int)" => ["calls grow(Int), which is in the same cycle of calls"],
+            "copy_items(Vector{Int})" => [unknown], "fix_items(Vector{Int})" => [unknown],
+            "use_copy(Int)" => ["calls copy_items(Vector{Int})", "declares `makes` with bytes that depend on its arguments"],
+            "use_fixed(Int)" => ["calls fix_items(Vector{Int})", "declares `makes`"],
+            "cut_other(Int)" => ["calls cut(Int)", "declares `makes`"],
+            "call_value(Function)" => ["calls a value, whose code the run finds", ""]]
+    @test [slot => read_way(slot) for slot in first.(ways)] == ways
+    # A caller reads the word of a set as a yes, also when the method breaks it. The number of the method itself is that of its own steps.
+    broken = """
+        function make_list(n::Int)::Int
+            keeps(makes_nothing)
+            return length([n])
+        end
+        function use_list(n::Int)::Int
+            return make_list(n) + length([n, n])
+        end
+        function climb(n::Int)::Int
+            keeps(makes_nothing)
+            if n == 0
+                return length([n])
+            end
+            return climb_other(n - 1)
+        end
+        function climb_other(n::Int)::Int
+            return climb(n) + length([n])
+        end
+        """
+    program = ask_about(broken)
+    @test Set(first.(find_errors(program))) == Set(["climb(Int)", "make_list(Int)"])
+    @test read_made_bytes(program, ["make_list(Int)", "use_list(Int)", "climb(Int)", "climb_other(Int)"]) == [56, 64, 112, 56]
+end
+
 @testset "each exact code of a method with type parameters has a depth of its own" begin
     program = ask_about("""
         struct Pair{T}

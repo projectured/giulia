@@ -221,6 +221,16 @@ A `declares(ends, depth = 50)` gives a cycle of calls a number, and a measure gi
 longest way through the other methods. Then at most `n + n * p` calls of the cycle can wait inside a call of a method with a depth, and the way that starts at another method of the cycle comes before them. The depth of the
 methods that the cycle calls comes after them. Such a number has `"from": "the declarations of the cycle of calls"`, and that of a caller has `"from": "a promise in what the method calls"`. The way in `cause` ends at the cycle.
 
+`made_bytes` is a number too: the most bytes that a call which comes back can take for its values, also when it frees them before its end. It is 0 when `makes_nothing` is a `yes`. An object has 8 bytes and those of its
+fields, an array has 48 bytes and those of its elements, and each size goes up to a multiple of 8. Both sides of an `if` count, so a call can make less. The value is `unknown`, with a `cause`, in these places:
+
+- a step whose bytes depend on a value: `copy`, `push!`, a text, `Vector{Int}(undef, count)`, a `with`, a task, a tuple whose parts only the run knows;
+- a step or a call in a loop that makes a value;
+- a cycle of calls that makes a value, a call that selects its method when the program runs, and a call of a value whose code the run finds.
+
+A `declares(makes, bytes = 1000)` gives such a method a number, also in a cycle of calls. The fact then has `"from": "the declaration"`, and that of a caller has `"from": "a promise in what the method calls"`. Where the
+compiler finds a smaller number itself, this one counts. An expression of the arguments, as in `declares(makes, bytes = 8 * length(items) + 48)`, gives a caller no number: the `cause` of the caller names this declaration.
+
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
 keywords, has no line. The answer is one line of JSON, and this example shows it in more lines:
@@ -242,7 +252,10 @@ $ giulia explain main add_two --facts
   "keeps_nothing": {"value": "yes"},
   "fresh_result": {"value": "yes"},
   "call_depth": {"value": 2, "cause": [
-    {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"}]}}}]}
+    {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"}]},
+  "made_bytes": {"value": "unknown", "cause": [
+    {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"},
+    {"method": "add(Vector{Int}, Int)", "line": 3, "step": "makes a value of the type `Vector{Int}`, and the compiler does not know how many bytes"}]}}}]}
 ```
 
 Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about

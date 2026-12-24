@@ -2244,7 +2244,16 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **A method with type parameters** came with the merge of `exact-types` (d838276b). *A proposal of the assistant:* each exact code has a depth of its own, in the answer and in the check of the run, as it has a measure of its
     own already. So `sum_parts` of a pair of pairs is no cycle of calls. The check in stock Julia counted all types of a method together, also for a measure, and ended a run that Giulia ends with a result. It has the types in
     its key now. *Rejected:* one count for all types of a method in both. Then the run ends calls that the compiler knows as correct.
-- [ ] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows.
+- [ ] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows. *What the build decided, each one a proposal of the assistant:*
+  - **A declared number counts only where the compiler finds no smaller one.** In a cycle of calls it cuts the cycle, and there it counts in each case. A cycle without one that makes a value is unknown.
+    *Rejected:* the declared number in each case. Then a caller has a worse number than the compiler knows, and the number is a promise without a need.
+  - **A number or a constant is above 0.** A 0 is the word `makes_nothing`, so it is an error with this hint. A sum above 2^48 bytes is unknown, so no sum is too large for an `Int`.
+  - **The count starts before the boxes of the variables that a closure shares.** It started after them, so `makes_nothing` did not see these boxes at level 2, and only the compiler counted them.
+  - **An array that uses the places of its dropped elements again counts 0 bytes.** A normal run takes no memory there. A traced run moves the array, so its machine leaves these bytes out.
+  - **An array that grows in its place counts all bytes of its new room,** as an array that moves.
+  - **These steps have unknown bytes:** the boxes of a `with`, a tuple whose open parts the run puts together, a tuple with names from the run, an array of a computed length, `copy`, `push!`, a text, a task and a `catch`.
+  - **The check of the machine code** (`find_memory_differences`) adds the sizes in the code of each method, and compares them with the bytes of its own steps. So a step that the compiler forgets is a difference, also when no run
+    comes to it.
 - [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.
 
 **The proof.**
@@ -2253,6 +2262,6 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   with that of a second search, which walks through the calls.
 - **The memory:** each method of a random program with a computed bound declares it, so a run ends when the compiler was wrong. The bound is 0 exactly when `makes_nothing` is a yes.
 - **The fault of 2026-12-24 shows why the proof needs the machine code too.** `makes_nothing` was a wrong yes for a tuple whose part gets a box in a field that only the run finds (repair 09a681f8). A forgotten step also makes a bound too
-  small. So the check that compares the fact with the steps of the machine code compares the bytes of the steps with a known size too. Part 3 starts after this repair is on `main`.
+  small. So the check that compares the fact with the steps of the machine code compares the bytes of the steps with a known size too. Part 3 needs this repair, so the branch has the merge of d838276b, which holds it.
 
 **Not in this step:** a bound of time, the bytes of the stack, the bytes that stay after a call, a limit for a request and for an executable, and `depth` and `bytes` as words of a `keeps`.

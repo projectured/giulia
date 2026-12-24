@@ -63,6 +63,22 @@ function list_promised_depths(program, slots)
     return filter(slot -> found.is_promised[findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)], slots)
 end
 
+"The most bytes that a call of each of some methods makes, or `nothing` for one whose bytes the compiler does not know."
+function read_made_bytes(program, slots)
+    found = Compiler.find_call_bytes!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    read_bytes(slot) = found.bytes[findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)]
+    return [read_bytes(slot) == Compiler.UNKNOWN_BYTES ? nothing : Int(read_bytes(slot)) for slot in slots]
+end
+
+"The methods of a list whose bytes are above 0 and rest on a declared number."
+function list_promised_bytes(program, slots)
+    found = Compiler.find_call_bytes!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    return filter(slots) do slot
+        place = findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)
+        return found.is_promised[place] && found.bytes[place] > 0
+    end
+end
+
 "The slots of the methods in all groups of a program, in the order of their texts."
 function list_all_methods(program)
     read_lines(kind, name) = split(get_answer(program, kind, name), '\n'; keepempty = false)

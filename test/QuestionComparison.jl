@@ -180,6 +180,52 @@ function walk_call_depths(program, slots)
     return map(walk, slots)
 end
 
+"""
+The most bytes that a call of some functions makes, which walks through the calls find, or `nothing` when they are not known. A walk that comes back to a function without a
+declared number finds none for it. A function whose set has `makes_nothing` makes nothing for its callers, also when it breaks the set.
+"""
+function walk_made_bytes(program, slots)
+    calls, declared, own, bytes = Dict{String,Vector{Tuple{String,Bool}}}(), Dict{String,Int}(), Dict{String,Union{Int,Nothing}}(), Dict{String,Union{Int,Nothing}}()
+    function read_calls(slot)
+        return get!(calls, slot) do
+            is_yes = Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
+            facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+            found = match(r"\bdeclares\(makes, bytes = (\d+)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
+            declared[slot] = found === nothing || is_yes || !facts.is_known ? 0 : parse(Int, found[1])
+            own[slot] = is_yes ? 0 : facts.is_known && facts.unknown_make == 0 ? facts.made_bytes : nothing
+            is_yes && return Tuple{String,Bool}[]
+            return [(program.names.texts[facts.slots[step]], facts.sources[step] & Compiler.STEP_REPEATS != 0) for step in eachindex(facts.kinds)
+                    if Compiler.is_call_step(facts.kinds[step]) && !(facts.kinds[step] == Compiler.STEP_CALL && facts.sources[step] & Compiler.CALL_LEAVES != 0)]
+        end
+    end
+    keeps_it(slot) = Compiler.has_fact(Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)).kept, Compiler.FACT_MAKES_NOTHING)
+    function find_reached(slot, reached = Set{String}())
+        foreach(((name, _),) -> name in reached || find_reached(name, push!(reached, name)), read_calls(slot))
+        return reached
+    end
+    function walk(slot, path = String[])
+        haskey(bytes, slot) && return bytes[slot]
+        slot in path && return nothing
+        is_cut = slot in find_reached(slot) && declared[slot] > 0
+        found = is_cut ? declared[slot] : compute_sum(slot, [path; slot])
+        found = declared[slot] > 0 && (found === nothing || found > declared[slot]) ? declared[slot] : found
+        # A walk that ends because it came back says nothing about a function on its path that declares a number.
+        isempty(path) && (bytes[slot] = found)
+        return found
+    end
+    function compute_sum(slot, path)
+        read_calls(slot)
+        sum = own[slot]
+        for (name, is_repeated) in read_calls(slot)
+            sum === nothing && return nothing
+            called = keeps_it(name) ? 0 : walk(name, path)
+            sum = called === nothing || is_repeated && called != 0 ? nothing : sum + called
+        end
+        return sum
+    end
+    return map(walk, slots)
+end
+
 "Whether a function ends by the declaration, with a loop as the cause."
 function ends_by_loop(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
@@ -415,7 +461,9 @@ function make_ring_definition(random, name)
                 is_quiet || rand(random) < 0.5 ? " count = count + read_step(tally.counter)\n" :
                 " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n"
     # Most functions that make a value do not declare that they make none, because this is an error.
-    makes = rand(random) < (!isempty(write) || occursin("Source[]", selection) ? 0.05 : isempty(selection) ? 0.3 : 0.7) ? " declares(makes_nothing)\n" : ""
+    makes = rand(random) < (!isempty(write) || occursin("Source[]", selection) ? 0.05 : isempty(selection) ? 0.3 : 0.7) ? " declares(makes_nothing)\n" :
+            rand(random) < 0.25 ? make_bytes_declaration(random) : ""
+    array = rand(random) < 0.15 ? make_array_statement(random) : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
     # A loop that changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.
     chance = rand(random)
@@ -433,7 +481,7 @@ function make_ring_definition(random, name)
              chance < 0.4 ? " try\n  return $value\n finally\n  count = div(count, 2)\n end" : " return $value"
     keeps = rand(random) < 0.3 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
     return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws$makes$keeps if count <= 0\n" *
-           "  return 0\n end\n$loop$write$field_write$part_write$effect$selection$fault$ending\nend"
+           "  return 0\n end\n$array$loop$write$field_write$part_write$effect$selection$fault$ending\nend"
 end
 
 const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
@@ -461,6 +509,11 @@ function make_source_definition(random)
 end
 
 "A declaration that a function ends: with a measure, or with a depth."
+make_bytes_declaration(random) = " declares(makes, bytes = $(rand(random, (8, 56, 200, 1000, "count", "8 * length(values)"))))\n"
+
+"An array of two or three numbers, which has 64 or 72 bytes."
+make_array_statement(random) = " count = count + length([count, $(rand(random, ("1", "1, 2")))]) - 2\n"
+
 make_end_declaration(random) = " declares(ends, $(rand(random) < 0.6 ? "measure = count" : "depth = $(rand(random, 1:9))"))\n"
 
 "A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
@@ -486,12 +539,14 @@ function make_plain_definition(random)
     measure = chance < 0.45 ? make_end_declaration(random) :
               chance < 0.55 ? " declares(ends, measure = $(make_plain_call(random, "0")))\n" : ""
     condition = rand(random) < 0.3 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
+    makes = rand(random) < 0.2 ? make_bytes_declaration(random) : ""
+    array = rand(random) < 0.3 ? make_array_statement(random) : ""
     chance = rand(random)
     loop = chance < 0.2 ? " for value in values\n  count = count + value\n end\n" : chance < 0.4 ? make_count_loop(random) : ""
     value = isempty(callees) ? "count" : join(callees, " + ")
     keeps = rand(random) < 0.4 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
-    return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure$keeps if count <= 0\n" *
-           "  return 0\n end\n$loop return $value\nend"
+    return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure$makes$keeps if count <= 0\n" *
+           "  return 0\n end\n$array$loop return $value\nend"
 end
 
 """
@@ -565,6 +620,7 @@ function compare_questions(random, edit_count)
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0, :selected => 0)
     can_break = known_depths = declared_depths = unknown_depths = 0
+    known_bytes = unknown_bytes = declared_bytes = 0
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
@@ -648,6 +704,12 @@ function compare_questions(random, edit_count)
             declared_depths += length(list_promised_depths(questions.program, slots))
             depths == walked || println("The depths of the calls differ: ", [(slot, pair...) for (slot, pair) in zip(slots, zip(depths, walked)) if !allequal(pair)])
             different += depths != walked
+            bytes, walked = read_made_bytes(questions.program, slots), walk_made_bytes(questions.program, slots)
+            known_bytes += count(number -> number !== nothing && number > 0, bytes)
+            unknown_bytes += count(isnothing, bytes)
+            declared_bytes += length(list_promised_bytes(questions.program, slots))
+            bytes == walked || println("The bytes of the calls differ: ", [(slot, pair...) for (slot, pair) in zip(slots, zip(bytes, walked)) if !allequal(pair)])
+            different += bytes != walked
             for slot in keys(questions.known.definitions)
                 endswith(slot, ')') || continue
                 kind, is_right = check_set(questions.program, slot)
@@ -682,7 +744,7 @@ function compare_questions(random, edit_count)
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
             fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], selected = set_counts[:selected],
-            exact = set_counts[:exact], open_steps = set_counts[:open], can_break, known_depths, declared_depths, unknown_depths)
+            exact = set_counts[:exact], open_steps = set_counts[:open], can_break, known_depths, declared_depths, unknown_depths, known_bytes, declared_bytes, unknown_bytes)
 end
 
 set_copy_limit!((; program), limit) =

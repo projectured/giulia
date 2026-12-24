@@ -2806,6 +2806,152 @@ end
     @test find_differences(text, kept) == []
 end
 
+@testset "a run at level 2 ends when a call of a method makes more bytes than the method declares" begin
+    # The program whose declarations have the exact bytes and `change`. An array has 32 bytes for its count and its room, and 16 before its elements.
+    write_text(change) = TEXT_FUNCTIONS * """
+        struct Refused <: Exception
+            numbers::Vector{Int}
+        end
+        function copy_numbers(numbers::Vector{Int})::Vector{Int}
+            declares(makes, bytes = 8 * length(numbers) + $(48 + change))
+            return copy(numbers)
+        end
+        # The array gets room for 8, 16 and 32 elements. The run computes the bytes before the body changes the length.
+        function add_numbers!(numbers::Vector{Int}, count::Int)::Int
+            declares(makes, bytes = $(80 + 144 + 272) * length(numbers) + $change)
+            for number in 1:count
+                push!(numbers, number)
+            end
+            return length(numbers)
+        end
+        # The array gets room for 14 elements one time. After this, it uses the places of the elements that it dropped.
+        function turn_numbers!(numbers::Vector{Int}, count::Int)::Int
+            declares(makes, bytes = $(16 + 14 * 8 + change))
+            for number in 1:count
+                push!(numbers, popfirst!(numbers))
+            end
+            return numbers[1]
+        end
+        # The variable that a closure shares has a box, which the run makes before the first statement.
+        function share_total(number::Int)::Int
+            declares(makes, bytes = $(16 + change))
+            total = 0
+            add = () -> (total = total + number)
+            add()
+            add()
+            return total
+        end
+        # A condition is a part of the run of its method.
+        function read_first(numbers::Vector{Int})::Int
+            requires(length(copy(numbers)) > 0)
+            declares(makes, bytes = 8 * length(numbers) + $(48 + change))
+            return numbers[1]
+        end
+        function copy_twice(numbers::Vector{Int})::Int
+            declares(makes, bytes = 16 * length(numbers) + $(96 + change))
+            return length(copy(numbers)) + length(copy(numbers))
+        end
+        # An exception leaves the method, so the declaration says nothing about what the method made.
+        function refuse(numbers::Vector{Int})::Int
+            declares(makes, bytes = 1)
+            throw(Refused(copy(numbers)))
+        end
+        function make_numbers(count::Int)::Vector{Int}
+            numbers = Int[]
+            for number in 1:count
+                push!(numbers, number)
+            end
+            return numbers
+        end
+        function run_copy(text::String)
+            return make_number_text(length(copy_numbers(make_numbers(ncodeunits(text)))))
+        end
+        # The array is the last value, so it can grow in its place.
+        function run_in_place(text::String)
+            return make_number_text(add_numbers!([1], 19))
+        end
+        # Another value stands after the array, so the array moves. The run counts the same bytes.
+        function run_moved(text::String)
+            numbers = [1]
+            other = [2]
+            return make_number_text(add_numbers!(numbers, 19) + other[1])
+        end
+        function run_turned(text::String)
+            return make_number_text(turn_numbers!([1, 2, 3, 4, 5, 6, 7, 8], 100))
+        end
+        function run_shared(text::String)
+            return make_number_text(share_total(4))
+        end
+        function run_condition(text::String)
+            return make_number_text(read_first([7, 8]))
+        end
+        function run_twice(text::String)
+            return make_number_text(copy_twice([7, 8, 9]))
+        end
+        function run_caught(text::String)
+            try
+                return make_number_text(refuse([1, 2]))
+            catch exception
+                if exception isa Refused
+                    return make_number_text(length(exception.numbers))
+                end
+                return "other"
+            end
+        end
+        """
+    calls = ["run_copy" => "", "run_copy" => "abc", "run_in_place" => "", "run_moved" => "", "run_turned" => "", "run_shared" => "", "run_condition" => "", "run_twice" => "", "run_caught" => ""]
+    values = [(Giulia.passed, text) for text in ("0", "3", "20", "22", "5", "8", "7", "6", "2")]
+    broken(method, bytes) = (Giulia.stopped, "`$method` declares `makes`, and its run made more bytes than `$bytes`")
+    # With one byte less, each call that makes the bytes ends its run.
+    refused = [broken("copy_numbers(Vector{Int})", "8 * length(numbers) + 47"), broken("copy_numbers(Vector{Int})", "8 * length(numbers) + 47"),
+               broken("add_numbers!(Vector{Int}, Int)", "496 * length(numbers) + -1"), broken("add_numbers!(Vector{Int}, Int)", "496 * length(numbers) + -1"),
+               broken("turn_numbers!(Vector{Int}, Int)", "127"), broken("share_total(Int)", "15"), broken("read_first(Vector{Int})", "8 * length(numbers) + 47"),
+               broken("copy_twice(Vector{Int})", "16 * length(numbers) + 95"), (Giulia.passed, "2")]
+    get_outcomes(program) = [(result.outcome, result.text) for result in run_calls(program, calls)]
+    searches = (("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1"), ())
+    for copy_limit in (100, 0), (change, outcomes) in (0 => values, -1 => refused)
+        program = compile_program(write_text(change); copy_limit)
+        for settings in searches
+            withenv(() -> (@test get_outcomes(program) == outcomes), settings...)
+        end
+    end
+    # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
+    text = write_text(-1)
+    plain = replace(text, r"    declares\(makes, [^\n]*\n" => "")
+    slots = ["copy_numbers(Vector{Int})", "add_numbers!(Vector{Int}, Int)", "share_total(Int)"]
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    for safety_level in (1, 0)
+        @test get_outcomes(compile_program(text; safety_level)) == values
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    @test all(contains("@count_memory"), get_codes(text, 2))
+    # Stock Julia has no check.
+    @test find_differences(write_text(0), calls; safety_level = 2) == []
+end
+
+@testset "a run finds a method that makes more bytes than the compiler says" begin
+    text = TEXT_FUNCTIONS * """
+        mutable struct Counter
+            total::Int
+            is_open::Bool
+        end
+        function make_two(number::Int)::Int
+            first = Counter(number, true)
+            second = Counter(number + 1, false)
+            return first.total + second.total
+        end
+        function run_two(text::String)
+            return make_number_text(make_two(ncodeunits(text)))
+        end
+        """
+    program = ask_about(text)
+    for (change, is_same) in (identity => true, (bytes -> bytes - 1) => false)
+        declared_text, nothing_made, with_bytes = declare_made_bytes(program, text; change)
+        @test contains(declared_text, "declares(makes, bytes = $(change(48)))") && with_bytes == 1
+        @test isempty(find_differences(declared_text, ["run_two" => "a"]; safety_level = 2)) == is_same
+    end
+end
+
 # A small round. The comparison `language` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "the result and the arguments hold after a call only what the summary of the method says" begin
     counts = compare_kept_objects(MersenneTwister(1), 6)

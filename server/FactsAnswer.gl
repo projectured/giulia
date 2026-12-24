@@ -33,6 +33,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
         end
     end
     depths = find_call_depths!(bound.program, code_slots)
+    bytes = find_call_bytes!(bound.program, code_slots)
     writer = make_json_writer()
     open_object!(writer)
     if length(structs) > 0
@@ -46,7 +47,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     write_key!(writer, "methods")
     open_list!(writer)
     for slot in code_slots
-        write_method_facts!(writer, bound, depths, slot)
+        write_method_facts!(writer, bound, depths, bytes, slot)
     end
     close_list!(writer)
     close_object!(writer)
@@ -68,7 +69,7 @@ function find_summary!(program::Program, slot::Int)
     return read_summary(ask(program, ASK_SUMMARY, slot))
 end
 
-function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::CallDepths, slot::Int)
+function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::CallDepths, bytes::CallBytes, slot::Int)
     program = bound.program
     summary = find_summary!(program, slot)
     start_value!(writer)
@@ -113,6 +114,7 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::Ca
         close_object!(writer)
     end
     write_call_depth!(writer, bound, depths, slot)
+    write_made_bytes!(writer, bound, bytes, slot)
     close_object!(writer)
     parts = find_break_parts!(program, slot)
     if length(parts) > 0
@@ -287,6 +289,39 @@ end
 function find_depth_parts!(program::Program, depths::CallDepths, slot::Int)
     while true
         parts = list_depth_parts(program, depths, slot)
+        if program.needed == 0
+            return parts
+        end
+        needed = program.needed
+        program.needed = 0
+        find_answer!(program, needed)
+    end
+end
+
+# Write the most bytes that a call of the method in a slot can make, or that the compiler can not say it, with the way to the reason.
+function write_made_bytes!(writer::JsonWriter, bound::BoundProgram, bytes::CallBytes, slot::Int)
+    write_key!(writer, "made_bytes")
+    open_object!(writer)
+    if get_call_bytes(bytes, slot) == UNKNOWN_BYTES
+        write_text_field!(writer, "value", get_fact_value_name(FACT_UNKNOWN))
+    else
+        write_number_field!(writer, "value", get_call_bytes(bytes, slot))
+    end
+    promise = describe_bytes_promise(bytes, slot)
+    if promise != ""
+        write_text_field!(writer, "from", promise)
+    end
+    parts = find_byte_parts!(bound.program, bytes, slot)
+    if length(parts) > 0
+        write_parts!(writer, bound, "cause", parts)
+    end
+    close_object!(writer)
+end
+
+# The way to the reason of the bytes, with the answer to each question that it needs.
+function find_byte_parts!(program::Program, bytes::CallBytes, slot::Int)
+    while true
+        parts = list_byte_parts(program, bytes, slot)
         if program.needed == 0
             return parts
         end

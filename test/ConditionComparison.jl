@@ -168,10 +168,11 @@ const READ_DECLARATIONS = ("", "    declares(no_outside_effect)\n", "    declare
 # What `step_down` can declare about its end. Without a measure, the compiler can not say that the method ends, so a condition can not call it.
 # The measure `number` gets smaller when the step is above 0, and it is below 0 when the step goes over the 0. The measure `number * step` is
 # the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0. The depth 2 is enough for each number up to 4
-# when the step is 1, and no depth is enough for a step that is not above 0.
+# when the step is 1, the depth 1 only for a number that `step_other` brings to 0, and no depth for a step that is not above 0.
 const MEASURE_DECLARATIONS = ("", "", "    declares(ends, measure = number)\n", "    declares(ends, measure = number)\n",
                               "    declares(ends, measure = number + 2)\n", "    declares(ends, measure = number * step)\n",
-                              "    declares(ends, measure = 100 - number)\n", "    declares(ends, depth = 2)\n", "    declares(ends, depth = 100)\n")
+                              "    declares(ends, measure = 100 - number)\n", "    declares(ends, depth = 1)\n", "    declares(ends, depth = 2)\n",
+                              "    declares(ends, depth = 100)\n")
 # What the loop of `step_loop` can declare. The measure `20 - count` is right for each call, and the others are as those of `step_down`.
 const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)\n", "        declares(ends, measure = number)\n",
                            "        declares(ends, measure = number * step)\n", "        declares(ends, measure = 100 - number)\n",
@@ -183,9 +184,10 @@ const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares
                              "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
                              "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
 const THROWS_KINDS = (1, 2, 3, 4, 5, 6, 7, 8)
-# What `use_shape` can declare about the values that it makes. A `provides` that the size 1 breaks ends the run before the check of the declaration, and the
-# check of `reads_only` takes no memory of the program.
-const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes_nothing)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
+# What `use_shape` can declare about the values that it makes. The area of a `Grid` makes an array with one number, which has 56 bytes. A `provides` that the
+# size 1 breaks ends the run before the check of the declaration, and the check of `reads_only` takes no memory of the program.
+const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes, bytes = 55)\n", "    declares(makes, bytes = 56)\n",
+                            "    declares(makes, bytes = 28 * shape.size)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
                             "    provides(area -> area > 1)\n    declares(makes_nothing)\n")
 # What a method or a test can keep, and the restrictions of the set `Quiet`.
 const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result")
@@ -433,8 +435,15 @@ end
 "The outcome of some tests in stock Julia, as `read_outcomes` gives them. A test that calls too deep or too often has the outcome `no end`."
 function run_condition_tests_in_julia(program, tests)
     call_count, stack_address = Ref(0), get_stack_address()
-    # Stock Julia does not check the declaration `makes_nothing`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
-    is_made, is_declared = Ref(false), occursin("declares(makes_nothing)", program.definitions["use_shape(Shape)"].text)
+    # Stock Julia does not check the declarations `makes_nothing` and `makes`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
+    is_made, declaration = Ref(false), match(r"declares\((makes_nothing|makes, bytes = (.*))\)\n", program.definitions["use_shape(Shape)"].text)
+    function find_made_fault(test)
+        (is_made[] && declaration !== nothing) || return nothing
+        declaration[2] === nothing && return "`use_shape(Shape)` declares `makes_nothing`, and its run made a value"
+        size = match(r"Grid\((\d+)\)", program.definitions[test].text)[1]
+        limit = Meta.parse(replace(declaration[2], "shape.size" => size))
+        return (limit isa Int ? limit : *(limit.args[2:end]...)) < 56 ? "`use_shape(Shape)` declares `makes`, and its run made more bytes than `$(declaration[2])`" : nothing
+    end
     function start_call(slot)
         call_count[] += 1
         slot == "compute_area(Grid)" && (is_made[] = true)
@@ -446,7 +455,8 @@ function run_condition_tests_in_julia(program, tests)
         call_count[], is_made[] = 0, false
         try
             is_passed = Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))())
-            is_made[] && is_declared && return "`use_shape(Shape)` declares `makes_nothing`, and its run made a value"
+            fault = find_made_fault(test)
+            fault === nothing || return fault
             return is_passed ? "passed" : "failed"
         catch exception
             exception isa NoEndException && return "no end"

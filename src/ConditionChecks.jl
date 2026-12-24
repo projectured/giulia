@@ -73,8 +73,8 @@ has such a check at the start of each pass, against the pass before.
 The declarations `throws_nothing` and `throws` have the check of level 2 too. An exception that leaves the body or a `provides` of the method, and whose type
 the declaration does not name, is a `DeclarationError` with the reason of the language. A full stack goes by.
 
-Each other `declares` has no check, so it goes away: stock Julia makes other values than the language, so it can not check `makes_nothing`. A `keeps` and
-a constant with a set of restrictions go away too, because only the compiler of the language checks them. The line of a function with a set, `keeps(area,
+Each other `declares` has no check, so it goes away: stock Julia makes other values than the language, so it can not check `makes_nothing` and `makes`. A
+`keeps` and a constant with a set of restrictions go away too, because only the compiler of the language checks them. The line of a function with a set, `keeps(area,
 Algorithm)`, is `function area end` in Julia.
 
 A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock Julia runs a program of the language with these

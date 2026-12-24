@@ -1807,6 +1807,55 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(invoke_twice("throws_nothing", "Int"), "f(Int)") == not_needed
     end
 
+    @testset "a method declares how many bytes a call of it can make" begin
+        find_messages, none = find_check_messages, NO_MESSAGES
+        errors(messages...) = (; errors = collect(messages), warnings = [])
+        warnings(messages...) = (; errors = [], warnings = collect(messages))
+        copy_items(declaration, before = "") = "function f(items::Vector{Int})::Vector{Int}\n declares($declaration)\n return copy(items)\nend\n$before"
+        find_own(text) = find_messages(text, "f(Vector{Int})")
+        # The word takes one value, the bytes, which is an `Int` and can read the arguments. A number is above 0.
+        for bytes in ("8 * length(items) + 48", "100", "MOST_BYTES", "length(items)")
+            @test find_own(copy_items("makes, bytes = $bytes", "const MOST_BYTES = 100\n")) == none
+        end
+        takes = "`makes` takes the most bytes that a call can make, as in `declares(makes, bytes = 8 * length(items) + 48)`"
+        for declaration in ("makes", "makes, 100", "makes, limit = 100", "makes, bytes = 100, bytes = 100", "makes, bytes = 100, limit = 100")
+            @test find_own(copy_items(declaration)) == errors((2, takes))
+        end
+        @test find_own(copy_items("makes, bytes = 1.5")) == errors((2, "the number of bytes needs Int, the value gives Float64"))
+        above = "the number of bytes is above 0; a method that makes no value declares `makes_nothing`"
+        for bytes in ("0", "-8", "NO_BYTES")
+            @test find_own(copy_items("makes, bytes = $bytes", "const NO_BYTES = 0\n")) == errors((2, above))
+        end
+        for (first, second) in (("makes, bytes = 100", "makes_nothing"), ("makes_nothing", "makes, bytes = 100"))
+            @test (3, "the method declares the fact of `$(split(second, ',')[1])` in a `declares` before this one") in find_own(copy_items("$first)\n declares($second")).errors
+        end
+        @test find_check_errors("const Small = restrictions(makes)\nfunction f(a::Int)\n return a\nend\n") != Dict()
+        # The expression follows the rule of a condition, and calls no method of the cycle of calls of its method.
+        @test find_own(copy_items("makes, bytes = pop!(items)")) == errors((2, "a number of bytes only reads, `pop!` changes items"))
+        grow(bytes) = "function f(items::Vector{Int})::Vector{Int}\n declares(makes, bytes = $bytes)\n if length(items) == 0\n  return [1]\n end\n return f(copy(items))\nend\n"
+        @test find_own(grow("length(f(items))")) == errors((2, "a number of bytes can not call f(Vector{Int}), which is in the cycle of calls of the method"))
+        @test find_own(grow("1000")) == none
+        # The compiler does not need the declaration of a number that it finds, and of a method that makes nothing. A smaller number is right for some calls.
+        make(bytes, line) = "function f(a::Int)\n declares(makes, bytes = $bytes)\n $line\nend\n"
+        for (bytes, is_needed) in ((71, true), (72, false), (100, false))
+            found = "the compiler finds that a call makes at most 72 bytes, so this `declares` is not needed"
+            @test find_messages(make(bytes, "return length([a, 2, 3])"), "f(Int)") == (is_needed ? none : warnings((2, found)))
+        end
+        @test find_messages(make("a + 72", "return length([a, 2, 3])"), "f(Int)") == none
+        nothing_made = "the compiler finds that the method makes no value, so this `declares` is not needed"
+        @test find_messages(make("a", "return a"), "f(Int)") == find_messages(make("50", "return a"), "f(Int)") == warnings((2, nothing_made))
+        # The compiler can not say what `g` makes, so its declaration counts: a caller of it can make a value.
+        sources = "abstract type Source end\nmutable struct Fixed <: Source\n number::Int\nend\nfunction read_number(source::Fixed)\n return source.number\nend\n" *
+                  "function g(source::Source)\n declares(makes, bytes = 64)\n return read_number(source)\nend\n"
+        @test find_messages(sources, "g(Source)") == none
+        @test find_messages(sources * "function f(source::Fixed)\n declares(makes_nothing)\n return g(source)\nend\n", "f(Fixed)") ==
+              errors((3, "g(Source) can make a value, and the method declares `makes_nothing`"))
+        @test last.(find_messages(sources * "function f(source::Fixed)\n keeps(makes_nothing)\n return g(source)\nend\n", "f(Fixed)").errors) ==
+              ["`f(Fixed)` keeps `makes_nothing`, and this call can make a value: g(Source) declares `makes`"]
+        @test find_messages(replace(sources, "bytes = 64)\n" => "bytes = 64)\n keeps(makes_nothing)\n"), "g(Source)") ==
+              errors((2, "`g(Source)` keeps `makes_nothing`, and this `declares` says the opposite"))
+    end
+
     @testset "a method declares that it makes no value" begin
         find_messages, none, shapes = find_check_messages, NO_MESSAGES, SHAPES
         errors(messages...) = (; errors = [messages...], warnings = [])

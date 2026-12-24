@@ -1193,8 +1193,8 @@ end
 
 # Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. `writes` takes
 # what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value: one with
-# the name `measure`, which gives an `Int`, or one with the name `depth`, which is a number. Each other word takes no value. Each other value is an
-# expression that reads the arguments, and it has its own errors.
+# the name `measure`, which gives an `Int`, or one with the name `depth`, which is a number. `makes` takes one value with the name `bytes`, which gives an `Int`.
+# Each other word takes no value. Each other value is an expression that reads the arguments, and it has its own errors.
 function check_declaration!(checker::FunctionChecker, statement::Node)
     names = checker.program.names
     word = get_text(names, statement.name)
@@ -1202,6 +1202,7 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
     is_writes = word == WRITES_WORD
     is_ends = word == ENDS_WORD
     is_throws = word == THROWS_WORD
+    is_makes = word == MAKES_WORD
     if word == FRESH_RESULT_WORD
         add_check_error!(checker, statement, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")
     elseif fact == 0
@@ -1212,7 +1213,9 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
         add_check_error!(checker, statement, "`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`")
     elseif is_ends && !has_only_value(names, statement, MEASURE_WORD) && !has_only_value(names, statement, DEPTH_WORD)
         add_check_error!(checker, statement, "`ends` takes a measure or a depth, as in `declares(ends, measure = count)` and `declares(ends, depth = 50)`")
-    elseif !is_writes && !is_ends && !is_throws && length(statement.children) > 0
+    elseif is_makes && !has_only_value(names, statement, BYTES_WORD)
+        add_check_error!(checker, statement, "`makes` takes the most bytes that a call can make, as in `declares(makes, bytes = 8 * length(items) + 48)`")
+    elseif !is_writes && !is_ends && !is_throws && !is_makes && length(statement.children) > 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
     elseif has_earlier_declaration(checker, statement, fact)
         add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
@@ -1229,6 +1232,8 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
             check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
         elseif is_ends && is_named_value(names, value, DEPTH_WORD)
             check_depth!(checker, get_argument(value))
+        elseif is_makes && is_named_value(names, value, BYTES_WORD)
+            check_bytes!(checker, get_argument(value))
         else
             if is_writes || is_throws
                 add_check_error!(checker, value, combine_texts(["a value of `", word, "` has no name"]))
@@ -1254,6 +1259,15 @@ function check_depth!(checker::FunctionChecker, value::Node)
     check_found_type!(checker, value, type, NAME_INT, "the depth")
     if type == NAME_INT && (value.kind != NODE_INTEGER || value.name < 1 || value.name > LARGEST_DEPTH)
         add_check_error!(checker, value, combine_texts(["the depth is a number from 1 to ", make_number_text(LARGEST_DEPTH), ", or a constant with such a number"]))
+    end
+end
+
+# Check the bytes that a method declares. A number, also one of a constant, is above 0, because `makes_nothing` says the 0.
+function check_bytes!(checker::FunctionChecker, value::Node)
+    type = find_value_type!(checker, value)
+    check_found_type!(checker, value, type, NAME_INT, "the number of bytes")
+    if type == NAME_INT && value.kind == NODE_INTEGER && value.name < 1
+        add_check_error!(checker, value, combine_texts(["the number of bytes is above 0; a method that makes no value declares `", MAKES_NOTHING_WORD, "`"]))
     end
 end
 

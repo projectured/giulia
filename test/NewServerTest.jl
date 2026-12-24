@@ -1438,7 +1438,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 throws_fact = find_fact("throws_nothing")
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result", "call_depth"))...)
+                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result", "call_depth", "made_bytes"))...)
                 end
                 explain_fact(name, method) = only(match(find_fact(name), last(send("explain", "main", method, "--facts"))))
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
@@ -1470,6 +1470,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                                                                             keeps = ", \"keeps\": [\"the result keeps groups\", \"groups keeps group\"]")
                 @test explain_kept("makes_nothing", "box_size") ==
                       give_no(step("box_size(Int)", 2, "puts a value of the type `Int` into a box, because its place has an open type"))
+                # The most bytes that a call makes have no cause. Unknown ones have the way to the reason.
+                @test explain_fact("made_bytes", "get_size") == "{\"value\": 0}"
+                @test explain_kept("made_bytes", "box_size") == "{\"value\": 16}"
+                @test explain_fact("made_bytes", "add") ==
+                      "{$(unknown(("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`, and the compiler does not know how many bytes")))}"
                 # A result that is not fresh has the step that gives a value from before the call, or the step after which another value can hold it.
                 fresh_program = """
                     function make_group(size::Int)::Vector{Int}
@@ -2476,6 +2481,85 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test explain_makes("read_ring") == "{\"value\": \"yes\", \"from\": \"a promise in what the method calls\", \"cause\": [" *
                     "{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, " *
                     "{\"method\": \"read_size(Shape)\", \"step\": \"declares `makes_nothing`\"}]}"
+            end
+        end
+    end
+
+    @testset "a run at level 2 ends when a call makes more bytes than its method declares, and each kind of run counts the same bytes" begin
+        # The first array grows in its place in a run that does not keep its history. The second one uses the places of the elements that it dropped. For the third
+        # one the run process does the `push!`, and each number gets a box.
+        write_program(change) = """
+            function add_numbers!(numbers::Vector{Int}, count::Int)::Int
+                declares(makes, bytes = 496 * length(numbers) + $change)
+                for number in 1:count
+                    push!(numbers, number)
+                end
+                return length(numbers)
+            end
+            function turn_numbers!(numbers::Vector{Int}, count::Int)::Int
+                declares(makes, bytes = $(128 + change))
+                for number in 1:count
+                    push!(numbers, popfirst!(numbers))
+                end
+                return numbers[1]
+            end
+            function add_open!(numbers::Any, count::Int)::Int
+                declares(makes, bytes = $(496 + 19 * 16 + change))
+                for number in 1:count
+                    push!(numbers, number)
+                end
+                return count
+            end
+            function use_turned(count::Int)::Int
+                return turn_numbers!([1, 2, 3, 4, 5, 6, 7, 8], count)
+            end
+            function test_add()
+                return add_numbers!([1], 19) == 20
+            end
+            function test_open()
+                return add_open!([1], 19) == 19
+            end
+            function test_turn()
+                return use_turned(100) == 5
+            end
+            """
+        reasons = ["`add_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `496 * length(numbers) + -1`",
+                   "`add_open!(Any, Int)` declares `makes`, and its run made more bytes than `799`",
+                   "`turn_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `127`"]
+        tests = ["test_add()", "test_open()", "test_turn()"]
+        # `explain` runs a test again and keeps its history.
+        ask_all(ask) = chomp.([answer for change in (0, -1)
+                               for answer in [ask("set", "main"; input = write_program(change)); ask("test", "main"); [ask("explain", "main", test) for test in tests]]])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[6], "\"errors\": []")
+        @test contains(julia_answers[2], "\"passed\": 3, \"problems\": []") && contains(julia_answers[7], "\"passed\": 0")
+        for (index, reason) in enumerate(reasons)
+            @test !contains(julia_answers[2 + index], "more bytes")
+            @test contains(julia_answers[7], "{\"test\": \"$(tests[index])\", \"outcome\": \"stopped\", \"reason\": \"$reason\"")
+            @test contains(julia_answers[7 + index], "\"ended\": {\"reason\": \"$reason\"")
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[[2:5; 7:10]] == julia_answers[[2:5; 7:10]]
+                # A run in the pages of an instance.
+                for (change, outcomes) in (0 => ["\"passed\", \"value\": \"$value\"" for value in (20, 19, 5)], -1 => ["\"stopped\", \"reason\": \"$reason\"" for reason in reasons])
+                    send("set", "main"; input = write_program(change))
+                    send("start", "main", "first")
+                    for (text, outcome) in zip(("add_numbers!([1], 19)", "add_open!([1], 19)", "use_turned(100)"), outcomes)
+                        @test contains(last(send("evaluate", "first", text)), "\"outcome\": $outcome")
+                    end
+                    send("stop", "first")
+                end
+                # A caller reads a declared number, and `explain` says whose declaration it is. It can not read an expression of the arguments.
+                explain_bytes(method) = match(r"\"made_bytes\": (\{(?:[^{}]|(?1))*\})", last(send("explain", "main", method, "--facts"))).captures[1]
+                @test startswith(explain_bytes("turn_numbers!"), "{\"value\": 127, \"from\": \"the declaration\"")
+                @test explain_bytes("use_turned") == "{\"value\": 239, \"from\": \"a promise in what the method calls\", \"cause\": [" *
+                    "{\"method\": \"use_turned(Int)\", \"line\": 2, \"step\": \"calls turn_numbers!(Vector{Int}, Int)\"}, " *
+                    "{\"method\": \"turn_numbers!(Vector{Int}, Int)\", \"step\": \"declares `makes`\"}]}"
+                @test explain_bytes("test_add") == "{\"value\": \"unknown\", \"cause\": [" *
+                    "{\"method\": \"test_add()\", \"line\": 2, \"step\": \"calls add_numbers!(Vector{Int}, Int)\"}, " *
+                    "{\"method\": \"add_numbers!(Vector{Int}, Int)\", \"step\": \"declares `makes` with bytes that depend on its arguments\"}]}"
             end
         end
     end

@@ -700,6 +700,16 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 declares(makes_nothing)
                 return read_numbers(source)
             end
+            function count_numbers(source::Source)
+                declares(makes, bytes = 8)
+                return read_numbers(source)
+            end
+            function show_bytes(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(5))
+                return count_numbers(sources[length(arguments) + 1])
+            end
             function show_made(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -745,6 +755,11 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("build", "main", "show_made(Vector{String})", path)) == 0
                 @test run_file(`$path`) == (3, "", "")
                 @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `makes_nothing`, and its run made a value\nmade-2: made from program 2 of main\n")
+                path = joinpath(folder, "bytes-2")
+                @test first(send("build", "main", "show_bytes(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                @test run_file(`$path x`) ==
+                      (1, "", "bytes-2: `count_numbers(Source)` declares `makes`, and its run made more bytes than `8`\nbytes-2: made from program 2 of main\n")
                 # A `catch` takes the exception that the declaration names, and the other one ends the run.
                 path = joinpath(folder, "division-2")
                 @test first(send("build", "main", "show_division(Vector{String})", path)) == 0

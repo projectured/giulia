@@ -192,7 +192,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_open_object_id` | for `objectid` of a value of an open type |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
-| `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
+| `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` or `makes` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `touch_value` | puts a value into the list of the values whose conditions wait for a check, and gives the number of its entry ([The condition of a struct](#the-condition-of-a-struct)) |
 | `is_given` | says whether the arguments of a call are or hold a value of this list |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
@@ -406,15 +406,22 @@ the word 0, and `start_call` of a traced run gives the inner machine the word of
 
 ### The memory that a method takes
 
-At the safety level 2, the run also checks the declaration `makes_nothing` of a method
-([decision 160](../../design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
-`write_memory_start!` asks `count_memory` for the bytes that the run took for its values, before the conditions of the method. `write_memory_end!` asks
-again at each end, after the checks of the `provides`. The run ends with the fault `FAULT_DECLARES` when the two numbers are different: the slot of the method
-with the number of the fact. An exception that leaves the method skips the check, because the fact speaks about a call that comes back.
+At the safety level 2, the run also checks the declarations `makes_nothing` and `makes` of a method
+([decision 160](../../design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument),
+[decision 191](../../design/architecture-decisions.md#191-a-method-declares-how-deep-its-calls-go-and-how-many-bytes-a-call-makes)).
+`write_memory_start!` asks `count_memory` for the bytes that the run took for its values, before the boxes of the shared variables and the conditions of the
+method. For `makes`, `write_memory_limit!` then computes the declared bytes, whose expression reads the arguments. `write_memory_end!` asks again at each end, after
+the checks of the `provides`. The run ends with the fault `FAULT_DECLARES` when the two numbers are different, or when their difference is larger than the declared
+bytes: the slot of the method with the number of the fact. An exception that leaves the method skips the check, because the fact speaks about a call that comes back.
 
 The number only grows, also when a search for free memory gives pages back or moves a value. In a run of `call_function` it has the bytes of each page that
 the run closed, those of each large value, and those of the room from its start to `next`. In a traced run it has the bytes of both regions of the side.
-A method without this declaration, and all code at the levels 1 and 0, does not ask for the number.
+A method without such a declaration, and all code at the levels 1 and 0, does not ask for the number.
+
+The number must not depend on the kind of the run, or on the place of an array. So `count_memory` corrects two steps with `uncounted`:
+
+- An array at the end of the used memory can grow in its place, and it takes only the new bytes there. It counts as an array that moved to a larger room.
+- An array that dropped as many elements as it has uses their places again. A traced run moves this array, because it writes no old value over. These bytes do not count.
 
 ### The condition of a struct
 

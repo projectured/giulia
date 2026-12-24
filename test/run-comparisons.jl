@@ -15,8 +15,9 @@
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
-#              of stock Julia gives; each method that makes no value declares it, and a run ends when the method made one; and in these programs and
-#              in 20 programs of objects, the result and the arguments hold after each call only what the summary of the method says
+#              of stock Julia gives; each method that makes no value declares it, and each other one the bytes that the compiler knows, and a run ends when
+#              the method made more; and in these programs and in 20 programs of objects, the result and the arguments hold after each call only what the
+#              summary of the method says
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with

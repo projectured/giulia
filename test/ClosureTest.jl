@@ -969,11 +969,11 @@ end
     for (text, calls, least) in ((CLOSURE_TEXT, make_value_slots(), 15), (OPERATION_TEXT, OPERATION_CALLS, 8))
         program = ask_about(text)
         check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
-        declared_text, declared = declare_made_nothing(program, text)
+        declared_text, declared, with_bytes = declare_made_bytes(program, text)
         @test find_differences(declared_text, calls; safety_level = 2, change = add_kept_check) == []
         @test unique(check.faults) == []
         @test find_memory_differences(program) == []
-        @test declared >= least && sum(values(check.calls)) >= 5 * least
+        @test declared >= least && with_bytes >= 1 && sum(values(check.calls)) >= 5 * least
     end
 end
 

@@ -292,27 +292,32 @@ function add_kept_fault!(start::CallStart, summary, text, addresses)
 end
 
 """
-The text of a program in which each method that makes no value declares it, and how many methods do. A run at level 2 then ends when such a method made
-a value, so the outcome of its call differs from stock Julia.
+The text of a program in which each method that makes no value declares it, and each other one whose bytes the compiler knows declares them, and how many methods do
+each of the two. A run at level 2 then ends when such a method made a value or more bytes, so the outcome of its call differs from stock Julia. `change` makes
+another number of the bytes.
 """
-function declare_made_nothing(program, text)
-    lines, declared = split(text, '\n'), 0
+function declare_made_bytes(program, text; change = identity)
+    lines, declared = split(text, '\n'), Dict("makes_nothing" => 0, "makes" => 0)
     parts = Meta.parseall(text).args
     for (place, expression) in zip(parts[1:2:end], parts[2:2:end])
         Meta.isexpr(expression, :function) || continue
         slot = describe_body_slot(expression.args[1])
         # A method with keywords takes no declaration.
         occursin(';', slot) && continue
-        Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) == Compiler.FACT_YES || continue
+        value = Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))
+        bytes = only(read_made_bytes(program, [slot]))
+        # The bytes are 0 exactly when the method makes no value.
+        (value in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)) == (bytes == 0) || error("$slot makes $bytes bytes, and the fact is $value")
+        (value == Compiler.FACT_YES || !(bytes in (nothing, 0))) || continue
         # A declaration stands after the conditions.
         line = place.line
         while occursin(r"^\s*(requires|provides)\(", lines[line + 1])
             line += 1
         end
-        lines[line] *= "\n    declares(makes_nothing)"
-        declared += 1
+        lines[line] *= bytes == 0 ? "\n    declares(makes_nothing)" : "\n    declares(makes, bytes = $(change(bytes)))"
+        declared[bytes == 0 ? "makes_nothing" : "makes"] += 1
     end
-    return join(lines, '\n'), declared
+    return join(lines, '\n'), declared["makes_nothing"], declared["makes"]
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
@@ -323,6 +328,77 @@ has_constant_box(text) = contains(text, r"^@b\$0_"m)
 # makes nothing.
 const FIELD_CALL = r"call [^\n]*@(read_field|write_field|convert_value)\("
 
+"The bytes and the alignment of a value of a type of LLVM, as `{ i64, [2 x i32], ptr }`, from the place in the text on, and the next place."
+function read_type_size(text, place = 1)
+    if text[place] == '{'
+        place, size, alignment = nextind(text, place), 0, 1
+        while true
+            place = findnext(character -> !(character in " ,"), text, place)
+            text[place] == '}' && return cld(size, alignment) * alignment, alignment, place + 1
+            part, part_alignment, place = read_type_size(text, place)
+            size, alignment = cld(size, part_alignment) * part_alignment + part, max(alignment, part_alignment)
+        end
+    elseif text[place] == '['
+        count = match(r"\G(\d+) x ", text, place + 1)
+        size, alignment, place = read_type_size(text, place + 1 + ncodeunits(count.match))
+        return parse(Int, count[1]) * size, alignment, place + 1
+    end
+    name = match(r"\G\w+", text, place).match
+    size = Dict("ptr" => 8, "i64" => 8, "double" => 8, "i32" => 4, "float" => 4, "i16" => 2, "i8" => 1, "i1" => 1)[name]
+    return size, size, place + ncodeunits(name)
+end
+
+"The bytes of a size in the code: a number, or the constant that LLVM computes for a type."
+read_code_size(text) = (found = match(r"getelementptr \((.*), ptr null, i64 1\)", text); found === nothing ? parse(Int, text) : read_type_size(found[1])[1])
+
+"""
+The bytes of the objects and of the arrays that the code of a method makes on a way to its end, or `nothing` when it calls another function that takes memory. The code
+that LLVM copies into it does not count.
+"""
+function count_code_bytes(text)
+    body = first(split(match(r"^define (?!internal)[^@\n]*@[^\n]*\n(.*)"ms, text)[1], "\n}"))
+    blocks = find_ending_blocks(body, true)
+    bytes = 0
+    round_size(size) = 8 * cld(size, 8)
+    for block in blocks, line in split(block, '\n')
+        object = match(r"@make_object\(ptr %table, i64 [^,]*, i64 (.*)\)$", line)
+        array = match(r"@make_array\(ptr %table, i64 [^,]*, i64 (\d+), i64 (.*)\)$", line)
+        if object !== nothing
+            bytes += 8 + round_size(read_code_size(object[1]))
+        elseif array !== nothing
+            bytes += 48 + round_size(parse(Int, array[1]) * read_code_size(array[2]))
+        elseif occursin(MEMORY_CALL, line)
+            return nothing
+        end
+    end
+    return bytes
+end
+
+"""
+The blocks of the code of a function from which its end can be reached. Without `comes_back`, those from which a block can be reached that does not end in an exception.
+"""
+function find_ending_blocks(body, comes_back)
+    # The first block of a function of the machine can have no name.
+    blocks = Dict("" => "")
+    name = ""
+    for line in split(body, '\n')
+        label = match(r"^([\w.$]+):", line)
+        if label === nothing
+            blocks[name] *= line * "\n"
+        else
+            name = String(label[1])
+            blocks[name] = ""
+        end
+    end
+    ending = Set(name for (name, block) in blocks if comes_back ? occursin(r"^\s*ret "m, block) : !occursin(r"^\s*unreachable"m, block))
+    while true
+        before = length(ending)
+        union!(ending, name for (name, block) in blocks if any(label -> label[1] in ending, eachmatch(r"label %([\w.$]+)", block)))
+        length(ending) == before && break
+    end
+    return [blocks[name] for name in ending]
+end
+
 """
 Whether the code of a method takes memory. This includes the functions that LLVM copies into it. With `comes_back` it counts only the blocks from which the end of the
 function can be reached, and else each block that does not end in an exception. Only then a use of a field that the run process finds counts too.
@@ -332,28 +408,10 @@ function takes_memory(text; comes_back)
     method = match(r"^define (?!internal)[^@\n]*(@[^(]*)"m, text)[1]
     pending, seen = [method], Set([method])
     while !isempty(pending)
-        # The first block of a function of the machine can have no name.
-        blocks = Dict("" => "")
-        name = ""
-        for line in split(functions[pop!(pending)], '\n')[2:end]
-            label = match(r"^([\w.$]+):", line)
-            if label === nothing
-                blocks[name] *= line * "\n"
-            else
-                name = String(label[1])
-                blocks[name] = ""
-            end
-        end
-        ending = Set(name for (name, block) in blocks if comes_back ? occursin(r"^\s*ret "m, block) : !occursin(r"^\s*unreachable"m, block))
-        while true
-            before = length(ending)
-            union!(ending, name for (name, block) in blocks if any(label -> label[1] in ending, eachmatch(r"label %([\w.$]+)", block)))
-            length(ending) == before && break
-        end
-        for name in ending
-            occursin(MEMORY_CALL, blocks[name]) && return true
-            !comes_back && occursin(FIELD_CALL, blocks[name]) && return true
-            for called in eachmatch(r"call [^@\n]*(@f\$\d+)\(", blocks[name])
+        for block in find_ending_blocks(split(functions[pop!(pending)], '\n'; limit = 2)[2], comes_back)
+            occursin(MEMORY_CALL, block) && return true
+            !comes_back && occursin(FIELD_CALL, block) && return true
+            for called in eachmatch(r"call [^@\n]*(@f\$\d+)\(", block)
                 haskey(functions, called[1]) && !(called[1] in seen) && push!(pending, called[1])
                 push!(seen, called[1])
             end
@@ -366,7 +424,8 @@ end
 The methods of a program whose fact "makes nothing" is not that of their code. A yes is wrong if a call that comes back takes memory. A no because of a step of the method
 itself is wrong if no step takes memory. Three causes of a no do not count: a `catch`, which takes the exception from a function that no other step calls, `Symbol(text)`,
 which has the code of a symbol in the text of the program, and a box that is a constant of the code: the facts know this for a number of the text, and not for a value such
-as `UInt64(127)`.
+as `UInt64(127)`. It is also wrong when the code of a method makes more bytes than its facts say. Each way through a `finally` has a copy of its code, so a method with
+one does not count here.
 """
 function find_memory_differences(program)
     return filter(filter(endswith(')'), get_slots(program))) do slot
@@ -378,6 +437,11 @@ function find_memory_differences(program)
             Compiler.is_make_step(cause.kind) && !(cause.name in (Compiler.NAME_EXCEPTION, Compiler.NAME_SYMBOL)) || return false
         end
         text = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot)).text
+        facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+        if facts.unknown_make == 0 && !contains(get_answer(program, Compiler.ASK_SOURCE, slot), "finally")
+            bytes = count_code_bytes(text)
+            bytes === nothing || bytes <= facts.made_bytes || return true
+        end
         value == Compiler.FACT_YES && return takes_memory(text; comes_back = true)
         return !takes_memory(text; comes_back = false) && !(cause.kind == Compiler.STEP_MAKE_BOX && has_constant_box(text))
     end

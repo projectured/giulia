@@ -1052,7 +1052,7 @@ const MEMORY_OF_TUPLES = TUPLE_FUNCTIONS * """
     for text in (KNOWN_TUPLES, TUPLES_AND_OTHERS, OPEN_TUPLES, MEMORY_OF_TUPLES)
         program = ask_about(text)
         check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
-        declared_text, declared = declare_made_nothing(program, text)
+        declared_text, declared, with_bytes = declare_made_bytes(program, text)
         @test find_differences(declared_text, make_calls(text); safety_level = 2, change = add_kept_check) == []
         @test unique(check.faults) == []
         @test find_memory_differences(program) == []

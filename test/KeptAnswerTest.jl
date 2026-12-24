@@ -33,4 +33,6 @@ load_helpers("QuestionComparison")
     @test counts.selected >= 10
     # The compiler knows the depth of the calls of some functions with a call, also by a declared depth, and not that of others.
     @test counts.known_depths >= 20 && counts.declared_depths >= 5 && counts.unknown_depths >= 20
+    # The same for the bytes that a call makes.
+    @test counts.known_bytes >= 20 && counts.declared_bytes >= 5 && counts.unknown_bytes >= 20
 end

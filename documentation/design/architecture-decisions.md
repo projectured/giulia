@@ -4362,6 +4362,49 @@ x86-64 processor.
 - **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
 - **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
 
+## 191. A method declares how deep its calls go, and how many bytes a call makes
+
+**Built in [Bound.gl](../../compiler/Bound.gl), [Summary.gl](../../compiler/Summary.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by step 10 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The owner, 2026-12-23 and 2026-12-24:** a bound for the depth of the calls and for the memory, no bound
+of time, and the two main choices: the declared depth says how deep a method runs inside itself, and the bytes are those that a call makes. **The rest: a proposal.**
+
+```julia
+function get_sum(node::Node)::Int
+    declares(ends, depth = 50)                       # at most 50 calls of `get_sum` wait inside each other
+    ...
+end
+
+function copy_items(items::Vector{Int})::Vector{Int}
+    declares(makes, bytes = 8 * length(items) + 48)  # a call that comes back makes at most so many bytes
+    return copy(items)
+end
+```
+
+- **Why:** a full stack ends a run at an unknown place, and a block of memory without a search needs a size
+  ([memory without a search](memory-without-a-search.md#an-arena)). A caller needs a number for both.
+- **The compiler computes both numbers itself where it can.** The depth is that of the longest way through the calls. The bytes are the sum of the steps and of the calls, with both sides of an `if`, so the number can be too
+  large and never too small. `explain --facts` shows them as `call_depth` and `made_bytes`.
+- **A declared depth cuts a cycle of calls,** as a measure does, and it also gives the callers a number. The compiler adds the other methods of the cycle and the depth below it. **Rejected: a declaration of the whole depth,**
+  because a new call in a method below would then break the declaration of each method above.
+- **The bytes that a call makes, and not those that it holds.** So `makes_nothing` is the same fact with 0 bytes. **Rejected: the most bytes that live at one time.** The run knows them only after a search at each new value.
+- **An expression of the arguments is a declaration for the run, and a number is one for the callers too.** The run computes the expression at the start of the call. A caller does not know the arguments of each call, so its
+  bytes are unknown, and the cause names the declaration. **Rejected: only a number,** because `copy_items` has none.
+- **A declared number counts only where the compiler finds no smaller one.** In a cycle of calls it cuts the cycle, and it counts there in each case. A declared number below the computed one is no error, because the computed
+  one can be too large.
+- **At level 2 the run ends** at the call that is one too many, and at the end of a call that made more bytes. An exception that leaves the method skips the check of the bytes, as for `makes_nothing`
+  ([decision 160](#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
+- **Each exact code of a method with type parameters counts on its own,** as in decision [174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them). So a method that calls itself with the
+  types of a part is in no cycle of calls. **Rejected: one count for all types.** Then the run ends calls that the compiler knows as correct.
+- **The same call counts the same bytes in each run.** An array that grows in its place counts as one that moves, and the places of the elements that an array dropped count 0 when it uses them again. Without this rule, the
+  number depends on the place of the array, and a run that keeps its history gives another one.
+- **The numbers are no part of a summary, and no question keeps them.** The compiler computes them when somebody asks. **Rejected: two fields in the summary,** because a number changes with almost each edit, and each
+  caller would then be solved again. **Rejected: a question for each number,** because an edit would compute the numbers of all callers again, also when nobody asks for them any more.
+- **Stock Julia checks the depth and not the bytes,** because it makes other values than the language.
+- **Cost:** the bytes are unknown for a text, a `copy`, a `push!`, a value in a loop, and behind a call that selects its method. So most methods that make values need a declaration for a number. No declaration says what
+  stays after a call.
+- **Shown by:** "a run at level 2 ends when more calls of a method wait inside each other than its depth" and "a run at level 2 ends when a call of a method makes more bytes than the method declares" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), and "the compiler says how many bytes a call can make, or why it can not" in [QuestionTest.jl](../../test/QuestionTest.jl).
+
 ## Open decisions
 
 | Question | Used now |
