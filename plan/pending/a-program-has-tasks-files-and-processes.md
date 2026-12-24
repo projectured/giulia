@@ -123,11 +123,11 @@ all threads took 0.1 ms in the mean of one run and 3 to 40 ms in the other four.
 | atomic values | `Threads.Atomic`, `@atomic` fields |
 | time | `time`, `time_ns`, `now`, `sleep`, `Timer`, `timedwait` |
 | a stop | `schedule(task, InterruptException(); error = true)`, `disable_sigint` |
-| files | `open`, `read`, `write`, `close`, `readdir`, `mkpath`, `rm`, `cp`, `mv`, `stat`, `mktempdir`, `watch_folder`, `watch_file` |
+| files | `open`, `read`, `write`, `close`, `readdir`, `mkpath`, `rm`, `cp`, `mv`, `stat`, `mktempdir`, `FolderMonitor` |
 | processes | `` `git status` ``, `run`, `open`, `pipeline`, `wait`, `kill`, `success`, `stdin`, `stdout`, `stderr`, `ENV` |
 | sockets | `listen`, `accept`, `connect`, for addresses of the network and for paths |
 | random numbers | `rand`, `Random.seed!`, `Xoshiro`, with the numbers of Julia |
-| C code that calls Giulia | `@cfunction(f, Cint, (Ptr{Cvoid},))` |
+| C code that calls Giulia | `@cfunction(f, Cint, (Ptr{Cvoid},))`, when a program needs it |
 | only in Giulia | the statement `declares(outside_effect)` of a test, section 9. It is built. |
 
 As in plan A, a function of the library comes in when a program needs it, as our own simple code. The generator of the random numbers is a hard part, so it is a copy from Julia with its notice.
@@ -195,6 +195,8 @@ end
 clock needs a second list of waits beside it. The names of section 4 stay the same, so a later change to libuv is possible.
 
 ## 8. C code that calls Giulia
+
+This section waits until a program needs it (the owner, 2026-12-25, [section 22](#four-points-that-the-owner-approved)).
 
 ```julia
 drop_focus_event(user_data::Ptr{Cvoid}, event::Ptr{Cvoid})::Cint = ...
@@ -360,8 +362,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [Section 21](#21-the-deterministic-tests-step-3) has the design and its six parts.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
-- [ ] **Step 4: processes, sockets and watched files.** Section 7, and `@cfunction` of section 8.
-  [Section 22](#22-programs-streams-sockets-and-watched-folders-step-4) has the design, a proposal that the owner did not see yet.
+- [ ] **Step 4: processes, sockets and watched files.** Section 7, and not `@cfunction` of section 8, which waits until a program needs it (the owner, 2026-12-25).
+  [Section 22](#22-programs-streams-sockets-and-watched-folders-step-4) has the design and its five parts.
   *Done when* each function of section 4 has a test, and a test that starts a program has an error without `declares(outside_effect)`.
 - [ ] **Step 5: threads.** `@spawn`, the pools, atomic values, the search and the table of selections with many threads, and `--threads`.
   The turns of 10,000 checks in a test come here, for the tasks of `@spawn`. A `while` loop will read a page and count no passes
@@ -1388,7 +1390,7 @@ seed, so a part with new names needs a new seed only when [CloneTest.jl](../../t
 
 ## 22. Programs, streams, sockets and watched folders: step 4
 
-**Status: a proposal of the assistant of 2026-12-24.** Nothing of it is built. [Four points](#four-points-for-the-owner) need the word of the owner: three changes of the approved plan and one new form of the language.
+**Status: the owner approved this design on 2026-12-25,** with its [four points](#four-points-that-the-owner-approved) and its five parts. The other points are proposals of the assistant inside of it.
 
 ```julia
 function read_branch(folder::String)::String
@@ -1486,7 +1488,9 @@ and of its `pidfd` come back in the same array.
 - **Sockets:** `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getaddrinfo`, `IPv4`, `IPv6` and `closewrite`, for addresses and for paths. `TCPSocket` and the pipe of a program share one code for `read`, `readline`, `eof`, `write` and `close`.
 - **Watched folders:** `FolderMonitor(path)`, `wait(monitor)`, which gives `name => FileEvent`, and `close(monitor)`.
 
-### Four points for the owner
+### Four points that the owner approved
+
+The first three change the approved plan, and the last one is a new form of the language.
 
 1. **`@cfunction` leaves step 4 and waits until a program needs it** (a change of the plan). No run of the editor on Linux uses it. Section 8 stays its design.
 2. **`FolderMonitor` comes in place of `watch_folder` and `watch_file`** (a change of section 4), because the editor uses only this one.
