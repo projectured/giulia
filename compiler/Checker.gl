@@ -4039,7 +4039,9 @@ end
 
 # A type of numbers as the first value of `round`, `reinterpret`, `parse` or `tryparse`. `round` needs a whole number type.
 function find_number_type_argument!(checker::FunctionChecker, value::Node, user::String, accepts_float::Bool)
-    value.type = NAME_DATA_TYPE
+    if value.type == 0
+        value.type = NAME_DATA_TYPE
+    end
     if value.kind == NODE_NAME && (is_whole_type(value.name) || accepts_float && is_float_type(value.name))
         return value.name
     end
