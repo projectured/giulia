@@ -691,10 +691,7 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, &operand);
     snprintf(fault_text, sizeof fault_text, "no method changes a value of %s into %s", name, name_type(table, type));
-    start_method_text("Cannot `convert` an object of type ");
-    add_value_type(table, value);
-    add_method_text(&method_text, " to an object of type ");
-    add_name_mark(type, NAME_WHOLE);
+    write_conversion_text(table, value, type);
     refuse_values(table, needed ? needed : type, 1, (const char *const *)&value);
 }
 

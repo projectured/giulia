@@ -488,6 +488,28 @@ static RARE void start_call_text(char **table, const char *called) {
     add_method_text(&method_text, "(");
 }
 
+// The same for a call in the code for one list of types. `called` is the slot of the block of the call, or minus the slot of the type of a called value that has no
+// method.
+static RARE void start_refused_text(int64_t called) {
+    if (called < 0) {
+        start_method_text("objects of type ");
+        add_name_mark(-called, NAME_WHOLE);
+        add_method_text(&method_text, " are not callable.");
+        return;
+    }
+    start_method_text("no method matching ");
+    add_name_mark(-called, NAME_FUNCTION);
+    add_method_text(&method_text, "(");
+}
+
+// Writes the text for a value that Julia can not change into the type `type`.
+static RARE void write_conversion_text(char **table, const char *value, int64_t type) {
+    start_method_text("Cannot `convert` an object of type ");
+    add_value_type(table, value);
+    add_method_text(&method_text, " to an object of type ");
+    add_name_mark(type, NAME_WHOLE);
+}
+
 // Ends such a text with the types of the values of the refused call. Each other text stays as it is.
 static RARE void finish_method_text(char **table) {
     if (method_text.size == 0 || method_text.bytes[method_text.size - 1] != '(') return;
@@ -2104,6 +2126,7 @@ static char *throw_refused_call(char **first, ...) {
     if (refused_call.has_called) va_arg(rest, char *);
     for (int64_t index = 0; index < refused_call.count; index++) refused_call.values[index] = va_arg(rest, const char *);
     va_end(rest);
+    if (refused_call.type) write_conversion_text(table, refused_call.values[0], refused_call.type);
     finish_method_text(table);
     stop(table, FAULT_METHOD, 0, 0);
 }
@@ -2125,16 +2148,19 @@ static char *take_refused_selection(char **table, int64_t methods_slot, int64_t 
 }
 
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
-static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count) {
+static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
     if (kind == REFUSED_VALUE && write_call_reason(table, first, count, fits_count) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-    if (kind == REFUSED_TEXT) copy_reason((const Text *)first);
+    if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);
+    if (kind == REFUSED_TEXT) start_refused_text(called);
     if (kind == REFUSED_SELECTION) {
         write_selection_reason(table, first, NULL, 0, -1, -1);
         return take_refused_selection(table, first, count);
     }
-    return take_refused_call(table, count, kind == REFUSED_VALUE);
+    char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
+    if (kind == REFUSED_CONVERSION) refused_call.type = called;
+    return thrower;
 }
 
 _Noreturn static void stop_full_record(char **table) {

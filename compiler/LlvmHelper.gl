@@ -161,7 +161,7 @@
 # A tuple such as `(steps..., step)` uses the next one:
 #   179    collect_tuple(table, type, count, values, are_lists)   gives an open tuple with the values and with the elements of each value that is a list
 # A call that no method takes uses the last one:
-#   180    refuse_call(table, kind, first, count)        gives the function that the code calls with the values, and that throws the `MethodError`
+#   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -270,6 +270,7 @@ const REFUSE_CALL_PLACE = 180
 const REFUSED_VALUE = 1
 const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
+const REFUSED_CONVERSION = 4
 
 # How a run broke the declaration `ends` of a method or of a loop. A method with a depth has only the second one.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -672,8 +673,8 @@ function write_helper(helper::Int)::String
         return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks) alwaysinline #0 {\n",
             read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks)\n  ret ptr %tuple\n}\n"])
     elseif helper == HELPER_REFUSE_CALL
-        return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count) alwaysinline #0 {\n",
-            read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count)\n  ret ptr %refused\n}\n"])
+        return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
+            read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])
     end
     return write_trace_helper(helper)
 end
@@ -778,7 +779,7 @@ none:
   %mark = getelementptr i8, ptr %table, i64 %mark_place
   store i8 1, ptr %mark
   %called = ptrtoint ptr %value to i64
-  %refused = call ptr @refuse_call(ptr %table, i64 ", make_number_text(REFUSED_VALUE), ", i64 %called, i64 %count)
+  %refused = call ptr @refuse_call(ptr %table, i64 ", make_number_text(REFUSED_VALUE), ", i64 %called, i64 %count, i64 0)
   ret ptr %refused
 }
 "])

@@ -721,7 +721,7 @@ end
 # Stop the run at the call of a value with `count` values, one of which has a type that the function does not take.
 function write_call_stop!(writer::LlvmWriter, count::Int)
     called = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
-    write_refused_call!(writer, REFUSED_VALUE, called, -1 - count, list_pointer_names(1, count + 1))
+    write_refused_call!(writer, REFUSED_VALUE, called, "0", -1 - count, list_pointer_names(1, count + 1))
 end
 
 # The arguments of a slot from `first` to `last`, which are pointers.
@@ -849,13 +849,14 @@ function make_methods_names(program::Program, slot::Int)
 end
 
 # The block of `methods f(T)` or of `has f(T)`, which the run process reads when the table of selections has no row for the types of the
-# open values. A `hasmethod` calls no method, so its block needs no result type.
+# open values. A `hasmethod` calls no method, so its block needs no result type. The same is true for a call that no method takes, whose block has the names of the call.
 function compute_methods_block(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     is_question = has_slot_start(names, slot, HAS_SLOT_START)
     start = OPEN_SLOT_START
-    if !is_question
+    methods = find_possible_methods(program, call)
+    if !is_question && length(methods) > 0
         result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
         if result == 0
             return ""
@@ -863,7 +864,6 @@ function compute_methods_block(program::Program, slot::Int)
             start = BOXED_SLOT_START
         end
     end
-    methods = find_possible_methods(program, call)
     types = get_selecting_types(names, call)
     place_count = length(types)
     checker = make_slot_checker(program, slot)

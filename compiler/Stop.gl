@@ -4,7 +4,7 @@
 # A `NODE_STOP` has the parts that Julia computes before the stop as its children. Its `target` is the kind of the stop, and its `name` is the text of the reason.
 # What stands around the stop never gets a value, so it is a stop too, and the statements after it never run.
 
-const STOP_METHOD = 1                        # no method fits a call: a `MethodError` with the values of the children
+const STOP_METHOD = 1                        # no method fits a call: a `MethodError` with the values of the children, and `type` is the slot of the block `methods f(T)`
 const STOP_TYPE = 2                          # a value has a wrong type: a `TypeError` with the value of the last child, and `type` is the type that the place needs
 const STOP_NOT_YET = 3                       # Julia does something here that the language does not have yet. No `catch` takes this stop.
 const STOP_CALL = 4                          # the last child is a call that never comes back, so nothing is left to do after it
@@ -198,7 +198,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FOR || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY ||
-           kind == NODE_JOINED_TEXT
+           kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT
         add_arguments!(parts, node, 1)
     elseif kind == NODE_VALUE_CALL
         add_arguments!(parts, node, 1)
@@ -265,7 +265,11 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
         parts = copy_nodes(parts, 2, length(parts))
     end
     stop.target = target
-    stop.type = find_refused_type(checker, call, target)
+    if target < STOP_CONVERSION
+        stop.type = make_refused_slot!(program, call, target)
+    else
+        stop.type = find_refused_type(checker, call, target)
+    end
     stop.children = parts
     if length(called) > 0
         return make_call_stop(node, join_nodes(called, [stop]))
@@ -323,12 +327,30 @@ function find_method_stop(checker::FunctionChecker, node::Node)
     return STOP_METHOD
 end
 
-# The type to which Julia can not change a value, for a stop with the kind `target`, or 0. Of a union with `Nothing`, Julia takes the other types.
+# The slot of the block `methods f(T)` for a call that no method takes, with the function that Julia calls there. The text of the exception reads its name in the block.
+function make_refused_slot!(program::Program, node::Node, target::Int)
+    names = program.names
+    name = node.name
+    values = node.children
+    if node.kind == NODE_FOR
+        name = get_number!(names, "iterate")
+        values = [node.children[1]]
+    elseif node.kind == NODE_INDEX
+        name = NAME_GETINDEX
+    elseif node.kind == NODE_VALUE_CALL
+        name = NAME_DECLARE
+    end
+    types = list_value_types(values)
+    if target == STOP_SWAPPED_METHOD
+        name = NAME_ISLESS
+        types = [types[2], types[1]]
+    end
+    return make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, name, types))
+end
+
+# The type to which Julia can not change a value, for a stop with the kind `target`. Of a union with `Nothing`, Julia takes the other types.
 function find_refused_type(checker::FunctionChecker, node::Node, target::Int)
     names = checker.program.names
-    if target < STOP_CONVERSION
-        return 0
-    end
     type = checker.result_type
     if node.kind == NODE_ASSIGNMENT
         type = node.children[1].type
@@ -610,10 +632,12 @@ end
 
 # Throw the `MethodError` of a stop, whose children have the values `values`.
 function write_method_stop!(writer::LlvmWriter, node::Node, values::Vector{String})
+    kind = REFUSED_TEXT
     places = Int[]
     if node.target == STOP_SWAPPED_METHOD
         places = [2, 1]
     elseif node.target >= STOP_CONVERSION
+        kind = REFUSED_CONVERSION
         places = [node.target - STOP_CONVERSION + 1]
     else
         for place in 1:length(values)
@@ -621,14 +645,31 @@ function write_method_stop!(writer::LlvmWriter, node::Node, values::Vector{Strin
         end
     end
     refused = String[]
-    if node.target >= STOP_CONVERSION
-        push!(refused, write_converted!(writer, write_type_value!(writer, node.type), NAME_DATA_TYPE, NAME_ANY))
-    end
     for place in places
         push!(refused, write_converted!(writer, values[place], node.children[place].type, NAME_ANY))
     end
     reason = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, get_text(writer.checker.program.names, node.name)), " to i64"])
-    write_refused_call!(writer, REFUSED_TEXT, reason, length(refused), refused)
+    called = ""
+    if kind == REFUSED_CONVERSION
+        called = get_type_number!(writer, node.type)
+    else
+        called = get_refused_number!(writer, node.type)
+    end
+    write_refused_call!(writer, kind, reason, called, length(refused), refused)
+end
+
+# The number that says what the refused call of a block `methods f(T)` calls: the slot of the block, or minus the slot of the type of a called value when a value of
+# this type has no method for any call.
+function get_refused_number!(writer::LlvmWriter, block::Int)
+    program = writer.checker.program
+    call = get_inner_slot(program.names, block)
+    if count_called_values(program.names, call) > 0
+        type = get_slot_types(program.names, call)[1]
+        if length(list_called_calls(program, type)) == 0
+            return combine_texts(["-", get_type_number!(writer, type)])
+        end
+    end
+    return combine_texts(["\$", make_number_text(add_slot!(writer.checker, block))])
 end
 
 # The same at the place of a value. The code after it needs a block, which never runs.

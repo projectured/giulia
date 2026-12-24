@@ -1354,7 +1354,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
             push!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
         end
         note_node!(writer, node)
-        write_refused_call!(writer, REFUSED_SELECTION, combine_texts(["\$", make_number_text(node.children[1].target)]), length(values), values)
+        write_refused_call!(writer, REFUSED_SELECTION, combine_texts(["\$", make_number_text(node.children[1].target)]), "0", length(values), values)
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL
         value = write_value!(writer, node.children[1])
@@ -1380,10 +1380,11 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
 end
 
 # Throw the `MethodError` of a call that no method takes. The run process gives the function that throws it, and the call of this function gives the values, each one as a
-# value of an open type. `kind` says what the number `first` is. A `count` below 0 is -1 minus the count of the values, and says that a value has a wrong type.
-function write_refused_call!(writer::LlvmWriter, kind::Int, first::String, count::Int, values::Vector{String})
+# value of an open type. `kind` says what the numbers `first` and `called` are. A `count` below 0 is -1 minus the count of the values, and says that a value has a
+# wrong type.
+function write_refused_call!(writer::LlvmWriter, kind::Int, first::String, called::String, count::Int, values::Vector{String})
     refused = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(kind), ", i64 ", first, ", i64 ",
-        make_number_text(count), ")"])
+        make_number_text(count), ", i64 ", called, ")"])
     arguments = ["ptr %table"]
     for value in values
         push!(arguments, combine_texts(["ptr ", value]))

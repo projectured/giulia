@@ -692,7 +692,8 @@ end
               "count = invoke(helper, Tuple{Int}, $value)", "count = helper(note!(notes); size = $value)", "count = $value::Int", "count = (item -> item)($value)", "numbers[note!(notes)] = $value",
               "numbers[$value] = note!(notes)", "count = numbers[end - $value]", "for place in note!(notes):$value\n  count = place\n end", "test = note!(notes) == 1 && $value == 1",
               "test = note!(notes) == 9 && $value == 1", "while $value == 1\n  break\n end", "test = $value isa Int", "test = !($value == 1)", "print(note!(notes), $value)",
-              "box = Box(helper($value))", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
+              "box = Box(helper($value))", "items = Any[note!(notes), values[1].missing, note!(notes)]",
+              "items = Any[note!(notes), values[1]::Int, note!(notes)]", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
     text = FORM_PROGRAM * "function helper(value::Int; size::Int = 1)::Int\n return value + size\nend\nfunction note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
     for (index, body) in enumerate(bodies)
         text *= "function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $body\n return count\nend\n"

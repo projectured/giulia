@@ -4657,6 +4657,7 @@ end
 - **`select_method` gives a function of the run process when no method fits.** The code calls it with the values, as it calls a method, and the function makes the tuple and throws the exception. So a call that
   finds its method runs no new instruction, and the code of a selection has no new text.
 - **`refuse_call` of the machine gives the same function** for the call of a value that is no function, for a stop in an exact code, and for a keyword that a method does not have.
+- **The text of `showerror` for a stop in an exact code comes from the values,** as for each other refused call. The code gives the slot of the block `methods f(T)` of the call, which has the name of the function, and for a conversion the slot of the type. So a new name of the function changes no code. The slot of `typeof(f)` was rejected: its description would bring the code of each method of `f` into the program.
 - **The values have the order of Julia,** which calls a method with another name for some operations: `a > b` gives `(b, a)`, because Julia calls `isless(b, a)`.
 - **Two differences stay.** Julia adds values of its own to the call with keywords, and a `RoundingMode` to `round`, `div`, `fld` and `cld`. The language gives only the values of the program. The field `f` stays refused.
 - **A thrown tuple that nothing catches has the name of its type in the answer,** such as `Tuple{Int64, String}`. The run process writes this name before the print in the text of the fault.
