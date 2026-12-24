@@ -99,7 +99,7 @@ function compute_result_type(program::Program, slot::Int)
     if has_slot_start(program.names, slot, SELECT_SLOT_START)
         return compute_select_result_type(program, slot)
     elseif is_exact_slot(program.names, slot) && has_deep_type(program.names, slot)
-        return make_call_error([describe_deep_call(program, slot)])
+        return compute_deep_result_type(program, slot)
     elseif has_keyword_part(program.names, slot)
         return compute_keyword_result_type(program, slot)
     elseif has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
@@ -3672,10 +3672,20 @@ function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, st
 end
 
 # The method or the tree of a comparison that hides the result type of a call with open values, or the slot of the call while a method waits for an answer. The one that hides the
-# type of `a == b` hides that of `isequal(a, b)`, which calls it.
+# type of `a == b` hides that of `isequal(a, b)`, which calls it. In a circle, no other check follows, so the obstacle is a method, first one of the circle: the slot of the call has
+# no definition, and nobody can read an error there.
 function find_select_obstacle(program::Program, call::Int, select::Int)::Int
     if program.needed != 0
-        return select
+        methods = find_possible_methods(program, call)
+        if length(program.circle) == 0 || length(methods) == 0
+            return select
+        end
+        for method in methods
+            if has_number(program.circle, method)
+                return method
+            end
+        end
+        return methods[1]
     end
     equality = find_called_equality(program, call)
     if equality != 0 && ask(program, ASK_RESULT_TYPE, equality) == ""
