@@ -1225,6 +1225,16 @@ end
 - **The order of the work.** First the names of paths, the questions, the changes, and the read and the write of a whole file, which need nothing else. Then `open`, `eof`, `seek` and the others, when `IO` and `write` of the plan of the
   values are on `main`.
 
+**The first half of part 2 is built (2026-12-24):**
+
+- **What a program can do:** ask about a path, change files and folders, copy and move them, read and write a whole file, list a folder and a tree of folders, make a temporary folder and a temporary name, and work with the names of paths.
+- **What it can not do yet:** hold a file open (`open`, `eof`, `seek`, `readline` of a part). That is the second half. A test with a file still needs `declares(outside_effect)`, until parts 3 and 4.
+- **Proof:** 600 rounds of the comparison `files`, each with 20 lists of 40 random calls, and 8 rounds of `library` with 680,000 calls. The last 400 rounds had no difference from stock Julia.
+- **The random calls found two rare differences,** which [FileTest.jl](../../test/FileTest.jl) now tests each time. `tempname` made a folder and deleted it, so it failed in a folder without the right to write. It now makes ten letters from
+  `/dev/urandom`, so the numbers of `rand()` do not change, as in Julia. And `mv` with `force` gave the error of the rename and not that of the copy, when its start went away with the old target, as in `mv("a/../b", "a"; force = true)`.
+- **An older fault of `giulia explain`** is repaired with it, which the comparison `tasks` found in the night. A changed value led the new run to a function that no changed function calls, such as that of a new task. The request had no code
+  for it, the run ended there, and both servers then failed at an empty list of calls.
+
 **What part 5 built (2026-12-23), with the decisions of the assistant:**
 
 - **The generator is a copy of the rules of Julia in C** ([Random.c](../../runtime/Random.c)): the numbers of 64 bits, the ranges, the arrays of floats with their 8 generators in turn, the seeds with SHA-256, and the state of a new
