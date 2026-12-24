@@ -181,7 +181,7 @@ the same time, each with a third of them (`runtests.jl --part 1/3`). The limit o
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of about 450 s. |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of about 450 s. A comparison that needs more than 450 s alone, such as `collect`, has parts in different jobs. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -367,12 +367,13 @@ Some kinds of tests are special:
 ## The random comparisons
 
 A test does a random comparison with little work. [run-comparisons.jl](../../test/run-comparisons.jl) does the same one with much work, in many
-processes. It has three forms, and `--time` ends each of them after some seconds:
+processes. It has four forms, and `--time` ends each of them after some seconds:
 
 | Command | Rounds |
 | --- | --- |
 | `julia --project test/run-comparisons.jl proof` | the short comparison: a fixed count for each kind, which takes at most 30 s with 8 free cores |
 | `julia --project test/run-comparisons.jl proof 100` | 100 rounds |
+| `julia --project test/run-comparisons.jl proof --part 2/3` | the second of three parts of the short comparison. Together the parts make each of its rounds one time. |
 | `julia --project test/run-comparisons.jl proof --night --time 2700` | the count of a night, or as many of its rounds as end in 2,700 s |
 
 `COMPARISONS` in [run-comparisons.jl](../../test/run-comparisons.jl) has both counts. When a kind gets slower, make its round smaller or its count

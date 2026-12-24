@@ -4,6 +4,7 @@
 #   julia --project test/run-comparisons.jl questions                  the short comparison before a land, at most 30 s with 8 free cores
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
+#   julia --project test/run-comparisons.jl questions --part 2/3       the second of three parts of the rounds, so that three machines can share them
 #   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, where most kinds need more than the time of a job
 #   julia test/run-comparisons.jl jobs                                 the jobs of a night as a list in JSON, for the workflow of the night
 #
@@ -223,7 +224,7 @@ elseif ARGS == ["jobs"]
 else
     # A test that fills the memory has 4 GB before the run process stops it.
     options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000,
-                                               time = typemax(Int), full = false))
+                                               time = typemax(Int), full = false, part = "1/1"))
     comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
     round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
                   length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short
@@ -232,8 +233,9 @@ else
                 join(sort!(collect(keys(COMPARISONS))), ", "))
         exit(2)
     end
+    seeds = select_part(range(options.seed; length = round_count), options.part)
     build_package()
-    has_passed = run_comparison(arguments[1], range(options.seed; length = round_count); least_round_count = min(round_count, comparison.short),
+    has_passed = run_comparison(arguments[1], seeds; least_round_count = min(length(seeds), comparison.short),
                                 least = get(comparison, :least, nothing), process_count = options.processes, has_all_output = options.full,
                                 time_limit = options.limit, memory_limit = options.memory * 2^20, end_time = time() + options.time)
     exit(has_passed ? 0 : 1)
