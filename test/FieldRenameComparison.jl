@@ -88,7 +88,8 @@ Give each field of a random program another name, in a random order, and then th
 - Each other test that does not pass used a definition of the lists `open_uses` and `texts`, and the entry of the definition counts tests. Or the answer has a warning about a definition that it used.
 - When its run stopped because a struct has no such field, the place where it stopped is in such an entry. Only a function that gets the name from its caller is not.
 - An entry counts no more tests than those that ran.
-- `open_uses` has the definitions that `uses` gave for the field before the new name, but for those about which the answer has a warning or an error.
+- `open_uses` has the definitions that `uses` gave for the field before the new name, but for those about which the answer has a warning or an error. It has another definition only when an error there or in a
+  function that it calls hides the type of an object.
 
 Sometimes another branch gets a new open use before the new name. Its merge then lists this definition, and no use that the branch had before. Return how often each of these occurred.
 """
@@ -99,7 +100,7 @@ function compare_field_renames(random)
         last_number[] = () -> first(only(Giulia.run_query!(server.store.database, "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'programs'")))
         with_new_server(mktempdir(); seed) do send
             function ask(arguments...; input = "")
-                words = arguments[1] in ("branch", "delete-branch") ? arguments : (arguments..., "--all")
+                words = arguments[1] in ("branch", "delete-branch", "show") ? arguments : (arguments..., "--all")
                 expected = ask_server(server, words...; input)
                 code, text = send(words...; input)
                 compare_results("in the answer to $(join(arguments, ' '))", string(code == 0, text), string(expected.is_good, expected.text)) || (counts[:different] += 1)
@@ -120,7 +121,7 @@ function compare_field_renames(random)
                 uses = ask("uses", "main", "$owner.$name")
                 answer = ask("rename", "main", "$owner.$name", "z$index")
                 check_lost_uses!(counts, answer, "$owner.$name", old_problems)
-                check_same_uses(uses, answer, "$owner.$name")
+                check_same_uses(ask, uses, answer, "$owner.$name")
                 if is_merged
                     ask("set", "agent-$index"; input = "function late_$index(value)\n    return value.$name\nend")
                     late = get_listed_uses(ask("merge", "agent-$index", "main"), "open_uses")
@@ -143,13 +144,24 @@ end
 "The errors and the warnings of an answer that name a field, such as `W1 has no field x1` and `a value of T2 can be no struct with a field x2`."
 list_reports(answer, name) = [entry for list in ("errors", "warnings") for entry in get(answer, list, []) if contains(entry["message"], Regex("field $name\\b"))]
 
+"Whether a definition has an error at a line with a name."
+function has_error_line(shown, name)
+    lines = split(shown["text"], '\n')
+    return any(entry -> contains(lines[entry["line"]], Regex("\\b$name\\b")), shown["errors"])
+end
+
 "Stop when the open uses of a field before its new name are other ones than those that the answer to the new name lists or reports."
-function check_same_uses(uses, answer, field)
+function check_same_uses(ask, uses, answer, field)
     before, lost = Set(entry["slot"] for found in get(uses, "open_uses", []) for entry in found["definitions"]), Set(use.slot for use in get_listed_uses(answer, "open_uses"))
-    issubset(lost, before) || error("the new name of $field has the open uses $(setdiff(lost, before)), which `uses` does not give")
-    reports = list_reports(answer, last(split(field, '.')))
-    # The message about an exact code starts with its method, such as `get_exact_first(T) with T = W1`.
-    is_reported(slot) = any(report -> report["slot"] == slot || startswith(report["message"], first(split(slot, '(')) * "("), reports)
+    for slot in setdiff(lost, before)
+        shown = ask("show", "main", slot)
+        shown["blocked_by"] !== nothing || !isempty(shown["errors"]) || error("the new name of $field has an open use in $slot, which has no error, and `uses` does not give it")
+    end
+    name = last(split(field, '.'))
+    # The message about an exact code starts with its method, such as `get_exact_first(T) with T = W1`. Another error can stand at the line of the use, as in `if item.x2` when only fields with an `Int`
+    # have this name.
+    is_named(report, slot) = report["slot"] == slot || startswith(report["message"], first(split(slot, '(')) * "(")
+    is_reported(slot) = any(report -> is_named(report, slot), list_reports(answer, name)) || has_error_line(ask("show", "main", slot), name)
     missing_slots = filter(!is_reported, setdiff(before, lost))
     isempty(missing_slots) || error("`uses` gives the open uses $missing_slots of $field, and the answer to the new name does not have them: $answer")
 end

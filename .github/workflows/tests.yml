@@ -41,8 +41,8 @@ jobs:
           # enough. Else there are more jobs, with about 450 s for each one, because a runner can be two times slower than another one. All kinds need
           # 14 jobs. `times` has the seconds on GitHub, and a kind without a number counts 100 s.
           times=' questions 440 collect 430 language 360 proof 280 executables 280 printer 230 memory 225 builds 220 merges 210 conditions 180 harmless 170 tasks 155
-            binder 150 reader 150 queries 140 library 140 reports 135 again 135 servers 125 store 125 exchange 125 programs 120 forms 115 texts 110 operations 110 numbers 30
-            queues 25 '
+            binder 150 reader 150 queries 140 library 140 reports 135 again 135 servers 125 store 125 exchange 125 programs 120 forms 115 texts 110 operations 110 field-renames 80
+            numbers 30 queues 25 '
           times=$(tr -s '\n ' ' ' <<< "$times")
           share_kinds() {
             for kind in $kinds; do
