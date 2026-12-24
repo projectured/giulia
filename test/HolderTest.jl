@@ -330,7 +330,7 @@ end
             end
             """
         with_holders() do send, server, folder
-            @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 1, \"problems\": []")
+            @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 1, \"outside_count\": 1, \"problems\": []")
         end
     end
 
