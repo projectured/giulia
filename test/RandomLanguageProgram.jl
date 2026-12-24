@@ -228,11 +228,11 @@ open_value(generator, value) = has_open_chance(generator) ? "as_Any0($value)" : 
 
 """
 An operation of the language with some values, of which some have an open type. `write` gives the text for the texts of the values. The result has the type `type`, and the
-run tests this. Sometimes the program calls the function as a value.
+run tests this. Sometimes the program calls the function as a value. A statement is a call whose result nobody uses.
 """
-function write_open(write, generator, name, type, values...)
+function write_open(write, generator, name, type, values...; is_statement = false)
     is_known = type == "Any" || is_exact(type) && !is_tuple(type)
-    is_known && generator.open_share > 0 && is_open_name(generator, name) && !any(contains(r"\bend\b"), values) || return write(values...)
+    is_known && generator.open_share > 0 && is_open_name(generator, name) || return write(values...)
     # The compiler refuses a written exponent below 0 for a value of an open type.
     name == "^" && startswith(last(values), '-') && return write(values...)
     if has_open_chance(generator, generator.open_share / 3) && (is_operator_name(name) || name in ("length", "copy", "div", "rem", "xor", "isless", "sqrt", "ncodeunits"))
@@ -240,7 +240,7 @@ function write_open(write, generator, name, type, values...)
     else
         opened = [open_value(generator, value) for value in values]
         # `push!` of an array gives no value, so a result of an own `push!` needs a first value that is no array.
-        name == "push!" && type != "Any" && (opened[1] = values[1])
+        name == "push!" && !is_statement && (opened[1] = values[1])
         opened == collect(values) && return write(values...)
         text = write(opened...)
     end
@@ -778,6 +778,12 @@ function make_new_text(generator, index)
     return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")$(write_parameters(callee))\n$(body)end\n"
 end
 
+"The texts of new bodies of some functions of the program."
+function make_new_texts(generator, count)
+    indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
+    return [make_new_text(generator, index) for index in indexes]
+end
+
 "A function that calls another one and describes its result, and also its arguments, because the call can change them."
 function make_run(generator, name)
     callee = choose_exact_callee(generator, Dict(), choose(generator, generator.functions))
@@ -1074,7 +1080,7 @@ function make_change(generator, variables)
         return "if length($name) > 0\n$action($(open_array(action)))\nend"
     end
     index = make_index(generator, variables, name, 1)
-    return "$(contains(index, r"\bend\b") ? name : open_array("setindex!"))[$index] = $(make_placed_value(generator, variables, get_element(type), 2))"
+    return "$(open_array("setindex!"))[$index] = $(make_placed_value(generator, variables, get_element(type), 2))"
 end
 
 """
@@ -1112,7 +1118,7 @@ function make_call(generator, variables, callee, depth; is_statement = false)
     given = make_given_keywords(generator, variables, callee, depth)
     if isempty(given) && (is_operator_name(callee.name) || any(==(callee.name) ∘ first, OWN_FUNCTIONS)) && callee.result_type != ""
         # A statement can be a call and no value, so it has no test of the type of its result.
-        return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...)
+        return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...; is_statement)
     end
     isempty(given) && return write_call(callee.name, values)
     separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "

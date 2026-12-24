@@ -1152,7 +1152,7 @@ From the [report of the converter](https://github.com/projectured/projectured-ju
 - **In git,** one folder of the repository of Giulia holds the program, as `giulia save` writes it. `giulia load` brings it into a store. Later, a copy from another store can bring it
   ([stage 7](a-store-copies-the-versions-of-another-store.md)).
 - **An operator that the language does not have is a function with this name.** `a => b`, `first:last` as a value, `f ∘ g` and `x |> f` are calls. The language has only the syntax, and the library has the
-  functions. `a ÷ b` and `a % b` are none of them, because they are calls of `div` and `rem`, which the language has ([the four signs](the-language-gets-four-more-signs.md)). A program without a method of `∘` or `|>` gets a message that names the method and the text without the sign.
+  functions. `a ÷ b` and `a % b` are none of them, because they are calls of `div` and `rem`, which the language has ([the four signs](../done/the-language-gets-four-more-signs.md)). A program without a method of `∘` or `|>` gets a message that names the method and the text without the sign.
 
 ### The small forms
 
@@ -1589,7 +1589,8 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
   2,383 functions on `main` aa2bcbf3. The two programs of a round need up to 1,104 MB, and Julia keeps about 415 MB after the compile of the random generator. The peak is about 4,000 MB, and nothing stays after
   a round. A limit of 600 MB for the heap of Julia saves 355 MB, which is not enough, and costs 11 % more instructions.
 - **The tests of the compiler in Giulia run in two files,** `TestProgramTest` with 10.7 % of the budget and `ReaderProgramTest` with 5.5 %. In one file they reached the limit of 13 %.
-- **The budget:** the local files use 139.8 %, and 122.5 % at 8be8b711. Six of the files are new and need about 8 points. How the budget holds again is a decision of the owner.
+- **The budget:** the local files use 133.8 %, the same in two runs, and 122.5 % at 8be8b711. Six of the files are new and need about 8 points. `BuildTest`, `ProfileTest` and `LanguageProgramTest`, which need 14.5 % here,
+  run only on GitHub after the entries that land before, so about 119 % stay.
 - **A build walks one time through the functions that a run reaches.** `list_ended_slots` walked again for each round, so a build of the compiler without an edit needed 2,110 M instructions, against 1,294 M at 11bf8fdd. Now
   `find_executable_slots` adds the functions for the texts at the end of a run when it finds them, and the build needs 1,522 M.
 - **The report of a failed test numbers the functions that ran only for a list of calls.** With 10,000 functions it needed 3.7 % more instructions, and now as many as before.
@@ -1610,17 +1611,40 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
 | the memory that a small program has alone | 144 kB | 148 kB | +2.8 % | one page |
 | the memory that a new instance has alone | 204 kB | 212 kB | +3.9 % | two pages |
 
-These rows hold the three branches together: `names-as-values`, `four-signs` and this step. Each row that is worse needs the word of the owner before the land.
+These rows hold the three branches together: `names-as-values`, `four-signs` and this step.
 
-**The random comparisons on this commit,** each from the seed 1000, with no difference: `prints` 24 rounds, `instances` 8, `language` 16, `executables` 8, `builds` 8, `structs` 16, `type-parameters` 8, `numbers` 24, `operations` 16, `library` 16 and `programs` 24.
-A process of `executables` or `builds` needs up to 4,025 MB, because it holds the program of the compiler.
+**Approved by the owner, 2026-12-24:** "Yes, I accept the worse measures that you showed. Land and push it when all checks pass after the last merge and the coordinator gives the sign." The question named the rows of
+this table that are worse, `ReaderProgramTest` as a new file that runs only on GitHub, the limit of 4,500 MB for `KeptAnswerTest` and `SelfCompileTest`, and the land of `own-show` with `names-as-values` and
+`four-signs` in it. When a value after the last merge is more than 2 % worse than the one in the table, the owner gets a new question before the land.
+
+**The random comparisons,** each from the seed 1000, with no difference: `prints` 24 rounds, `instances` 8, `language` 16, `executables` 8, `builds` 24, `structs` 16, `type-parameters` 8, `numbers` 24, `operations` 16, `library` 16,
+`programs` 24, `printer` 40, `reader` 32, `servers` 8, `store` 8, `agents` 16, `questions` 8, `binder` 8, `collect` 24, `merges` 16, `small-merges` 40, `tasks` 24, `scopes` 24, `loads` 200, `memory` 16, and the round
+`instances` 202612400200. A process of `executables` or `builds` needs up to 4,025 MB, because it holds the program of the compiler.
+
+**`proof` had a difference with the seed 1007, and it was a gap of the comparison.** A random edit made `0:ncodeunits(text)` out of `1:ncodeunits(text)` in the helper `read_text` of the random programs. Giulia and Julia
+stop at the index 0 of the same text, and the comparison did not count a `BoundsError` of Julia as a stop. Now it does, and 8 rounds from 1000 and 24 rounds from 2000 have no difference.
+
+**`SelfCompileTest` can use 4,500 MB too.** Its peak is 3,483 MB: the program of the compiler with 1,831 MB, its summaries with 848 MB, the answers of two edits with 351 MB, and Julia. All of it is free after the test.
+
+**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and
+`later-search` ebc2b78d now. The seed in git is still
+that of 6e7da2ef, so `CloneTest` and `SeedTest` are not valid until the new seed comes after the last merge. What the merges needed:
+
+- **`OPERATION_LAST_INDEX` has the number 39,** behind the comparisons, which end with `OPERATION_IS_LESS` = 38. No number is empty between them.
+- **The run process has one `read_count`.** Both sides brought the same function, one for the texts of an error and one for the free memory of the machine.
+- **The two memory limits are one list.** `KeptAnswerTest` and `SelfCompileTest` can use 4,500 MB.
+- **Fourteen test files run only on GitHub:** `ReaderProgramTest` and the 13 of `main`, now with `BuildTest`, `ProfileTest` and `LanguageProgramTest`.
+- **The near test files:** 21 files pass with 2,940 checks, with the tests of the compiler in Giulia among them. They ran at 02c1f27a. The later commits changed only documents.
+- **The one walk of a build reads only the heads of the code texts.** `later-search` has `read_code_slots`, which reads the slots of a code and not its machine code, and `add_reached_slots!` uses it. On its base, a build of
+  the compiler without an edit needs 691 M instructions in place of 1,296 M. So the rows of the builds in the table above get new values, and the exact run after the last merge gives them.
+- **The near test files with `later-search`:** 13 files pass at ef540879 with 2,319 checks, with `BuildTest`, `HolderTest`, `CollectTest`, `QuestionTest`, `SmallFormTest` and `TestProgramTest` among them. The later commits changed only documents.
 
 **Open before the land:**
 
-- [ ] The other kinds: `printer`, `reader`, `memory`, `questions`, `agents`, `servers`, `store`, `proof`, `collect`, `binder`, `merges`, `small-merges`, `tasks`, `scopes`, `loads`, the other 16 rounds of `builds`, and the round `instances` 202612400200.
-- [ ] The test files that run only on GitHub, again after the repair of the build.
-- [ ] One more run of all local files for the budget.
-- [ ] The merge with the entries that land before. The operation `OPERATION_LAST_INDEX` gets the number 39 there, and `is_comparison` in `compiler/OpenOperation.gl` gets the upper end `OPERATION_IS_LESS`, which has the number 38 here. Then the seed comes again.
+- [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
+- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and `later-search` ebc2b78d.
+- [ ] The merge with the last commits of the small entries (b) and (c). `own-show` enters the queue only when `later-search` is on `main`.
+- [ ] After the last merge: the new seed, all test files, all random comparisons, and the exact measures against the table above.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.

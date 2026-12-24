@@ -230,7 +230,7 @@ function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, rea
     index = length(list) + 1
     add_new_slots!(slots, reached, list)
     while index <= length(list)
-        add_new_slots!(read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots, reached, list)
+        add_new_slots!(read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])), reached, list)
         index = index + 1
     end
 end

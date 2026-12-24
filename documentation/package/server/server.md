@@ -100,7 +100,8 @@ this program, and reads from the store only what the holder does not have.
   program of its holder only when the branch still has it with its newest check, and no `collect` changed the store since. Else it reads from the
   store, and the server ends the holder. For a read, the holder takes the newest program itself, and stays.
 - **Its memory.** A holder searches for free memory when no request came for 100 ms, no copy of it runs, and the requests took 64 MB since the last
-  search. The next holder of an edit also searches before its first request, when it has 128 MB more than after the last search. Before the search the
+  search. The next holder of an edit also searches before its first request, when it has 128 MB more than after the last search. The holder before it
+  and the process of the edit share its memory, so it first waits up to 1 s for the end of each one. The agent has its answer then. Before the search the
   holder drops the texts of the answers that no question names, and after it the holder gives its free pages back to the system.
 - **How many.** A holder ends after 10 minutes without a request. The holder that waited longest ends when a new one would be one more than 8.
   A branch with a name longer than 200 bytes gets no holder.
@@ -292,6 +293,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_HOLDERS` | 8 | the largest number of holders; 0 gives no holders, and then no instance can start |
 | `GIULIA_HOLDER_PAUSE` | 600 | the seconds without a request after which a holder ends |
 | `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends; a copy of an instance has no such pause |
+| `GIULIA_SEARCH_RESERVE` | 8192 | the megabytes of memory that must be free, so that a request searches for free memory late ([memory.md](../runtime/memory.md#when-a-search-starts)). 0 is always, also when the memory is not enough. |
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
 | `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |

@@ -1,9 +1,8 @@
 # The language gets four more signs
 
-> **Status (2026-12-24):** both steps are built on the branch `four-signs`, and nothing is landed. The owner approved the design on 2026-12-23 with the three proposals of [section 7](#7-the-answers-of-the-owner), and ordered
-> step 2 on 2026-12-24. [Older files do not load](#8-the-facts-of-step-1), and the owner accepts this.
-> The branch has [the merge of `names-as-values`](#10-the-facts-of-the-merge) since 2026-12-24.
-> **Open:** the merge with `own-show`, one common seed, `CloneTest`, the exact measures, and the word of the owner about the land.
+> **Status (2026-12-24):** done. A program can write `a ÷ b`, `a % b`, `f ∘ g` and `x |> f`. The owner approved the design on 2026-12-23 with the three proposals of [section 7](#7-the-answers-of-the-owner), and ordered
+> step 2 on 2026-12-24. [Older files do not load](#8-the-facts-of-step-1), and the owner accepts this. The land is one entry with `names-as-values` and `own-show`
+> ([section 11](#11-the-land)). The method of the library for `∘` belongs to [another plan](../pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md), because it needs the type parameters.
 
 ## 1. The goal
 
@@ -28,7 +27,7 @@ The other two join functions: `textwidth ∘ first` and `==(argument) ∘ first`
 - **`∘` and `|>` are functions of `Base`.** `∘` has three methods, and `|>` has one: `|>(x, f) = f(x)`.
 - **The ranks:** `÷`, `%` and `∘` bind as `*`. `|>` binds less than `:` and more than `==`. All four join from the left: `a ÷ b ÷ c` is `(a ÷ b) ÷ c`.
 
-[The library is a program](the-language-gets-the-values-of-julia.md#the-library-is-a-program) says that each of the four is a call of a function with this name. This is right for `∘` and `|>`. For `÷` and `%` it
+[The library is a program](../pending/the-language-gets-the-values-of-julia.md#the-library-is-a-program) says that each of the four is a call of a function with this name. This is right for `∘` and `|>`. For `÷` and `%` it
 is wrong, because a method of `div` then does not hold for `a ÷ b`. This plan changes the sentence.
 
 ## 2. The proposals
@@ -75,7 +74,7 @@ function Base.:(|>)(value, f)                     # the method of the library
 end
 ```
 
-- **Each type is allowed** in such a method, also `Any`. The rule P1 of [the operations](an-operation-is-a-call-of-a-function.md) wants a type of the program, so that no edit changes what `1 + 2` means. The language gives `f ∘ g`
+- **Each type is allowed** in such a method, also `Any`. The rule P1 of [the operations](../pending/an-operation-is-a-call-of-a-function.md) wants a type of the program, so that no edit changes what `1 + 2` means. The language gives `f ∘ g`
   no meaning, so there is nothing to protect.
 - **`a ∘ b` with exact types is a direct call,** as `a * b` with an own method is. The type of the result is known.
 - **`x |> f` gives a value of the type `Any`,** because the argument `f` has no exact type. The run finds the code of `f`. So `f(x)` is faster, and the compiler knows its type. The guide for agents says so.
@@ -110,7 +109,7 @@ end
 
 1. **`÷` and `%` (built, not landed):** the reader, the printer, the 17 calls in the library, the guide for agents, `language.md`, and the sentence in the plan of the library. It needs nothing else, and it has most of the use.
 2. **`∘` and `|>` (built, not landed):** the reader, the checker, the call with open types, the messages, the method of `|>` in `library/function.gl`, and a decision ([section 9](#9-the-facts-of-step-2)). `ComposedFunction` stays in step 3 of
-   [a struct is a function](a-struct-is-a-function-and-a-list-drops-its-first-item.md), which waits for the type parameters.
+   [a struct is a function](../pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md), which waits for the type parameters.
 
 **What shows that a step is right:**
 
@@ -180,7 +179,7 @@ On 2026-12-24 the owner answered two more questions:
 - **A type as the called value stays out,** as in `3 |> Float64`. This is the limit that the call of each type as a value has today.
 - **Two numbers are new in the run process:** `OPERATION_COMPOSE` and `OPERATION_PIPE`. It uses them only to name the sign when no method takes the values. No other branch uses the numbers 29 and 30 (checked on 2026-12-24 in
   `names-as-values`, `own-show`, `general-codes` and `exact-types`).
-- **The library** has the group `library/function.gl` with the method of `|>`. The method of `∘` stays in [a struct is a function](a-struct-is-a-function-and-a-list-drops-its-first-item.md).
+- **The library** has the group `library/function.gl` with the method of `|>`. The method of `∘` stays in [a struct is a function](../pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md).
 - **A fault of the test server came to light:** it wrote `Typeof {ncodeunits}` in a message, where the real server writes `typeof(ncodeunits)`. It now writes the same text.
 - **`|>` with one value is a `MethodError`,** as in Julia, for a call such as `f(text)` with `f = |>`. `∘` with one value ends the run, because Julia gives the function itself.
 - **How it was tested:** [SignTest.jl](../../test/SignTest.jl) gives both readers the signs in each place, and runs a program with the methods of the library in Giulia. Stock Julia gets the same program without these methods, so it uses
@@ -199,4 +198,11 @@ On 2026-12-24 the owner answered two more questions:
 - **The tests of the merge** are the files that the branch changes and those that its code reaches: 24 files pass, with 3,748 checks. `SelfCompileTest`,
   `TestProgramTest` with the tests of the compiler in Giulia, `NewServerTest` and `LanguageTest` are four of them. `CloneTest`, the random comparisons and the exact measures did not run on this merge.
 
-**Open before a land:** the merge of `own-show`, the one seed for the three branches, `CloneTest`, the exact measures, and the word of the owner about the land.
+## 11. The land
+
+- **Three branches land in one entry with one new seed:** `names-as-values`, this branch and `own-show`. [The plan of the values](../pending/the-language-gets-the-values-of-julia.md) has the checks of this entry.
+  All local test files pass on it, and `CloneTest` passes with the new seed.
+- **The exact measures hold the three branches together.** The part of the four signs alone was not measured.
+- **The owner approved the land on 2026-12-24:** "Yes, I accept the worse measures that you showed. Land and push it when all checks pass after the last merge and the coordinator gives the sign." The question
+  showed these worse values: a build of the compiler without an edit +17.6 %, a build after an edit of one function +16.5 %, the compiler as a file compiles its own source +10.4 %, the first build +8.0 % and the file of
+  the compiler +7.7 %.

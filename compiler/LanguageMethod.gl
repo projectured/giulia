@@ -276,11 +276,13 @@ function compute_language_result_type(program::Program, slot::Int)
 end
 
 # The definition that blocks a slot which is not valid: for `language !=(Color, Color)` the one that its body needs, and for each other slot that the compiler
-# makes the one of `find_made_definition`. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types bring, because
-# the definition of that code has no error.
+# makes the one of `find_made_definition`. The code of `default f(Shape)` selects its method, which can be another one than its definition, so without an error
+# of its own it is blocked by the one that this code needs. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types
+# bring, because the definition of that code has no error.
 function find_blocking_method(program::Program, slot::Int)
     names = program.names
     definition = find_made_definition(program, slot)
+    is_default = has_slot_start(names, slot, DEFAULT_SLOT_START)
     if has_slot_start(names, slot, NEW_SLOT_START)
         # The struct can be valid when only one type of a union in a field is not. Then the body of the constructor needs that type.
         is_valid = definition != 0 && is_layout_valid(ask_layout(program, definition))
@@ -292,7 +294,7 @@ function find_blocking_method(program::Program, slot::Int)
         if program.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
             return definition
         end
-    elseif !has_slot_start(names, slot, LANGUAGE_SLOT_START)
+    elseif !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
         return definition
     end
     text = ask(program, ASK_BODY, slot)
@@ -303,7 +305,7 @@ function find_blocking_method(program::Program, slot::Int)
     obstacle = answer.obstacle
     if is_exact_slot(names, slot) && length(answer.error_nodes) > 0
         return 0
-    elseif obstacle == 0
+    elseif obstacle == 0 || is_default && length(answer.error_nodes) > 0
         return definition
     end
     definition = find_made_definition(program, obstacle)

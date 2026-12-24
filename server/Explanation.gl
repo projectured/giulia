@@ -176,7 +176,7 @@ function list_called_slots(bound::BoundProgram, slot::Int)
         return Int[]
     elseif is_type_slot(names, slot) || has_made_code(names, slot)
         called = Int[]
-        for code_slot in read_code(bound.program, find_question_text!(bound.program, ASK_CODE, slot)).slots
+        for code_slot in read_code_slots(bound.program, find_question_text!(bound.program, ASK_CODE, slot))
             if code_slot != slot
                 push!(called, code_slot)
             end
@@ -554,7 +554,7 @@ function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String,
         return !has_text(changed_data, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
     end
     program = programs[1].bound.program
-    for called in read_code(program, find_question_text!(program, kind, get_slot_name(programs[1], slot))).slots
+    for called in read_code_slots(program, find_question_text!(program, kind, get_slot_name(programs[1], slot)))
         if has_text(changed_data, get_text(program.names, called))
             return false
         end

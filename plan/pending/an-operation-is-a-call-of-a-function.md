@@ -566,8 +566,29 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       | `Float64(a)`, an `Int` | 234 | 1,710 | 213 | 1,655 |
 
       Each operation of measure 2 needs fewer instructions than Julia, also without the loop. Two others need more there: `==` of two texts 2 %, and an own `+` 14 %, whose call goes through the table of selections.
-      The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`. The times of
-      measure 2 come from a quiet machine, on 2026-12-24.
+      The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`.
+  - *The times of measure 2* (2026-12-24 at 08:00, two runs in a quiet machine, 5 x 20 million rounds, the smaller time; ns for one round of the loop):
+
+      | One round | Giulia | Julia |
+      |---|---|---|
+      | the loop alone | 0.5 | 2.0 |
+      | `a + b`, two `Int` | 3.1 | 8.8 |
+      | `a + b`, two `Float64` | 8.0 | 10.7 |
+      | `a < b`, two `Int` | 3.2 | 8.0 |
+      | `a < b`, two `Float64` | 7.4 | 7.9 |
+      | `length(a)`, an array | 7.8 | 8.5 |
+      | `a[2]`, a `Vector{Any}` | 7.1 | 7.6 |
+      | `a[2]`, a `Vector{Float64}` | 9.3 | 10.6 |
+      | `a[2]`, a `Vector{Int}` with numbers over 1000 | 9.2 | 11.9 |
+      | `a[2]`, a `Vector{Int}` with the numbers 1 to 3 | **9.1** | **8.6** |
+      | not in measure 2: `a == b`, two texts | **9.0** | **7.8** |
+      | not in measure 2: `a + 1`, with an own `+` of a struct | **12.1** | **10.5** |
+
+      The rows with a `Vector{Float64}` and with numbers over 1000 come from one run. The limit holds for each row of measure 2 but one: an index that gives a small `Int` needs 0.5 ns more. Julia has a ready box
+      for each number from -512 to 511, and Giulia makes a new one. The loop alone needs 1.4 ns less in Giulia. Without the loop, three more rows need more time than Julia: `a < b` of two `Float64` 1.0 ns,
+      `length` 0.7 ns and `a[2]` of a `Vector{Any}` 0.9 ns. This difference is not exact, because the processor does a part of the loop and of the operation at the same time. Giulia needs fewer instructions
+      there, but it finds the kind of each value with six reads, one after the other: the type, the place of its description, three counts in it, and the kind behind them. The two rows outside of measure 2
+      have more instructions than Julia without the loop, as the list above says. **The owner accepted these times on 2026-12-24.**
   - *The parts:*
     - [x] Part 1: the operators and the comparisons, with the fallbacks and the message of P2 (2026-12-23).
     - [x] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type (2026-12-23).
@@ -575,7 +596,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - [x] Part 4: a function of the language as a value (2026-12-23): each one that takes methods of a program, such as `==`, `<`, `!`, `+`, `isless`, `length` and `push!`, as in `reduce(+, items)`.
       These stay out, and a program writes a closure for them: `getindex` and `setindex!`; each function that takes no own method, such as `string`; `===` and `isa`; a type as a function, as in
       `map(Label, texts)`; and keywords in a call of a value.
-    - [x] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures (2026-12-23). The times of measure 2 are a part of step 7.
+    - [x] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures (2026-12-23). The times of measure 2 are in the table above (2026-12-24).
   - *The first run of all tests* (2026-12-23) found these points:
     - *One fault of the run process.* `2 * String[]` threw a `MethodError`, and Julia gives an empty array. Julia has a method for a number and each array, and only an element can have none.
     - *One gap of the random programs.* They asked `===` about a tuple that can hold a struct with a field of an open type, and the compiler refuses this question.
@@ -605,9 +626,23 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - 3,300 random programs of `language` with 19,800 calls use operations with open types: 165 rounds with the seeds 21000 to 21149 and 22000 to 22014. Each call gives the result of stock Julia, or stops with
       the message of P2, as 96 calls do. The round 21086 first found the fault with the keyword above. 149 of the rounds ran before its correction, which changes only programs that had this fault.
     - The rounds of `operations`, `servers`, `instances`, `memory`, `questions`, `reader`, `executables`, `texts` and `programs` show no difference. They ran before this correction too.
-  - *What stays refused with a value of an open type:* a loop over it, a range with it, `end` in its index, a text with it, `x ^ -1`, a wait, and `getindex` and `setindex!` as values.
+  - *What stays refused with a value of an open type:* a loop over it, a range with it, a text with it, `x ^ -1`, a wait, and `getindex` and `setindex!` as values.
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list. The pairs that stop with the message of P2 are operations of arrays, of tuples and of texts that Julia has, such as
     `2 * [1, 2]`, and the numbers that a program defines below `Integer` or `Real`.
+  - *`end` in the index of a value of an open type, a proposal of the assistant* (2026-12-24): it gives the last index of the value that the run has there. The first form of this step wanted to refuse it, but the
+    checker never did. `value[end]` with a variable that holds a vector gave the element of Julia, and programs can use it, so a refusal would break them. The other forms were wrong:
+    - *A value that is no variable,* such as `f(x)[end]`, stopped with "the index 0 is outside". The index is a call there, and its code did not keep the value for the `end`.
+    - *A text or a tuple,* also in a variable, had its first bytes or a type as the last index.
+    - *`f(x)[end] = 1` called `f` two times, without an error.*
+    - *`f(x)[end]` in a default value or in a condition* stopped the compiler, also when `f` gives an exact type.
+
+    One cause was common: the object of such an index went into a variable of the method, and only some places wrote it there. A default value and a `provides` have no such variables. The code now computes
+    the object one time and gives its value to each `end` of the index, without a variable. For a value of an open type, the run process gives the last index with an operation of its own, number 39.
+    A symbol, `nothing` and a struct throw the `MethodError` of `lastindex`, as in Julia, and the facts of a method know this exception. A random program with type parameters found the first fault. The
+    random programs of `language` left out an `end` in the index of an open value, and now they write it. They found the fault of the default values.
+
+    *A known fault that stays:* with an own `getindex` of two indexes, the `end` in `items[own, end]` is the count of the elements of `items`. In Julia it is the last index of the second dimension, which
+    is 1 for a vector. `items[end, own]` is right. The next step is a correct number, or an error of the checker, in a commit of its own.
   - *The cost in bytes:* the run process holds the code of the operations with open types, 35 KB. Each executable has a copy of it, also when its program has no
     such operation, so a small program needs 229,000 bytes in place of 192,000. The build knows which definitions a program reaches, so a later step can leave this code out. A compile of it for size and not for
     speed would save 8 KB. It is not done, because the operations would become slower.
