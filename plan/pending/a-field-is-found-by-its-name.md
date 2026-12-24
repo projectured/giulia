@@ -254,7 +254,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
   It comes before step 4, which waits for the general code of plan B. [Section 17](#17-the-design-of-step-5) has the design, also for the tests of a `rename`.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
-- [ ] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts. It starts after step 3 is on `main`.
+- [x] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts.
 
 ## 11. The proof and the measures
 
@@ -789,7 +789,7 @@ Parts 1 to 3 are one commit, because their tests ran together.
 - [x] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
 - [x] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
   read it, because Julia gives any bits there.
-- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents. The four measures, the documents and decision 206 are done. Measure 3 does not hold, so the land needs an answer of the owner.
+- [x] **Part 5: the cost.** Measures 1 to 4, and the documents with decision 206. Measure 3 does not hold: the read is 7 % slower than in Julia. The owner accepted this on 2026-12-24.
 
 ### What the code showed
 
