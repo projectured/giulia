@@ -1,0 +1,543 @@
+# The functions that fill the stack, each one in another way. `FullStackTest.gl` runs the ones that end well. `LanguageTest.jl` runs `fail_code`,
+# `fail_code_again` and `fail_library`, which end their run.
+
+const LIBC = "libc.so.6"
+abstract type Shape end
+struct Box <: Shape
+    size::Int
+end
+struct Disk <: Shape
+    name::String
+    text::String
+end
+mutable struct Page
+    depth::Int
+    text::String
+end
+struct Link
+    value::Any
+end
+struct Way
+    bytes::Vector{UInt8}
+    numbers::Vector{Int}
+    count::Int
+    size::Float64
+    name::String
+    value::Any
+    other::Any
+    page::Any
+end
+
+function make_way()
+    return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk", "a text"), Disk("a disk", "a text"), Page(1, "a text"))
+end
+
+function write_page!(page::Any, depth::Int)
+    page.depth = depth
+    return 1
+end
+
+function measure(box::Box)
+    return box.size
+end
+
+function measure(disk::Disk)
+    return ncodeunits(disk.name)
+end
+
+function can_measure(value::Any)
+    return hasmethod(measure, Tuple{typeof(value)})
+end
+
+function is_caught(way::Way)
+    try
+        return way.bytes[3] == UInt8(1)
+    catch exception
+        return exception isa BoundsError
+    end
+end
+
+function is_full_stack(exception::Any)
+    return exception isa StackOverflowError
+end
+
+function is_same(value::Any, other::Any)
+    return value === other
+end
+
+function judge(is_good::Bool)
+    if is_good
+        return "good"
+    end
+    return "wrong"
+end
+
+function count_true(is_true::Bool)
+    if is_true
+        return 1
+    end
+    return 0
+end
+
+function push_number(numbers::Vector{Int}, number::Int)
+    push!(numbers, number)
+    return 1
+end
+
+function search_at_times(depth::Int)
+    rem(depth, 10000) == 0 && GC.gc()
+    return 1
+end
+
+function make_chain(count::Int)
+    chain = Link(nothing)
+    for index in 1:count
+        chain = Link(chain)
+    end
+    return chain
+end
+
+# `===` and `objectid` of a value go through the values in it, one call for each.
+function run_deep_same(text::String)
+    chain = make_chain(200000)
+    other = make_chain(200000)
+    try
+        return judge(is_same(chain, other) && false)
+    catch exception
+        return judge(is_full_stack(exception))
+    end
+end
+
+function run_deep_number(text::String)
+    chain = make_chain(200000)
+    try
+        return judge(objectid(chain) == UInt64(0))
+    catch exception
+        return judge(is_full_stack(exception))
+    end
+end
+
+# The `catch` of the last call gets the exception first. The first `push!` asks the run for a block, and the run has no stack for that at the
+# last call, so a call before it gets the next exception. The second `push!` has room in the block, so the last call can do it.
+function find_depth(numbers::Vector{Int}, depth::Int)::Int
+    try
+        return find_depth(numbers, depth + 1)
+    catch exception
+        push!(numbers, depth)
+        return depth
+    end
+end
+
+function run_last_catch(text::String)
+    numbers = Int[]
+    first = find_depth(numbers, 1)
+    second = find_depth(numbers, 1)
+    return judge(first > 10000 && second >= first && length(numbers) == 2)
+end
+
+# The last calls can have too little stack for their `finally`, as in Julia.
+function count_calls(counts::Vector{Int})::Int
+    counts[1] = counts[1] + 1
+    try
+        return 1 - count_calls(counts)
+    finally
+        counts[2] = counts[2] + 1
+    end
+end
+
+function run_each_finally(text::String)
+    counts = [0, 0]
+    try
+        count_calls(counts)
+    catch exception
+        missed = counts[1] - counts[2]
+        return judge(is_full_stack(exception) && counts[1] > 10000 && missed >= 0 && missed < 10)
+    end
+    return "no fault"
+end
+
+function run_finally(text::String)
+    steps = 0
+    try
+        try
+            dig_code(make_way(), 1)
+        finally
+            steps = steps + 1
+        end
+    catch exception
+        return judge(is_full_stack(exception) && steps == 1)
+    end
+    return "no fault"
+end
+
+function fail_code(text::String)
+    return judge(dig_code(make_way(), 1) == 0)
+end
+
+function fail_code_again(text::String)
+    try
+        dig_code(make_way(), 1)
+    catch
+        rethrow()
+    end
+    return "no fault"
+end
+
+# A full stack in a function of another library: the parser of regular expressions calls itself for each parenthesis.
+function fail_library(text::String)
+    pattern = UInt8[]
+    for index in 1:100000
+        push!(pattern, UInt8(40))
+    end
+    memory = fill_zeros(64)
+    try
+        return judge(ccall((:regcomp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), memory, String(copy(pattern)), Int32(1)) == Int32(0))
+    catch exception
+        return judge(is_full_stack(exception))
+    end
+end
+
+function fill_zeros(count::Int)
+    bytes = UInt8[]
+    for index in 1:count
+        push!(bytes, UInt8(0))
+    end
+    return bytes
+end
+
+function dig_array(way::Way, depth::Int)::Int
+    return length([depth]) - dig_array(way, depth + 1)
+end
+
+function run_array(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_array(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_code(way::Way, depth::Int)::Int
+    return depth - dig_code(way, depth + 1)
+end
+
+function run_code(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_code(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_exception(way::Way, depth::Int)::Int
+    return count_true(is_caught(way)) - dig_exception(way, depth + 1)
+end
+
+function run_exception(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_exception(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_float(way::Way, depth::Int)::Int
+    return round(Int, way.size^rem(depth, 60)) - dig_float(way, depth + 1)
+end
+
+function run_float(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_float(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_join(way::Way, depth::Int)::Int
+    return ncodeunits("$depth $(way.size) $(way.name)") - dig_join(way, depth + 1)
+end
+
+function run_join(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_join(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_library(way::Way, depth::Int)::Int
+    return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), way.name) - dig_library(way, depth + 1)
+end
+
+function run_library(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_library(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_number(way::Way, depth::Int)::Int
+    return count_true(objectid(way.numbers) != UInt64(0)) - dig_number(way, depth + 1)
+end
+
+function run_number(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_number(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_power(way::Way, depth::Int)::Int
+    return way.count^rem(depth, 60) - dig_power(way, depth + 1)
+end
+
+function run_power(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_power(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_push(way::Way, depth::Int)::Int
+    return push_number(way.numbers, depth) - dig_push(way, depth + 1)
+end
+
+function run_push(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_push(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_question(way::Way, depth::Int)::Int
+    return count_true(can_measure(way.value)) - dig_question(way, depth + 1)
+end
+
+function run_question(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_question(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_same(way::Way, depth::Int)::Int
+    return count_true(way.value === way.other) - dig_same(way, depth + 1)
+end
+
+function run_same(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_same(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_search(way::Way, depth::Int)::Int
+    return search_at_times(depth) - dig_search(way, depth + 1)
+end
+
+function run_search(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_search(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_select(way::Way, depth::Int)::Int
+    return measure(way.value) - dig_select(way, depth + 1)
+end
+
+function run_select(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_select(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_symbol(way::Way, depth::Int)::Int
+    return count_true(Symbol(way.name) === :name) - dig_symbol(way, depth + 1)
+end
+
+function run_symbol(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_symbol(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_text(way::Way, depth::Int)::Int
+    return ncodeunits(String(copy(way.bytes))) - dig_text(way, depth + 1)
+end
+
+function run_text(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_text(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_field(way::Way, depth::Int)::Int
+    return ncodeunits(way.value.text) - dig_field(way, depth + 1)
+end
+
+function run_field(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_field(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_open_field(way::Way, depth::Int)::Int
+    return count_true(is_same(way.value.text, way.page.text)) - dig_open_field(way, depth + 1)
+end
+
+function run_open_field(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_open_field(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_new_field(way::Way, depth::Int)::Int
+    return write_page!(way.page, depth) - dig_new_field(way, depth + 1)
+end
+
+function run_new_field(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_new_field(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+mutable struct Part
+    size::Int
+end
+function dig(limit::Int, depth::Int)::Int
+    declares(ends, measure = limit - depth)
+    return 1 - dig(limit, depth + 1)
+end
+function dig_same(depth::Int)::Int
+    declares(same_result)
+    return 1 - dig_same(depth + 1)
+end
+function run_digs(text::String)
+    count = 0
+    for index in 1:3
+        try
+            dig(index * 1000000000, 1)
+        catch exception
+            exception isa StackOverflowError && (count = count + 1)
+        end
+        try
+            dig_same(1)
+        catch exception
+            exception isa StackOverflowError && (count = count + 1)
+        end
+    end
+    if count == 6 && objectid(Part(1)) != UInt64(0)
+        return "good"
+    end
+    return "wrong"
+end

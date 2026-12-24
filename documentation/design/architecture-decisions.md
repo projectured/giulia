@@ -409,7 +409,7 @@ computation again.
 - **Why:** a chain of 10,000 calls needs no deep stack. The loop also sees a circle: the missing question waits already.
 - **Rejected:** a question that calls the next one. A long chain then needs as many calls in the compiler.
 - **Cost:** a function starts again for each callee that has no answer yet. After an edit, most answers are there.
-- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl), with a chain of 10,000 functions and with circles.
+- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl) with a chain of 10,000 functions, and [CheckerTest.gl](../../test/CheckerTest.gl) with circles.
 
 ## 28. A record holds the compiler functions that made the answer, and no others
 
@@ -3330,9 +3330,10 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   minutes, and 326 of them were random comparisons and runs with faults.
 - **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
   changes the budget.
-- **Nine test files run only on GitHub,** because they cost much and each one tests a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
-  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `CheckedProgramTest` and `FaultsTest`. **The owner**, on
-  2026-12-23. The budget does not count them, and the check of each day also gives the share of all files.
+- **Thirteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
+  `FaultsTest`, `LanguageProgramTest`, `BuildTest` and `ProfileTest`. **The owner**, on
+  2026-12-23, for the first ten, and on 2026-12-24 for the last three. The budget does not count them, and the check of each day also gives the share of all files.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
 - **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the

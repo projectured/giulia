@@ -88,12 +88,16 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Nine files cost much, and each one tests a part that few branches change. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
+Thirteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
 
 | File | What it checks | Run it here by its name before a land |
 |---|---|---|
 | `CloneTest` | the seed in git starts a clone of this commit | when the branch changes the compiler, the server or the seed. Run `SeedTest` too. |
+| `TestProgramTest` | [the tests of the compiler in Giulia](#the-tests-in-giulia) | when the branch changes the compiler or one of these tests |
+| `LanguageProgramTest` | [the tests of the language and of a full stack in Giulia](#the-tests-in-giulia) | when the branch changes the machine code of a form of the language, the run process, or one of these tests |
+| `BuildTest` | an executable gives the output and the end of the same call in a test, and a build with kept code gives the same bytes | when the branch changes `server/Build.gl`, `runtime/Executable.c`, `runtime/ExecutableMain.c`, `runtime/ExecutableBytes.S` or `runtime/compile.sh`. Such branches come often. |
+| `ProfileTest` | the answers of `giulia profile`, and the list of the calls that wait after each instruction | when the branch changes `server/Profile.gl`, `runtime/ProfileRun.c` or `runtime/Samples.c`, or how the machine code uses the stack |
 | `KeptAnswerTest` | each kept answer and each record is equal to a new one, after random edits | when the branch changes an answer that is kept |
 | `ProofTest` | the server, a server with an empty store and stock Julia give the same outcome of each test, after random edits | when the branch changes what the store keeps. The land then names the comparison `proof` too. |
 | `CollectTest` | what `collect` deletes and what stays, and that a store that deletes gives the answers of a store that keeps all | when the branch changes `server/Collect.gl`, or adds a table or a file to the store |
@@ -214,12 +218,18 @@ A test file starts with the names of the helper files that it uses, for example
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl`, `Descriptions.gl` | the texts of programs, and pieces of text for each place of a definition |
+| `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
+| `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl`, which `PrinterTest.jl` compares |
+| `LanguageCase.gl` | the helpers of the tests of the language in Giulia: each one compares what a function gives, or the name of its exception, with what stock Julia gave |
+| `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. Some programs of the first two files are copies of programs of `LanguageTest.jl`, which compares them with stock Julia. |
+| `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
+| `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
 | `NewStoreUse.jl` | some servers in the language, each with a store of its own, that share a git repository |
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
@@ -252,6 +262,44 @@ A test file starts with the names of the helper files that it uses, for example
 **A signal of a test goes only to a process that the test started.** A script can lose its parent before it starts. Then `$PPID` is the service manager of the user, and a
 `kill` of it ends each job and each program of the user. So a script looks for a mark of its test in the environment of the process first, as `stop_parent` in
 [GitBranchUse.jl](../../test/GitBranchUse.jl) does. Julia code uses the process object that `open` or `run` gave: its `kill` sends nothing to a process that ended.
+
+## The tests in Giulia
+
+The tests of the compiler move from Julia into Giulia, one file after the other, in
+[step 4 of the plan that removes Julia](../../plan/pending/the-system-needs-no-julia.md#13-the-design-of-step-4). A test in Giulia is a function
+`test_…()` without arguments that gives a `Bool`, as in each program of Giulia. A test has one version. So a Julia file such as `CheckerTest.jl` keeps only the
+tests that a program of Giulia can not have: those that ask stock Julia, compile with LLVM, use a store or a server, or make random programs.
+
+There are three programs of tests. Each one has its own branch, and a file that names its files in their order:
+
+| Branch | List of its files | What it holds |
+|---|---|---|
+| `tests` | [groups](../../test/groups) | the compiler in its form without a store, the helpers, and the tests of the compiler |
+| `language-tests` | [language-groups](../../test/language-groups) | the programs that use each part of the language, and the results that stock Julia gave for their functions |
+| `full-stack-tests` | [full-stack-groups](../../test/full-stack-groups) | a program that fills the stack on each way that a program has, and goes on |
+
+- A file `<Name>Test.gl` holds the tests of one subject, and mostly takes the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as
+  `Reading.gl`.
+- [TestProgramTest.jl](../../test/TestProgramTest.jl) gives the first program to its branch in a server with an empty store, runs `giulia test`, and checks that
+  each test passed. For each test that does not pass, it prints the answer of `giulia explain`. [LanguageProgramTest.jl](../../test/LanguageProgramTest.jl)
+  does this with the two other programs, at the same time. So each file needs less than one file can use.
+- The files of the compiler go into the branch in one edit, and then each other file goes in with an edit of its own. So a file of the tests uses only the files before it
+  in the list.
+- An edit must give no error: both files check that the field `errors` of its answer is empty, and print the answer when it is not. A test with an
+  error can not run.
+- The list `groups` names each file of the compiler in the order of `src/CompilerInJulia.jl`. `TestProgramTest.jl` checks this.
+- A new test goes into the file of its subject. A new file also needs its line in the list of its program.
+- A list of cases is an array of a struct, such as `RequestCase(code, answer)`, because the language has no dictionaries.
+- A test that checks a list of cases calls a helper that gives the first wrong case as a text, or `""`, and compares this text with `""`, as
+  `find_wrong_request(cases) == ""`. Then `giulia explain` shows the wrong case in the result of this call.
+- A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
+  `find_wrong_row` has the results for each value of the last byte of the argument.
+- Each test has 1 s of processor time. A test with many texts gets split, as the test of the printer for each place of `make_places`.
+- The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The two other programs search after each
+  1,000,000 values: the compiler makes many values, and a search reads the whole stack.
+- A test that reaches a C function needs `declares(outside_effect)`.
+- A place that asked stock Julia holds the answer that Julia gave on the day of the move. The test in Julia beside it still asks Julia, until
+  `comparison/` takes this check.
 
 ## What the tests prove
 
@@ -289,7 +337,7 @@ Some kinds of tests are special:
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
-- **The checks:** a test of the text shows the check at the start of a function that calls a function, of its copy and of the code for a traced
+- **The checks:** a test of the text ([CodeTextTest.gl](../../test/CodeTextTest.gl)) shows the check at the start of a function that calls a function, of its copy and of the code for a traced
   run, no check in a function that calls none, and the checks after the blocks of each kind of loop. The language program gives the results of stock Julia with a search at each check ([LanguageTest.jl](../../test/LanguageTest.jl)).
 - **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. `write-seed`
   writes the code of the store of this clone, and no test starts a clone from the written seed. A build keeps a file whose bytes stay the same. A source with an error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
@@ -402,7 +450,9 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 - **`random 200 --in Binder,Edit -- BinderTest StoreTest`** takes 200 random faults in two files of `compiler/`. A fault is another word, another number or a
   line less in a function. Its number is its seed, so the same command gives the same faults until the source changes. `random --only 18,44` with the same
   files runs two of them again. The last line says how many of the found faults end at a broken condition of the compiler, and where this condition
-  is: in the function with the fault, in one that calls it, in one that it calls, or in another one.
+  is: in the function with the fault, in one that calls it, in one that it calls, or in another one. The files get a fault in the order of the command, and the
+  first one that finds it ends its tests. So the line of a later file also has the numbers of its faults, which each file before it missed.
+- **`random 200 --in Reader -- TestProgramTest`** gives the faults to the tests in Giulia, as the next paragraphs say.
 - **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
   gets a copy of the project, which is built.
 
@@ -413,6 +463,16 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
 a process of its own does not have the fault. The command builds this server before the first fault, because a build in a process with a fault gets the fault.
+
+**The tests in Giulia** run in a server, so a random fault goes into them as an edit. One server without the fault holds two branches: the compiler with its tests, and
+the program of the server.
+
+1. The first branch gets the fault, and the server runs the tests that the changed function reaches. The compiler is a program there, so its tests run its code with the fault.
+2. If all of them pass, the second branch gets the fault, and `giulia write-seed` gives a server that has the fault. This server runs the
+   language tests and the full-stack tests, so a fault of the machine code shows in their results.
+
+The answer says which of the two found the fault: `by the tests of the compiler`, or `by the server with language-tests`.
+A fault can make the compiler ask for memory without an end. So the command ends each process of these servers that uses more than 1 GB, and the tests then find the fault.
 
 First, the command runs the test files without a fault. This also gives their limits: with a fault, a file can take five times as long and 10 s more, and two times the
 memory and 200 MB more. A fault that passes a limit, or ends its process, counts as found. Some faults change nothing that a program can

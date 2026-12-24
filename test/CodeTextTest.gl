@@ -1,0 +1,154 @@
+# The text for LLVM of a function: the places where it checks the time and the memory of the run, and the line that says that C gets or gives a float.
+
+const LOOPS_TEXT = "function add_small(first::Int, second::Int)
+    return first + second
+end
+function add_twice(first::Int, second::Int)
+    return add_small(add_small(first, second), second)
+end
+function count_in_loops(text::String)
+    total = 0
+    for number in 1:3
+        total = add_twice(total, number)
+    end
+    for item in [4, 5]
+        total = add_small(total, item)
+    end
+    bytes = UInt8[]
+    for index in 1:3000
+        push!(bytes, UInt8(97))
+    end
+    for character in String(copy(bytes))
+        if character == 'a'
+            total = total + 1
+        end
+    end
+    while total > 0
+        total = total - 1
+    end
+    return total
+end
+"
+
+# TYPE and RESULT stand for the types of a case.
+const FLOAT_CALL_TEXT = "const LIBC = \"libc.so.6\"
+struct Point
+    x::Float64
+    y::Float64
+end
+struct Shape
+    number::Int
+    corner::Point
+end
+struct Row
+    number::Int
+    next::Ptr{Row}
+end
+function use_value(value::TYPE)
+    return ccall((:use, LIBC), RESULT, (TYPE,), value)
+end
+function use_later(value::TYPE)
+    return use_value(value)
+end
+"
+
+# The code of the function in a slot. `kind` is `ASK_CODE` or `ASK_TRACED_CODE`.
+function read_code_of(program::Program, kind::Int, slot::String)::CodeText
+    return read_code(program, get_answer_of(program, kind, slot))
+end
+
+# With the copy limit "0", no function is copied into another one. With "", the compiler decides.
+function make_program_with_copy_limit(text::String, limit::String)::Program
+    program = make_program_of_text(text)
+    set_input!(program, ASK_SETTING, get_number!(program.names, "copy limit"), limit)
+    update_program!(program)
+    return program
+end
+
+# The number of a slot in the names of the functions of a text for LLVM, or -1. The function of the slot itself has the number 0.
+function find_code_place(program::Program, code::CodeText, slot::String)::Int
+    for index in 1:length(code.slots)
+        if get_text(program.names, code.slots[index]) == slot
+            return index - 1
+        end
+    end
+    return -1
+end
+
+# How often the function with a number checks the time and the memory, or -1 when the text does not define it.
+function count_checks(text::String, place::Int)::Int
+    name = combine_texts(["@f\$", make_number_text(place), "("])
+    count = -1
+    is_inside = false
+    for line in split_into_lines(text)
+        if starts_with(line, "define ")
+            is_inside = has_text_part(line, name)
+            if is_inside
+                count = 0
+            end
+        elseif is_inside && line == "  call void @count_down(ptr %table)"
+            count = count + 1
+        end
+    end
+    return count
+end
+
+# The checks in the code of `count_in_loops`: of the function itself, of `add_twice` and of `add_small`.
+function count_checks_in_loops(kind::Int)::Vector{Int}
+    program = make_program_of_text(LOOPS_TEXT)
+    code = read_code_of(program, kind, "count_in_loops(String)")
+    return [count_checks(code.text, 0), count_checks(code.text, find_code_place(program, code, "add_twice(Int, Int)")),
+            count_checks(code.text, find_code_place(program, code, "add_small(Int, Int)"))]
+end
+
+# The function checks at its start and after each block of passes of each of its five loops. The copy of `add_twice` keeps its check, and `add_small` calls no
+# function, so it has none.
+function test_code_text_checks_at_the_start_and_in_each_loop()
+    checks = count_checks_in_loops(ASK_CODE)
+    return checks[1] == 6 && checks[2] == 1 && checks[3] == 0
+end
+
+# The code for a traced run copies no function, and it checks at the same places.
+function test_code_text_for_a_traced_run_checks_at_the_same_places()
+    checks = count_checks_in_loops(ASK_TRACED_CODE)
+    return checks[1] == 6 && checks[2] == 0 && checks[3] == 0
+end
+
+function test_code_text_of_a_function_without_copies_has_its_own_checks()
+    program = make_program_with_copy_limit(LOOPS_TEXT, "0")
+    twice = read_code_of(program, ASK_CODE, "add_twice(Int, Int)")
+    small = read_code_of(program, ASK_CODE, "add_small(Int, Int)")
+    return count_checks(twice.text, 0) == 1 && count_checks(small.text, 0) == 0
+end
+
+function has_float_line(name::String, type::String, result::String, limit::String)::Bool
+    program = make_program_with_copy_limit(replace_text(replace_text(FLOAT_CALL_TEXT, "TYPE", type), "RESULT", result), limit)
+    code = get_answer_of(program, ASK_CODE, combine_texts([name, "(", type, ")"]))
+    return has_text_part(code, combine_texts(["\n  ", C_FLOAT_LINE, "\n"]))
+end
+
+# The types among `types` whose value makes a call of C one that gets a float.
+function list_float_types(types::Vector{String})::String
+    found = String[]
+    for type in types
+        if has_float_line("use_value", type, "Int", "")
+            push!(found, type)
+        end
+    end
+    return join_texts(found, ", ")
+end
+
+function test_code_text_says_that_c_gets_a_float()
+    return list_float_types(["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}",
+                             "Ptr{Row}"]) == "Float32, Float64, Ptr{Float64}, Ptr{Ptr{Float32}}, Ptr{Point}, Ptr{Shape}"
+end
+
+function test_code_text_says_that_c_gives_a_float()
+    return has_float_line("use_value", "Int", "Float64", "") && has_float_line("use_value", "Int", "Ptr{Shape}", "") &&
+           !has_float_line("use_value", "Int", "Ptr{Row}", "")
+end
+
+# A function with a copy of the small one has the line too. A function that only calls it has none.
+function test_code_text_with_a_copy_of_a_call_of_c_says_that_c_gets_a_float()
+    return has_float_line("use_later", "Float64", "Int", "") && !has_float_line("use_later", "Float64", "Int", "0")
+end
