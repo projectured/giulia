@@ -177,7 +177,15 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
         return 0
     end
     layout = get_layout!(checker, name)
-    if length(node.children) != length(layout.field_names)
+    if is_name_of_new(program.names, node.name) && length(node.children) < length(layout.field_names)
+        if !check_empty_fields!(checker, node, name, layout)
+            return 0
+        elseif !layout.is_mutable
+            add_check_error!(checker, node, combine_texts(["a `new` that leaves a field of ", show_unknown_types(get_text(program.names, name)),
+                " without a value, in a code whose types only the run knows,", NOT_IN_RUN_YET]))
+            return 0
+        end
+    elseif length(node.children) != length(layout.field_names)
         add_check_error!(checker, node, combine_texts([show_unknown_types(get_text(program.names, name)), " has ", make_number_text(length(layout.field_names)),
             " fields, it gets ", make_number_text(length(node.children)), " values"]))
         return 0
@@ -315,7 +323,7 @@ end
 
 # `T[a, b]`, and `[a, b]`, whose type the run process finds from the values.
 function write_run_array!(writer::LlvmWriter, node::Node)
-    values = write_open_values!(writer, node.children)
+    values = write_open_values!(writer, node.children, "")
     note_node!(writer, node)
     number = "0"
     if node.kind == NODE_TYPED_ARRAY
@@ -342,22 +350,39 @@ function add_named_types!(writer::LlvmWriter, type::Int)
     end
 end
 
-# `Box{T}(value)` and `new{T}(value)`.
+# `Box{T}(value)` and `new{T}(value)`. When `new` leaves a field without a value, `nothing` stands behind the values, because the run process knows which fields start with it.
 function write_run_struct!(writer::LlvmWriter, node::Node)
-    values = write_open_values!(writer, node.children)
+    checker = writer.checker
+    count = length(node.children)
+    filler = ""
+    if count < length(get_layout!(checker, find_new_name(checker, node)).field_types)
+        filler = write_empty_value!(writer, NAME_NOTHING_TYPE)
+    end
+    values = write_open_values!(writer, node.children, filler)
     note_node!(writer, node)
-    number = write_type_number!(writer, find_new_name(writer.checker, node))
-    value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", ptr ", write_language_types!(writer), ")"])
-    write_made_check!(writer, node, value)
+    number = write_type_number!(writer, find_new_name(checker, node))
+    value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", make_number_text(count), ", ptr ",
+        write_language_types!(writer), ")"])
+    if !leaves_field_empty(checker, node)
+        write_made_check!(writer, node, value)
+    elseif writer.touch_mark != ""
+        for type in list_made_conditions(checker, node.type)
+            write_tested_touch!(writer, type, value, 0)
+        end
+    end
     return value
 end
 
-# A list with some values as values of open types. The code computes all values before it writes the first one, because one of them can use the same list.
-function write_open_values!(writer::LlvmWriter, nodes::Vector{Node})
+# A list with some values as values of open types, and `last` behind them when it is not "". The code computes all values before it writes the first one, because one of them
+# can use the same list.
+function write_open_values!(writer::LlvmWriter, nodes::Vector{Node}, last::String)
     values = String[]
     for node in nodes
         argument = get_argument(node)
         push!(values, write_converted!(writer, write_value!(writer, argument), argument.type, NAME_ANY))
+    end
+    if last != ""
+        push!(values, last)
     end
     list = make_memory!(writer, combine_texts(["[", make_number_text(length(values)), " x ptr]"]))
     for index in 1:length(values)

@@ -647,11 +647,11 @@ typedef struct {
     // The entry 163 is empty.
     void *next_empty_entry;
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
-    // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the values of its fields, which are values of open
-    // types, with the `types` of `convert_value`. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
+    // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
+    // values of open types, with the `types` of `convert_value`. When a field has no value, the value `nothing` stands behind them. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
-    char *(*make_struct)(char **table, int64_t type, char *const *values, const int64_t *types);
+    char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
     Array *(*make_array)(char **table, int64_t type, int64_t count, const char *filler);
     Array *(*collect_values)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
     // `holds_value` says whether a value is one of a type.

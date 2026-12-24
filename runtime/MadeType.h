@@ -915,26 +915,50 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
 
 // ------------------------------------------------------------------------------------------------------------------ the values of a made type
 
-// A struct of a type from the values of its fields, which it converts as `new` of Julia does.
-static char *make_struct(char **table, int64_t type, char *const *values, const int64_t *types) {
+// Whether no value of a type is or holds an address of a value in Julia, as `has_no_address` of `compiler/Checker.gl` says.
+static bool has_no_address(char **table, int64_t type) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const JuliaPart *part = find_julia_part(description);
+    if (description->kind == DESCRIPTION_UNION) {
+        const int64_t *members = description->places + description->place_count;
+        for (int64_t index = 1; index <= members[0]; index++)
+            if (members[index] == 0 || !has_no_address(table, members[index])) return false;
+        return true;
+    }
+    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return false;
+    for (int64_t index = 0; (part->kind == VALUE_STRUCT || is_inline_tuple_kind(part->kind)) && index < part->count; index++)
+        if (!has_no_address(table, part->fields[2 * index + 1])) return false;
+    return true;
+}
+
+// Whether a new element or a field without a value is `nothing`, as `holds_nothing_first` of `compiler/Checker.gl` says. `filler` is the value `nothing`.
+static bool starts_with_filler(char **table, int64_t type, const char *filler) {
+    return ((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION && has_no_address(table, type) && is_type_below(table, get_type(filler), type, NULL);
+}
+
+// A struct of a type from the values of its first fields, which it converts as `new` of Julia does. When a field has no value, `nothing` stands behind the values.
+static char *make_struct(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     char *converted[part->count + 1];
     mark_type(table, type);
-    for (int64_t index = 0; index < part->count; index++) converted[index] = convert_value(table, part->fields[2 * index + 1], values[index], types);
+    for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, part->fields[2 * index + 1], values[index], types);
     char *object = make_object(table, type, description->size);
-    for (int64_t index = 0; index < part->count; index++) write_open_value(table, part->fields[2 * index + 1], object + part->fields[2 * index], converted[index]);
+    memset(object, 0, description->size);
+    for (int64_t index = 0; index < part->count; index++) {
+        const int64_t *field = part->fields + 2 * index;
+        if (index < count) write_open_value(table, field[1], object + field[0], converted[index]);
+        else if (starts_with_filler(table, field[1], values[count])) *(char **)(object + field[0]) = values[count];
+    }
     return object;
 }
 
-// An array of a type with some elements that have no value yet. An element of a union with `Nothing` as its first member starts with `filler`.
+// An array of a type with some elements that have no value yet, or are `filler`.
 static Array *make_array(char **table, int64_t type, int64_t count, const char *filler) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
-    const int64_t *above = ((const TypeDescription *)table[element])->places + ((const TypeDescription *)table[element])->place_count;
     mark_type(table, type);
-    bool starts_with_filler = ((const TypeDescription *)table[element])->kind == DESCRIPTION_UNION && above[1] == get_type(filler);
-    return make_undefined_array(table, type, count, description->size, starts_with_filler ? filler : NULL);
+    return make_undefined_array(table, type, count, description->size, starts_with_filler(table, element, filler) ? filler : NULL);
 }
 
 // The part for Julia of a type of the program whose values are tuples with some names. The code that needs one names such a type.

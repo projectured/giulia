@@ -67,15 +67,20 @@ function write_field_touch!(writer::LlvmWriter, node::Node, object::String, read
         if find_field_struct(writer.checker.program, type) == struct_type
             write_touch!(writer, struct_type, object, struct_type != type, read)
         else
-            test = write_type_test!(writer, object, struct_type)
-            number = make_label_number!(writer)
-            add_line!(writer, ["br i1 ", test, ", label %is_struct", number, ", label %is_other", number])
-            add_label!(writer, "is_struct", number)
-            write_touch!(writer, struct_type, object, true, read)
-            add_line!(writer, ["br label %is_other", number])
-            add_label!(writer, "is_other", number)
+            write_tested_touch!(writer, struct_type, object, read)
         end
     end
+end
+
+# Put a value of an open type into the list when it is one of a struct.
+function write_tested_touch!(writer::LlvmWriter, struct_type::Int, object::String, read::Int)
+    test = write_type_test!(writer, object, struct_type)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", test, ", label %is_struct", number, ", label %is_other", number])
+    add_label!(writer, "is_struct", number)
+    write_touch!(writer, struct_type, object, true, read)
+    add_line!(writer, ["br label %is_other", number])
+    add_label!(writer, "is_other", number)
 end
 
 # Put a value into the list at the read of an array that a step changes. For an array that only goes to methods, the constant of `add_changed_reads!` says whether

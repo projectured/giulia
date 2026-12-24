@@ -2916,6 +2916,13 @@ What the language has for open values then does the work: a field by its name, a
     a program without a general code needs none of them. The two files are compiled for a small size now, which gives 273,432 bytes. To make a type then cost 12 to 17 % more instructions, so `make_type`
     keeps the last types that it gave. Now `Box{T}(value)` costs 596 instructions in place of 1,118, `T[]` 537 in place of 1,044 and `value isa Box{T}` 416 in place of 940. A call that the run selects
     costs the same as before, 216. *Not done:* a second small run process without this code, or a cut of the file. The owner wrote a rule for the size of an executable, so this is a question for the owner.
+    With the struct fields that a `new` leaves empty, the process has 273,608 bytes, and 241,200 without this part.
+  - *`Type` is not below `DataType`,* found by the session of the converter on 2026-12-24. The description of `Type` is that of a union with the one member `DataType`, and the run process took each union apart. So
+    `value isa Box{<:DataType}` was true for a `Box{Type}`, and `Union{Nothing,T}` with `Type` as `T` became `Union{Nothing,DataType}`. Now only a union with two members or more is taken apart.
+  - *`new{T}(value)` with fewer values than fields* runs in a general code too. `make_struct` gets the count of the values, and behind them the value `nothing` for the fields that start with it. Only a `mutable struct`
+    permits it there: for another struct the compiler refuses the code, because only the run knows whether the empty field holds an address.
+  - *An element without a value in a new array* was `nothing` in a general code for each union with `Nothing` as its first member, also for `Union{Nothing,Vector{Int}}`, where Julia throws an `UndefRefError` for the read. The run
+    process now asks whether a type of the union has an address, as the checker does.
   - *An instance did not find a new type after an update,* because the table of the known types stayed that of the first program. The update empties it now.
   - *The call of a value whose method has a type such as `Vector` or `Box{<:Real}`* (fault 40) selects the right method with this part. On `main` such a call gives the value of a wider method, or a wrong `MethodError`.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.

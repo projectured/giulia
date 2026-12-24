@@ -2845,7 +2845,7 @@ function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String}
             address = add_value!(writer, ["getelementptr ", type, ", ptr ", object, ", i32 0, i32 ", make_number_text(index - 1)])
             add_line!(writer, ["store ", values[index], ", ptr ", address])
         end
-        if !leaves_field_empty(layout, node)
+        if !leaves_field_empty(writer.checker, node)
             write_made_check!(writer, node, object)
         elseif writer.touch_mark != "" && has_struct_condition(writer.checker, node.type)
             write_touch!(writer, node.type, object, false, 0)

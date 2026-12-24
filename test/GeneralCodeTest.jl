@@ -236,6 +236,13 @@ end
     # A default value of a keyword that does not have the declared type ends the run as in stock Julia, after each other default value is computed.
     text, runs = make_call_program(program * "function keep(value::T; other::T = hide(1))::String where {T}\n return \"kept\"\nend\n", ["keep(hide(1))", "keep(hide(\"x\"))"])
     @test [call.text for call in run_calls(compile_program(text), runs)] == ["kept", "no method"]
+    # A struct that can not change has no empty field that holds an address, and only the run knows whether the field `value` holds one.
+    row = "struct Row{T}\n size::Int\n value::T\n function Row{T}(size::Int) where {T}\n  return new{T}(size)\n end\nend\n"
+    make_row = "function make_row(value::T) where {T}\n row = Row{T}(5)\n return string(row.size)\nend\n"
+    text, runs = make_call_program(program * row * make_row, ["make_row(1)", "make_row(hide(1))"])
+    exact, general = run_calls(compile_program(text), runs)
+    @test (exact.text, general.outcome) == ("5", Giulia.stopped)
+    @test general.text == "a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows,$NOT_IN_RUN"
 end
 
 # In a general code, `values::Vector{T}` is an array whose element type only the run knows, and each element is a value of an open type.
@@ -1052,4 +1059,123 @@ const ABSTRACT_TYPE_CALLS = [["$name(hide($value))" for name in ("test_value", "
 
 @testset "the type Type is not below DataType in a run" begin
     @test find_call_differences(ABSTRACT_TYPE_PROGRAM, ABSTRACT_TYPE_CALLS) == []
+end
+
+# In a general code, `new{T}()` leaves fields without a value, and only the run knows which of them are `nothing` or 0. A new array has the same elements. The body of the try reads a
+# field whose value is absent.
+const EMPTY_PROGRAM = SHOWN_TYPES * """
+    mutable struct Slot{T}
+        value::T
+        other::Union{Nothing,T}
+        items::Vector{T}
+        pair::Union{Nothing,Int,T}
+        size::Int
+        function Slot{T}() where {T}
+            slot = new{T}()
+            slot.size = 5
+            return slot
+        end
+        function Slot{T}(value) where {T}
+            return new{T}(value)
+        end
+        function Slot{T}(value, other) where {T}
+            slot = new{T}(value, other)
+            slot.size = 7
+            slot.items = T[value]
+            return slot
+        end
+    end
+    maintains(Slot, slot -> slot.size < 9)
+    function read_field(slot, name)
+        try
+            if name == "value"
+                return show_value(slot.value)
+            elseif name == "other"
+                return show_value(slot.other)
+            elseif name == "pair"
+                return show_value(slot.pair)
+            end
+            return show_value(slot.items)
+        catch exception
+            return string("caught ", exception isa UndefRefError)
+        end
+    end
+    function read_empty(value::T) where {T}
+        slot = Slot{T}()
+        text = string(isdefined(slot, :value), isdefined(slot, :other), isdefined(slot, :items), isdefined(slot, :pair), slot.size)
+        text = string(text, read_field(slot, "other"), read_field(slot, "items"), read_field(slot, "pair"))
+        if !isdefined(slot, :value)
+            text = string(text, read_field(slot, "value"))
+        end
+        slot.value = value
+        slot.other = value
+        slot.pair = 3
+        slot.items = [value]
+        return string(text, read_field(slot, "value"), read_field(slot, "other"), read_field(slot, "items"), read_field(slot, "pair"), slot isa Slot{T})
+    end
+    function read_first(value::T, other) where {T}
+        slot = Slot{T}(value)
+        filled = Slot{T}(value, other)
+        return string(read_field(slot, "value"), read_field(slot, "other"), read_field(slot, "pair"), read_field(filled, "other"), read_field(filled, "items"), filled.size)
+    end
+    function read_array(value::T) where {T}
+        items = Vector{Union{Nothing,T}}(undef, 2)
+        items[1] = value
+        text = show_value(items[1])
+        try
+            text = string(text, show_value(items[2]))
+        catch exception
+            text = string(text, "caught ", exception isa UndefRefError)
+        end
+        return text
+    end
+    mutable struct Counted{T}
+        value::T
+        count::Int
+        function Counted{T}(value) where {T}
+            return new{T}(value)
+        end
+        function Counted{T}(value, count::Int) where {T}
+            counted = new{T}(value)
+            counted.count = count
+            return counted
+        end
+    end
+    maintains(Counted, counted -> counted.count > 0)
+    function change_slot(value::T, size::Int) where {T}
+        slot = Slot{T}()
+        slot.size = size
+        return string(slot.size)
+    end
+    function count_value(value::T, count::Int) where {T}
+        if count < 0
+            return string(Counted{T}(value).count)
+        end
+        return string(Counted{T}(value, count).count)
+    end
+    function run_condition(text::String)
+        if text == "change"
+            return change_slot(hide(text), 8)
+        elseif text == "broken change"
+            return change_slot(hide(1), 9)
+        elseif text == "count"
+            return count_value(hide(text), 3)
+        elseif text == "broken count"
+            return count_value(hide(text), 0)
+        end
+        return count_value(hide(1), -1)
+    end
+    """
+# In Julia, a field of the type `Box{Union{Nothing,Int}}` that nobody wrote has a value with any bits.
+const EMPTY_VALUES = filter(!=("Box{Union{Nothing,Int}}(1)"), MADE_VALUES)
+const EMPTY_CALLS = [["$name(hide($value))" for name in ("read_empty", "read_array") for value in EMPTY_VALUES];
+                     ["read_first(hide($value), hide($other))" for value in EMPTY_VALUES for other in (value, "nothing")]]
+
+@testset "a general code leaves fields and elements without a value" begin
+    @test find_call_differences(EMPTY_PROGRAM, EMPTY_CALLS) == []
+    withenv(() -> (@test find_call_differences(EMPTY_PROGRAM, EMPTY_CALLS[1:12]) == []), "GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+    results = [result.text for result in run_calls(compile_program(EMPTY_PROGRAM), ["run_condition" => text for text in ("change", "count", "broken change", "broken count", "broken new")])]
+    @test results[1:2] == ["8", "3"]
+    @test contains(results[3], "broke `slot.size < 9` of `Slot`, with slot = Slot{Int64}(") && contains(results[4], "broke `counted.count > 0` of `Counted`, with counted = Counted{String}(")
+    @test contains(results[5], "broke `counted.count > 0` of `Counted`, with counted = Counted{Int64}(1, 0)")
 end
