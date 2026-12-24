@@ -386,3 +386,25 @@ end
         end
     end
 end
+
+# With other settings of the compiler, the server checks a program again, and it takes the answers that still hold from the store. Only the caller with an error asks
+# for the exact code here, so no code brings the answer about it.
+@testset "a new check has the warnings of an exact code that only a function with an error calls" begin
+    program = """
+        function read_size(box::T) where {T}
+            return box.size
+        end
+        function use_size()
+            return find_nothing(read_size(1))
+        end
+        """
+    mktempdir() do folder
+        warning = "\"warnings\": [{\"slot\": \"use_size()\", \"line\": 2, \"message\": \"read_size(T) with T = Int, line 2: Int has no field size, so the run stops there\"}]"
+        with_new_server(send -> (@test contains(last(send("set", "main"; input = program)), warning)), folder; seed = 1)
+        with_new_server(folder; seed = 1, settings = "copy limit=0") do send
+            for number in 1:2
+                @test contains(last(send("set", "main"; input = "const NUMBER = $number")), warning)
+            end
+        end
+    end
+end
