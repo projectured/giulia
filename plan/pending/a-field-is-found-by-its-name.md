@@ -5,6 +5,7 @@
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is built on the branch `names-as-values` since 2026-12-23, and its cost is open. [Section 16](#16-the-design-of-step-3) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. It waits for an approval, and no code exists.
 
 ## 1. The goal
 
@@ -250,6 +251,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Decide first* if the answer to `rename` also runs the tests that found the field by its name. The owner agreed on 2026-12-23 to decide this here.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
 
+Section 18 proposes a step 7, the fields without a value. It is no step of this plan before the owner approves it.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random edits of random programs with all parts of section 4, with new names, deleted fields and merges. Five things must hold:
@@ -442,10 +445,9 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
 - **`fieldtype` gives no union.** A union is no value in the language, so the use has an error, or the run ends. It also takes no exception of the language, because some of their fields have another type in Julia: `msg` is an
   `AbstractString` there.
 - **A number in place of the name** is refused with a message, as in `getfield(x, 1)`.
-- **A field without a value is not in this step.** The language has no such field, because `new(...)` takes a value for each field. So `isdefined(x, name)` is the same as `hasfield(typeof(x), name)`. The cells of the editor need more: `new{T}()` in
-  `ReactiveCell.jl` leaves `value` without a value, and three places ask `isdefined(c, :value)`. A count with the parser of Julia on 2026-12-23 finds 23 calls of `new` in the 1,065 files of `source` and `package`, and 2 of them give fewer
-  values than the struct has fields: this one, and `ImitatedProcess.jl` with 3 of 4. In stock Julia, a field of plain data has no such state: `isdefined` is `true` from the start, and a read gives old bits of the memory, so the result of a
-  program can be another one in each run. No plan has this form of `new`. It needs a decision of the owner, before the cells run in Giulia.
+- **A field without a value is not in this step.** `new(...)` takes a value for each field, so `isdefined(x, name)` is the same as `hasfield(typeof(x), name)`. The cells of the editor need more: `new{T}()` in
+  `ReactiveCell.jl` leaves `value` without a value, and three places ask `isdefined(c, :value)`. The owner decided on 2026-12-24 that the language gets such fields.
+  [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which waits for an approval.
 
 ### The run and the record
 
@@ -496,3 +498,139 @@ Their number is fixed. Each part ends with its test files green and one commit. 
   `x.pair = value` had the same fault since step 2. They also found two gaps in the comparisons themselves: the check of a fresh result did not know that a part of a tuple can lie in a box, and the
   comparison `proof` did not know that stock Julia stops at a condition without a `Bool`.
 - [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.
+
+## 18. The design of the fields without a value
+
+Section 17 is the design of step 5, the lists, which is on a branch of its own.
+
+Written on 2026-12-24 by the assistant, before any code. **The owner chose the way on this day:** the language allows a field without a value, as Julia does. The other way was a mark in the cell of the editor.
+The words of the owner to it: "Cells are read a lot. Also, this would break many Julia code, no?" Then the owner ordered this design. Each point below is a proposal of the assistant and waits for an approval.
+The rules of Julia come from a run of stock Julia 1.12.7 on the same day.
+
+### The problem
+
+```julia
+mutable struct Cell
+    value::String
+    is_valid::Bool
+    Cell() = (cell = new(); cell.is_valid = false; cell)
+end
+
+cell = Cell()
+isdefined(cell, :value)     # Julia: false. Now: an error at `new()`, because it needs two values
+cell.value                  # Julia: throws an `UndefRefError`
+cell.value = "a"            # from now on, the field has a value
+```
+
+The cell of the editor has this form, because no placeholder fits into `value::T`. `ImitatedProcess` has it too: `new(command, -1, 0)` leaves `task` empty. These are 2 of the 23 calls of `new` in the editor.
+
+Other code of Julia uses it more. A count with the parser of Julia found these structs with a `new` that gives fewer values than the struct has fields. Some packages count two or more times, because the folder has more versions of them.
+
+| Code | Structs with `new` | `mutable struct` with an empty field | `struct` with an empty field | uses of `isdefined(x, :name)` |
+|---|---|---|---|---|
+| 366 packages | 1,640 | 107 | 35 | 2,033 |
+| `base` | 118 | 8 | 4 | 90 |
+| `stdlib` | 152 | 26 | 2 | 150 |
+
+### What a program sees
+
+`new` can give fewer values than the struct has fields. The values go to the first fields, as in Julia, and the others are empty. More values than fields stay an error. A call of the default constructor needs all values, as before.
+
+| The type of the empty field | A read before the first write | `isdefined` | Julia |
+|---|---|---|---|
+| a number, `Bool`, `Char`, an address of C, and a tuple or a struct with only these | 0, `false`, `'\0'` | `true` | any bits, and `true` |
+| a union of such types with `Nothing`, such as `Union{Nothing,Int}` | `nothing` | `true` | the same |
+| a union of such types without `Nothing`, such as `Union{Int,Float64}`, and a struct with a field of a union of such types | throws an `UndefRefError` | `false` | a value with any bits, and `true` |
+| each type that is or holds an address in Julia: `String`, `Symbol`, `Any`, `Union{Nothing,String}`, an array, a `mutable struct`, a function, a tuple or a struct that holds one of these | throws an `UndefRefError` | `false` | the same |
+
+- **A number is 0,** where Julia gives any bits. So a program has the same result in each run, and it is one that Julia can give too. The elements of `Vector{Int}(undef, 3)` have this rule already
+  ([decision 153](../../documentation/design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)), and the owner approved it there.
+- **A union of numbers throws,** where Julia gives a number that nobody wrote. An element of an array has this rule today. The difference is loud, and no use in the editor has it.
+- **`isdefined` reads the object.** For a field of the last two rows, it compares the address in the field with 0. For another field, the compiler computes `true`, as now.
+- **The `UndefRefError` can be caught,** as in Julia. The reason of a run that ends says ``the program reads the field `value` of Cell before its first write``.
+- **A write needs no check,** and nothing makes a field empty again.
+
+### How the machine code does it
+
+- **An empty field is the address 0.** No value has this address, and the search for free memory skips it. So an object gets no larger, and it needs no list of its empty fields. `new` writes the 0,
+  because the memory of a new object can hold old bits.
+- **Only a field that some `new` leaves empty has a check at its read.** The compiler takes the least number of values in the calls of `new` of the struct, as Julia does. The fields up to this number always have a value,
+  and their reads stay as they are. So a struct whose `new` fills all fields has the same machine code as today.
+- **The layout of the struct holds this number,** beside the flag that the struct has a condition. An edit of an inner method asks for the layout again. When the number is the same, nothing else compiles. When an edit adds the first
+  `new()` to a struct, each function that uses the struct compiles again.
+- **A struct with type parameters** has one number for all its types, because its `new` stands in the text one time. The type of the field then says whether the read has the check: `Cell{String}` has one, and `Cell{Int}` has none.
+- **A use that only the run resolves** always has the check, in the C code of the run process: `item.value` with `item::Any`, and `getfield(x, name)`. It is one comparison after the search in the table.
+- **`isdefined(x, name)`** with a value of an open type or a name that is a value looks for the field as now, and then compares the address. The record of a test does not change: it says which name the test looked for, and
+  the run itself computes whether the field has a value.
+
+### A struct that can not change
+
+A `struct` that can not change lies directly in an array, in a field and in a tuple, and has no address of its own. When its first address is 0, the element has no value. So `[P()][1]` with an empty first field would throw,
+where Julia gives `P(#undef, #undef)`.
+
+**Proposal: `new` can not leave such a field empty in a `struct` that can not change.** The call gets an error that names the field and says to write `mutable struct`. A field that is plain data can stay empty there, and is 0. The editor
+has no `struct` with an empty field. In the packages, at most the 35 of the table have one.
+
+**When code needs it later,** another field can be the sign: the first address that each `new` of the struct fills. `Node` of Documenter has one, and `Result` of Parsers has none. This needs the number of filled fields in the
+description of the type, for the print, the report and the elements of an array. It is not in this step.
+
+### The condition of a struct
+
+- **`new` with an empty field counts as a change and not as a finished value.** The code after it fills the object, so the run checks the `maintains` at the end of the method, as after `list.count = 5`. A `new` with all values
+  checks at once, as now.
+- **A condition can ask `isdefined(list, :items) && …`.** It counts as a read of `list.items`, so a write of the field checks the condition. A condition that reads an empty field throws the `UndefRefError` out of the method, as each
+  exception of a condition does.
+
+### What else changes
+
+- **The facts.** A read of a field that can be empty can throw an `UndefRefError`, so the method does not keep `throws_nothing`, also after a test with `isdefined`. The same is true for an element of an array today. An open use can throw it
+  when a struct of the program has an empty field of this name. `isdefined` of such a field reads the object, so it can give another result after a change.
+- **`print` writes `#undef`** for an empty field, as Julia: `Cell(#undef, false)`. The report of a failed test does the same, also for a tuple or a struct in the field.
+- **`===`, `==`, `hash` and `objectid`** do not change. Only a `mutable struct` can have an empty address, and these functions use its own address.
+- **An update of an instance.** A variable can hold a `Cell` with an empty field. When an edit then lets each `new` fill the field, the new code reads it without a check. So the update counts a number that got larger as a changed struct, and
+  names the old values as it does today. A number that got smaller changes nothing for the old values.
+- **An executable, `giulia run` and the kept results of tests** need no rule of their own.
+- **The documents:** the row for `new`, the rule of `isdefined` and the table of the exceptions in [language.md](../../documentation/package/compiler/language.md), the machine code, the instance, and a new decision that decision 153 names.
+
+### The cost
+
+**The read.** A small C program reads the values of 1,000 cells, with the test of the state before each read, as the cell does. Three runs on 2026-12-24, beside other work on the machine:
+
+| | Without the check | With the check |
+|---|---|---|
+| instructions for each read | 8 | 10 |
+| time for each read | 0.406 to 0.412 ns | 0.415 to 0.432 ns |
+
+The two instructions are the comparison with 0 and a jump that the program never takes. **Julia has the same check in the read of `cell.value` today,** because its `new{T}()` leaves the field empty. So the cell loses nothing against Julia.
+The `new{T}()` leaves all fields empty, so the reads of `computation`, `dependencies` and `dependents` get the check too, as in Julia. A mark in the cell, as `value::Union{Nothing,Some{T}}`, needs a test and one more object for each value.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | the machine code of each function of the compiler that this step does not change | the same bytes |
+| 2 | a read of a field that can be empty | 2 instructions more than the read of a full field |
+| 3 | the same read in Julia, in a quiet time | not slower than Julia |
+| 4 | the compile of the compiler by itself | at most 2 % more instructions |
+
+### Rejected
+
+- **A mark in the cell of the editor.** The owner chose the other way. The mark adds a test and one more object to each read, and it helps one struct, while the other code of Julia stays outside.
+- **The converter writes the mark.** The program then has other types than its text in Julia, and `isdefined` needs a rule for each use.
+- **A check at each read of an address field.** It needs no number in the layout, but each program pays for a form that few structs use.
+- **A bit for each field that says whether it has a value.** It makes each object larger and each write slower, and the address 0 says the same.
+- **An error for a number that the program reads before its first write.** Julia gives a value there, and the check needs such a bit.
+- **A union with `Nothing` as the type of the field.** `isdefined`, `fieldtype` and the calls that get the value then give other results than in Julia.
+
+### The parts
+
+Their number is fixed. They are step 7 of this plan, and they start after step 3 is on `main`. Each part ends with its test files green and one commit.
+
+- [ ] **Part 1: `new` with fewer values.** The check, the number in the layout, the 0 in the empty fields, and the error for a `struct` that can not change.
+- [ ] **Part 2: the read and `isdefined`.** The check at a known field, in an open use and in `getfield`, the reason of the run, and the facts. The tests have each row of the table of types, and also a field of the type `Task`, `WeakRef`
+  and `Function`.
+- [ ] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
+- [ ] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
+  read it, because Julia gives any bits there.
+- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents.
+
+*Done when* a cell with the form of `ReactiveCell` runs in Giulia and gives the results of Julia: it starts without a value, gets one at its first computation, and answers `isdefined` before and after. It has a fixed type in place of `T`
+when the type parameters are not on `main` yet.
