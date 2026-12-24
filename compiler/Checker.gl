@@ -1215,9 +1215,11 @@ function holds_nothing_first(checker::FunctionChecker, type::Int)
 end
 
 # Whether no value of a type is or holds an address of a value in Julia. A struct can hold a value of its own type only by an address, as in `Union{Nothing,Node}`.
-# `outer_types` has the types that the search is in.
+# A tuple type without names is exact only when each part is, so a tuple with a union as a part, such as `Tuple{Union{Nothing,Int}}`, is behind an address. `outer_types`
+# has the types that the search is in.
 function has_no_address(checker::FunctionChecker, type::Int, outer_types::Vector{Int})::Bool
     names = checker.program.names
+    needs_exact_parts = is_tuple_type(names, type) && !is_named_tuple_type(names, type)
     types = Int[]
     if is_union_type(names, type)
         types = get_member_types(names, type)
@@ -1237,7 +1239,7 @@ function has_no_address(checker::FunctionChecker, type::Int, outer_types::Vector
     end
     push!(outer_types, type)
     for member in types
-        if !has_no_address(checker, member, outer_types)
+        if needs_exact_parts && is_union_type(names, member) || !has_no_address(checker, member, outer_types)
             return false
         end
     end
