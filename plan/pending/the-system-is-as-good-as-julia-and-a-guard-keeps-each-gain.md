@@ -1361,7 +1361,7 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The towers of Hanoi in the measures, against Julia and against C, on the branch `hanoi-measure` ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)). Its records and its land are open.
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 - [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
-- [ ] The notes in the product. **Open: the owner decides.**
+- [ ] The notes in the product, on the branch `write-notes`. **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and the land are open.
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1679,7 +1679,7 @@ variables and the words of the machine get no note.
 to the old value behind a write to the new one. So such a release must call a function of the run process that LLVM does not know, or have an instruction that LLVM sees as a write of all of the memory. The session that
 plans the memory management got this rule.
 
-**The proposal of the assistant:** build the form 2, on the branch `write-notes`.
+**The proposal of the assistant,** which the owner approved on 2026-12-24 ("I agree"): build the form 2, on the branch `write-notes`. Its land needs a new yes.
 
 - **The end of the step:** `Fannkuch` needs at least 10 % fewer instructions, `Bodies` and `Quicksort` at least 3 % fewer, and the compiler at most 1 % more. The comparison `executables` with random programs passes, and one
   new test reads the text for LLVM and finds a note at each read and write of an element, a header and a field.
@@ -1687,3 +1687,13 @@ plans the memory management got this rule.
   in the last commit before the land.
 - **The marks of a field without a value,** which another branch brings, get one kind at each read and at each write, or no note.
 - **The cost:** the text for LLVM of most functions changes one time, so the land needs a new seed. No row of the records gets worse by more than 2 %.
+
+**As built on 2026-12-24,** on a6d062ec, which has tuples of each length, `Ref` and the functions of arrays:
+
+- **The notes have the name "kinds of the memory" in the code.** The ends of the lines are four constants, so the compiler joins no text for them.
+- **The instructions of a round** are those of the probe: `Fannkuch` 0.880, `Bodies` 0.959, `Quicksort` 0.965, `MatrixProduct` 0.993, and the others 1.000.
+- **The new places since the probe:** `setfield!` and `getfield` with a name, and the array that a function makes.
+- **The planted faults:** three versions of the compiler had a wrong kind at one place each: the count at `pop!`, the count at `push!`, and the write of a field. Each one failed in
+  [MemoryKindTest.jl](../../test/MemoryKindTest.jl), in the test of the text and in the test of the results. The second one also stopped the compiler itself.
+- [Decision 207](../../documentation/design/architecture-decisions.md#207-a-read-and-a-write-say-their-kind-of-memory) and
+  [machine-code.md](../../documentation/package/compiler/machine-code.md#the-kinds-of-the-memory) have the rule.
