@@ -496,6 +496,28 @@ end
     end
 end
 
+# The compiler has no layout for `Type{Int}` yet. The written result type of the method, or its body without a result, says what the call gives without a look at the arguments.
+@testset "a call of a method with an argument that has no layout is blocked by the method, in both servers" begin
+    refused = "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+    forms = [("count_down(type::Type{Int}, count::Int)::Bool", "count == 0 || count_down(type, count - 1)", "count_down(Int, 1)", "Type{Int}"),
+             ("measure(type::Type{Int})::Int", "1", "measure(Int) == 1", "Type{Int}"),
+             ("measure(type::Type{Int})", "", "measure(Int) === nothing", "Type{Int}"),
+             ("measure(value::Val{1})::Int", "1", "measure(Val(1)) == 1", "Val{1}"),
+             ("measure(type::Type{Int}, count::Int = 1)::Int", "count", "measure(Int) == 1", "Type{Int}"),
+             ("measure(type::Type{Int}; count::Int = 1)::Int", "count", "measure(Int; count = 2) == 2", "Type{Int}"),
+             ("measure(type::Type{Int}, value::T)::Int where {T}", "1", "measure(Int, 2) == 1", "Type{Int}"),
+             # Each method of `isequal` with two values gives a `Bool`, and an argument without a layout still blocks the call.
+             ("Base.isequal(box::Box, type::Type{Int})::Bool", "false", "!isequal(Box(1), Int)", "Type{Int}")]
+    for (head, value, call, type) in forms
+        with_both_servers() do ask
+            body = value == "" ? "" : "    return $value\n"
+            answer = ask("set"; input = "struct Box\n    size::Int\nend\nfunction $head\n$(body)end\nfunction test_call()\n    return $call\nend\nfunction test_other()\n    return true\nend")
+            @test (head, contains(answer, "\"line\": 1, \"message\": \"the type $type $refused\"}")) == (head, true)
+            @test (head, contains(answer, "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_call()\", ")) == (head, true)
+        end
+    end
+end
+
 @testset "a call that fits two methods with its default value gives an error in the method with this value, in both servers" begin
     methods = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nfunction measure(shape::Box, count::Int = 2, scale::Any = 1; mark::Int = 3)\n    return mark\nend\n" *
               "function measure(shape::Shape, count::Int, scale::Int; mark::Int = 3)\n    return mark\nend\n"
@@ -513,5 +535,48 @@ end
         end
         @test contains(ask("set"; input = "function label(shape::Box)\n    return measure(shape, 1, true)\nend"), "\"errors\": [], \"blocked_count\": 0, ")
         @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": []")
+    end
+end
+
+# The check of `use_size` and of `use_items` stops at the call of `find_size`, so it does not ask for the result types of the calls after it, and none of the two has code.
+@testset "the errors and the warnings of an exact code do not wait for the repair of another definition that blocks its caller, in both servers" begin
+    program = """
+        struct Box
+            size::Int
+        end
+        function find_size()
+            return find_nothing()
+        end
+        function read_size(box::T) where {T}
+            return box.width
+        end
+        function measure(box::T, scale::Int = 1) where {T}
+            return measure(box)
+        end
+        function use_size()
+            size = find_size()
+            return read_size(Box(1))
+        end
+        function use_items()
+            size = find_size()
+            return measure(Box(1))
+        end
+        """
+    warning(field) = "{\"slot\": \"use_size()\", \"line\": 3, \"message\": \"read_size(T) with T = Box, line 2: Box has no field $field, so the run stops there\"}"
+    error = "\"message\": \"with T = Box: measure(Any) calls itself"
+    with_both_servers() do ask
+        answer = ask("set"; input = program)
+        @test contains(answer, warning("width")) && contains(answer, error) && contains(answer, "there is no function or struct find_nothing")
+        # An edit of the method gives its exact code another warning, while the caller keeps its answer.
+        answer = ask("set"; input = "function read_size(box::T) where {T}\n    return box.height\nend")
+        @test contains(answer, warning("height")) && !contains(answer, "no field width") && contains(answer, error)
+        # Without the calls, the exact codes have no errors and no warnings.
+        answer = ask("set"; input = "function use_size()\n    size = find_size()\n    return 1\nend\nfunction use_items()\n    size = find_size()\n    return 1\nend")
+        @test !contains(answer, "\"warnings\"") && !contains(answer, error)
+        # The repair of the definition that blocks the callers brings nothing new.
+        answer = ask("set"; input = program)
+        @test contains(answer, warning("width")) && contains(answer, error)
+        answer = ask("set"; input = "function find_size()\n    return 1\nend")
+        @test contains(answer, warning("width")) && contains(answer, error) && !contains(answer, "find_nothing")
     end
 end

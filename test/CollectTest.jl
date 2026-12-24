@@ -1,6 +1,6 @@
 using Giulia: run_query!
 
-load_helpers("Example", "GitBranchUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
+load_helpers("Example", "GitBranchUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
 
 # The numbers of the signals that stop a process and let it go on.
 const STOP_SIGNAL, CONTINUE_SIGNAL = 19, 18
@@ -23,10 +23,10 @@ write_one(value) = "function get_one()\n    return $value\nend"
 write_functions(value) = write_one(value) * "\n\nfunction use_one()\n    return get_one() + 1\nend\n\nfunction test_one()\n    return use_one() == 2\nend"
 
 """
-Send a command, and let a `collect` end after the request read its program and before it writes. The request waits for this test, which writes. Then it stands still
-until the `collect` is done. `action` runs before the `collect`.
+Send a command, and call `action` after the request read the store and before it writes. The request waits for this test, which writes. Then it stands still until the
+end of `action`. Return the text of its answer.
 """
-function collect_before_write(folder, arguments...; action = () -> nothing, options...)
+function act_before_write(action, folder, arguments...; options...)
     database = Giulia.open_database(joinpath(folder, "store.sqlite"))
     foreach(command -> run_query!(database, command), ("PRAGMA busy_timeout = 60000", "BEGIN IMMEDIATE"))
     answer = @async send_command(folder, arguments...; options...)
@@ -36,11 +36,32 @@ function collect_before_write(folder, arguments...; action = () -> nothing, opti
     writer = last(filter(has_open_store, list_process_tree(server))).id
     ccall(:kill, Cint, (Cint, Cint), writer, STOP_SIGNAL)
     run_query!(database, "COMMIT"), Giulia.close_database!(database)
-    action()
-    collected = send_command(folder, "collect")
-    ccall(:kill, Cint, (Cint, Cint), writer, CONTINUE_SIGNAL)
-    @test first(collected) == 0 && !contains(last(collected), "{\"deleted\": {\"programs\": 0,")
+    try
+        action()
+    finally
+        ccall(:kill, Cint, (Cint, Cint), writer, CONTINUE_SIGNAL)
+    end
     return last(fetch(answer))
+end
+
+"The same with a `collect`, which deletes a program. `action` runs before the `collect`."
+function collect_before_write(folder, arguments...; action = () -> nothing, options...)
+    return act_before_write(folder, arguments...; options...) do
+        action()
+        code, answer = send_command(folder, "collect")
+        @test code == 0 && !contains(answer, "{\"deleted\": {\"programs\": 0,")
+    end
+end
+
+"Call a function while this process has a shared lock of a folder, as a request has it."
+function with_shared_lock(action, folder)
+    file = ccall(:open, Cint, (Cstring, Cint), folder, 0)
+    @test file >= 0 && ccall(:flock, Cint, (Cint, Cint), file, 1) == 0
+    try
+        return action()
+    finally
+        ccall(:close, Cint, (Cint,), file)
+    end
 end
 
 @testset "collect" begin
@@ -240,6 +261,71 @@ end
             with_new_server(folder; seed = 1, settings = "copy limit=0") do send
                 send("show", "old", "use_one"), send("delete-branch", "old")
                 @test contains(collect_before_write(folder, "show", "loaded", "use_one"), "\"result\": \"Float64\"") && is_sound(send, "loaded", "Float64")
+            end
+        end
+    end
+
+    # `collect` asks each instance for its program, and then it writes. Between the two, a request can give an instance another program.
+    @testset "an instance keeps its program when it gets it beside a collect" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                set_next(value) = ask_json(send, "set", "main"; input = "function compute_next(value::Int)\n    return value + $value\nend")["program"]
+                read_programs() = Dict(entry["name"] => entry["program"] for entry in ask_json(send, "instances")["instances"])
+                count_requests() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept WHERE reason = 'instance'")))
+                # The state after a `collect` that had no code to delete. After another one, an instance can take no new code.
+                forget_requests() = run_store_query(folder, "DELETE FROM kept WHERE reason = 'instance'")
+                collect_again() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"]))
+                first_program = set_next(1)
+                @test contains(act_before_write(() -> send("start", "main", "a"), folder, "collect"), "\"kept\": {\"programs\": 3,")
+                @test read_programs() == Dict("a" => first_program) && collect_again() == (0, 3) && count_requests() == 0
+                send("stop", "a")
+
+                # The program of the update stays, and the one before it goes away.
+                send("start", "main", "b"), forget_requests()
+                newest = set_next(2)
+                @test contains(act_before_write(() -> (@test first(send("update", "b")) == 0), folder, "collect"), "\"kept\": {\"programs\": 3,")
+                @test read_programs() == Dict("b" => newest) && collect_again() == (0, 3)
+
+                # The branch moves, and a `collect` deletes the program that the request read. No instance has it.
+                send("stop", "b"), forget_requests()
+                @test contains(collect_before_write(folder, "start", "main", "c"; action = () -> (newest = set_next(3))), "\"instance\": \"c\"")
+                @test read_programs()["c"] == newest
+                send("stop", "c")
+
+                # Another `collect` deletes the same programs first.
+                set_next(4), forget_requests()
+                @test contains(act_before_write(() -> (@test first(send("collect")) == 0), folder, "collect"), "\"deleted\": {\"programs\": 0,")
+            end
+        end
+    end
+
+    @testset "the row of a request about an instance goes away with the first collect that no such request is beside" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                count_requests() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept WHERE reason = 'instance'")))
+                collect_again() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"], count_requests()))
+                send("set", "main"; input = write_one(1)), send("start", "main", "a")
+                # An instance, the backup that takes its place after a request that failed, and a copy have no lock of the request that made them.
+                @test ask_json(send, "evaluate", "a", "error(\"no\")")["outcome"] == "stopped"
+                @test count_requests() == 1 && collect_again() == (0, 3, 0)
+                @test ask_json(send, "copy-instance", "a", "b")["code"] == 0 && count_requests() == 1 && collect_again() == (0, 3, 0)
+                @test ask_json(send, "exchange-instances", "a", "b")["code"] == 0 && count_requests() == 1 && collect_again() == (0, 3, 0)
+                send("stop", "a"), send("stop", "b")
+                @test collect_again() == (0, 2, 0)                                                     # `main` and the tools
+
+                # `collect` does not wait for a request about an instance. It keeps the program of the row, and a later `collect` deletes it.
+                send("start", "main", "a"), send("stop", "a")
+                with_shared_lock(() -> (@test collect_again() == (0, 3, 1)), joinpath(folder, "instances"))
+                @test collect_again() == (0, 2, 0)
+
+                # A request that dies after its row and before its answer.
+                run_store_query(folder, "DELETE FROM kept WHERE reason = 'instance'")
+                starting = @async send("start", "main", "a")
+                @test wait_until(() -> count_requests() == 1)
+                server = only(process.id for process in list_process_tree(getpid()) if process.depth == 1 && endswith(rstrip(process.command), " start $folder"))
+                foreach(process -> process.name == "request" && ccall(:kill, Cint, (Cint, Cint), process.id, 9), list_process_tree(server))
+                wait(starting), send("stop", "a")
+                @test collect_again() == (0, 2, 0)
             end
         end
     end

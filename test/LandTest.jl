@@ -1,6 +1,6 @@
 # The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, and the check of the budget after the lands, `check-budget.sh`. A repository in a folder stands for
 # GitHub, and a program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not
-# pass, and each other one is green. For the check, a program `julia` gives the text of the file `answer`, with the next line of the file
+# pass, and each other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`, with the next line of the file
 # `shares` in the place of `SHARE`.
 
 const LAND_COMMAND, BUDGET_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-budget.sh")
@@ -9,6 +9,7 @@ const PROGRAM_OF_RESULTS = raw"""
     # Without a list, the command asks for the page or the log of a run.
     [ "$1 $2" = "run list" ] && [[ "$*" != *databaseId* ]] || { echo "the page of the run"; exit 0; }
     cd "$TRIED_FOLDER"
+    tr '\0' '\n' < /proc/$PPID/cmdline | grep -qxFf cut-off && exit 1
     echo look >> looks
     git -C github for-each-ref --format='%(objectname)' refs/heads/queue >> seen
     sort -u seen | while read -r commit; do
@@ -29,7 +30,7 @@ const PROGRAM_OF_SHARES = raw"""
 
 """
 Call a function with a folder that has the repository `github` and a clone `work` with some branches, and with functions for the clone. A branch adds a file
-with its name. `hold` names the files of the branches whose entries have no result.
+with its name. `hold` names the files of the branches whose entries have no result, and `cut_off` the branches whose commands get no answer of GitHub.
 """
 with_queue(action, branches...) = mktempdir() do folder
     settings = ["PATH" => "$folder:$(ENV["PATH"])", "TRIED_FOLDER" => folder, "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_SYSTEM" => "/dev/null",
@@ -46,12 +47,14 @@ with_queue(action, branches...) = mktempdir() do folder
     run_git("push", "-q", "origin", "main")
     foreach(branch -> add_branch(branch, branch), branches)
     hold(files...) = write(joinpath(folder, "held"), join(files .* "\n"))
+    cut_off(branches...) = write(joinpath(folder, "cut-off"), join(branches .* "\n"))
     hold()
+    cut_off()
     start_command(command) = open(pipeline(ignorestatus(addenv(Cmd(command; dir = work), settings...)); stderr = joinpath(folder, "errors")))
     start(arguments...) = start_command(`$LAND_COMMAND --pause 0.05 $(collect(arguments))`)
     check_budget(arguments...) = finish(start_command(`$BUDGET_COMMAND $(collect(arguments))`))
     land(arguments...) = (result = finish(start(arguments...)); (; result.code, text = result.text * read(joinpath(folder, "errors"), String)))
-    action((; folder, run_git, add_branch, hold, start, land, check_budget))
+    action((; folder, run_git, add_branch, hold, cut_off, start, land, check_budget))
 end
 
 "Wait for the end of a command. Return its exit code, and what it printed after the lines that the test read."
@@ -87,6 +90,53 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             @test [code for (; code) in results] == [0, 1, 0]
             @test contains(results[2].text, "did not pass\nthe page of the run\n") && contains(results[3].text, "so tasks enters again")
             @test read_state(run_git) == (; files = ["facts", "start", "tasks"], entries = [])
+        end
+    end
+
+    # `on-red` has the commit of `red` too, and `on-facts` the one of `facts`.
+    with_two_branches(action) = with_queue("red", "facts") do queue
+        foreach(base -> (queue.run_git("checkout", "-q", base); queue.add_branch("on-$base", "on-$base")), ("red", "facts"))
+        enter(branch) = (process = queue.start(branch); readline(process); process)
+        action((; queue..., enter))
+    end
+
+    @testset "a branch with the commit of a red entry enters again only by hand" begin
+        with_two_branches() do (; folder, run_git, enter, hold, land)
+            hold("red")
+            red, on_red = enter.(["red", "on-red"])
+            commit = run_git("log", "-1", "--format=%h %s", "red")
+            hold()
+            @test finish(red).code == 1 && finish(on_red) == (; code = 2, text = "")
+            @test startswith(read(joinpath(folder, "errors"), String), "queue/3-red left the queue and is not green, and on-red has 1 of its commits that are not on main:\n  $commit\non-red does not enter again")
+            @test read_state(run_git) == (; files = ["start"], entries = [])
+            foreach(arguments -> run_git(arguments...), [("checkout", "-q", "on-red"), ("rm", "-q", "red"), ("commit", "-q", "-m", "the repair")])
+            @test land("on-red").code == 0 && read_state(run_git) == (; files = ["on-red", "start"], entries = [])
+        end
+    end
+
+    @testset "a branch enters again behind the entry whose commit it has" begin
+        with_two_branches() do (; run_git, enter, hold, cut_off)
+            hold("red", "facts")
+            red, facts, on_facts = enter.(["red", "facts", "on-facts"])
+            cut_off("on-facts")
+            hold("facts")
+            @test finish(red).code == 1 && contains(readline(facts), "so facts enters again") && contains(readline(facts), "is entry 1 of the queue")
+            cut_off()
+            @test contains(readline(on_facts), "so on-facts enters again") && contains(readline(on_facts), "is entry 2 of the queue")
+            hold()
+            @test finish(facts).code == finish(on_facts).code == 0 && read_state(run_git) == (; files = ["facts", "on-facts", "start"], entries = [])
+        end
+    end
+
+    @testset "without its command, an entry with $result keeps the branch behind it $place" for (result, place, held) in (("no result", "out", "facts"), ("a green result", "in", "on-facts"))
+        with_two_branches() do (; run_git, enter, hold)
+            hold("red", held)
+            red, facts, on_facts = enter.(["red", "facts", "on-facts"])
+            kill(facts, Base.SIGKILL)
+            hold(held)
+            @test finish(red).code == 1 && contains(readline(on_facts), "so on-facts enters again") == (place == "in")
+            hold()
+            @test finish(on_facts).code == (place == "in" ? 0 : 2) && read_state(run_git).files == (place == "in" ? ["facts", "on-facts", "start"] : ["start"])
         end
     end
 
