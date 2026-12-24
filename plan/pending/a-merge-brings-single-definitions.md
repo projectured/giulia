@@ -1,12 +1,12 @@
 # A merge brings single definitions
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
+> **Status (2026-12-24):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
 > step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5,
-> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). An older fault that step 5 found is repaired in
-> [section 14](#14-a-field-of-two-structs). Step 6 waits for step 5, and also for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> the proof and the measures, is done too ([section 13](#13-what-step-5-built)): all measures hold but measure 6, which stays a known fault for a later step by the word of the owner. An older fault
+> that step 5 found is repaired in [section 14](#14-a-field-of-two-structs). Step 6 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -297,7 +297,7 @@ stops the plan and asks the owner.
   git does not have.
   *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
   writes these files.
-- [ ] **Step 5: the proof and the measures.** Section 5, and the documents. In work ([section 13](#13-what-step-5-built)).
+- [x] **Step 5: the proof and the measures.** Done on 2026-12-24 ([section 13](#13-what-step-5-built)), with measure 6 as a known fault. Section 5, and the documents.
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.
 - [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
@@ -328,7 +328,7 @@ too.
 | 6 | the time that `missing`, `with_used`, `differ`, `source_tests` and `still_open` add to it | 20 ms |
 | 7 | differences in 100,000 random steps of `merges` | 0 |
 
-[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4, and [section 11](#11-what-step-3-built) first numbers for 5 and 6.
+[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4, and [section 13](#13-what-step-5-built) those of 2, 5, 6 and 7 on a quiet machine.
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
@@ -749,7 +749,7 @@ third server has all four. Each merge must give the same answer and the same pro
 
 ## 13. What step 5 built
 
-In work since 2026-12-23.
+Built on 2026-12-23 and 2026-12-24.
 
 **The new random comparison `program-merges`** is the proof of section 5 ([ProgramMergeComparison.jl](../../test/ProgramMergeComparison.jl)). Section 5 gives small merges to the comparison
 `merges`. But `merges` runs the server in Julia, which has no small merges. So a kind of its own does this work in the server in the language, and it takes the second description of
@@ -767,7 +767,7 @@ the rules from `merges`.
 
 **The random comparisons found eleven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, fault 5 stores a
 wrong text, the faults 8 and 11 can give a use another thing without a question, fault 9 deletes a struct whose method stays, and fault 10 stops the merge. The repairs of the faults 1 to 5 are on `main` since
-2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day (c334c216).
+2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day (c334c216). The repairs of the faults 8 to 11 are there since 2026-12-24 (d1022363 and 27d2fa24).
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -880,6 +880,10 @@ rules, for `merges` and for `program-merges`.
 ([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
 another group and has the new name of the source.
 
+A later round of `merges` (seed 4113 on fbbc96b0) showed one more such case. One side gives a field a new name and its struct a type parameter, and the agent takes the condition of the other side. The compiler
+does not check a `maintains` of a struct with type parameters, so the use of the field gets no number from the text of the decision. The check compared the name in this text with the old name of the field. It
+reads the names of the merged program now, as the agent does, and `MergeTest` has this case without a seed.
+
 **Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with the repairs 1 to 11 (729d429f). These are 500 rounds of `program-merges` with 200 steps each, the
 seeds 40000 to 40499. They have 25,500 edits, 25,100 small merges with names, 5,100 with `--known`, 9,800 full merges, 5,000 comparisons of two orders of the merges, and 5,000 times
 `collect`. 8,600 merges had conflicts, and an agent decided 2,200 of them. The same seeds had three differences with the repairs 1 to 9, from the faults 10 and 11. The seeds 30000
@@ -887,15 +891,63 @@ to 30499 had one difference with the repairs 1 to 7, from fault 8, and none with
 
 The other random comparisons with merges have no difference on the same code: `merges`, `small-merges`, `git-merges`, `exchange`, `store`, `forms` and `servers`.
 
+**The measures 2, 5 and 6 on a quiet machine,** on 2026-12-24 at 08:10, with the repairs 1 to 11 (27d2fa24) and a program of 10,000 functions. Each time is the median of 20 runs. The load
+of the machine was 0.3 at the start and at most 1.6 in the run, and no other job ran. The whole run needed 3 minutes and at most 4.2 GB, with the Julia process of the test.
+
+| | Measure | Limit | Result | Holds |
+|---|---|---|---|---|
+| 2 | the time that 1,000 entries with a list add to a full merge | 10 ms | 1.1 ms: 784.8 ms with the entries, and 783.7 ms without them | yes |
+| 5 | the time of a small merge of one function, against an edit of this function with `set` | 2 times | 0.29 to 1.89 times | yes |
+| 6 | the time that the five fields add to a small merge | 20 ms | 2.8 to 480 ms | **no** |
+
+The middle half of the runs of measure 2 is 9 ms wide, so 1.1 ms says only that the entries add much less than the limit. The rows of the measures 5 and 6:
+
+| The callers of the function | Open definitions | New tests in the source | The small merge | An edit with `set` | Measure 5 | Measure 6 |
+|---|---|---|---|---|---|---|
+| 0 | 141 | 20 | 30 ms | 105 ms | 0.29 | 2.8 ms |
+| 798 | 141 | 20 | 119 ms | 118 ms | 1.01 | **21.7 ms** |
+| 11,035 | 141 | 20 | 276 ms | 333 ms | 0.83 | **82 ms** |
+| 0 | 1,401 | 200 | 96 ms | 109 ms | 0.88 | **21.9 ms** |
+| 1,103 | 1,401 | 200 | 138 ms | 147 ms | 0.94 | **90 ms** |
+| 11,395 | 1,401 | 200 | 684 ms | 361 ms | 1.89 | **480 ms** |
+
+The callers count also through others, and with the tests. They are the callers in the program of the source.
+
+**Measure 6 does not hold, and two fields are the cause.**
+
+- `source_tests` needs the most time: 458 of the 480 ms in the last row. This is the difference to the function without callers. `find_reaching_tests` in
+  [MergeReport.gl](../../server/MergeReport.gl) goes from the merged definition up to its callers. It reads for each caller which methods it calls, and it ends when it found each new test of
+  the source. In the rows with 798 and 1,103 callers, some new tests do not reach the function, so the search reads all callers: 24 and 62 µs for each one.
+- `still_open` needs about 15 µs for each open definition. So a merge of a function without callers holds the limit up to about 1,200 open definitions.
+
+**Normal work reaches both cases.** The program of the compiler and the server shows it, with 5,006 definitions on `main` aa2bcbf3. The count comes from the texts in git, and not from a store:
+
+| | Definitions | The time of the field, from the numbers above |
+|---|---|---|
+| that a branch changed since it left `main`, in 46 branches | median 519, largest 1,063 | `still_open`: 8 and 16 ms |
+| that `main` changed in one day | 2,224 | `still_open`: 33 ms, for a small merge from `main` into a branch that is one day old |
+| that call the median definition, also through others | at most 1,271 | `source_tests`: 31 to 79 ms, when the source has a new test that does not reach the definition |
+
+The callers are counted by their names. Two functions with one name count as one, so the real number is smaller. It is not known.
+
+**The limit of 20 ms stays, and a later step repairs both fields.** This was a proposal of the assistant, and the owner accepted it on 2026-12-24. The fault costs only time, and the answer is right. Measure 5
+holds in each row with this time in it. The later step has two parts:
+
+- *`source_tests`:* the search first goes up by the texts alone, which finds too many callers and reads no calls. Then it goes down from each new test, and it reads the calls only on the
+  way to the merged definition. The gain is not measured, so a probe comes first. This part also helps measure 5, whose worst row is near its limit.
+- *`still_open`:* the cause of the 15 µs for each definition is not known. The same probe finds it.
+
+A limit only for a function without callers would hide a normal case. The field `source_tests` only with an option would hide from an agent that a test of its new function stayed away.
+
 **The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it. The repairs 9 to 11
 have no exact run of their own yet.
 
 ## 14. A field of two structs
 
 Built on 2026-12-24, on the branch `two-owners`. The owner approved the two parts of the repair on this day, and later on the same day the land, with a new seed and with up to 3 % more memory for the compile of the
-compiler.
+compiler. The repair is on `main` since the same day (333bbd99).
 
-**12. A merge could give two structs one field,** also a full merge, in both servers. This fault is older than this plan, and `main` has it. A use of a field has only its number, so the compiler
+**12. A merge could give two structs one field,** also a full merge, in both servers. This fault is older than this plan. A use of a field has only its number, so the compiler
 could not say which struct a use means.
 
 | Step | What occurs |
