@@ -133,6 +133,7 @@ Step 5 is one run for the whole entry, so it waits for the parts of other branch
 - `union-check`: each type of a union is checked, so the errors do not depend on the random numbers of the types. It is merged.
 - `print-repair-on-tuples`: a call of `print` as a value that only Julia takes ends the run, and a stronger comparison `collect`. It is merged.
 - `missing-errors`: it waits for the word of its owner.
+- The message for the symbol of a sign, such as `:(=)`: the reader named a value that is missing. It is repaired, and the comparison `reader` has no exception for it.
 
 ## 7. What stays open
 
