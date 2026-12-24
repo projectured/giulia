@@ -127,7 +127,7 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
     push!(generator.lines, """
         function ask_open(type::DataType, other::DataType)::String
             shown = string(nameof(type), type <: other, other <: type, isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type))
-            # The type above an array or above `DataType` is not in the language.
+            # The type above an array or above `DataType` is no value in the language.
             while type !== Any && nameof(type) !== :Array && type !== DataType
                 type = supertype(type)
                 shown = string(shown, ' ', nameof(type))
@@ -144,9 +144,9 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
     """)
     for index in 1:count
         type, other = draw_type(generator, 2), draw_type(generator, 2)
-        # A union is no value, and in Julia `NamedTuple` is no `DataType`. So only the compiler has them.
+        # A union and `Type` are no values, and in Julia `NamedTuple` is no `DataType`. So only the compiler has them.
         questions = ["$type <: $other", "$other <: $type", "NamedTuple <: $type", "$type <: NamedTuple", "typeof((a = 1,)) <: $type"]
-        is_value(name) = !startswith(name, "Union{")
+        is_value(name) = !startswith(name, "Union{") && name != "Type"
         if is_value(type)
             append!(questions, ["nameof($type)", "isabstracttype($type)", "isconcretetype($type)", "isstructtype($type)", "ismutabletype($type)", "(hide($type)::DataType) <: $other"])
             startswith(type, "Vector{") || type == "DataType" || push!(questions, "nameof(supertype($type))")

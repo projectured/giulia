@@ -428,7 +428,7 @@ The points here are proposals of the assistant.
   - `subtypes(Holder{Int})` has an answer for a type in the text. When only the run knows `Holder{Int}`, it ends the run.
   - `list_argument_types` takes no function that is no value, such as one with methods that differ only in the types of tuples.
 
-- *The proof.* Each question has the answer of stock Julia for 60 types: in the text, for `typeof` of a value, and for a type of the run. 18 rounds of the comparison `prints`, with 900 pairs of random types, gave no difference.
+- *The proof.* Each question has the answer of stock Julia for 60 types: in the text, for `typeof` of a value, and for a type of the run. 26 rounds of the comparison `prints`, with 1,300 pairs of random types, gave no difference.
   120 random faults in `TypeQuestion.gl` gave 99 different ones, and the tests found 85. Three of the other 14 led to new tests, ten change no result, and one makes one list too many, which the count of the blocks in the server test
   shows. Twelve faults by hand in `TypeQuestion.h` gave 11 found ones. The last one was in code that no program can reach, and this code is gone.
 
@@ -444,7 +444,7 @@ ismutable(NamedTuple)            # Julia: false
 ```
 
 *The proposal:* the type `UnionAll` below `Type`, first only for the value `NamedTuple`. [The plan of the calls](a-call-selects-its-method-when-the-program-runs.md) says already that `Box` as a value has the type `UnionAll`. It needs the
-abstract type `Type`, which the branch `a-type-in-a-field` brings. So it is a small step after the land of that branch. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
+abstract type `Type`, which the language has ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). So it is a small step. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
 make a new document from the type without its braces. So `Box` as a value comes after `NamedTuple`. **Open: the owner decides whether and when this step comes.**
 
 ## 10. The cost of an edit
