@@ -805,8 +805,8 @@ builds the driver as an executable. The driver reads a file with many questions 
 
 | Comparison | Commands of `giulia` | What the driver does | State |
 |---|---|---|---|
-| the reader | `start`, `branch`, `set`, `build` | reads each text, and prints its trees or its errors | the probe works |
-| the names | the same | prints the names that no function can have, and the rank of each operator | not built |
+| the reader | `start`, `branch`, `set`, `build` | reads each text, and prints its trees or its errors | **built on 2026-12-24** |
+| the names | the same | prints the names that no function can have, and the rank of each operator | **built on 2026-12-24** |
 | the compiler | the same | compiles a text, and prints the text for LLVM of each function and the type of its result | not built; a probe of the executables already builds the compiler as a file |
 | the language and its library | `start`, `branch`, `set`, and `build` or `evaluate` | nothing: the random program itself is the program of the branch | not measured |
 
@@ -826,8 +826,12 @@ So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and
 
 - **The driver has names of its own.** The first driver of the probe had a function `append_tree!`, as the compiler has. The edit then changed the compiler, and the build gave an error. So the program that starts
   the comparison reads the answer of `set`, and stops when the edit changed something that was there.
-- **No file moves in this part.** `comparison/` loads the helpers of `test/` that need nothing of `src/`, such as the module `JuliaReader`, `RandomProgram.jl`, `RandomTypeParameter.jl`, `RandomOperation.jl` and `Example.jl`. The rest of
+- **No file moves in this part.** The files of `test/` load the package of `src/`, so `comparison/` takes only the definitions that need nothing of it, by their names (`TestDefinition.jl`). The rest of
   part 7 moves them. So this part gives no conflict to a branch that changes `test/`, and there is one copy of each helper.
 - **The comparisons of today stay in `test/`** until the rest of part 7. A comparison in `comparison/` must find each fault that the old one finds, on the same random seeds, before the old one goes away.
 - **`add_condition_checks` of `src/`** gives a program in stock Julia the checks of its conditions. The comparison of the language and the one of the compiler need it, so it gets a copy in `comparison/`, and step 5 removes the one in `src/`.
+- **The reader and the names, checked on 2026-12-24.** For the seeds 1000 to 1002, the new comparison gives exactly the counts of the old one: 1026, 1067 and 1073 texts that both accept, and no difference. With a fault
+  in the rank of the shifts in a copy of the compiler, the comparison of the names fails. The chosen texts of `ReaderComparisonTest.jl` and the 1,500 slots pass too. The names, the reader and 3 rounds need 52 s with 2 cores and 0.9 GB.
+- **The definitions of `test/` call the compiler as the module `Compiler`.** `comparison/Compiler.jl` is a module with this name, whose answers come from the executable. So the old and the new comparison have one copy of each rule.
+- **What stays of `NamesTest.jl`:** the check of the numbers of `runtime/Runtime.h` against those of the compiler asks nothing of stock Julia. It needs another place in the rest of part 7.
 - **Next:** a probe of the language. It must show if one program is cheaper with `build` or with `evaluate`, and how many programs a minute allows.

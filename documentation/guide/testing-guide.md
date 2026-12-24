@@ -433,6 +433,26 @@ The last line of a comparison has its memory: the most memory of a process, the 
 the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
+## The comparison with stock Julia by commands
+
+The folder [comparison/](../../comparison/compare.jl) compares Giulia with stock Julia, and it uses only the commands of `giulia` and nothing of `src/`. Run it after a change of the reader or of the names:
+
+```bash
+julia --project=comparison comparison/compare.jl reader 3
+```
+
+| Kind | What it compares |
+| --- | --- |
+| `names` | the names that no function can have, and the order of the operators |
+| `reader` | chosen texts, and 11,000 random texts in each round: the reader and the parser of Julia accept the same texts and give the same trees; and the slots of methods with type parameters |
+
+- **How it works:** it starts a server with a new store from the seed, puts [CompilerAnswer.gl](../../comparison/CompilerAnswer.gl) into a branch with the compiler, and builds an executable that answers questions about many texts. The start and the
+  build need about 30 s with 2 cores, and each round of the reader about 4 s.
+- **A round has the texts of the comparison `reader`** of `run-comparisons.jl` with the same seed, and it gives the same counts.
+- **The definitions of `test/`:** it takes the random programs, the chosen texts and the parser of Julia out of the files of `test/` by their names ([TestDefinition.jl](../../comparison/TestDefinition.jl)). When a branch
+  gives one of these definitions another name, the comparison stops and says which name is missing.
+- No run on GitHub starts it yet.
+
 ## The faults
 
 A test is only worth something when it fails for a wrong program. [run-faults.jl](../../test/run-faults.jl) puts one fault after the other into

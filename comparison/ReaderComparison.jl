@@ -1,0 +1,47 @@
+# The reader of the compiler against the parser of Julia: both accept the same texts, and give the same trees. And two methods have one slot exactly when Julia finds
+# that the types of their arguments are equal.
+
+foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "SlotComparison"))
+load_test_definitions("Example", "EXAMPLE")
+load_test_definitions("RandomEdit", "EXTRA_TOKENS", "split_tokens", "mutate")
+load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "TYPE_PARAMETER_PROGRAM", "MAINTAINED_PROGRAM", "JOINED_TEXT_PROGRAM", "TUPLE_PROGRAM", "TASK_PROGRAM", "NAMED_TUPLE_PROGRAM", "PIECES", "PLACES")
+load_test_definitions("JuliaReader", "JuliaReader", "describe_node", "describe_closure_block", "describe_single_statement", "describe_float")
+load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "HIDDEN_QUESTION", "HIDDEN_WITH", "is_stricter", "JULIA_TOKENS", "compare_random_texts")
+
+"The text of each definition of the compiler."
+const read_compiler_definitions = OncePerProcess{Vector{String}}() do
+    files = filter(startswith("compiler/"), readlines(joinpath(ROOT_FOLDER, "test", "groups")))
+    return ask_compiler("definitions", [read(joinpath(ROOT_FOLDER, file), String) for file in files])
+end
+
+"""
+Read texts with the compiler and with the parser of Julia. Return how many texts both accept with equal trees, both reject, only the compiler rejects because of a rule
+of the language, and how many differ.
+"""
+function compare_readers(texts)
+    texts = collect(String, texts)
+    accepted = rejected = stricter = different = 0
+    for (text, answer) in zip(texts, ask_compiler("trees", texts))
+        trees, messages = Compiler.read_trees(answer)
+        result = trees === nothing ? nothing : [describe_node(Compiler.NAMES, tree) for tree in trees]
+        # The parser of Julia prints a long message about each of its own errors.
+        expected = with_logger(() -> JuliaReader.describe_definitions(text), NullLogger())
+        if expected === nothing && result === nothing
+            rejected += 1
+        elseif expected !== nothing && (expected == result || result !== nothing && occursin(HIDDEN_QUESTION, text))
+            accepted += 1
+        elseif expected !== nothing && result === nothing && is_stricter(text, messages)
+            stricter += 1
+        else
+            different += 1
+            println("The readers differ:\n$text\nthe parser of Julia: $expected\nthe compiler: $result\n$(join(messages, '\n'))\n")
+        end
+    end
+    accepted + rejected + stricter + different == length(texts) || error("the compiler gave no answer for a text")
+    return (; accepted, rejected, stricter, different)
+end
+
+find_slot(signature) = only(ask_compiler("slots", ["function $signature\n return 1\nend"]))
+
+"The comparisons of chosen texts, one time in each run."
+compare_chosen_readers() = load_test_definitions("ReaderComparisonTest", "the reader agrees with the parser of Julia", "two methods with type parameters have one slot when their types are equal in Julia")

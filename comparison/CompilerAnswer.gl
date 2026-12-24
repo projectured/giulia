@@ -1,0 +1,156 @@
+# The answers of the compiler to stock Julia. The comparisons put this file into a branch with the compiler and build `answer_comparison` as an executable,
+# because an answer of `giulia evaluate` has a limit and the output of an executable has none.
+#
+# The input is a file of texts, and the output is a list of texts. Each text stands after its size in bytes and a new line.
+
+const COMPARISON_LIBRARY = "libc.so.6"
+
+function read_comparison_file(path::String)
+    file = ccall((:open, COMPARISON_LIBRARY), Int32, (Ptr{UInt8}, Int32), path, Int32(0))
+    if file < Int32(0)
+        error("can not open the file of the questions")
+    end
+    part = UInt8[]
+    for index in 1:65536
+        push!(part, UInt8(0))
+    end
+    bytes = UInt8[]
+    count = 1
+    while count > 0
+        count = ccall((:read, COMPARISON_LIBRARY), Int, (Int32, Ptr{UInt8}, Int), file, part, length(part))
+        for index in 1:count
+            push!(bytes, part[index])
+        end
+    end
+    ccall((:close, COMPARISON_LIBRARY), Int32, (Int32,), file)
+    if count < 0
+        error("can not read the file of the questions")
+    end
+    return bytes
+end
+
+function read_comparison_texts(path::String)
+    bytes = read_comparison_file(path)
+    texts = String[]
+    place = 1
+    while place <= length(bytes)
+        size = 0
+        while bytes[place] != UInt8(10)
+            size = 10 * size + Int(bytes[place]) - 48
+            place = place + 1
+        end
+        text = UInt8[]
+        for index in (place + 1):(place + size)
+            push!(text, bytes[index])
+        end
+        push!(texts, make_text(text))
+        place = place + size + 1
+    end
+    return texts
+end
+
+function print_comparison_answer(text::String)
+    print(make_number_text(ncodeunits(text)), "\n", text)
+    return nothing
+end
+
+# The name of a node as a text. A method has the name that a program writes, and a float has its bits behind `s` for 32 bits or `d` for 64 bits.
+function describe_comparison_name(names::TextTable, node::Node)
+    if node.name == 0
+        return ""
+    elseif node.kind == NODE_FUNCTION
+        return get_method_name(names, node.name)
+    end
+    text = get_text(names, node.name)
+    if node.kind == NODE_FLOAT
+        size = ncodeunits(text)
+        sign = "d"
+        if is_single_float_text(text, 1, size)
+            sign = "s"
+        end
+        return combine_texts([sign, make_number_text(read_float_bits(text, 1, size))])
+    end
+    return text
+end
+
+# A node: its kind, its name, the count of its children and the children. A name that is a number stands behind `=`, and each other name behind its size.
+function append_comparison_node!(bytes::Vector{UInt8}, names::TextTable, node::Node)::Nothing
+    append_text!(bytes, make_number_text(node.kind))
+    if node.kind == NODE_INTEGER || node.kind == NODE_BOOL || node.kind == NODE_CHARACTER || node.kind == NODE_OTHER
+        append_text!(bytes, "=")
+        append_text!(bytes, make_number_text(node.name))
+        append_text!(bytes, " ")
+    else
+        name = describe_comparison_name(names, node)
+        append_text!(bytes, ":")
+        append_text!(bytes, make_number_text(ncodeunits(name)))
+        append_text!(bytes, " ")
+        append_text!(bytes, name)
+    end
+    append_text!(bytes, make_number_text(length(node.children)))
+    append_text!(bytes, " ")
+    for child in node.children
+        append_comparison_node!(bytes, names, child)
+    end
+    return nothing
+end
+
+# `t` and the trees of the definitions of a text, or `e` and the messages of its errors, one in each line.
+function describe_comparison_trees(text::String)
+    names = make_names()
+    reading = read_definitions(text, names)
+    if length(reading.error_lines) > 0
+        return combine_texts(["e", join_texts(reading.error_messages, "\n")])
+    end
+    bytes = UInt8[]
+    append_text!(bytes, "t")
+    for definition in reading.definitions
+        append_comparison_node!(bytes, names, definition.tree)
+    end
+    return make_text(bytes)
+end
+
+# One answer for each definition of a text: its text, or its slot.
+function answer_comparison_definitions(text::String, is_slot::Bool)
+    names = make_names()
+    reading = read_definitions(text, names)
+    for index in 1:length(reading.definitions)
+        if is_slot
+            print_comparison_answer(get_text(names, reading.definitions[index].slot))
+        else
+            print_comparison_answer(get_read_definition_text(reading, index))
+        end
+    end
+    return nothing
+end
+
+# The names that no function can have, and then each fixed name behind its rank as an operator.
+function answer_comparison_names()
+    print_comparison_answer(JULIA_NAMES)
+    names = make_names()
+    for number in 1:length(names.texts)
+        print_comparison_answer(combine_texts([make_number_text(get_rank(number)), " ", get_text(names, number)]))
+    end
+    return nothing
+end
+
+# The arguments are the question, and the file with its texts.
+function answer_comparison(arguments::Vector{String})::Int
+    question = arguments[1]
+    if question == "names"
+        answer_comparison_names()
+        return 0
+    end
+    for text in read_comparison_texts(arguments[2])
+        if question == "trees"
+            print_comparison_answer(describe_comparison_trees(text))
+        elseif question == "definitions"
+            answer_comparison_definitions(text, false)
+        elseif question == "slots"
+            answer_comparison_definitions(text, true)
+        else
+            error("the question is trees, definitions, slots or names")
+        end
+    end
+    return 0
+end
