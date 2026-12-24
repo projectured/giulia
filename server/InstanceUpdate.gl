@@ -148,12 +148,9 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundP
             push!(renamed.numbers, found.numbers[index])
             push!(renamed.texts, name)
         end
-        # The struct `Box{Card}` without `Card` is no type, so it has no description.
-        if is_type_known(new, get_slot_type(new.names, new_slot))
-            text = find_question_text!(new, ASK_CODE, new_slot)
-            if text != "" && text != find_question_text!(old, ASK_CODE, slot)
-                push!(changed, new_slot)
-            end
+        text = find_question_text!(new, ASK_CODE, new_slot)
+        if text != "" && text != find_question_text!(old, ASK_CODE, slot)
+            push!(changed, new_slot)
         end
     end
     reached = find_reached_slots(new, ASK_CODE, list_good_slots(new, changed))
@@ -494,7 +491,7 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     kinds = Int[]
     for index in 1:length(known.types)
         kind = find_old_kind!(comparison, known.types[index])
-        if kind != KEPT_TYPE && !is_open_type(old, known.types[index])
+        if kind != KEPT_TYPE
             push!(kinds, known.numbers[index])
             push!(kinds, kind)
         end

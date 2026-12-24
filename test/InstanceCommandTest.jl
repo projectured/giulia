@@ -925,7 +925,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
                    "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")\n" *
-                   "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)])\noptions = NamedTuple[]\npush!(options, (point = Point(6),))\noption = options[1]\n" *
+                   "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)], last = 2)\noptions = NamedTuple[]\npush!(options, (point = Point(6),))\noption = options[1]\n" *
                    "marks = (points..., Point(7))\ntuples = Tuple[]\npush!(tuples, (Point(8), 1))"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
             newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
@@ -1341,7 +1341,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             """
         with_instance_server(; program = text) do send, server, folder
             ask_json(send, "start", "main", "a")
-            @test ask_json(send, "evaluate", "a", "twice = double\nshape = choose(nothing)\nboxes = Box[]\npairs = Tuple{Int,Box}[]\ncount = 4\nnothing")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "twice = double\nshape = choose(nothing)\nfull = choose(Box(2))\nboxes = Box[]\npairs = Tuple{Int,Box}[]\ncount = 4\nnothing")["code"] == 0
             set_program!(send, replace(text, "2 * value" => "2 * other"))
             @test ask_json(send, "update", "a")["code"] == 0
             for name in ("choose(Union{Nothing,Shape})", "find_shape(Int)", "double(Int)", "Box", "Shape")
@@ -1350,8 +1350,13 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             newest = set_program!(send, "function triple(value::Int)\n    return 3 * value\nend\n")
             answer = ask_json(send, "update", "a")
             @test answer["code"] == 1 && list_old_values(answer) ==
-                  [("Union{Nothing,Shape}", 1, ["shape"]), ("Vector{Box}", 1, ["boxes"]), ("Vector{Tuple{Int,Box}}", 1, ["pairs"]), ("typeof(double)", 1, ["twice"])]
-            ask_json(send, "forget", "a", "twice", "shape", "boxes", "pairs")
+                  [("Box", 1, ["full"]), ("Union{Nothing,Shape}", 1, ["shape"]), ("Vector{Box}", 1, ["boxes"]), ("Vector{Tuple{Int,Box}}", 1, ["pairs"]), ("typeof(double)", 1, ["twice"])]
+            ask_json(send, "forget", "a", "twice", "full", "boxes", "pairs")
+            # Only the server sees that this variable can not stay, and the instance keeps its program.
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Union{Nothing,Shape}", 1, ["shape"])]
+            @test ask_json(send, "evaluate", "a", "shape")["value"] == "nothing"
+            ask_json(send, "forget", "a", "shape")
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "triple(count)")["value"] == "12"
@@ -1387,6 +1392,54 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             set_program!(send, make_program("amount::Int", "value + other", "Float64"))
             @test list_old_values(ask_json(send, "update", "a")) == [("Row", 1, ["row"])]
             @test ask_json(send, "evaluate", "a", "adder.amount")["value"] == "12345"
+        end
+    end
+
+    @testset "the place of an old value behind 100 fields has the first and the last of them" begin
+        text = """
+            mutable struct Row
+                size::Int
+            end
+            struct Link
+                next::Any
+            end
+            function make_chain(count::Int)
+                chain = Link(Row(1))
+                for index in 2:count
+                    chain = Link(chain)
+                end
+                return chain
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "chain = make_chain(100)\nnothing")["code"] == 0
+            set_program!(send, replace(text, "size::Int" => "size::Float64", "Row(1)" => "Row(1.0)"))
+            @test list_old_values(ask_json(send, "update", "a")) == [("Row", 1, ["chain" * ".next" ^ 20 * " ⋯ 60 parts ⋯ " * ".next" ^ 20])]
+        end
+    end
+
+    @testset "an empty array refuses an update when its elements get another memory" begin
+        text = """
+            abstract type Shape end
+            struct Point
+                x::Int
+            end
+            struct Row
+                size::Int
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "shapes = Shape[]\npoints = Point[]\nrows = Row[]\nnothing")["code"] == 0
+            # The elements of the first array were addresses and get their fields in the array. Those of the second array change the other way.
+            @test ask_json(send, "delete", "main", "Shape")["code"] == 0
+            set_program!(send, replace(text, "abstract type Shape end" => "struct Shape\n    width::Int\n    height::Int\nend", "struct Point" => "mutable struct Point"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Vector{Point}", 1, ["points"]), ("Vector{Shape}", 1, ["shapes"])]
+            ask_json(send, "forget", "a", "shapes", "points")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "push!(rows, Row(3))\nrows[1].size")["value"] == "3"
         end
     end
 
@@ -1442,6 +1495,20 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             set_program!(send, replace(text, "size::Int" => "size::Int\n    width::Int", "Row(1)" => "Row(1, 2)"))
             answer = ask_json(send, "update", "a")
             @test answer["code"] == 1 && list_old_values(answer) == [("Row", 1, ["an address that C keeps: Table.row"])]
+        end
+        # An address in a variable keeps the array that has it, and the array has no other name.
+        text = text * """
+            const LIBC = "libc.so.6"
+            function get_address(marks::Vector{Mark})
+                return ccall((:memmove, LIBC), Ptr{Mark}, (Ptr{Mark}, Ptr{Mark}, Int), marks, marks, 0)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "address = get_address([Mark(1.0), Mark(2.0)])\nnothing")["code"] == 0
+            set_program!(send, replace(text, "place::Float64" => "place::Int"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Vector{Mark}", 1, ["a word of address"])]
         end
     end
 
