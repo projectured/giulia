@@ -2362,17 +2362,21 @@ _Noreturn static void stop_full_record(char **table) {
     fail("cannot leave a run");
 }
 
-// The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
-static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
-    for (int64_t index = 0; index < count; index++)
-        if (types[index] > SLOT_LIMIT) return;
+static void append_record_row(char **table, int64_t select_slot, const int64_t *words, int64_t count) {
     int64_t used = selection_record[0];
     if (used + 2 + count > selection_record_size - 1) stop_full_record(table);
     int64_t *row = selection_record + 1 + used;
     row[0] = select_slot;
     row[1] = count;
-    memcpy(row + 2, types, count * sizeof *types);
+    memcpy(row + 2, words, count * sizeof *words);
     selection_record[0] = used + 2 + count;
+}
+
+// The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
+static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
+    for (int64_t index = 0; index < count; index++)
+        if (types[index] > SLOT_LIMIT) return;
+    append_record_row(table, select_slot, types, count);
 }
 
 // The bit of another method in the row of a method.
@@ -2956,11 +2960,11 @@ static void check_julia_fields(char **table, int64_t type, const Text *fields) {
 
 // Adds a name that is a value to the record of a test. No field has a name with a line end, so such a name needs no row.
 static void record_field_name(char **table, int64_t slot, int64_t type, const Text *name) {
-    if (memchr(name->bytes, '\n', name->count)) return;
+    if (type > SLOT_LIMIT || memchr(name->bytes, '\n', name->count)) return;
     if (name->count > LONGEST_FIELD_NAME) stop_full_record(table);
     int64_t words[2 + LONGEST_FIELD_NAME / 8 + 1] = {type, name->count};
     memcpy(words + 2, name->bytes, name->count);
-    add_to_record(table, slot, words, 2 + (name->count + 7) / 8);
+    append_record_row(table, slot, words, 2 + (name->count + 7) / 8);
 }
 
 // The entry of a name in a type, as `find_field_entry` gives it. `symbol` is NULL when the slot has the name.
