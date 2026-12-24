@@ -20,7 +20,7 @@ function find_tuple_type!(checker::FunctionChecker, node::Node)
 end
 
 # The type of `(steps..., step)`. It has the count of its parts when each list has one. Else the parts from the first list without a count on are the part that
-# repeats, with their common type.
+# repeats. Its type is the one of these types that has the values of all others, or `Any`.
 function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     types = Int[]
@@ -54,9 +54,29 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
     if has_error
         return 0
     elseif !has_count
-        push!(types, make_repeated_part(names, find_chosen_type(checker, repeated)))
+        push!(types, make_repeated_part(names, find_upper_type(checker, repeated)))
     end
     return make_tuple_type(names, types)
+end
+
+# The type of some types that has the values of all others. Without one it is `Any`.
+function find_upper_type(checker::FunctionChecker, types::Vector{Int})
+    for type in types
+        if has_lower_types(checker.program, type, types)
+            return type
+        end
+    end
+    return find_chosen_type(checker, types)
+end
+
+# Whether each value of some types is one of the type `above`.
+function has_lower_types(program::Program, above::Int, types::Vector{Int})
+    for type in types
+        if !is_subtype(program, type, above)
+            return false
+        end
+    end
+    return true
 end
 
 # The types of the parts that a list of a type gives to a tuple.

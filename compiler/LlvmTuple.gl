@@ -455,7 +455,7 @@ end
 # `pair[index]`. A number in the text reads the part. For another index, the code writes the tuple into memory, where the index chooses the part.
 function write_indexed_part!(writer::LlvmWriter, node::Node)
     type = node.children[1].type
-    value = write_value!(writer, node.children[1])
+    value = write_indexed!(writer, node)
     if is_open_tuple_type(writer.checker.program.names, type)
         if node.children[2].kind == NODE_INTEGER
             note_node!(writer, node)

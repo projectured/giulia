@@ -369,6 +369,8 @@ function write_julia_signature(name, method)
     function write_type(type)
         type === Int && return "Int"
         type === Tuple{} && return "Tuple{}"
+        type === Tuple && return "Tuple"
+        type isa Core.TypeofVararg && return "Vararg{$(write_type(type.T))}"
         type isa Union && return "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}"
         type isa DataType && type <: Vector && return "Vector{$(write_type(eltype(type)))}"
         type isa TypeVar && return "<:$(write_type(type.ub))"

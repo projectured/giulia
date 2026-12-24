@@ -961,7 +961,14 @@ the branch of the type parameters, as its session says.
 - [x] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers. The test of the exceptions is
   `ExceptionFieldTest`, which compares 24 calls with stock Julia and uses 1.0 % of the budget. The comparison of two runs gives each type of a tuple of each length the kind of `Tuple`, because a value of it has the same
   form. The update of an instance walks over the types in the braces of such a type, and `Tuple` can hold each struct, as `NamedTuple` can.
-- [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100.
+- [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100. Work of 2026-12-24:
+  - [x] **The documents:** the section "Tuples of each length" of [language.md](../../documentation/package/compiler/language.md), and the decisions 194, 195 and 196.
+  - [x] **The generator of random programs** has these types in 35 % of the programs, with random numbers of its own. So a program without them stays as it was. It found two faults of the steps 2 and 3:
+    `steps[2]` with a written index had the fact "makes nothing", although its code can make a value; and `(steps..., walk)` with a `Walk <: Step` had the type `Tuple` in place of `Tuple{Vararg{Step}}`.
+  - [ ] **The comparison of 500 random programs** with stock Julia.
+  - [x] **The lists of types:** after 100 lists, 10,000 others let the memory of the process grow by 60 kB. The test is in `OpenTupleTest`, with a limit of 200 kB. Its new calls found a third fault:
+    `way.steps[end]`, an `end` in the index of a field, read a wrong number.
+  - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 

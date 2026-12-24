@@ -1,7 +1,7 @@
 # Tuples whose count of parts only the run knows: the types `Tuple` and `Tuple{Int,Vararg{String}}`, their reads and loops, and `(steps..., step)`. Each run is
 # compared with stock Julia. A run that throws `Shown` compares the whole print of its values.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageRun", "LanguageText")
 
 const OPEN_TUPLES = TEXT_FUNCTIONS * """
     struct Shown <: Exception
@@ -207,6 +207,28 @@ const OPEN_TUPLES = TEXT_FUNCTIONS * """
         throw(Shown((Tuple, Tuple{Int,Vararg}, Tuple{Vararg{Int}}, NTuple{2,Int}, Tuple{Vararg{Tuple{Int,Vararg{String}}}}, Tuple[], lists, Union{Nothing,Tuple}[nothing, (1,), (text, 1)],
             Tuple{Vararg{Any}} === Tuple, Tuple{Vararg{Int,2}} === Tuple{Int,Int}, typeof(lists) === Vector{Tuple{Int,Vararg{String}}}, hasmethod(take, Tuple{Tuple{Int,Int}}))))
     end
+    # A list whose parts have an abstract type stays such a list with a value of a type below it.
+    abstract type Step end
+    struct Walk <: Step
+        length::Int
+    end
+    struct Turn <: Step
+        side::Char
+    end
+    struct Way
+        steps::Tuple{Vararg{Step}}
+        lists::Tuple{Int,Vararg{Tuple}}
+    end
+    function join_steps(steps::Tuple{Vararg{Step}}, way::Way)::Way
+        return Way((steps..., way.steps...), way.lists)
+    end
+    function add_step(way::Way, step::Walk)::Way
+        return join_steps((step, way.steps..., step), Way((), (way.lists..., (step,), (way.steps..., 1))))
+    end
+    function fail_way(text::String)
+        way = add_step(Way((Turn('l'),), (1,)), Walk(ncodeunits(text)))
+        throw(Shown((way, add_step(way, Walk(2)), way.steps[end] isa Walk)))
+    end
     # A keyword, a field that a run finds by its name, and an operation with values of open types.
     function measure(count::Int; steps::Tuple = (), numbers::Tuple{Vararg{Int}} = (count, count))
         return (length(steps) + count, numbers..., steps...)
@@ -243,6 +265,9 @@ const OPEN_TUPLES = TEXT_FUNCTIONS * """
         end
         return make_number_text(total)
     end
+    function get_first(steps::Tuple{Vararg{Int}})
+        return steps[1]
+    end
     function fail_index(text::String)
         return make_number_text(count_up(ncodeunits(text) + 1)[ncodeunits(text) + 2])
     end
@@ -250,7 +275,7 @@ const OPEN_TUPLES = TEXT_FUNCTIONS * """
         return make_number_text(count_up(2)[ncodeunits(text) - 3])
     end
     function fail_written_index(text::String)
-        return make_number_text(count_up(ncodeunits(text) + 1)[5])
+        return make_number_text(get_first(count_up(1)) + count_up(ncodeunits(text) + 1)[5])
     end
     function fail_taken_apart(text::String)
         first, second = count_up(ncodeunits(text) - 2)
@@ -304,6 +329,72 @@ const OPEN_TUPLE_LIMITS = OPEN_TUPLES * """
             return add_list("ab")
         end
         return add_list(5)
+    end
+    """
+
+# The tuples of 10,000 lists of types. The run counts the memory that only its process has, in kB: the line `Private_Dirty:` of a file of Linux.
+const MANY_LISTS = """
+    const LIBC = "libc.so.6"
+    function read_private_memory()
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), "/proc/self/smaps_rollup", Int32(0))
+        bytes = Vector{UInt8}(undef, 4096)
+        count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4096)
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        index = 7
+        while !(bytes[index - 6] == UInt8('e') && bytes[index] == UInt8('y') && bytes[index + 1] == UInt8(':'))
+            index = index + 1
+        end
+        number = 0
+        for place in (index + 2):count
+            if bytes[place] == UInt8('k')
+                return number
+            elseif bytes[place] != UInt8(' ')
+                number = 10 * number + Int(bytes[place]) - 48
+            end
+        end
+        return -1
+    end
+    function make_list(number::Int, text::String)::Tuple
+        parts = ()
+        rest = number
+        while rest > 0
+            kind = rem(rest, 4)
+            if kind == 0
+                parts = (parts..., rest)
+            elseif kind == 1
+                parts = (parts..., text)
+            elseif kind == 2
+                parts = (parts..., 'c')
+            else
+                parts = (parts..., (2.5, text))
+            end
+            rest = div(rest, 4)
+        end
+        return parts
+    end
+    function pick(value::Tuple)
+        return length(value)
+    end
+    function pick(value::Int)
+        return value
+    end
+    function use_lists(numbers::Vector{Int}, text::String)
+        total = 0
+        for number in numbers[1]:numbers[2]
+            value = Any[make_list(number, text)][1]
+            total = total + pick(value)::Int
+            if value isa Tuple{Vararg{Int}} || value === (text,) || value isa Tuple{String,Vararg{Union{Char,Tuple}}}
+                total = total + 1000
+            end
+        end
+        GC.gc()
+        return total
+    end
+    function run_lists(text::String)
+        use_lists([1, 100], text)
+        before = read_private_memory()
+        total = use_lists([101, 10100], text)
+        return join_texts([make_number_text(read_private_memory() - before), make_number_text(total)], ",")
     end
     """
 
@@ -394,4 +485,20 @@ const FOUND_ERRORS = [
 @testset "the checker of tuples whose count only the run knows" begin
     @test [body => found for (body, expected) in FOUND_TYPES for found in [check_body(body)] if found != expected] == []
     @test [body => found for (body, expected) in FOUND_ERRORS for found in [check_body(body)] if found != [expected]] == []
+end
+
+@testset "the facts of a method with such tuples say where its code takes memory" begin
+    # This method makes values and always throws, so no block of its code comes back.
+    @test setdiff(find_memory_differences(ask_about(OPEN_TUPLES)), ["fail_closures(String)"]) == []
+end
+
+@testset "10,000 lists of types leave no more memory than 100" begin
+    (lists,) = run_calls(compile_program(TEXT_FUNCTIONS * MANY_LISTS), ["run_lists" => "a"])
+    @test lists.outcome == Giulia.passed
+    grown, total = parse.(Int, split(lists.text, ","))
+    @test grown < 200
+    @test total == sum(101:10100) do number
+        parts = digits(number; base = 4)
+        return length(parts) + (parts[1] == 1 && all(>=(2), parts[2:end]) ? 1000 : 0)
+    end
 end

@@ -316,7 +316,7 @@ function declare_made_nothing(program, text)
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
-const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|take_part|take_named_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
+const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|collect_tuple|take_part|take_named_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
 # The constant of a box, such as that of a number of the text, in a place of an open type.
 has_constant_box(text) = contains(text, r"^@b\$0_"m)
 # These take memory only for a value that needs a box, or for a number that changes, which the code does not say. The run at level 2 checks a method that has one and

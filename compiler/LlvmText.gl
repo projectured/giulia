@@ -2381,7 +2381,7 @@ function write_element_address!(writer::LlvmWriter, node::Node, array::String, i
     return add_value!(writer, ["getelementptr ", get_value_type(writer, node), ", ptr ", elements, ", i64 ", place])
 end
 
-# The array or the text of an index. When the index has an `end` and this value is no variable, it goes into the variable that the checker made for it.
+# The array, the text or the tuple of an index. When the index has an `end` and this value is no variable, it goes into the variable that the checker made for it.
 function write_indexed!(writer::LlvmWriter, node::Node)::String
     value = write_value!(writer, node.children[1])
     if node.name != 0
@@ -2390,7 +2390,7 @@ function write_indexed!(writer::LlvmWriter, node::Node)::String
     return value
 end
 
-# `end` in an index of an array or of a text.
+# `end` in an index of an array, of a text or of a tuple.
 function write_last_index!(writer::LlvmWriter, object::Node)::String
     value = write_value!(writer, object)
     if object.type == NAME_STRING

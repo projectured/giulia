@@ -1522,7 +1522,8 @@ function get_pass_type(checker::FunctionChecker, values::Node)
 end
 
 # The code chooses a part of a tuple by a number of the run: an index that is no number in the text, or a loop. When the parts have different types, the
-# tuple lies in memory for this, as in `write_part_memory!`, and the run process finds the part. It finds each part of a tuple whose count of parts only the run knows.
+# tuple lies in memory for this, as in `write_part_memory!`, and the run process finds the part. It finds each part of a tuple whose count of parts only the run knows,
+# also for a number of the text.
 function add_chosen_part_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
     if is_open_tuple_type(checker.program.names, type) || !has_one_type(get_part_types(checker.program.names, type))
         add_open_step!(facts, STEP_OPEN_USE, type, node.number)
@@ -1680,8 +1681,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
             add_undefined_throws!(facts, checker, node.children[1].type, node)
-            if node.children[2].kind != NODE_INTEGER && node.children[1].type != 0 && holds_tuples(program.names, node.children[1].type)
-                add_chosen_part_step!(facts, checker, node.children[1].type, node)
+            type = node.children[1].type
+            if type != 0 && holds_tuples(program.names, type) && (node.children[2].kind != NODE_INTEGER || is_open_tuple_type(program.names, type))
+                add_chosen_part_step!(facts, checker, type, node)
             end
         else
             add_reference_read!(facts, checker, node)

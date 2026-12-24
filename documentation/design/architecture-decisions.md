@@ -3454,7 +3454,7 @@ end
 - **The checker knows the exact types where the text gives them.** So `isa` tests the parts one time, and then the code reads them as fields.
 - **`==` of two tuples is a small method of the language,** as that of two arrays ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). For
   two pairs, its tree is `return a[1] == b[1] && a[2] == b[2]`. So a part that is a struct gets the own `==` of the program, and an edit of this `==` reaches each caller.
-- **A call selects no method by the types in a tuple yet,** and `typeof` of such a tuple is refused. Both need a list of types as a key, which part 6.2 gives. The checker names `isa` as the way around.
+- **A call selects no method by the types in a tuple yet,** and `typeof` of such a tuple is refused. Both need a list of types as a key, which the second half of part 6.2 gives. The checker names `isa` as the way around.
 - **Rejected:** the number of the tuple type before the values, for the reason above. **Rejected:** a box for each part. A tuple of four `Int` would then have five values in memory.
 - **Cost:** the place of a part depends on the types before it. When the code does not know these types, it asks the run process, which walks over the parts.
 - **Shown by:** [TupleTest.jl](../../test/TupleTest.jl), which compares each form with stock Julia.
@@ -4392,6 +4392,71 @@ const Checked = restrictions(condition, exact_types)
   in one `requires` gets its error after the first one is right.
 - **Two rules stay apart.** A `maintains` reads only what its struct holds, which is no fact of a method. And the rule of a `declares` compares a promise with what the compiler finds.
 - **Shown by:** the tests under "A condition keeps the set `condition`" and "`condition` and `test` are sets of the language" in [CheckerTest.gl](../../test/CheckerTest.gl).
+
+## 194. A tuple of each length has an open type, and the form of a tuple in an open place
+
+**Built** in the first half of part 6.2 of the plan [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples). **The owner** approved
+the design in two halves on 2026-12-23. The points here are decisions of the assistant, and each one is in this design.
+
+```julia
+struct Path
+    steps::Tuple{Vararg{Step}}
+end
+function add_step(path::Path, step::Step)
+    return Path((path.steps..., step))
+end
+```
+
+- **`Tuple`, `Tuple{Vararg{Step}}` and `Tuple{Int,Vararg{String}}` are open types.** A value of one of them is the address of an open tuple
+  ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). So the search, `===`, `objectid` and the print of a tuple needed no new code.
+- **A tuple leaves nothing in the process when its memory is free,** also when no other tuple has its list of types. This is the rule of decision 151, and a path with 1,000 steps makes 1,000 lists of types.
+- **One type has one text.** `Tuple{Vararg{Any}}` is `Tuple`, and `Tuple{Vararg{Int,2}}` is `Tuple{Int,Int}`. So two texts of one type are one slot.
+- **Two tuples with different counts join in a variable,** to `Tuple{Vararg{Int}}` when all parts have one type, and else to `Tuple`. So `steps = (steps..., index)` in a loop has a type, and `value = (value,)` in a loop
+  ends with `Tuple` in place of a type that grows without an end.
+- **The parts of `(steps..., step)` have the type that is above all others,** or `Any`. So a list of `Step` with a `Walk <: Step` after it stays a list of `Step`.
+- **A place converts no part.** The run process tests the parts with `holds_value`, and for a tuple that Julia changes, such as `(1, 2.0)` for `Tuple{Vararg{Int}}`, the run ends with the reason. No `catch` takes this end.
+- **The second half waits for the types that only the run makes:** a call that selects by the types in such a tuple, and `typeof` of it.
+- **Rejected:** a value of its own for each length, with the count in the type. The code of a function would then exist one time for each count.
+- **Shown by:** [OpenTupleTest.jl](../../test/OpenTupleTest.jl), which compares each form with stock Julia, also with a search at each new value and at each check. Random programs with these types do the same.
+
+## 195. The run process makes a tuple from lists in one call
+
+**Built** in the first half of part 6.2, as [decision 194](#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place). **A decision of the assistant** from 2026-12-24.
+
+```julia
+(1, steps..., names..., text)
+```
+
+- **The code computes the four values,** and gives them to `collect_tuple` of the machine, with a mark at each list. The function counts the parts, takes the memory one time, and copies each part.
+- **The lists are read after the last value,** as in Julia. So `(items..., push!(items, 2))` has the new element.
+- **When the checker knows each count, there is no call.** `(pair..., 3)` is then a tuple with a known number of parts, whose code reads the parts of `pair`.
+- **A list is a tuple, a tuple with names, or an array.** For another type that the checker knows, the edit is refused. For another value of the type `Any`, the run ends with the reason, until `iterate` is in the language.
+- **Rejected: the function that gives the next element of each value,** which a loop over a value of an open type needs. It gives each element as a value of its own, and it finds a part of a tuple from the start. A tuple
+  with 1,000 parts would then need about 500,000 steps for each new part.
+- **Shown by:** the calls `fail_steps`, `fail_known_steps`, `fail_order` and `run_memory` of [OpenTupleTest.jl](../../test/OpenTupleTest.jl).
+
+## 196. The call that finds no method gives its values to the exception
+
+**Built** in the first half of part 6.2, as [decision 194](#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place). **A decision of the assistant** from 2026-12-24.
+
+```julia
+try
+    draw(value)
+catch exception
+    exception isa MethodError || rethrow()
+    push!(refused, exception.args)          # the values of the call, as `("a",)`
+end
+```
+
+- **`args` of a `MethodError` is a tuple with the values of the call,** `i` of a `BoundsError` is `(5,)` for an array and `5` for a tuple or a text, and `args` of an `InexactError` is `(Int8, 300)`, as in Julia.
+- **`select_method` gives a function of the run process when no method fits.** The code calls it with the values, as it calls a method, and the function makes the tuple and throws the exception. So a call that
+  finds its method runs no new instruction, and the code of a selection has no new text.
+- **`refuse_call` of the machine gives the same function** for the call of a value that is no function, for a stop in an exact code, and for a keyword that a method does not have.
+- **The values have the order of Julia,** which calls a method with another name for some operations: `a > b` gives `(b, a)`, because Julia calls `isless(b, a)`.
+- **Two differences stay.** Julia adds values of its own to the call with keywords, and a `RoundingMode` to `round`, `div`, `fld` and `cld`. The language gives only the values of the program. The field `f` stays refused.
+- **A thrown tuple that nothing catches has the name of its type in the answer,** such as `Tuple{Int64, String}`. The run process writes this name before the print in the text of the fault.
+- **Rejected:** the values as arguments of `select_method`. Each call with values of open types would then write them to memory, also the calls that find a method.
+- **Shown by:** [ExceptionFieldTest.jl](../../test/ExceptionFieldTest.jl), which compares each field with stock Julia.
 
 ## Open decisions
 

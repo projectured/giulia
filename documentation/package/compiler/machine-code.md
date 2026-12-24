@@ -59,6 +59,10 @@ machine. So a block has the same bytes in each process, and its key can be the h
   A part that is a text, an array, a struct that can change or a tuple is an address. No part has an open type, because the form holds the type that the value has. The slot `type Tuple` has a
   description of its own kind, which says only this form, so a new list of types makes nothing that stays in the process. The code makes an open tuple when it knows the type of each part, and
   else `make_tuple` of the machine does. `isa` compares the count and then the types of the parts. `find_part` and `take_part` read a part whose place depends on a type that only the run knows.
+- **Tuples of each length.** A value of `Tuple` or of `Tuple{Int,Vararg{String}}` is always the address of an open tuple
+  ([decision 194](../../design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)). The code reads the count for `length`, for a loop and for the check of an
+  index, and `take_part` gives each part. `(steps..., step)` is one call of `collect_tuple`. The description of `Tuple{Int,Vararg{String}}` has a kind of its own, with the types of its first parts and then the type of the parts
+  that repeat. `holds_value` reads it for `isa` and for the test of a place.
 - **Tuples with names.** The code of a tuple with names is that of its parts. The names are only in its type. In a place of an open type, the first word is the number of the slot `type NamedTuple`, and the
   first part is a symbol with all names ([decision 164](../../design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia)):
 
