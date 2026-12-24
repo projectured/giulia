@@ -718,6 +718,9 @@ const OTHER_WAYS = SHOWN_TYPES * """
     function keep(value::T; other::T = value, count::Int = 2) where {T}
         return string(show_value(other), count)
     end
+    function keep_result(value::T; other = value)::T where {T}
+        return other
+    end
     function keep_array(value::T; others::Vector{T} = T[]) where {T}
         push!(others, value)
         return show_value(others)
@@ -731,6 +734,13 @@ const OTHER_WAYS = SHOWN_TYPES * """
     end
     function use_other_keyword(value, other)
         return keep(value; other = other)
+    end
+    function use_kept_result(value, other)
+        # Another value than a number changes into no other type of the list.
+        if value isa Number && other isa Number
+            return string(show_value(keep_result(value)), show_value(keep_result(value; other = other)))
+        end
+        return string(show_value(keep_result(value)), show_value(keep_result(value; other = value)))
     end
     function give(value::T, item::T = value, count::Int = 2) where {T}
         return string(show_value(item), count)
@@ -786,6 +796,12 @@ const OTHER_WAYS = SHOWN_TYPES * """
     function make_held(value::T) where {T}
         return Held{T}(value)
     end
+    function Nested{T,S}(value::T) where {T,S}
+        return Nested{T,S}(Box{T}(value), Cell{Vector{S}}(S[], 1), nothing)
+    end
+    function use_own_constructor(value::T, other::S) where {T,S}
+        return string(show_value(Nested{T,S}(value)), show_value(Nested{T,S}(Box{T}(value), Cell{Vector{S}}([other], 2), Box{S}(other))))
+    end
     function use_functions(value, other)
         return string(show_value(run_action(make_held, value)), show_value(hide(make_held)(other)))
     end
@@ -809,8 +825,8 @@ const OTHER_WAYS = SHOWN_TYPES * """
         return string(type === T, type === Int, is_int(T), T == Int, find_type(value) === T, find_type(other) === T)
     end
     """
-const OTHER_FUNCTIONS = ("use_keywords", "use_other_keyword", "use_defaults", "use_other_default", "use_constructors", "use_item_constructor", "use_braces", "use_other_braces", "close",
-                         "close_later", "call_values", "call_other_value", "use_functions", "has_methods", "use_type")
+const OTHER_FUNCTIONS = ("use_keywords", "use_other_keyword", "use_kept_result", "use_defaults", "use_other_default", "use_constructors", "use_item_constructor", "use_braces", "use_other_braces",
+                         "use_own_constructor", "close", "close_later", "call_values", "call_other_value", "use_functions", "has_methods", "use_type")
 const OTHER_CALLS = ["$name(hide($value), hide($other))" for (index, name) in enumerate(OTHER_FUNCTIONS)
                      for (value, other) in [collect(zip(MADE_VALUES, MADE_VALUES)); shuffle(Xoshiro(100 + index), MADE_PAIRS)[1:40]]]
 

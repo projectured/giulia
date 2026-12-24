@@ -18,7 +18,7 @@ const PART_VERSIONS = map(compute_part_version, PART_TEXTS)
 const MACHINE_SOURCE = joinpath(@__DIR__, "CompilerMachine.c")
 const TASK_SOURCE = joinpath(RUNTIME_FOLDER, "Task.c")
 const RANDOM_SOURCE = joinpath(RUNTIME_FOLDER, "Random.c")
-foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, joinpath.(RUNTIME_FOLDER, ("Machine.c", "OpenOperation.h", "Print.c", "Runtime.h", "TypeMatch.h"))...))
+foreach(include_dependency, (MACHINE_SOURCE, TASK_SOURCE, RANDOM_SOURCE, joinpath.(RUNTIME_FOLDER, ("Machine.c", "MadeType.h", "OpenOperation.h", "Print.c", "Runtime.h", "TypeMatch.h"))...))
 const MACHINE_LIBRARY = mktempdir() do folder
     path = joinpath(folder, "machine.so")
     run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE $TASK_SOURCE $RANDOM_SOURCE`)

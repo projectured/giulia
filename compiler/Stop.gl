@@ -242,7 +242,7 @@ function place_parameter_stops!(checker::FunctionChecker)
     end
     plan = StopPlan(checker, Node[], Node[], 0)
     result = 0
-    if method.children[2].kind != NODE_NONE && !has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
+    if method.children[2].kind != NODE_NONE
         result = replace_parameters(names, method.children[2].name, parameters, list_unknown_types(names, parameters))
         if !names_unknown_type(names, result)
             result = 0
@@ -286,7 +286,8 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
         end
         pop!(path)
     end
-    if node.kind == NODE_RETURN && length(node.children) > 0 && result != 0
+    # The `return` of a made function has the name `nothing`, and the method that it calls changes the value.
+    if node.kind == NODE_RETURN && length(node.children) > 0 && result != 0 && node.name != NAME_NOTHING
         changed = make_node(NODE_TYPED_VALUE, 1, [node.children[1], make_node(NODE_NAME, result, Node[])])
         changed.number = node.number
         node.children[1] = changed

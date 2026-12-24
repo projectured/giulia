@@ -139,6 +139,17 @@ function calls_only_methods(program::Program, name::Int, count::Int)
     return constructor == 0 || length(get_slot_types(program.names, constructor)) != count
 end
 
+# Whether no method of the program can take such a call, so that it is one of the default constructor.
+function calls_only_constructor(program::Program, name::Int, count::Int)
+    constructor = find_default_constructor(program, name)
+    for method in list_call_methods(program, name, count)
+        if method != constructor
+            return false
+        end
+    end
+    return constructor != 0
+end
+
 # The type of `Box{T}(value)`, or of `new(value)` for such a struct. The run process changes each value into the type of its field, so the check only counts the values. When
 # only a method of the struct can take the call, the run process selects it. A call that a method and the default constructor can take stops.
 function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
@@ -160,8 +171,9 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
             return 0
         end
         return find_select_type!(checker, node, slot)
-    elseif is_abstract_type(program, name) || has_keyword || !is_name_of_new(program.names, node.name) && !uses_default_constructor(program, name, Int[])
-        add_check_error!(checker, node, combine_texts(["a method of ", show_unknown_types(get_text(program.names, name)), " in a call that selects its method in the run", NOT_IN_RUN_YET]))
+    elseif is_abstract_type(program, name) || has_keyword || !is_name_of_new(program.names, node.name) && !calls_only_constructor(program, name, length(node.children))
+        add_check_error!(checker, node, combine_texts(["a method of ", show_unknown_types(get_text(program.names, name)), " in a call that selects its method in the run",
+            NOT_IN_RUN_YET]))
         return 0
     end
     layout = get_layout!(checker, name)

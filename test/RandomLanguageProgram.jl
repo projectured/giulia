@@ -755,7 +755,8 @@ function make_run(generator, name)
         push!(parts, write_description(keyword.type, keyword.name, 4))
     end
     given = isempty(keywords) ? "" : "; " * join((keyword.name for keyword in keywords), ", ")
-    call = write_call(callee.name, ["b$place" for place in 1:count], given)
+    values = ["b$place" for place in 1:count]
+    call = has_general_call(generator, callee, values) ? write_general_call(generator, callee, values, given) : write_call(callee.name, values, given)
     push!(lines, callee.result_type == "" ? call : "result = $call")
     callee.result_type == "" || pushfirst!(parts, write_description(callee.result_type, "result", 4))
     return "function $name(text::String)\n    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\nend\n"
@@ -1045,6 +1046,24 @@ function make_index(generator, variables, array, depth)
 end
 
 """
+Whether a call gets a value of an open type, so that the program selects the method when it runs and runs its general code. The function has a method with type parameters, where
+the name of a type in braces, such as `P1{Int}`, has the parts of the call. No method of the function takes a tuple, because a call selects no method by the types in a tuple yet.
+"""
+function has_general_call(generator, callee, values)
+    methods = filter(other -> first(split(other.name, '{')) == first(split(callee.name, '{')), generator.functions)
+    can_select = any(other -> other.parameters != "", methods) && !any(other -> any(is_tuple, other.argument_types), [methods; callee])
+    has_known_result = is_exact(callee.result_type) && !is_tuple(callee.result_type) || callee.result_type in ("", "Any")
+    return can_select && has_known_result && !isempty(values) && has_open_chance(generator)
+end
+
+"The text of such a call: one value or more has an open type, and the run tests the type of the result."
+function write_general_call(generator, callee, values, given; is_statement = false)
+    open_place = rand(generator.open_random, 1:length(values))
+    call = write_call(callee.name, [place == open_place ? "as_Any0($value)" : open_value(generator, value) for (place, value) in enumerate(values)], given)
+    return is_statement || callee.result_type in ("", "Any") ? call : "($call::$(callee.result_type))"
+end
+
+"""
 A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
 in a random order. The keywords come after a `;` or after a `,`.
 """
@@ -1059,6 +1078,9 @@ function make_call(generator, variables, callee, depth; is_statement = false)
         return is_statement ? call : "($call::$(callee.result_type))"
     end
     given = make_given_keywords(generator, variables, callee, depth)
+    if has_general_call(generator, callee, values)
+        return write_general_call(generator, callee, values, isempty(given) ? "" : "; $given"; is_statement)
+    end
     if isempty(given) && (is_operator_name(callee.name) || any(==(callee.name) ∘ first, OWN_FUNCTIONS)) && callee.result_type != ""
         # A statement can be a call and no value, so it has no test of the type of its result.
         return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...)
