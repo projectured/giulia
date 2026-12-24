@@ -315,6 +315,8 @@ function find_changed_data(programs, data_slots)
     moved = find_moved_supertypes(programs, types)
     blocks = filter(slot -> startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) || is_type_list_slot(slot), slots)
     changed = union(moved, setdiff(blocks, filter_same_work(programs, blocks, Compiler.ASK_CODE, moved)))
+    # Code that asks for the types below a type of the run names only this list, which leads to each other one.
+    any(startswith(Compiler.BELOW_SLOT_START), changed) && union!(changed, [Compiler.BELOW_SLOT_START * "Any"])
     fields = filter(startswith(Compiler.FIELD_SLOT_START), slots)
     isempty(fields) && return changed
     # A write into the field also reads the description of a type.

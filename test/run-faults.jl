@@ -124,6 +124,7 @@ const COMPILER_PARTS = [
     "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageText", "LanguageMethod", "Condition", "Checker", "Iteration", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest", "IterateTest", "OwnComparisonTest"]),
     "the print of a value" => (["LanguagePrint", "LanguageError", "CharacterClass"], ["TestProgramTest", "ShowTest", "OwnPrintTest"]),
     "the names of the fields" => (["FieldName"], ["TestProgramTest", "FieldNameTest", "OpenFieldTest", "NamedTupleTest"]),
+    "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest"]),
     "the scoped values" => (["ScopedValue"], ["TestProgramTest", "ScopedValueTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),

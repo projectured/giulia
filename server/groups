@@ -41,6 +41,7 @@ compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
 compiler/FieldName.gl
+compiler/TypeQuestion.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl

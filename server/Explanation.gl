@@ -487,6 +487,13 @@ function list_changed_data(programs::Vector{TracedProgram})
             end
         end
     end
+    # Code that asks for the types below a type of the run names only this list, which leads to each other one.
+    first_list = combine_texts([BELOW_SLOT_START, "Any"])
+    for slot in copy(changed)
+        if starts_with(slot, BELOW_SLOT_START) && !has_text(changed, first_list)
+            push!(changed, first_list)
+        end
+    end
     if length(fields) == 0
         return changed
     end
