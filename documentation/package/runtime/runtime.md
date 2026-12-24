@@ -245,7 +245,7 @@ A question of a test about a file of the machine is an input of its result. [Inp
 | `readdir("examples")` | `scandir examples` | the hash of the names |
 | `pwd()` | `getcwd ` | the hash of the path |
 
-- **The key is the number of the answer, or a hash of its bytes:** BLAKE2b with 256 bits ([Hash.c](../../../runtime/Hash.c)). A read and a hash of 100 files with 100 KB each take 6.8 ms.
+- **The key is the number of the answer, or a hash of its bytes:** BLAKE2b with 256 bits ([Hash.c](../../../runtime/Hash.c)). A read and a hash of 100 files with 100 KB each take 7 ms.
 - **The answer of `run-tests` has the questions with their keys** behind the slots that ran. The server keeps a question as one more name beside them, such as `input getsize person.json`,
   and its key beside the keys of the code. So the store has no new table for it.
 - **Before a kept result counts, the server asks each question again,** with the same function `ask_system`. The server in the language calls `find_input_key` in its own process. The server in Julia starts `giulia find-input-keys`.

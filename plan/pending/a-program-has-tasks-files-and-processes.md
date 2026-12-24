@@ -1179,7 +1179,8 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - [x] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server. **Built on 2026-12-24** on the
   branch `test-inputs`, on top of part 3.
 - [x] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks. **Built on 2026-12-23,** before part 2, which waits for `IO` and `write` of the plan of the values.
-- [ ] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
+- [x] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
+  **Done on 2026-12-24** on the branch `test-inputs`.
 
 **What part 1 built (2026-12-23), with the decisions of the assistant:**
 
@@ -1292,7 +1293,7 @@ The record of this test has the functions that ran, and two more names:
 - **The names are those of the calls of `call_system`,** and not `read`, `kind`, `size`, `time` and `list` of section "Files as inputs of a test". So one function, `ask_system` in [Input.c](../../runtime/Input.c), answers the test, and later the server.
 - **Four more calls:** `:getmode`, `:getlinkmode` and `:getsize` ask for one part of a `stat`, and `:openread` opens a file only for reads. With `stat` alone, a test with `isfile` would run again after each write of the file, because a `stat` also gives the time.
   An `open` with the flags of a read counts as `openread`.
-- **The hash is BLAKE2b with 256 bits,** in plain C ([Hash.c](../../runtime/Hash.c)). Measured for 100 files with 100 KB each, with the reads: 6.8 ms. SHA-256 in plain C takes 25 ms, more than the limit of 20 ms. The reads alone take 0.3 ms.
+- **The hash is BLAKE2b with 256 bits,** in plain C ([Hash.c](../../runtime/Hash.c)). Measured for 100 files with 100 KB each, with the reads: 7 ms. SHA-256 in plain C takes 25 ms, more than the limit of 20 ms. The reads alone take 0.3 ms.
 - **The folder of the agent is the last text of each request,** and an argument of `run-tests`, `run-profile` and `compare-test-runs`. When the agent deleted its folder, a relative path starts at `/`.
 - **Each `open` takes a new copy.** The first design kept the first copy for the whole run. Then a test that waits for a change of a file never sees it. A file that changed during the test stands in the record with two keys, so the result holds for no
   later request.
@@ -1303,6 +1304,24 @@ The record of this test has the functions that ran, and two more names:
 - **Proof:** [TestInputTest.jl](../../test/TestInputTest.jl) has the rows of section 12 for both servers, in 14 steps with changes of functions, of files and of the agent. 100 rounds of the comparison `files`, which now asks for `pwd()`, `abspath` and
   `relpath` in a test too, had no difference from stock Julia.
 - **Open:** when only a file changed, `explain` says that no version of the program passed. It does not name the file.
+
+- **A method that declares something about its effects** gets the same answer from the compiler and from the run at the safety level 2. The first version of part 4 ended a run with `declares(no_outside_effect)` at each read, and it let a read pass
+  in a run with `declares(reads_only)`. [FileTest.jl](../../test/FileTest.jl) now compares three declarations with the compiler for each of the 27 forms of `call_system`.
+
+**The proof of part 6 (2026-12-24):**
+
+- **The random comparison `repeats`** ([RepeatComparison.jl](../../test/RepeatComparison.jl)) makes the programs of the comparison `tasks`, with timers, sleeps, the clock, files and the first random numbers of a test. Each program writes one log with the values in
+  their order. It runs 10 times, for 4 arguments. In runs 6 to 10, other work takes all processors of the job. In each second run, the agent has another folder for temporary files and other rights for a new file, and more searches for free memory run.
+- **Result:** 1,000 programs, 40,000 runs, no difference, and no run reached a limit. With the clock and the random numbers of the machine, 3 of 6 programs gave another log in each of 3 runs, so the comparison can see a difference.
+- **The job had 2 processors.** So "all processors" means these 2, and not the 32 of the machine.
+
+| | Measure | Limit | Measured |
+|---|---|---|---|
+| 7 | 1,000 tests that each call `sleep(10)` | 1 s | 0.83 s with the compile of their functions, 0.13 s when they run again (part 1) |
+| 8 | the look at 100 files of 100 KB each, before the server uses kept results | 20 ms | 13 ms in `test`, 10 ms in an edit |
+
+- **Measure 8** is the difference between 100 tests that each read a file of their own and 100 tests that all read one small file, in the server in the language, the middle of 31 and of 21 runs, while 3 other jobs ran. It first took about 30 ms, because the
+  loops of the hash hid its constants from the C compiler. With the rounds written out, the hash takes a third of the time.
 
 **What part 5 built (2026-12-23), with the decisions of the assistant:**
 

@@ -4364,13 +4364,14 @@ end
 - **Three narrow questions,** `getmode`, `getlinkmode` and `getsize`. A `stat` also gives the time of the file. With `stat` alone, a test that calls only `isfile` runs again after each write of the file. **Rejected:** a `stat` whose
   answer notes which numbers the program reads, because the numbers lie in an array of the program.
 - **`openread` stands beside `open`,** because the compiler does not know the flags of `open` in each call. So a method that only reads files has no effect outside.
-- **BLAKE2b with 256 bits, and not SHA-256.** Measured on 2026-12-24 for 100 files with 100 KB each: 0.3 ms for the reads alone, 6.8 ms with BLAKE2b in plain C, 25 ms with SHA-256 in plain C, and 6.2 ms with the instructions of the
+- **BLAKE2b with 256 bits, and not SHA-256.** Measured on 2026-12-24 for 100 files with 100 KB each: 0.3 ms for the reads alone, 7 ms with BLAKE2b in plain C, 25 ms with SHA-256 in plain C, and 6.2 ms with the instructions of the
   processor for SHA-256, which not each processor has. The plan allows 20 ms.
 - **A question with two answers in one run** stands in the record with both. So a file that changed during the test gives a result that no later request can use. **Rejected:** the first copy for each later read. A test that waits for a
   change of a file would then wait until its limit.
 - **Limits:** 1 GB from files, and 16 MB of questions. A file in `/proc`, `/sys` or `/dev`, a pipe and a socket end the run, because they give something else at each read.
 - **What `explain` can not say yet:** when only a file changed, no program of the history passes with the file of now. The report then says that no version passed, and it does not name the file.
-- **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers.
+- **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers; and the random comparison `repeats`, in which each run of a test gives the same values in the same
+  order.
 
 ## Open decisions
 
