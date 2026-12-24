@@ -921,6 +921,66 @@ end
     end
 end
 
+# The definitions of `==`, `isequal` and `hash` for a struct, each one with a type parameter, and the types and some values of two arguments.
+const KEY_TYPES = """
+    abstract type Shown end
+    struct Name <: Shown
+        size::Int
+    end
+    struct Mark{T} <: Shown
+        value::T
+    end
+    struct Plain
+        size::Int
+    end
+    """
+const KEY_METHODS = Dict("==" => "function Base.:(==)(a::Mark{T}, b::Mark{T}) where {T}\n return a.value == b.value\nend\n",
+                         "isequal" => "function Base.isequal(a::Mark{T}, b::Mark{T}) where {T}\n return isequal(a.value, b.value)\nend\n",
+                         "hash" => "function Base.hash(a::Mark{T}, seed::UInt64) where {T}\n return hash(a.value, seed)\nend\n")
+# The kind of the types: with `:open`, only the run knows each type. With `:half`, `a == b` can select no method with a type parameter, but the tree of `a != b` and the questions
+# of `hash` can. With `:known`, the compiler knows a type with braces, and with `:free` only the exact code does. No own method takes the values of `:language`.
+const KEY_ARGUMENTS = [("a, b", :open, ["1, 2.0"]), ("a::Shown, b::Shown", :open, ["Name(1), Name(1)"]), ("a::Shown, b", :open, ["Name(1), 2"]),
+                       ("a::Vector{Any}, b::Vector{Any}", :open, ["Any[1], Any[1.0]"]), ("a::Vector{Shown}, b::Vector{Shown}", :open, ["Shown[], Shown[]"]),
+                       ("a::Tuple{Any,Int}, b::Tuple{Any,Int}", :open, ["(1, 2), (1, 2)"]), ("a::Tuple, b::Tuple", :open, ["(1, 2), (1, 2)"]),
+                       ("a::Plain, b", :half, ["Plain(1), Plain(1)", "Plain(1), 1", "Plain(1), Mark(1)", "Plain(1), Plain(2)"]),
+                       ("a::Union{Int,Mark{Int}}, b::Int", :half, ["1, 1", "Mark(1), 1", "2, 1"]), ("a::Union{Int,String}, b::Int", :language, ["1, 1", "\"a\", 1"]),
+                       ("a::Mark{Int}, b::Mark{Int}", :known, ["Mark(1), Mark(1)", "Mark(1), Mark(2)"]),
+                       ("a::Mark{Float64}, b::Mark{Float64}", :known, ["Mark(NaN), Mark(NaN)", "Mark(0.0), Mark(-0.0)"]),
+                       ("a::Vector{Mark{Int}}, b::Vector{Mark{Int}}", :known, ["[Mark(1)], [Mark(1)]", "[Mark(1)], [Mark(2)]"]),
+                       ("a::Mark{T}, b::Mark{T}", :free, ["Mark(1), Mark(1)", "Mark(\"a\"), Mark(\"b\")"]),
+                       ("a::T, b::S", :free, ["Mark(1), Mark(1)", "Mark(1), Mark(\"b\")", "Plain(1), Mark(1)", "1, 1.0"])]
+const KEY_QUESTIONS = ["a == b", "a != b", "isequal(a, b)", "hash(a) == hash(b)", "hash(a, UInt64(1)) == hash(b, UInt64(1))"]
+
+# A call with a value of an open type can not select a method with a type parameter yet. `isequal` calls `==`, and `hash` asks whether one of the two has a method, so they have
+# the error of this method too. Each call without an error gives the result of Julia.
+@testset "`==`, `isequal` and `hash` beside own methods with a type parameter" begin
+    for names in (["=="], ["isequal"], ["hash"], ["==", "hash"], ["isequal", "hash"], ["==", "isequal", "hash"])
+        start, has_hash = KEY_TYPES * join(KEY_METHODS[name] for name in names), "hash" in names
+        accepted, calls = "", Tuple{String,String}[]
+        for (place, (arguments, kind, values)) in enumerate(KEY_ARGUMENTS), (index, question) in enumerate(KEY_QUESTIONS)
+            name, is_hash = "use_$(place)_$index", startswith(question, "hash")
+            parameters = [parameter for parameter in ("T", "S") if occursin(Regex("\\b$parameter\\b"), arguments)]
+            text = "function $name($arguments)::Bool$(isempty(parameters) ? "" : " where {$(join(parameters, ", "))}")\n return $question\nend\n"
+            messages = unique(message for (_, _, message) in find_errors(ask_about(start * text)))
+            asked = is_hash ? ["==", "isequal", "hash"] : startswith(question, "isequal") ? ["==", "isequal"] : ["=="]
+            is_open = kind == :open || kind == :half && (is_hash || question == "a != b")
+            if is_open && !isdisjoint(asked, names)
+                @test !isempty(messages) && all(message -> startswith(message, "the selection of ") && endswith(message, NOT_IN_RUN), messages)
+            elseif kind == :known && is_hash && !has_hash
+                @test startswith(only(messages), "there is no method hash(Mark{")
+            else
+                @test (arguments, question, messages) == (arguments, question, [])
+                accepted *= text
+                # Without an own `hash`, the exact code stops for a struct with its own equality, where Julia gives the hash of `objectid`.
+                append!(calls, [(name, value) for value in values if has_hash || !is_hash || !occursin("Mark", value)])
+            end
+        end
+        text = start * accepted * join("function run_$number(text::String)::String\n return string($name($value))\nend\n" for (number, (name, value)) in enumerate(calls))
+        differences = find_differences(text, ["run_$number" => "" for number in eachindex(calls)])
+        @test [(names, calls[parse(Int, chopprefix(call, "run_"))], julia, result.text) for ((call, _), julia, result) in differences] == []
+    end
+end
+
 # Each function breaks one condition or one declaration of a method with type parameters. The type of the action is open, so only the run knows what it changes.
 const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Action end

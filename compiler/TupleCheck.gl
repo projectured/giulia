@@ -488,10 +488,12 @@ function selects_by_tuple(program::Program, name::Int)
 end
 
 # A method of the program for a function of the language that takes a tuple, or 0. The function itself takes each count of values, so its call as a value would select this method
-# by the types in a tuple.
-function find_tuple_method(program::Program, name::Int)
+# by the types in a tuple. The one of `isequal` can select a method of `==`.
+function find_tuple_method(program::Program, name::Int)::Int
     if !is_value_function(name)
         return 0
+    elseif name == NAME_ISEQUAL && find_tuple_method(program, NAME_EQUAL) != 0
+        return find_tuple_method(program, NAME_EQUAL)
     end
     for method in list_methods(program, name)
         for type in find_limit_types(program, method)

@@ -723,6 +723,8 @@ end
   the struct. `hash(name)` is then an error at the edit when the compiler knows the type, and else a `MethodError` in the run. Julia gives such a struct the hash of `objectid`. A struct whose own `==` takes only another
   type, such as `==(a::Name, b::String)`, keeps its hash.
 - **An own `hash` has two arguments:** the value, and the seed with the type `UInt64`. `hash(x)` always calls `hash(x, seed)` with one fixed number, and so does Julia. With an own `hash(name::Name)`, a value has two hashes in Julia: one alone, and another one in an array.
+- **A method with a type parameter,** such as `==(a::Box{T}, b::Box{T}) where {T}`, works for values whose types the compiler knows. A call with a value of an open type that can reach this method is an error of the edit,
+  for `a == b`, for `isequal(a, b)`, which calls it, and for `hash(a)`, which asks whether the value has its own equality.
 - **The seed joins hashes:** `hash(point.x, hash(point.y, seed))` is the hash of two parts, and their order counts.
 - **Each method of `hash` gives a `UInt64`, and each method of `isequal` with two values a `Bool`.** The compiler knows this before the body, so a method can call the function for a field of an open type, also when this call can select the method again. An own
   `==` needs a written result type there.

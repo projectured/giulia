@@ -2826,6 +2826,8 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
         return 0
     elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
         return 0
+    elseif name == NAME_ISEQUAL && has_run_tuple(program, types) && !check_tuple_selection!(checker, node, get_slot!(names, NAME_EQUAL, types))
+        return 0
     elseif !has_possible_method(program, slot)
         return find_missing_open_type!(checker, node, slot, types)
     end
@@ -3663,10 +3665,15 @@ function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, st
         "write a method for ", text, ", or make one of them narrower"]))
 end
 
-# The method or the tree of a comparison that hides the result type of a call with open values, or the slot of the call while a method waits for an answer.
-function find_select_obstacle(program::Program, call::Int, select::Int)
+# The method or the tree of a comparison that hides the result type of a call with open values, or the slot of the call while a method waits for an answer. The one that hides the
+# type of `a == b` hides that of `isequal(a, b)`, which calls it.
+function find_select_obstacle(program::Program, call::Int, select::Int)::Int
     if program.needed != 0
         return select
+    end
+    equality = find_called_equality(program, call)
+    if equality != 0 && ask(program, ASK_RESULT_TYPE, equality) == ""
+        return find_select_obstacle(program, get_inner_slot(program.names, equality), equality)
     end
     tree = find_open_tree(program, call)
     if tree != 0 && ask_tree_result(program, call, tree) == ""

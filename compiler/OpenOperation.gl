@@ -469,13 +469,31 @@ function find_open_tree(program::Program, call::Int)
     return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, find_function_name(program, call), [NAME_ANY, NAME_ANY]))
 end
 
-# The call `a == b` that `isequal` of two values of open types makes when no method of the program takes them, or 0 for each other call. The tree of `isequal` has only the
-# comparison of the elements of two arrays or tuples.
+# The calls of `==` and `isequal` whose methods the code of a call with values of open types selects or looks for, when no method of the program takes the values: `isequal(a, b)` calls
+# `a == b`, and `hash(a)` asks whether `==(a, a)` or `isequal(a, a)` has a method. So a call that the run process can not select there is an error of `isequal` and of `hash` too.
+function list_called_equalities(program::Program, call::Int)
+    names = program.names
+    name = find_function_name(program, call)
+    types = get_selecting_types(names, call)
+    if name == NAME_ISEQUAL && length(types) == 2 && can_have_methods(program, types)
+        return [get_slot!(names, NAME_EQUAL, types)]
+    elseif name == NAME_HASH && length(types) > 0 && can_have_method(program, types[1])
+        return [get_slot!(names, NAME_EQUAL, [types[1], types[1]]), get_slot!(names, NAME_ISEQUAL, [types[1], types[1]])]
+    end
+    return Int[]
+end
+
+# The slot of the call `a == b` that `isequal` of two values of open types makes, or 0 for each other call. The tree of `isequal` has only the comparison of the elements of two
+# arrays or tuples.
 function find_called_equality(program::Program, call::Int)
-    if find_call_operation(program, call) != OPERATION_IS_EQUAL || !can_have_methods(program, get_selecting_types(program.names, call))
+    if find_call_operation(program, call) != OPERATION_IS_EQUAL
         return 0
     end
-    return make_selection_slot(program.names, SELECT_SLOT_START, get_slot!(program.names, NAME_EQUAL, [NAME_ANY, NAME_ANY]))
+    calls = list_called_equalities(program, call)
+    if length(calls) == 0
+        return 0
+    end
+    return make_selection_slot(program.names, SELECT_SLOT_START, calls[1])
 end
 
 # Whether the language can give a value for a call with values of open types: it computes the operation itself for some of the values, or its tree of an order, such as

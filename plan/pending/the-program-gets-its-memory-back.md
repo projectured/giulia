@@ -1304,6 +1304,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The first form of the question "has its own equality"** was in the code only when the program had such a method. The first own `==` then ran each test that hashed a value of any struct. Now the code always asks, and the
       edit runs only the tests that hashed a value of this struct.
     - **A fault of before that this part reached:** the direct code of an executable read the result type of an own `==` without a wait for the answer. Before, a call in a body always asked first. An `==` that only `isequal` calls stopped the compiler.
+    - **A fault that another session found after the merge:** beside an own `==` with a type parameter, `isequal` of an open value lost the edit, and `hash` stopped all tests. The check asked only for the own methods of `isequal` and `hash`, but
+      their code calls `==`. The table of the forms has these three functions now, with 15 lists of arguments and 6 sets of own methods.
+      The wider form had the same cause: each error in an own `==`, such as a wrong field name, lost the edit when the program has `isequal(a, b)` with open values. The edit now shows the error of the `==`.
     - **The edit shows an error and not a warning** when the compiler knows the type of the key, as at each other call without a method.
   - [x] **The loop with `iterate`,** built on 2026-12-24 as [decision 205](../../documentation/design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)
     says. What the work decided and found, all proposals of the assistant:

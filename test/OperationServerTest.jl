@@ -176,6 +176,89 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    # A call with a value of an open type can not select a method with a type parameter yet. This is an error at the three calls, and the other tests run.
+    @testset "a new equality with a type parameter is an error of the functions that compare or hash a value of an open type" begin
+        box = "struct Box{T}\n    value::T\nend\n"
+        questions = """
+            function is_equal(a, b)
+                return a == b
+            end
+            function is_same(a, b)
+                return isequal(a, b)
+            end
+            function get_hash(a)
+                return hash(a)
+            end
+            function test_equal()
+                return is_equal(1, 1.0)
+            end
+            function test_same()
+                return is_same(1, 1.0)
+            end
+            function test_hash()
+                return get_hash(1) == get_hash(1.0)
+            end
+            function test_sum()
+                return 1 + 1 == 2
+            end
+            """
+        wait_for(method) = "the selection of $method for a value of the type Any"
+        for (name, method, text, blocked) in (
+                ("==", "==(Box{#1}, Box{#1})", "function Base.:(==)(a::Box{T}, b::Box{T}) where {T}\n    return a.value == b.value\nend\n", ["is_equal", "is_same", "get_hash"]),
+                ("isequal", "isequal(Box{#1}, Box{#1})", "function Base.isequal(a::Box{T}, b::Box{T}) where {T}\n    return isequal(a.value, b.value)\nend\n", ["is_same", "get_hash"]),
+                ("hash", "hash(Box, UInt64)", "function Base.hash(a::Box{T}, seed::UInt64) where {T}\n    return hash(a.value, seed)\nend\n", ["get_hash"]))
+            with_both_servers() do ask
+                check(answer) = @test count(wait_for(method), answer) == length(blocked) && all(name -> contains(answer, name), blocked) && !contains(answer, "a fault in the server")
+                # The method comes with a second edit, after the program ran, and then in one edit with the program.
+                @test contains(ask("set"; input = box * questions), "\"passed\": 4")
+                check(ask("set"; input = text))
+                @test contains(ask("test", "--all"), "\"passed\": $(4 - length(blocked))")
+                @test contains(ask("delete", method), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 4")
+                foreach(name -> ask("delete", name), ["is_equal(Any, Any)", "is_same(Any, Any)", "get_hash(Any)"])
+                check(ask("set"; input = text * questions))
+                @test contains(ask("test", "--all"), "\"passed\": $(4 - length(blocked))")
+            end
+        end
+    end
+
+    @testset "an error in an own equality blocks the functions that compare a value of an open type" begin
+        program = """
+            struct Name
+                text::String
+                other
+            end
+            function is_same(a, b)
+                return isequal(a, b)
+            end
+            function is_other(a, b)
+                return !isequal((a, 1), b)
+            end
+            function is_known(a)
+                return isequal(a, 1)
+            end
+            function find_same(items::Vector{Any}, value)
+                return any(item -> isequal(item, value), items)
+            end
+            function test_same()
+                return is_same(Name("a", 1), Name("a", 1)) && is_other(1, 2) && is_known(1.0) && find_same(Any[2, "a"], "a")
+            end
+            function test_sum()
+                return 1 + 1 == 2
+            end
+            """
+        equality(value; type = "") = "function Base.:(==)(a::Name, b::Name)$type\n    return $value\nend\n"
+        circle = "==(Name, Name) calls itself and has no written result type"
+        with_both_servers() do ask
+            foreach(text -> ask("set"; input = text), ("function any(test, items::Vector{Any})::Bool\n    for item in items\n        if test(item)::Bool\n            return true\n        end\n    end\n    return false\nend\n", program))
+            for (value, message) in ("a.txt == b.text" => "Name has no field txt", "a.other == b.other" => circle, "isequal(a.other, b.other)" => circle)
+                answer = ask("set"; input = equality(value))
+                @test contains(answer, message) && !contains(answer, "a fault in the server") && contains(ask("show", "==(Name, Name)"), value)
+                @test contains(ask("test", "--all"), "\"passed\": 1")
+                @test contains(ask("set"; input = equality(replace(value, "txt" => "text"); type = "::Bool")), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 2")
+            end
+        end
+    end
+
     @testset "an edit of `iterate` runs the tests with a loop over its values" begin
         program = """
             abstract type Items end
