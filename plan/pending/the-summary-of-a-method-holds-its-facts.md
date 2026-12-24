@@ -261,7 +261,7 @@ plan comes last.
   many methods are `unknown` because their made values are one object.
 - [x] **Step 9: fact 9, an invariant of a struct.** *Done 2026-12-23, on `main`, in [section 23](#23-step-9-the-design-in-the-work).* Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
-- [ ] **Step 10: fact 7, bounds.** The design is in [section 24](#24-step-10-the-design), and it waits for the word of the owner. Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
+- [ ] **Step 10: fact 7, bounds.** The design is in [section 24](#24-step-10-the-design), and the owner approved it on 2026-12-24. Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
 - [ ] **Step 11: fact 8, no shared state.** It needs the tasks of plan E, so it comes last.
   *Done when* the start of a background task with a method that has shared state gives a warning.
@@ -2123,7 +2123,8 @@ programs against the model.
 ## 24. Step 10: the design
 
 Fact 7 gives two numbers for a method: how many calls can wait inside a call of it, and how many bytes such a call can make. **That there is no bound of time is the decision of the owner (2026-12-24).**
-Everything else below is **a proposal** of the assistant, inside section 8. *Nothing of it is built, and no measure ran for it.*
+Everything else below is a proposal of the assistant, inside section 8, **which the owner approved on 2026-12-24**, with its two main choices: the limit of the depth says how deep a method runs inside itself,
+and the memory counts the bytes that a call makes.
 
 ```julia
 function get_sum(node::Node)::Int
