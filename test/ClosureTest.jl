@@ -897,6 +897,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         push!(texts, tell_each(count; change = value -> value - 5))
         push!(texts, tell_each(count; other = 7, change = value -> value * count))
         push!(texts, tell_held(count; held = Holder(value -> value + 6)))
+        push!(texts, tell_held(count; held = Holder(value -> value + count)))
         push!(texts, tell_first(count; parts = (value -> value + 2, 3)))
         push!(texts, tell_other(count; change = value -> value + 3))
         push!(texts, tell_wider(count; change = value -> value + 4))
