@@ -2023,7 +2023,7 @@ static const int64_t CALLED_MARK = (int64_t)1 << 34;
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
-    int64_t key_place, count;           // the key of the row beside `methods`, in `selection_keys`
+    uint32_t key_place, count;          // the key of the row beside `methods`, in `selection_keys`
 } Selection;
 
 static Selection *selections;
@@ -2406,10 +2406,11 @@ void clear_selections(void) {
     selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
 }
 
-// Puts a new row into the table. Its key lies at the place that `make_key_room` gave.
+// Puts a new row into the table, which grows when it is three quarters full. The key of the row lies at the place that `make_key_room` gave.
 static void add_selection_row(const int64_t *methods, const int64_t *key, int64_t count, int64_t entry) {
-    if (2 * (selection_count + 1) > selection_room) grow_selections();
-    *find_selection_row(methods, key, count) = (Selection){.methods = methods, .entry = entry, .key_place = selection_keys_count, .count = count};
+    if (4 * (selection_count + 1) > 3 * selection_room) grow_selections();
+    if (selection_keys_count > UINT32_MAX) fail("the table of selections has too many keys");
+    *find_selection_row(methods, key, count) = (Selection){.methods = methods, .entry = entry, .key_place = (uint32_t)selection_keys_count, .count = (uint32_t)count};
     selection_keys_count += count;
     selection_count++;
 }
