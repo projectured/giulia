@@ -1,4 +1,5 @@
-# Checks the numbers of the compiler against those of the run process. The comparison `names` of the folder `comparison` checks the tables of names against those of Julia.
+# Checks the numbers of the compiler against those of the run process, and that each name that the folder `comparison` takes from the test files is there. The comparison
+# `names` of this folder checks the tables of names against those of Julia.
 
 "The constants of the enums of a text in C whose value is a plain number, or the one after the constant before."
 function read_enum_numbers(text)
@@ -20,4 +21,31 @@ end
     shared = filter(name -> isdefined(Compiler, Symbol(name)), sort!(collect(keys(numbers))))
     @test all(start -> any(startswith(start), shared), ("FACT_", "FAULT_", "VALUE_", "DESCRIPTION_", "PART_", "ARGUMENT_"))
     @test [name => numbers[name] for name in shared if numbers[name] != getglobal(Compiler, Symbol(name))] == []
+end
+
+module ComparisonDefinitions
+include(joinpath(dirname(@__DIR__), "comparison", "Definition.jl"))
+end
+
+"The calls of a function in an expression."
+function find_calls(name, expression)
+    expression isa Expr || return Expr[]
+    calls = Expr[call for part in expression.args for call in find_calls(name, part)]
+    return Meta.isexpr(expression, :call) && expression.args[1] === name ? [expression; calls] : calls
+end
+
+"The texts in an expression."
+find_texts(expression) = expression isa String ? [expression] : expression isa Expr ? String[text for part in expression.args for text in find_texts(part)] : String[]
+
+# The folder `comparison` takes definitions and test sets out of the files of this folder by their names, and no other test runs it.
+@testset "each name that a comparison with stock Julia takes from a test file is there" begin
+    folder = joinpath(dirname(@__DIR__), "comparison")
+    calls = [call for file in filter(endswith(".jl"), readdir(folder)) for call in find_calls(:load_test_definitions, Meta.parseall(read(joinpath(folder, file), String)))]
+    filter!(call -> any(part -> part isa String, call.args), calls)
+    @test length(calls) > 20
+    for call in calls
+        file = call.args[findfirst(part -> part isa String, call.args)]
+        definitions = ComparisonDefinitions.list_definitions(Meta.parseall(read(joinpath(@__DIR__, "$file.jl"), String)))
+        @test (file, setdiff(find_texts(call), [file; ComparisonDefinitions.find_defined_name.(definitions)])) == (file, [])
+    end
 end
