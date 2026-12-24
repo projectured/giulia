@@ -3162,6 +3162,7 @@ static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *
 
 #include "OpenOperation.h"
 #include "ShownValue.h"
+#include "TypeQuestion.h"
 
 // An element that has no value yet ends the run, as an index of it does.
 void check_element(char **table, const Array *array, const char *element) {
@@ -3180,6 +3181,7 @@ _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
 _Static_assert(offsetof(Machine, take_called_field) == 158 * sizeof(void *), "the code calls `take_called_field` at the wrong place");
+_Static_assert(offsetof(Machine, ask_type) == 189 * sizeof(void *), "the code calls `ask_type` at the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
@@ -3251,6 +3253,7 @@ MAKE_ENTRY(take_called_field, "");
 MAKE_ENTRY(write_called_field, "");
 MAKE_ENTRY(ask_fields, "");
 MAKE_ENTRY(list_field_names, "");
+MAKE_ENTRY(ask_type, "");
 MAKE_OPEN_ENTRY(make_task, "");
 MAKE_OPEN_ENTRY(get_current_task, "");
 MAKE_OPEN_ENTRY(schedule_task, "");
@@ -3302,7 +3305,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .append_text = enter_append_text,
                      .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,
                      .take_called_field = enter_take_called_field, .write_called_field = enter_write_called_field, .ask_fields = enter_ask_fields,
-                     .list_field_names = enter_list_field_names,
+                     .list_field_names = enter_list_field_names, .ask_type = enter_ask_type,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 

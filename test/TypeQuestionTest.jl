@@ -1,0 +1,346 @@
+# The questions about types: `nameof`, `supertype`, `<:`, `isabstracttype`, `isconcretetype`, `isstructtype` and `ismutabletype`. Each run is compared with stock
+# Julia, for a type in the text, for the `typeof` of a value, and for a type that only the run knows.
+
+load_helpers("LanguageRun", "LanguageText", "QuestionComparison")
+
+const TYPE_QUESTION_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Item end
+    abstract type Shape <: Item end
+    abstract type Holder{T} <: Shape end
+    struct Label <: Item
+        size::Int
+    end
+    mutable struct Sheet <: Shape
+        size::Int
+    end
+    struct Empty end
+    struct Box{T}
+        value::T
+    end
+    struct Held{T} <: Holder{T}
+        value::T
+    end
+    mutable struct Slot{T} <: Holder{Vector{T}}
+        value::T
+    end
+    struct Own <: Exception
+        size::Int
+    end
+    function width(label::Label)
+        return label.size
+    end
+    @noinline function get_open(value)
+        return value
+    end
+    """
+
+# The types that both languages have as values. Julia has another type above those of `OTHER_SUPERTYPES`.
+const COMPARED_TYPES = ["Any", "Item", "Shape", "Holder{Int}", "Holder{Vector{Int}}", "Label", "Sheet", "Empty", "Box{Int}", "Box{Box{Int}}", "Held{Int}", "Held{String}", "Slot{Int}", "Own", "Int",
+                        "UInt8", "Float64", "Float32", "Bool", "Char", "String", "Symbol", "Nothing", "Number", "Real", "Integer", "Signed", "Unsigned", "AbstractFloat", "AbstractString",
+                        "AbstractChar", "Exception", "Function", "BoundsError", "ErrorException", "WeakRef", "Task", "IO", "IOBuffer", "Base.Condition",
+                        "Tuple{}", "Tuple{Int}", "Tuple{Int,Int}", "Tuple{Int,Any}", "Tuple{Any,Any}", "Tuple{Int,Tuple{Int,Any}}", "Tuple{Item,Int}", "Tuple{Label,Int}", "Tuple{Vararg{Int}}",
+                        "Tuple{Int,Vararg{Any}}", "Tuple{Union{Nothing,Int},Int}", "@NamedTuple{a::Int}", "@NamedTuple{a::Any}", "@NamedTuple{b::Int}"]
+const OTHER_SUPERTYPES = ["Vector{Int}", "Vector{Item}", "Vector{Box{Int}}", "Ptr{UInt8}", "Ptr{Nothing}", "DataType"]
+# On the right side of `<:`, a type in the text can also be one that is no value.
+const COMPARED_LIMITS = ["Union{Int,String}", "Union{Nothing,Item}", "Union{Nothing,Tuple{Int,Any}}", "Union{Shape,Holder{Int},Real}"]
+const COMPARED_FAMILIES = ["Box", "Holder", "Union{Box,Nothing}"]
+const COMPARED_FORMS = ["Vector", "Holder{<:Vector}", "Box{<:Integer}"]     # only for a type that the compiler knows
+
+"The lines of a function that joins the texts of some values, a few in each statement."
+join_values(values) = join(("shown = string(shown, $(join(part, ", ")))\n" for part in Iterators.partition(values, 40)))
+const TESTS = ["isabstracttype", "isconcretetype", "isstructtype", "ismutabletype"]
+
+const COMPARED_QUESTIONS = """
+    @noinline function show_tests(type::DataType)::String
+        return string(isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type))
+    end
+    @noinline function is_below(type::DataType, other::DataType)::Bool
+        return type <: other
+    end
+    @noinline function show_name(type::DataType)::String
+        return string(nameof(type))
+    end
+    @noinline function show_supertypes(type::DataType)::String
+        shown = ""
+        while type !== Any
+            type = supertype(type)
+            shown = string(shown, nameof(type), " ")
+        end
+        return shown
+    end
+    """
+
+@testset "each question about a type of the text and of the run has the answer of Julia" begin
+    types = [COMPARED_TYPES; OTHER_SUPERTYPES]
+    program_text = """$TYPE_QUESTION_PROGRAM$COMPARED_QUESTIONS
+    function list_types()
+        return DataType[$(join(types, ", "))]
+    end
+    function run_tests(text::String)
+        shown = ""
+        $(join_values(["$test($type)" for test in TESTS for type in types]))
+        for type in list_types()
+            shown = string(shown, " ", show_tests(type))
+        end
+        return shown
+    end
+    function run_names(text::String)
+        shown = ""
+        $(join_values(["nameof($type), \" \"" for type in types]))
+        for type in list_types()
+            shown = string(shown, " ", show_name(type))
+        end
+        return shown
+    end
+    function run_supertypes(text::String)
+        shown = ""
+        $(join_values(["supertype($type) === supertype(get_open($type)::DataType), nameof(supertype($type)), \" \"" for type in COMPARED_TYPES]))
+        for type in DataType[$(join(COMPARED_TYPES, ", "))]
+            shown = string(shown, " ", show_supertypes(type))
+        end
+        return shown
+    end
+    function run_pairs(text::String)
+        shown = ""
+        for type in list_types()
+            shown = string(shown, " ")
+            for other in list_types()
+                if is_below(type, other)
+                    shown = string(shown, "1")
+                else
+                    shown = string(shown, "0")
+                end
+            end
+        end
+        return shown
+    end
+    function run_limits(text::String)
+        shown = ""
+        $(join_values(["$type <: $other" for other in [COMPARED_LIMITS; COMPARED_FAMILIES; COMPARED_FORMS] for type in types]))
+        for type in list_types()
+            shown = string(shown, " ", $(join(("type <: $other" for other in [COMPARED_LIMITS; COMPARED_FAMILIES]), ", ")))
+        end
+        return shown
+    end
+    """
+    calls = ["run_tests" => "", "run_names" => "", "run_supertypes" => "", "run_pairs" => "", "run_limits" => ""]
+    program = compile_program(program_text)
+    @test find_differences(program, program_text, calls) == []
+end
+
+const FUNCTION_NAME_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    function change!(sheet::Sheet)
+        sheet.size = sheet.size + 1
+        return sheet
+    end
+    @noinline function get_function_name(f::Function)::String
+        return string(nameof(f))
+    end
+    @noinline function get_exact_name(f::F)::String where {F<:Function}
+        return string(nameof(f))
+    end
+    function run_known(text::String)
+        return string(nameof(width), " ", nameof(change!), " ", nameof(+), " ", nameof(length), " ", get_exact_name(width), " ", get_exact_name(push!))
+    end
+    function run_found(text::String)
+        shown = ""
+        for f in Function[width, change!, +, ==, length, push!, get_open]
+            shown = string(shown, get_function_name(f), " ")
+        end
+        return shown
+    end
+    function run_effects(text::String)
+        sheet = Sheet(1)
+        shown = string(nameof(typeof(change!(sheet))), supertype(typeof(change!(sheet))) === Shape, typeof(change!(sheet)) <: Item, Label <: typeof(change!(sheet)))
+        return string(shown, isabstracttype(typeof(change!(sheet))), ismutabletype(typeof(get_open(change!(sheet)))), typeof(get_open(change!(sheet))) <: Any, sheet.size)
+    end
+    function run_closure(text::String)
+        try
+            return get_function_name(value -> string(value, text))
+        catch exception
+            return "a catch"
+        end
+    end
+    """
+
+@testset "nameof gives the name of a function, and a question computes the value of its type" begin
+    program = compile_program(FUNCTION_NAME_PROGRAM)
+    @test find_differences(program, FUNCTION_NAME_PROGRAM, ["run_known" => "", "run_found" => "", "run_effects" => ""]) == []
+    results = run_calls(program, ["run_known" => "", "run_effects" => "", "run_closure" => ""])
+    @test [result.text for result in results] == ["width change! + length width push!", "Sheettruetruefalsefalsetruetrue8",
+                                                  "`nameof` has no name for a closure; it takes a type or a function with a definition"]
+    @test last(results).outcome == Giulia.stopped
+end
+
+# Each exact code of a method with type parameters knows the types, so a branch for other types is no code there.
+const TYPE_PARAMETER_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    @noinline function show_type(x::T)::String where {T}
+        shown = string(nameof(T), " ", T <: Number, T <: Item, Int <: T, Vector{T} <: Vector{Int}, Box{T} <: Box, isabstracttype(T), isconcretetype(Vector{T}), ismutabletype(T))
+        shown = string(shown, isstructtype(Box{T}), nameof(supertype(T)), " ", nameof(Box{T}), nameof(Vector{T}), supertype(Holder{T}) === Shape, supertype(Held{T}) === Holder{T})
+        return string(shown, supertype(Slot{T}) === Holder{Vector{T}}, nameof(supertype(supertype(Slot{T}))), " ")
+    end
+    @noinline function are_below(x::S, y::T)::Bool where {S,T}
+        return S <: T
+    end
+    @noinline function add_one(x::T) where {T}
+        if T <: Number
+            return x + 1
+        elseif T <: AbstractString && !isabstracttype(T)
+            return ncodeunits(x)
+        end
+        return 0
+    end
+    @noinline function get_kind(x::T)::Int where {T}
+        if T <: Shape && ismutabletype(T)
+            return x.size
+        elseif supertype(T) === Item
+            return width(x)
+        end
+        return -1
+    end
+    function run_types(text::String)
+        shown = string(show_type(1), show_type(1.5), show_type(text), show_type(Label(1)), show_type(Sheet(1)), show_type(Held(2)), show_type(Box(text)), show_type((1, text)))
+        return string(shown, show_type(nothing), show_type((a = 1,)), show_type('a'), show_type(Slot(Slot(1))))
+    end
+    function run_below(text::String)
+        return string(are_below(1, 2), are_below(1, text), are_below((1, 2), (3, 4)), are_below((1, text), (3, 4)), are_below(Label(1), Sheet(1)), are_below([1], [2]))
+    end
+    function run_branches(text::String)
+        return string(add_one(1), add_one(1.5), add_one(text), add_one(nothing), get_kind(Sheet(5)), get_kind(Label(7)), get_kind(text))
+    end
+    """
+
+@testset "each exact code of a method with type parameters has the answers for its types" begin
+    program = compile_program(TYPE_PARAMETER_QUESTION_PROGRAM)
+    @test find_differences(program, TYPE_PARAMETER_QUESTION_PROGRAM, ["run_types" => "ab", "run_below" => "", "run_branches" => "abc"]) == []
+    @test only(run_calls(program, ["run_branches" => "abc"])).text == "22.53057-1"
+end
+
+# Julia has an answer to each of these questions, and the language does not have it. No `catch` takes such an end.
+const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    function use_type(text::String)
+        if text == "vector"
+            return string(nameof(supertype(typeof(get_open([1])))))
+        elseif text == "address"
+            return string(nameof(supertype(get_open(Ptr{UInt8})::DataType)))
+        elseif text == "type"
+            return string(nameof(supertype(typeof(get_open(Int)))))
+        elseif text == "context"
+            return string(nameof(supertype(typeof(get_open(IOContext(IOBuffer(), :compact => true))))))
+        elseif text == "function"
+            return string(nameof(typeof(get_open(width))))
+        end
+        try
+            return get_open(5)::String
+        catch
+            type = typeof(get_open(catch_backtrace()))
+            if text == "backtrace"
+                return string(nameof(type))
+            end
+            return string(nameof(supertype(type)))
+        end
+    end
+    function run_limit(text::String)
+        try
+            return use_type(text)
+        catch exception
+            return "a catch"
+        end
+    end
+    """
+
+@testset "a question ends the run when the language does not have the answer of Julia" begin
+    above(name, type) = "`supertype` takes no $name, because the type above it in Julia is $type, which is not in the language"
+    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"), "type" => above("DataType", "a `Type`"),
+            "context" => above("IOContext", "`Base.AbstractPipe`"), "function" => "`nameof` takes no type of a function; write `nameof(f)` for the name of the function",
+            "backtrace" => "`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia",
+            "above a backtrace" => "`supertype` takes no type of a `catch_backtrace()`, because it is another one in Julia"]
+    results = run_calls(compile_program(TYPE_LIMIT_PROGRAM), ["run_limit" => first(pair) for pair in ends])
+    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
+const QUESTION_ARGUMENTS = "label::Label, value, type::DataType, other::DataType, f::Function"
+
+"The errors of the checker about the body of a function with the arguments `QUESTION_ARGUMENTS`, or its result type."
+function check_body(body::String)
+    program = ask_about("$(TYPE_QUESTION_PROGRAM)function f($QUESTION_ARGUMENTS)\n$body\nend\n")
+    errors = find_errors(program)
+    isempty(errors) || return [Compiler.show_function_types(message) for (_, _, message) in errors]
+    answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, "f(Label, Any, DataType, DataType, Function)"))
+    return program.names.texts[answer.result_type]
+end
+
+const GOOD_BODIES = [
+    "return nameof(Label)" => "Symbol",
+    "return nameof(typeof(value))" => "Symbol",
+    "return nameof(f)" => "Symbol",
+    "return nameof(width)" => "Symbol",
+    "return supertype(Label)" => "DataType",
+    "return supertype(supertype(type))" => "DataType",
+    "return type <: other" => "Bool",
+    "return type <: Union{Label,Sheet}" => "Bool",
+    "return Label <: Vector" => "Bool",
+    "return type <: Item && !(other <: Item) || Box <: type" => "Bool",
+    "return isabstracttype(Item)" => "Bool",
+    "return isconcretetype(type)" => "Bool",
+    "return isstructtype(typeof(label))" => "Bool",
+    "return ismutabletype(type)" => "Bool"]
+
+const WRONG_BODIES = [
+    "return nameof(label)" => ["`nameof` needs a type, label gives Label"],
+    "return nameof(value)" => ["`nameof` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return nameof(typeof(width))" => ["`nameof` takes no type of a function; write `nameof(f)` for the name of the function"],
+    "return nameof(x -> x)" => ["`nameof` has no name for a closure; it takes a type or a function with a definition"],
+    "return supertype(label)" => ["`supertype` needs a type, label gives Label"],
+    "return supertype(Vector{Int})" => ["`supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, which is not in the language"],
+    "return supertype(DataType)" => ["`supertype` takes no DataType, because the type above it in Julia is a `Type`, which is not in the language"],
+    "return label <: Item" => ["`<:` needs a type, label gives Label"],
+    "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return type <: 5" => ["`<:` needs a type, the value gives Int"],
+    "return type <: Vector" => ["the test of a type that only the run knows against Vector" * Compiler.NOT_IN_RUN_YET],
+    "try\nwidth(label)\ncatch\nreturn nameof(typeof(catch_backtrace()))\nend\nreturn :a" => ["`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia"],
+    "return type <: Box{<:Integer}" => ["the test of a type that only the run knows against Box{<:Integer}" * Compiler.NOT_IN_RUN_YET],
+    "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"]]
+
+const WRONG_COUNTS = [
+    "return supertype(Label, Item)" => "`supertype(Label, Item)`: `supertype` needs 1 values",
+    "return isabstracttype()" => "`isabstracttype()`: `isabstracttype` needs 1 values"]
+
+@testset "the checker of the questions about types" begin
+    @test [body => found for (body, expected) in GOOD_BODIES for found in [check_body(body)] if found != expected] == []
+    @test [body => found for (body, expected) in WRONG_BODIES for found in [check_body(body)] if found != expected] == []
+    read_errors(body) = Compiler.read_definitions("function f(sheet)\n$body\nend\n", Compiler.make_program().names).error_messages
+    @test [body => found for (body, expected) in WRONG_COUNTS for found in [read_errors(body)] if found != [expected]] == []
+end
+
+# The use that breaks the fact "exact types", for each body with one. The compiler has the answer in the other bodies.
+const OPEN_BODIES = [
+    "return nameof(type)" => "nameof",
+    "return nameof(typeof(value))" => "nameof",
+    "return nameof(f)" => "nameof",
+    "return supertype(type)" => "supertype",
+    "return type <: other" => "<:",
+    "return Label <: type" => "<:",
+    "return isabstracttype(type)" => "isabstracttype",
+    "return isconcretetype(typeof(value))" => "isconcretetype",
+    "return isstructtype(type)" => "isstructtype",
+    "return ismutabletype(type)" => "ismutabletype"]
+const EXACT_BODIES = [
+    "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
+    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)"]
+
+"The use that breaks the fact in the function with a body, or an empty text, and whether the machine code agrees with it."
+function find_open_use(body::String)
+    slot = "f(Label, Any, DataType, DataType, Function)"
+    program = ask_about("$(TYPE_QUESTION_PROGRAM)function f($QUESTION_ARGUMENTS)\n$body\nend\n")
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    is_right = isempty(find_errors(program)) && check_exact_types(program, slot)[2]
+    summary.values[Compiler.FACT_EXACT_TYPES] == Compiler.FACT_YES && return "", is_right
+    cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_EXACT_TYPES])
+    return program.names.texts[cause.name], is_right && cause.kind == Compiler.STEP_OPEN_USE
+end
+
+@testset "a function has exact types unless only the run knows the type of a question, and its machine code agrees" begin
+    @test [body => found for (body, use) in [OPEN_BODIES; EXACT_BODIES .=> ""] for found in [find_open_use(body)] if found != (use, true)] == []
+end

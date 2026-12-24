@@ -164,6 +164,8 @@
 #   179    collect_tuple(table, type, count, values, are_lists)   gives an open tuple with the values and with the elements of each value that is a list
 # A call that no method takes uses the last one:
 #   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
+# The questions about a type that only the run knows, such as `supertype(T)`, use the last one. The entries 181 to 189 are empty.
+#   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -254,6 +256,8 @@ const TOUCH_VALUE_PLACE = 138
 const IS_GIVEN_PLACE = 140
 # The place of the first of the four functions for a call such as `getfield(x, name)`.
 const CALLED_FIELD_PLACE = 159
+# The place of the function for a question about a type, such as `supertype(T)`.
+const TYPE_QUESTION_PLACE = 190
 const TOUCHED_NUMBER_PLACE = 5                # the word of an entry of the list that has its number
 # The mark of a method in this list: the number of the newest entry at the start of the method, and the number of the entry up to which the values of the
 # method need no check before the next call.
@@ -392,7 +396,8 @@ const HELPER_HOLDS_VALUE = 120               # whether a value of an open type i
 const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers from 121 to 124 and from 126 to 130 are empty
 const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
-const HELPER_COUNT = 132
+const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 133 to 139 are empty
+const HELPER_COUNT = 140
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -411,7 +416,8 @@ function get_helper_name(helper::Int)
              "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@take_called_field", "@write_called_field", "@ask_fields",
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-             "@holds_value", "", "", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call"]
+             "@holds_value", "", "", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
+             "", "", "", "", "", "", "", "@ask_type"]
     return names[helper]
 end
 
@@ -689,6 +695,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_REFUSE_CALL
         return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
             read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])
+    elseif helper == HELPER_ASK_TYPE
+        return combine_texts(["define internal i64 @ask_type(ptr %table, i64 %question, ptr %asked, ptr %other) alwaysinline #0 {\n", read_machine(TYPE_QUESTION_PLACE),
+            "  %answer = call i64 %f(ptr %table, i64 %question, ptr %asked, ptr %other)\n  ret i64 %answer\n}\n"])
     end
     return write_trace_helper(helper)
 end

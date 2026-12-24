@@ -1834,6 +1834,9 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
         elseif runs_exact_code(checker) && get_named_type(checker, node.children[1]) != 0 && get_named_type(checker, node.children[2]) != 0
             return is_same == (get_named_type(checker, node.children[1]) == get_named_type(checker, node.children[2]))
         end
+    elseif (node.name == NAME_SUBTYPE || tests_kind_of_type(node.name)) && runs_exact_code(checker) && node.type == NAME_BOOL
+        answer = find_type_answer(checker.program, node)
+        return answer == ANSWER_OF_RUN || is_true == (answer == ANSWER_YES)
     end
     return true
 end
@@ -2967,6 +2970,8 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         type = find_value_type!(checker, node.children[1])
         check_run_test!(checker, node.children[2], type, find_type!(checker, node.children[2].name, node.children[2]))
         return NAME_BOOL
+    elseif node.name == NAME_SUBTYPE
+        return find_subtype_test_type!(checker, node)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         return find_identity_type!(checker, node)
     end
@@ -3867,6 +3872,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_BACKTRACE
     elseif finds_fields(node.name)
         return find_field_call_type!(checker, node)
+    elseif asks_type(node.name)
+        return find_type_question_type!(checker, node)
     end
     first = node.children[1]
     if node.name == NAME_THROW

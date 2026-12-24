@@ -30,6 +30,8 @@ function write_operator!(writer::LlvmWriter, node::Node)
         return write_choice!(writer, node)
     elseif node.name == NAME_ISA
         return write_isa!(writer, node)
+    elseif node.name == NAME_SUBTYPE
+        return write_type_bool!(writer, node)
     elseif node.name == NAME_IDENTICAL
         return write_identity!(writer, node)
     elseif node.name == NAME_NOT_IDENTICAL
@@ -735,6 +737,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_typeof!(writer, node)
     elseif finds_fields(node.name)
         return write_field_call!(writer, node)
+    elseif asks_type(node.name)
+        return write_type_question_call!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
     elseif node.name == NAME_CATCH_BACKTRACE

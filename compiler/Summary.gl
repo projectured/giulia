@@ -2239,6 +2239,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         elseif name == NAME_ISA
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_ISA, node)
+        elseif name == NAME_SUBTYPE && node.type != 0 && needs_type_of_question(program, node)
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         return 0
     elseif is_vector_type(program.names, name)
@@ -2405,7 +2407,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
     if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
-       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type)
+       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker.program, node)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)

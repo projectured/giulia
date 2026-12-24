@@ -607,7 +607,7 @@ end
 function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    if length(types) == 0 || name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA
+    if length(types) == 0 || name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA || name == NAME_SUBTYPE
         return false
     elseif needs_program_method(name, length(types))
         return false                         # `f ∘ g`, `x |> f`, `x in items` and `<(x)` take all values in Julia

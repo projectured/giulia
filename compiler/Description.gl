@@ -353,13 +353,13 @@ end
 
 # The number with which `objectid` of a value of a type starts, as a constant of LLVM in the description of the type: the number of the name of
 # a plain type, the type number of another address or of a struct that can not change, or 0 for a value whose `objectid` is the number of its
-# address or the hash of its text. For a struct that can change only in this language, it is 1, which `ismutable` reads. `make_julia_part` gives each tuple the number of `type Tuple` or of `type NamedTuple`. `write_object_id!` starts from the same numbers.
+# address or the hash of its text. For a struct that can change only in this language, it is 1, which `ismutable` reads, and so it is for the name of types in braces, such as `Box`, which `supertype` reads. `make_julia_part` gives each tuple the number of `type Tuple` or of `type NamedTuple`. `write_object_id!` starts from the same numbers.
 function compute_object_seed(program::Program, type::Int)
     if is_plain_type(type)
         return make_number_text(type)
     elseif is_address_type(program.names, type)
         return "\$0"
-    elseif is_fixed_in_julia(type)
+    elseif is_fixed_in_julia(type) || leaves_part_open(program, type)
         return "1"
     elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_abstract_type(program, type) ||
            ask_layout(program, type).is_mutable

@@ -92,8 +92,11 @@ end
 
 # Check the first value of a function such as `hasfield`, which is a type. Return whether it has no error.
 function check_asked_type!(checker::FunctionChecker, node::Node)
-    asked = node.children[1]
-    type = find_value_type!(checker, asked)
+    return check_type_value!(checker, node, node.children[1], find_value_type!(checker, node.children[1]))
+end
+
+# Check a value of a call that must be a type. `type` is the found type of the value. Return whether it has no error.
+function check_type_value!(checker::FunctionChecker, node::Node, asked::Node, type::Int)
     if type != 0 && type != NAME_DATA_TYPE
         advice = ""
         if is_open_type(checker.program, type)

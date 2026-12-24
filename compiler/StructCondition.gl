@@ -76,10 +76,10 @@ function check_held_reads!(checker::FunctionChecker, node::Node)::Int
     return HELD_NEW
 end
 
-# Whether a call only compares or tests a value and does not read it: `===`, `!==`, `isa`, `typeof`, `ismutable` and `isbits`.
+# Whether a call only compares or tests a value and does not read it: `===`, `!==`, `isa`, `typeof`, `ismutable`, `isbits`, `<:` and the questions about types.
 function compares_identity(node::Node)
     return node.kind == NODE_CALL && (node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL || node.name == NAME_ISA || node.name == NAME_TYPEOF ||
-                                      tests_type(node.name))
+                                      node.name == NAME_SUBTYPE || tests_type(node.name) || asks_type(node.name))
 end
 
 # Whether a node calls a function of the language, and no method of the program for it.

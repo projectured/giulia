@@ -854,7 +854,7 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
             skip_new_lines!(parser)
             parse_operation!(parser, RANK_CONDITIONAL)
             left = finish_other(parser, start, IF_GIVES_NO_VALUE)
-        elseif token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_SUPERTYPE || rank == RANK_ARROW
+        elseif token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_SUPERTYPE_SIGN || rank == RANK_ARROW
             left = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif rank == RANK_COMPARISON && is_comparison
             left = finish_other(parser, start, "compare two values at a time")
@@ -940,7 +940,7 @@ function parse_prefix!(parser::Parser)::Node
     end
     value_start = get_token(parser)
     value = parse_prefix!(parser)
-    if start.name == NAME_AMPERSAND || start.name == NAME_SUPERTYPE
+    if start.name == NAME_AMPERSAND || start.name == NAME_SUPERTYPE_SIGN
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
     # The operator takes the whole power, as in Julia: `-x ^ 2` is `-(x ^ 2)`, and `-2 ^ 2` is `-(2 ^ 2)`.
@@ -960,7 +960,7 @@ end
 
 function is_prefix_operator(name::Int)
     return name == NAME_MINUS || name == NAME_PLUS || name == NAME_NOT || name == NAME_TILDE || name == NAME_AMPERSAND ||
-           name == NAME_DECLARE || name == NAME_SUBTYPE || name == NAME_SUPERTYPE
+           name == NAME_DECLARE || name == NAME_SUBTYPE || name == NAME_SUPERTYPE_SIGN
 end
 
 # What stands directly after a value: a call, an index, a field and a type. After a bracket, another value there is a product in Julia, as in `(a)b`.
