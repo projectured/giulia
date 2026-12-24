@@ -6,11 +6,11 @@ const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "NewServerTe
                     "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "FieldNameTest", "FieldNameServerTest", "OpenFieldTest", "OpenOperationTest", "TypeParameterFormTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
                     "MergeTest", "BuildTest", "PrintTest", "WriteTest", "ShowTest", "ShowErrorTest", "OwnPrintTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "ReaderProgramTest", "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest", "BranchRuleTest",
-                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
+                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "SeedTest",
                     "SaveTest", "CloneErrorTest", "OperationServerTest", "ScopedValueServerTest", "NumberTextTest", "LibraryTest", "LibraryFunctionTest", "StructFunctionTest", "ShortFormTest", "SignTest", "WaitingCallsTest", "WindowTest", "QueueTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
-const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
+const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest",
                               "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest"]
 
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and most of them test a part

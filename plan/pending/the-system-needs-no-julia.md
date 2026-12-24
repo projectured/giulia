@@ -463,6 +463,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
    these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
 7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
    with each helper that only they use. This large run is a job of the evening or of GitHub, as the order of the sessions says.
+   **The first half is done on 2026-12-23 ([section 14](#part-7-first-half-the-measure-and-the-test-sets-that-go)), and commit 1 of the second half on 2026-12-24 ([section 14](#part-7-second-half-the-test-sets-that-ask-stock-julia)).**
 
 **The order changed on 2026-12-23, and the owner agreed.** The measure of part 7 comes before part 6, and after it each Julia test set that has a version in Giulia
 goes away. The reason: each day brought large changes of these Julia files, and each change had to go into the Giulia files too. Part 6 and the rest of part 7
@@ -893,3 +894,33 @@ So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and
   Only `checked` and `results` of the language are larger, by 12 and 4. These are the second calls in stock Julia that give the text of `showerror` for an executable.
 - **All kinds** with their few rounds need 5 to 7 min with 2 cores and 3 GB. A job of the night runs them for 40 minutes; this job is a proposal of the assistant.
 - **For the rest of part 7:** the definitions that `comparison/` takes from `CheckerTest.jl`, `CodeTest.jl`, `LanguageTest.jl` and `NamesTest.jl` move into `comparison/` when these files go away.
+
+### Part 7, second half: the test sets that ask stock Julia
+
+Each test set that asks stock Julia, and that `comparison/` replaces, goes away. The test sets that use a store, a server or `src/` stay for step 5. The work has three commits, because other branches change
+some of the files:
+
+1. **Done on 2026-12-24:** the files that no waiting branch changes: `MutationTest.jl`, `PrinterTest.jl`, `NamesTest.jl`, `SelfCompileTest.jl` and `CodeTest.jl`.
+2. `CheckerTest.jl` and `LanguageTest.jl`, after the waiting branches that change them are on `main`; and the types of the requests of `RequestTest.jl`, which need a version in `comparison/` first.
+3. The kinds `reader`, `printer`, `language` and `library` of `run-comparisons.jl`, which `comparison/` has too. The command of the land names these kinds, so it needs a way to run `comparison/`.
+
+`BinderTest.jl`, `ReaderTest.jl`, `CheckedProgramTest.jl` and `QuestionTest.jl` ask stock Julia nothing now, so they stay as they are until step 5.
+
+**What the first commit took away, and where each check is now:**
+
+| File | What went away | Where the check is now | What stays |
+|---|---|---|---|
+| `MutationTest.jl` | the whole file | the kind `types` | nothing |
+| `PrinterTest.jl` | the print of the compiler, of the language and of random programs | the kind `printer`, and `PrinterTest.gl` | the texts of `LanguageText.gl` are those of `LanguageText.jl` |
+| `NamesTest.jl` | the names and the order of the operators | the kind `names` | the numbers of `runtime/Runtime.h` |
+| `SelfCompileTest.jl` | the machine code of the compiler compiles the compiler as Julia does | the kind `compiler` | the summaries after an edit, the layers of the questions, and a fault of the machine code as an error in Julia |
+| `CodeTest.jl` | the results of the example, of large structs, of structs without data and of random programs | the kind `code`, and two tests of `LanguageTest.gl` | the marks of the functions that ran, the code in the store, and a block without an address |
+
+- **A deleted test set can hold a check that asks Julia nothing.** Each one was read for this. Two such checks stay in Julia: which functions a call marks (`CodeTest.jl`), and that no question reads one of a
+  later layer (`SelfCompileTest.jl`).
+- **The check of the layers is stronger now.** The machine code of the whole compiler reached 47 pairs of a question and its read, and the summaries of the compiler reach all of them and 6 more. A program with the
+  whole language reaches 78, of which 27 are new, and needs 0.1 s. So the test asks about this program too.
+- **Two new tests of the language** have what no test in Giulia had: a call with a struct of 96 words, and structs without data as fields. Stock Julia runs them too, in the kind `language`.
+- **`compile_text`,** the function that compiles a whole program, stands in `CompilerExecutable.jl` now. The measures and three probes read it there.
+- **What changes for a land:** the deleted test sets ran at each land, and `comparison/` runs in the night and when an agent that changes the language, its library or the machine code starts it
+  ([the optional check](#the-optional-check)).

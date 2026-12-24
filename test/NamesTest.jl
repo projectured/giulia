@@ -1,20 +1,4 @@
-# Checks the tables of names of the compiler against those of Julia, and its numbers against those of the run process.
-
-"The names that no function can have: the types that `Core` and `Base` give to each module, and the two functions of each module."
-function find_julia_names()
-    types = [string(name) for owner in (Core, Base) for name in names(owner) if isdefined(owner, name) && getglobal(owner, name) isa Type]
-    return sort!(unique!([types; "eval"; "include"]))
-end
-
-@testset "the names of the compiler" begin
-    table = Compiler.make_names()
-    @test filter(!isempty, split(Compiler.JULIA_NAMES, ' ')) == find_julia_names()
-    # Two operators have the same order as in Julia. `<|` is not in the language, so its rank only has to be close.
-    signs = filter(sign -> sign != "<|" && Base.operator_precedence(Symbol(sign)) > 0 && Compiler.get_rank(Compiler.find_number(table, sign)) > 0, table.texts)
-    @test length(signs) > 45
-    @test all(sign(Compiler.get_rank(Compiler.find_number(table, one)) - Compiler.get_rank(Compiler.find_number(table, other))) ==
-              sign(Base.operator_precedence(Symbol(one)) - Base.operator_precedence(Symbol(other))) for one in signs, other in signs)
-end
+# Checks the numbers of the compiler against those of the run process. The comparison `names` of the folder `comparison` checks the tables of names against those of Julia.
 
 "The constants of the enums of a text in C whose value is a plain number, or the one after the constant before."
 function read_enum_numbers(text)

@@ -185,11 +185,12 @@ end
 "The last `main` before the merge of the branch `abstract-types`."
 const COMMIT_BEFORE = "877a0ba"
 
-"The compiler of a folder of Giulia as a program of the measure, with `compile_text` of its own `SelfCompileTest.jl`."
+"The compiler of a folder of Giulia as a program of the measure, with its own `compile_text`, which stands in `SelfCompileTest.jl` in the folder of `COMMIT_BEFORE`."
 function read_compiler_program(project)
     folder = joinpath(project, "compiler")
     files = ["# group $file\n" * read(joinpath(folder, file), String) for file in filter(endswith(".gl"), readdir(folder))]
-    compile_text = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(project, "test", "SelfCompileTest.jl"), String))[1]
+    tests = join(read(path, String) for path in joinpath.(project, "test", ["CompilerExecutable.jl", "SelfCompileTest.jl"]) if isfile(path))
+    compile_text = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, tests)[1]
     measure_files = ["# group $file\n" * read(joinpath(MEASURE_FOLDER, file), String) for file in ("Rounds.gl", "CompilerRounds.gl")]
     return join([files; "# group compile.gl\n" * compile_text; measure_files], '\n')
 end
