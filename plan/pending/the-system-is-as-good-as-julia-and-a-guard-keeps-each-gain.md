@@ -1587,7 +1587,12 @@ writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes bef
 So the exact run before a land finds both faults with the count of the instructions, and it does not need the run of the times for this.
 
 **The first records,** from the exact run on the merge with `own-show` and the tuples of each length: the file has 239,713 bytes, a round needs 2,723,441 instructions, and the work takes no memory. These are 8.7 % more
-instructions than the 2,506,406 on 39fd2f2b. The merge with `own-show` alone has the same count, so the cause is there: it prints each value with code in the language. No row guarded a print before.
+instructions than the 2,506,406 on 39fd2f2b. The merge with `own-show` alone has the same count, so the cause is there. No row guarded a print before.
+
+**The cause of the 8.7 %** is the commit ee6df909 of `own-show`. Before each print, `print_parts` in `runtime/Machine.c` now calls `open_parts` in `runtime/ShownValue.h`. It tests the kind of each part of the line, because a part
+can be a value of an open type or the name of a type. A line of Hanoi has only texts and one `Int`, so no test finds work. The code of `print_steps` for LLVM is the same as before. The proof is a build of the same commit without this
+one call: a round needs 2,440,885 instructions, and the output is the same. So the call takes 69 instructions for each of the 4,095 lines, and the other changes since 39fd2f2b save about 16. A print with a value of an open type needs
+the call. The time is not measured, and nothing is repaired: the owner decides about a repair.
 
 ### 23.8 A fault in the design of the read, and other forms
 
