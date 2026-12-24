@@ -2487,20 +2487,26 @@ function stands_for_type(program::Program, name::Int)
 end
 
 # Whether an `end` in an expression belongs to the index that the expression is, and not to an index or to an array with a type in it.
-function has_last_index(node::Node)::Bool
-    if node.kind == NODE_LAST_INDEX
-        return true
-    elseif node.kind == NODE_INDEX
-        return has_last_index(node.children[1])
-    elseif node.kind == NODE_TYPED_ARRAY || node.kind == NODE_CLOSURE
-        return false
+function has_last_index(node::Node)
+    return find_last_index(node).kind == NODE_LAST_INDEX
+end
+
+# The first such `end`, or the expression itself when it has none.
+function find_last_index(node::Node)::Node
+    if node.kind == NODE_LAST_INDEX || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_CLOSURE
+        return node
     end
-    for child in node.children
-        if has_last_index(child)
-            return true
+    count = length(node.children)
+    if node.kind == NODE_INDEX
+        count = 1
+    end
+    for index in 1:count
+        found = find_last_index(node.children[index])
+        if found.kind == NODE_LAST_INDEX
+            return found
         end
     end
-    return false
+    return node
 end
 
 # Give each `end` of an index the array or the text that it asks for its last index. In the index of a tuple, it is the number of its parts.
