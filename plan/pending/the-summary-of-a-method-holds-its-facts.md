@@ -2,8 +2,8 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and steps 7 to 9 since
-> 2026-12-23, with the word of the owner for the land and for each worse record of more than 2 %. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
+> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), steps 7 to 9 since
+> 2026-12-23, and step 10 since 2026-12-24 (333bbd99), with the word of the owner for the land and for each worse record of more than 2 %. Step 11 moved to another plan, so only step 12 is open. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
 > assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -261,7 +261,7 @@ plan comes last.
   many methods are `unknown` because their made values are one object.
 - [x] **Step 9: fact 9, an invariant of a struct.** *Done 2026-12-23, on `main`, in [section 23](#23-step-9-the-design-in-the-work).* Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
-- [ ] **Step 10: fact 7, bounds.** The design is in [section 24](#24-step-10-the-design), and the owner approved it on 2026-12-24. Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
+- [x] **Step 10: fact 7, bounds.** *Done 2026-12-24, on `main`, in [section 24](#24-step-10-the-design).* Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
 - **Step 11: fact 8, no shared state: moved on 2026-12-24** into step 5 of [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md), with the word of the owner. All tasks run on one thread until
   that step, and `@spawn` and the atomic values come there. So the fact has little use before, and its rules need the atomic values.
@@ -2315,3 +2315,25 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   small. So the check that compares the fact with the steps of the machine code compares the bytes of the steps with a known size too. Part 3 needs this repair, so the branch has the merge of d838276b, which holds it.
 
 **Not in this step:** a bound of time, the bytes of the stack, the bytes that stay after a call, a limit for a request and for an executable, and `depth` and `bytes` as words of a `keeps`.
+
+## 25. Step 12: the proof and the measures, the design
+
+*Written on 2026-12-24, before the work. It is a proposal of the assistant, inside section 10.* Most of the proof exists, because each step added its checks to the random comparisons. So this step closes the
+gaps, runs the comparisons on the final `main`, and writes the report.
+
+**What exists.** GitHub runs all comparisons each night. The scheduled run of 2026-12-24 was on aa2bcbf3, which has the steps 1 to 9. `questions` and `again` had no difference there. `language` had 1 red seed, `memory` 1,
+`conditions` 7, `structs` 2 and `tasks` 2. The commit d2abe1e2 says that three of the seeds of `conditions` were a fault of the test. Nobody checked yet which of the others are a fault of a fact.
+
+**The gap.** A random comparison says nothing about a form that its programs do not have. This is how the fault of `Box(counter)` stayed hidden in step 9. The programs whose facts stock Julia checks
+(`RandomLanguageProgram.jl` and the objects of `KeptObjects.jl`) have no `catch`, no `Ref`, no scoped value and no task. The comparisons `scopes` and `tasks` have such programs, but they compare only the results.
+
+- [ ] **Part 1: the four forms.** The random programs of objects get `catch`, `Ref`, scoped values and tasks, and stock Julia checks the facts of their methods. For each form, a fault on purpose shows that the check finds it.
+- [ ] **Part 2: the rounds.** The night run on GitHub makes them on a commit with part 1: `questions`, `language`, `conditions`, `again`, `memory`, `structs` and `tasks`. Each red seed gets a cause. A fault of a fact is repaired here, and
+  another one goes to the session of its part.
+- [ ] **Part 3: the measures 1 to 3** on the final `main`, with the probes `fact-costs.jl` and `declaration-costs.jl` and the test of measure 2.
+- [ ] **Part 4: the report** in this section. Then the plan moves to `plan/done/`.
+
+**Measure 4 can not run again against the code before this plan,** because other plans changed the machine code since then. Each step from 7 to 10 compared the code with that of its own base. The report names these results.
+
+**The change after the call (fact 11).** Section 10 wants a test that changes each fresh result. Step 8 replaced it: stock Julia counts the references to the result after each call, which also shows a second
+reference that the program never reads. So this step adds no such test.
