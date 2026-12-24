@@ -20,10 +20,9 @@
 <!-- R -->
 <g id="node2" class="node">
 <title>R</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M224.9,-219.67C224.9,-219.67 96.5,-219.67 96.5,-219.67 90.5,-219.67 84.5,-213.67 84.5,-207.67 84.5,-207.67 84.5,-182.53 84.5,-182.53 84.5,-176.53 90.5,-170.53 96.5,-170.53 96.5,-170.53 224.9,-170.53 224.9,-170.53 230.9,-170.53 236.9,-176.53 236.9,-182.53 236.9,-182.53 236.9,-207.67 236.9,-207.67 236.9,-213.67 230.9,-219.67 224.9,-219.67"/>
-<text xml:space="preserve" text-anchor="middle" x="160.7" y="-204.9" font-family="Helvetica,sans-Serif" font-size="11.00">Restrictions of a function</text>
-<text xml:space="preserve" text-anchor="middle" x="160.7" y="-191.4" font-family="Helvetica,sans-Serif" font-size="11.00">2 of 4 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="160.7" y="-177.9" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M224.9,-213.1C224.9,-213.1 96.5,-213.1 96.5,-213.1 90.5,-213.1 84.5,-207.1 84.5,-201.1 84.5,-201.1 84.5,-189.1 84.5,-189.1 84.5,-183.1 90.5,-177.1 96.5,-177.1 96.5,-177.1 224.9,-177.1 224.9,-177.1 230.9,-177.1 236.9,-183.1 236.9,-189.1 236.9,-189.1 236.9,-201.1 236.9,-201.1 236.9,-207.1 230.9,-213.1 224.9,-213.1"/>
+<text xml:space="preserve" text-anchor="middle" x="160.7" y="-198.15" font-family="Helvetica,sans-Serif" font-size="11.00">Restrictions of a function</text>
+<text xml:space="preserve" text-anchor="middle" x="160.7" y="-184.65" font-family="Helvetica,sans-Serif" font-size="11.00">3 of 4 steps</text>
 </g>
 <!-- WH -->
 <g id="node17" class="node">
@@ -36,8 +35,8 @@
 <!-- R&#45;&gt;WH -->
 <g id="edge33" class="edge">
 <title>R&#45;&gt;WH</title>
-<path fill="none" stroke="#555555" d="M138.02,-169.95C128.14,-159.42 116.45,-146.98 106.01,-135.86"/>
-<polygon fill="#555555" stroke="#555555" points="107.97,-134.36 101.39,-130.94 104.39,-137.72 107.97,-134.36"/>
+<path fill="none" stroke="#555555" d="M144.3,-176.64C133.4,-165.03 118.81,-149.49 106.06,-135.91"/>
+<polygon fill="#555555" stroke="#555555" points="107.96,-134.36 101.38,-130.93 104.39,-137.71 107.96,-134.36"/>
 <text xml:space="preserve" text-anchor="middle" x="138.42" y="-146.98" font-family="Helvetica,sans-Serif" font-size="9.00">step 5</text>
 </g>
 <!-- D -->
@@ -223,8 +222,8 @@
 <!-- B&#45;&gt;R -->
 <g id="edge32" class="edge">
 <title>B&#45;&gt;R</title>
-<path fill="none" stroke="#555555" d="M490.3,-607.89C362.92,-607.71 96.7,-597.85 96.7,-518.66 96.7,-518.66 96.7,-518.66 96.7,-284.49 96.7,-262.25 110.16,-241.81 124.74,-226.21"/>
-<polygon fill="#555555" stroke="#555555" points="126.36,-228.05 129.51,-221.34 122.86,-224.62 126.36,-228.05"/>
+<path fill="none" stroke="#555555" d="M490.3,-607.89C362.92,-607.71 96.7,-597.85 96.7,-518.66 96.7,-518.66 96.7,-518.66 96.7,-284.49 96.7,-258.84 114.6,-235.6 131.46,-219.4"/>
+<polygon fill="#555555" stroke="#555555" points="132.99,-221.32 136.48,-214.78 129.67,-217.72 132.99,-221.32"/>
 <text xml:space="preserve" text-anchor="middle" x="110.95" y="-379.7" font-family="Helvetica,sans-Serif" font-size="9.00">step 3</text>
 </g>
 <!-- B&#45;&gt;D -->
@@ -356,8 +355,8 @@
 <!-- F&#45;&gt;R -->
 <g id="edge31" class="edge">
 <title>F&#45;&gt;R</title>
-<path fill="none" stroke="#555555" d="M184.68,-260.34C180.97,-250.4 176.62,-238.74 172.65,-228.11"/>
-<polygon fill="#555555" stroke="#555555" points="174.98,-227.34 170.24,-221.64 170.39,-229.06 174.98,-227.34"/>
+<path fill="none" stroke="#555555" d="M184.68,-260.34C180.17,-248.26 174.72,-233.65 170.15,-221.42"/>
+<polygon fill="#555555" stroke="#555555" points="172.57,-220.89 167.83,-215.19 167.98,-222.61 172.57,-220.89"/>
 <text xml:space="preserve" text-anchor="middle" x="193.43" y="-237.37" font-family="Helvetica,sans-Serif" font-size="9.00">step 4</text>
 </g>
 <!-- F&#45;&gt;G -->

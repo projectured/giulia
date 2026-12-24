@@ -112,9 +112,10 @@ Without this run, a fault costs more: a red branch leaves the queue of the lands
 ### The check of each day
 
 GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
-budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the second run. The first run of new code also
-pays for the work of Julia to compile it, which was 24 points of the budget in one case. [check-budget.sh](../../test/check-budget.sh) keeps the shares of each run in
-`budget.tsv` in this folder. When the files of a run without a name need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
+budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times, in 3 processes, and takes the last run. The first run of new code also
+pays for the work of Julia to compile it, which was 24 points of the budget in one case. In a new folder, the second run was 6 to 7 points too high, and the cause is not known.
+So when the second run is over the limit, the script runs the files again, at most two times, until two runs one after the other differ by less than 1 point.
+[check-budget.sh](../../test/check-budget.sh) keeps the shares of each check in `budget.tsv` in this folder. When the files of a run without a name need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
 It always gives two shares: the one that has the limit, and the one of all files with those that only GitHub runs. So a file that moves to GitHub is no gain of work.
 
 - **The session whose land added the most makes room,** in a commit of its own, before the next branch with more test work lands. It makes a test cheaper, or it moves random
@@ -180,7 +181,7 @@ the same time, each with a third of them (`runtests.jl --part 1/3`). The limit o
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. At most eight jobs share the comparisons. |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of about 450 s. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -194,13 +195,14 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml), and it starts at 01:17 UTC. It has a job for each [random comparison](#the-random-comparisons), with the count of a
-night, and one for [the faults](#the-faults), with a report for each part of the compiler. The first seed of a night is its date
+night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, and one for [the faults](#the-faults), with a report for each part of the compiler. The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
   and it made at least the rounds of its short comparison. So a kind that needs more time for all its rounds opens no issue, and a kind that nearly stopped does.
+  The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result.
 - **A job that finds a difference opens an issue** with the label `night`. The issue has the seeds, the command that repeats the first one, and the commits after
-  the last night in which this job passed. While the issue is open, the next night adds a comment to it.
+  the last night in which all jobs of the kind passed. While the issue is open, the next night adds a comment to it.
   [report-night-fault.sh](../../.github/report-night-fault.sh) writes the issue.
 - **An open issue of the night is a fault of `main`.** The owner gives it to a session. The session repeats the round on its machine, corrects the fault,
   adds a test that shows it, and closes the issue.
@@ -382,13 +384,14 @@ proof: 100 rounds, 2 with a difference, 124.8 s
 ```
 
 A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. The first round with a difference shows
-what it printed, and each other one names the file with what it printed. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
+what it printed, and each other one names the file with what it printed. With `--full`, as in the night, the end of the output has all that each of these rounds printed, because
+the files of a runner of GitHub go away. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
 
 | Kind | One round | Run it after a change of |
 |---|---|---|
 | `proof` | 60 edits: the server, an empty store and stock Julia give the same outcome of each test | what the server keeps |
 | `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
-| `agents` | 16 agents at the same time get the answers that each one gets alone | the locks, the store |
+| `agents` | 16 agents at the same time get the answers that each one gets alone. An agent takes back an edit that gives more than two tests no end, because each later test would wait for them | the locks, the store |
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
 | `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `store` | 300 commands as `servers`, and then 15 small merges in the server in the language alone: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
@@ -421,13 +424,16 @@ what it printed, and each other one names the file with what it printed. The sec
 | `reports` | 3 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
 | `harmless` | a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them | `explain` |
 | `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests, and prints what stock Julia prints. Each second file has the code for each x86-64 processor. | the build, the run process, `runtime/Executable.c` |
-| `builds` | 50 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code | the build, the code of the store, `collect` |
+| `builds` | 15 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code. After an edit that breaks the start function, the build gives the same error with and without the kept code, and the program from before the edit gives its file again. Most edits lead to a file | the build, the code of the store, `collect` |
 | `conditions` | 7 edits of a program with conditions, declarations and sets of restrictions in the server in the language. A run that checks each word of each set, of a method and of its function, gives each test the same outcome, so no method that the compiler accepted breaks its set. At each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `same_result`, `outside_effect`, `reads_only`, `writes`, `throws_nothing`, `throws` or `makes_nothing`, or adds a call that reaches a C function, a print, one that changes a field of its argument or the memory of the run, or one that throws or catches an exception. Each exception that ends a test is in the list of the types that can leave this test | the conditions, the declarations of a method and their checks at level 2, the exceptions that can leave a method, the safety levels, the merge of the parts of a method |
-| `again` | 50 edits as in `conditions`: `test --again` gives each test its kept outcome and names no change. After some kept outcomes in the store became wrong, it names exactly these tests, and the right outcome takes the place of the wrong one | the kept results of tests, `test --again` |
+| `again` | 50 edits as in `conditions`, where an edit that gives more than two tests no end goes back as in `agents`: `test --again` gives each test its kept outcome and names no change. After some kept outcomes in the store became wrong, it names exactly these tests, and the right outcome takes the place of the wrong one | the kept results of tests, `test --again` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
 process ends in a round, this round has a fault, and another process does the rounds after it.
+
+A random edit can miss what the kind compares: an edit that breaks the start function gives no file, so `builds` compares nothing there. So the
+table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can name a count and its least mean for a round, and the comparison does not pass with a smaller mean.
 
 The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
 the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
@@ -454,11 +460,13 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
   first one that finds it ends its tests. So the line of a later file also has the numbers of its faults, which each file before it missed.
 - **`random 200 --in Reader -- TestProgramTest`** gives the faults to the tests in Giulia, as the next paragraphs say.
 - **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
-  gets a copy of the project, which is built.
+  gets a copy of the project, which is built. A test file that starts a server builds it in each copy, so a copy without a fault gives the limits of the files here.
+  Such a file needs more than the 3,000 MB that the command allows, so give it `--memory 6000` and one process.
 
 - **`report 30`** takes 30 random faults in each part of the compiler, such as the reader or the merge, and runs the test files of this part.
   `COMPILER_PARTS` in [run-faults.jl](../../test/run-faults.jl) has the parts, and each file of the compiler needs its place there. The answer has the form
-  of Markdown. A missed fault does not change the exit code of a report.
+  of Markdown. A missed fault does not change the exit code of a report. With `--time 2700`, the report ends after 2,700 s: each part gets the same share of the time that is
+  left, and says how many of its faults have no result. The exit code is 1 when a part has no result at all.
 
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
