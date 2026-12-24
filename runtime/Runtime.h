@@ -287,7 +287,8 @@ typedef struct {
 typedef struct {
     TouchedList list;                   // of the task that runs
     int64_t last_number;                // that of the last new entry; no other entry gets it, also when its entry goes out of the list
-    int64_t uncounted;                  // the bytes of the exceptions that ended a check before a call, which no method threw; `count_memory` leaves them out
+    int64_t uncounted;                  // what `count_memory` leaves out: the bytes of the exceptions that ended a check before a call, which no method threw, and
+                                        // those of a move that only a traced run makes, less the bytes that an array did not take because it grew in its place
 } TouchedValues;
 // Takes the text of one `print` of a program.
 typedef void TakeOutput(const char *bytes, int64_t size);
@@ -481,8 +482,8 @@ typedef struct {
     void (*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
-    // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
-    // took for its values until now. A search for free memory does not change the number.
+    // The code of a method that declares `makes_nothing` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
+    // the run took for its values until now. A search for free memory does not change the number, and an array that grows in its place counts as one that moves.
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses this one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
