@@ -63,6 +63,33 @@ function list_open_tuple_reads(generator, variables, type, write_index, depth)
     return reads
 end
 
+# The parameters that take each tuple, from the lowest type to the highest one.
+const TUPLE_PARAMETERS = ["Tuple", "Union{Nothing,Tuple}", "Any"]
+"Whether one method wins for two tuples. Without a winner, the call of two values with the type `Tuple` is an error of the checker, and in Julia it stops when it runs."
+function has_winner_for_tuples(lists)
+    places = [indexin(types, TUPLE_PARAMETERS) for types in lists if types ⊆ TUPLE_PARAMETERS]
+    return any(first -> all(second -> all(first .<= second), places), places)
+end
+
+"""
+A function with some methods of two arguments, and the run `name` that calls them. At least one value of each call has a type that only the run knows. The compiler most often
+knows the type of the other one, and it is most often a tuple.
+"""
+function make_mixed_calls(random, name)
+    pool = ["Tuple"; "Tuple"; TUPLE_PARAMETERS; "NamedTuple"; "Union{Nothing,NamedTuple}"; "Int"; "String"]
+    lists = unique([[["Any", "Any"]]; [rand(random, pool, 2) for _ in 1:rand(random, 2:5)]])
+    methods = ["function pair(a1::$(types[1]), a2::$(types[2]))\n    return $place\nend\n" for (place, types) in enumerate(lists)]
+    calls = map(1:rand(random, 3:8)) do _
+        values = rand(random, ["()", "(1,)", "(text, 2)", "((1, text), 'c')", "(a = 1,)", "5", "text"], 2)
+        hidden = rand(random, (1, 1, 1, 2, 2, 2, 3))              # the first value, the second one, or both
+        is_tuple_call = has_winner_for_tuples(lists) && all(startswith(r"\((?!a =)"), values) && rand(random, Bool)
+        hide(place) = hidden in (place, 3) ? "$(is_tuple_call ? "give_tuple" : "give_value")($(values[place]))" : values[place]
+        return "    try\n        push!(found, make_number_text(pair($(hide(1)), $(hide(2)))))\n    catch\n        push!(found, \"no method\")\n    end\n"
+    end
+    return join(methods, "\n") * "\nfunction give_value(value)\n    return value\nend\n\nfunction give_tuple(value)::Tuple\n    return value\nend\n\n" *
+           "function $name(text::String)\n    found = String[]\n$(join(calls))    return join_texts(found, \"; \")\nend\n"
+end
+
 "The description of a tuple that has no description of its type. A call selects the description of each part."
 const OPEN_TUPLE_DESCRIPTION = """
         if value isa Tuple
