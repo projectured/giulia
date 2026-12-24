@@ -136,7 +136,8 @@ const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true",
                           "Image" => "Image(\"b\")", "Tray" => "Tray(Label(2))", "Signed" => "3", "Integer" => "UInt8(7)", "Real" => "2.5", "Number" => "3", "AbstractString" => "\"a\"",
                           "Vector" => "String[]", "Box" => "Box{Int}(3)", "Holder" => "Tray(Label(2))", "NamedHolder" => "Slot{Int,Any}(1, 2)", "Slot" => "Slot{Any,Int}(1, 2)",
                           "Shelf" => "Shelf{Int}([1])", "ItemBox" => "ItemBox{Item}(Label(1))", "Cell" => "Cell(1)", "Row" => "Cell[]", "Bin" => "Bin{String}(1, \"a\")", "NamedTuple" => "(b = 1,)",
-                          "Tuple" => "(1, \"a\")", "Tuple{}" => "()")
+                          "Tuple" => "(1, \"a\")", "Tuple{}" => "()",
+                          "DataType" => "Int", "Type" => "String")
 
 "The text of a value that fits a place of the type `text`. The value of `Box{<:Item}` is a `Box{Item}`."
 function make_fitting_value(text)
