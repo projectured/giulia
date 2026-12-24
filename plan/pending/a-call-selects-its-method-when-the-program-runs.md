@@ -2950,6 +2950,16 @@ What the language has for open values then does the work: a field by its name, a
     `Row{T}`. The method is the obstacle of such a slot now.
   - *An error in a default value, after the method lost its type parameter,* ended the edit with a fault in the server (fault 65, found by the session "Giulia adversarial", also on `main`). The cause is that of fault 63:
     the default slot of the old text asked for the types of a method that has no type parameters now. The repair of fault 63 repairs it too.
+  - *A struct that the run makes, inside another one,* ended the run with a signal (fault 70). The run writes the description of a type before those of the types behind an address in it, because a struct can hold itself
+    through a union or an array. For an outer struct, it read the alignment of the inner struct field by field, and also from a type behind an address that had no description yet. It needs no description there: an
+    address has 8 bytes (`find_alignment` in `runtime/MadeType.h`). *Rejected:* write all inner descriptions first. A struct that holds itself has no such order. The other places of `runtime/MadeType.h` and
+    `runtime/TypeMatch.h` that walk over the fields read complete descriptions, or ask for the kind first.
+  - *A struct that holds itself through a union,* such as `next::Union{Nothing,Link{T}}`, made the search for an address in a type endless, in the compiler and in the run (fault 68, found by the comparison `queries`). A
+    type that is around itself is behind an address, so the search ends there (`has_no_address`, which has the same rule in `compiler/Checker.gl` and `runtime/MadeType.h`). *Rejected:* a list of all types that the
+    search saw. A type that stands two times beside itself, such as in `Tuple{Label,Label}`, is not inside itself.
+  - *`Vector{Union{Nothing,Tuple{Int,Union{Nothing,Int}}}}(undef, 2)[1]` was `nothing`,* and stock Julia throws `UndefRefError` (fault 72). A tuple type without names is exact only when each part is, so Julia keeps such a
+    tuple behind an address. A tuple with names is exact with each type of its parts, so `@NamedTuple{a::Union{Nothing,Int}}` had the right value. The comparison `type-parameters` now makes arrays and fields without a
+    value of random structs. With the run process before these repairs, 7 of 10 rounds fail.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
@@ -2999,3 +3009,8 @@ a type is not kept, and it runs again at each request.
 - **The exact codes that only a test names,** and the command `codes`: step 5.
 - **The part of the run process that makes types, as functions of Giulia.** It is in C now, in `runtime/MadeType.h`, and each executable has it. As functions of Giulia, only a program that makes types has them. It gets a
   plan of its own after the land of part 3 (decision of the owner, 2026-12-24).
+- **A struct whose type grows inside itself,** such as `Long{T}` with a field `Union{Nothing,Long{Tuple{T}}}` (fault 71). Stock Julia takes it, and the compiler refuses it or stops.
+- **Two more forms for the random comparison `histories`,** from the session of the plain tuples: a second definition of the same name with a keyword beside a definition with a default value, and an open value of an
+  abstract type of the program that this second definition can not take. Both reach fault 67 (a keyword of another method), so they wait for its repair.
+- **The type of a keyword in the default value of another keyword,** also on `main`. In `take(; steps::Tuple = (), first::Any = steps[1])`, the check of the second default value knows `steps` as `Tuple{}` and refuses the
+  method with "`()` has no part", also when each call gives `steps`. Stock Julia takes the method, and a call without `steps` throws. The random comparison `library` finds it with the seed 1004.
