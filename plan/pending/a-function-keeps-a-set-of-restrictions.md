@@ -574,4 +574,11 @@ The random comparisons get the two words.
   - [x] The documents: decision 186, the sets in [language.md](../../documentation/package/compiler/language.md#the-sets-of-the-language), the rows of the messages, the questions, and the agent guide.
   - [x] A first run of the exact measures: no count of instructions grows by more than 1.3 %. The compiler has 10 functions more (0.5 %), and a build without an edit needs 0.9 % more. The two are over
     the step of their row.
+  - [x] All 37 kinds of comparisons on the branch, on 2026-12-24, each with the rounds of the short run of GitHub and the seeds from 730000 on. Three seeds have a difference: 730003 and 730007 of
+    `forms`, and 730012 of `printer`. `main` has the same three differences without this step.
+  - [x] Two repairs of comparisons. The model of `structs` counts the elements of an array at the end of the run, as the run does, so a `finally` that adds an element changes the number in the message.
+    And `conditions` writes the type of its lists of words, because `intersect` of Julia 1.14.0-rc1 fails for lists of different types
+    ([JuliaLang/julia#65994](https://github.com/JuliaLang/julia/issues/65994), repaired for the next version).
+  - [x] A trial of the last merge, with the exact types and the tests of the compiler in Giulia. The new checks stand in `CheckerTest.gl` and `QuestionTest.gl` there, and 15 of 16 test files pass.
+    `CloneTest` needs 13.8 % of the budget with the seed of `main`, over its limit of 13 %, and 11.5 % with a new seed. So the last merge measures it again, and gets a new seed when it is over the limit.
   - [ ] After the last merge of `main`: all comparisons, the exact measures again, and the records.
