@@ -42,6 +42,9 @@ function ask_about(text::String; settings...)
     return program
 end
 
+"Free the memory of a program of the compiler. The garbage collector does not see how large it is."
+free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))
+
 function get_answer(program, kind, slot)
     name = Compiler.get_number!(program.names, slot)
     Compiler.find_answer!(program, Compiler.get_question!(program, kind, name))
