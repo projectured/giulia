@@ -15,9 +15,9 @@ mutable struct KeyIndex₇₀₇₁
 end
 
 function make_empty_places₇₀₇₂(count::Int)::Vector{UInt32}
-    places = UInt32[]
+    places = Vector{UInt32}(undef, count)
     for place in 1:count
-        push!(places, UInt32(0))
+        places[place] = UInt32(0)
     end
     return places
 end

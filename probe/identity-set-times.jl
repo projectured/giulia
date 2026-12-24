@@ -5,7 +5,8 @@
 #   julia --startup-file=no probe/identity-set-times.jl <folder for the store>
 #
 # One round puts 10,000 objects into a new set and asks for each one. An executable measures its rounds itself. In a test, the time is the difference of two
-# commands, one with 100 rounds more than the other. Each number is the least of 6.
+# commands, one with 100 rounds more than the other. Each number is the least of 6. The memory of a set is the difference of the largest memory of two runs,
+# with 1,000,000 objects and with a set of them too. It has the arrays that each growth left behind, until the next search of the memory.
 include(joinpath(dirname(@__DIR__), "test", "InstanceUse.jl"))        # read_json_answer
 
 const PROGRAM = """
@@ -52,7 +53,25 @@ function measure(nodes::Vector{T})::Int where {T}
     return least ÷ 400000
 end
 
+function count_kept(count::Int, has_set::Bool)::Int
+    nodes = Thing[]
+    for value in 1:count
+        push!(nodes, Node(value))
+    end
+    set = IdSet{Thing}()
+    if has_set
+        for node in nodes
+            push!(set, node)
+        end
+    end
+    return length(nodes) + length(set)
+end
+
 function main(arguments::Vector{String})::Int
+    if length(arguments) == 1
+        println(count_kept(1000000, arguments[1] == "set"))
+        return 0
+    end
     println(measure(make_nodes(Node[])), " ", measure(make_nodes(Thing[])))
     return 0
 end
@@ -71,6 +90,20 @@ function run_probe(send, folder)
     path = joinpath(folder, "identity-set-times")
     haskey(send("build", "times", "main(Vector{String})", path), "size") || error("no executable")
     print("ns in an executable of Giulia: ", read(`$path`, String))
+    function measure_memory(command)
+        largest = map(("none", "set")) do argument
+            minimum(1:3) do _
+                errors = IOBuffer()
+                read(pipeline(`/usr/bin/time -f %M $command $argument`; stderr = errors), String)
+                parse(Int, last(split(String(take!(errors)))))
+            end
+        end
+        return round(1024 * (largest[2] - largest[1]) / 1e6; digits = 1)
+    end
+    source = joinpath(folder, "identity-set-times.jl")
+    write(source, PROGRAM * MAIN * "main(ARGS)\n")
+    in_julia, in_giulia = measure_memory(`$(Base.julia_cmd()) --startup-file=no $source`), measure_memory(`$path`)
+    println("bytes for each key of a set with 1,000,000 keys: stock Julia ", in_julia, ", an executable of Giulia ", in_giulia)
     times = map(("Node", "Thing")) do kind
         seconds = map((1, 101)) do rounds
             minimum(1:6) do turn
