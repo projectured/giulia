@@ -642,6 +642,8 @@ typedef struct {
     void *entries_without_use[9];
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
+    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.
+    char *(*list_types)(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads

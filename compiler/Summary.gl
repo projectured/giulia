@@ -2340,6 +2340,13 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_HOLD, value, element, node)
         end
         return value
+    elseif lists_types(name)
+        add_value_steps!(facts, checker, node.children[1])
+        if name == NAME_SUBTYPES && node.type != 0 && get_question_type(program, node.children[1]) == 0
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+        add_make!(facts, checker, node.type, node)
+        return add_new_value!(facts, 0, node)
     elseif finds_fields(name)
         return add_field_call_steps!(facts, checker, node)
     elseif name == NAME_STRING_CALL

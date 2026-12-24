@@ -14,6 +14,8 @@
 # another method says that this method accepts fewer types than that one. The names are those of the call and of each method, with a line end
 # between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
+# `below T` and `arguments f(1)` are lists of types, which `TypeQuestion.gl` describes.
+#
 # `field X` is the slot of a name of a field that the run process looks for. No code reads its entry: the run process keeps the name for its number. No code reads
 # the entry of `ended T` either.
 #
@@ -29,6 +31,8 @@ function compute_selection_code(program::Program, slot::Int)
     names = program.names
     if has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
         return compute_methods_block(program, slot)
+    elseif is_type_list_slot(names, slot)
+        return compute_type_list(program, slot)
     elseif has_slot_start(names, slot, SELECT_SLOT_START)
         return compute_select_code(program, slot, false, false)
     elseif has_slot_start(names, slot, CALLED_SLOT_START)

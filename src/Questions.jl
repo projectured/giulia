@@ -199,7 +199,13 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.ENDED_SLOT_START)) || slot == Compiler.CALL_NAMES_SLOT
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.ENDED_SLOT_START)) || is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
+
+"Whether the entry of a slot is a list of types that only the run process reads, such as `below Item`."
+is_type_list_slot(slot::AbstractString) = startswith(slot, Compiler.BELOW_SLOT_START) || startswith(slot, Compiler.ARGUMENTS_SLOT_START)
+
+"Whether a slot that a run marked is data that it read, and no function that ran."
+is_read_slot(slot::String) = is_type_slot(slot) || is_type_list_slot(slot)
 
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
@@ -233,10 +239,10 @@ function find_selected_types(call::String, types)
 end
 
 """
-Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, `type Box` for a type whose description the run read, or
-`name Box` for a type or a function whose name is in a text of the run.
+Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, `type Box` for a type whose description the run read,
+`below Item` or `arguments get_extensions(1)` for a list of types that it read, or `name Box` for a type or a function whose name is in a text of the run.
 """
-is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (Compiler.SELECTED_NAME_START, Compiler.FOUND_NAME_START, Compiler.SHOWN_NAME_START, Compiler.TYPE_SLOT_START))
+is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (Compiler.SELECTED_NAME_START, Compiler.FOUND_NAME_START, Compiler.SHOWN_NAME_START, Compiler.TYPE_SLOT_START)) || is_type_list_slot(name)
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default

@@ -739,6 +739,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_field_call!(writer, node)
     elseif asks_type(node.name)
         return write_type_question_call!(writer, node)
+    elseif lists_types(node.name)
+        return write_type_list!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
     elseif node.name == NAME_CATCH_BACKTRACE

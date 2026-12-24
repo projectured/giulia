@@ -285,7 +285,15 @@ const GOOD_BODIES = [
     "return isabstracttype(Item)" => "Bool",
     "return isconcretetype(type)" => "Bool",
     "return isstructtype(typeof(label))" => "Bool",
-    "return ismutabletype(type)" => "Bool"]
+    "return ismutabletype(type)" => "Bool",
+    "return subtypes(Item)" => "Vector{Any}",
+    "return subtypes(Holder)" => "Vector{Any}",
+    "return subtypes(type)" => "Vector{Any}",
+    "return list_argument_types(width, 1)" => "Vector{DataType}",
+    "return list_argument_types(length, 3)" => "Vector{DataType}"]
+
+const NEEDS_ABSTRACT_TYPE = "`subtypes` needs an abstract type of the program, and "
+const NEEDS_PLACE = "`list_argument_types` needs the place of an argument as a number in the text, from 1 on"
 
 const WRONG_BODIES = [
     "return nameof(label)" => ["`nameof` needs a type, label gives Label"],
@@ -301,11 +309,25 @@ const WRONG_BODIES = [
     "return type <: Vector" => ["the test of a type that only the run knows against Vector" * Compiler.NOT_IN_RUN_YET],
     "try\nwidth(label)\ncatch\nreturn nameof(typeof(catch_backtrace()))\nend\nreturn :a" => ["`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia"],
     "return type <: Box{<:Integer}" => ["the test of a type that only the run knows against Box{<:Integer}" * Compiler.NOT_IN_RUN_YET],
-    "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"]]
+    "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"],
+    "return subtypes(label)" => ["`subtypes` needs a type, label gives Label"],
+    "return subtypes(Label)" => ["$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first"],
+    "return subtypes(Box)" => ["$(NEEDS_ABSTRACT_TYPE)Box is no abstract type; test it with `isabstracttype` first"],
+    "return subtypes(Union{Shape,Item})" => ["$(NEEDS_ABSTRACT_TYPE)Union{Item,Shape} is no abstract type; test it with `isabstracttype` first"],
+    "return subtypes(Real)" => ["$(NEEDS_ABSTRACT_TYPE)Real is a type of the language, and Julia has other types below it"],
+    "return subtypes(Any)" => ["$(NEEDS_ABSTRACT_TYPE)Any is a type of the language, and Julia has other types below it"],
+    "return list_argument_types(f, 1)" => ["`list_argument_types` needs a function that the compiler knows, such as the name of one"],
+    "return list_argument_types(value, 1)" => ["`list_argument_types` needs a function that the compiler knows, such as the name of one"],
+    "return list_argument_types(label, 1)" => ["`list_argument_types` needs a function, and the value gives Label"],
+    "return list_argument_types(x -> x, 1)" => ["`list_argument_types` takes no closure, which has one method"],
+    "return list_argument_types(width, 0)" => [NEEDS_PLACE],
+    "return list_argument_types(width, label.size)" => [NEEDS_PLACE]]
 
 const WRONG_COUNTS = [
     "return supertype(Label, Item)" => "`supertype(Label, Item)`: `supertype` needs 1 values",
-    "return isabstracttype()" => "`isabstracttype()`: `isabstracttype` needs 1 values"]
+    "return isabstracttype()" => "`isabstracttype()`: `isabstracttype` needs 1 values",
+    "return subtypes(Label, Item)" => "`subtypes(Label, Item)`: `subtypes` needs 1 values",
+    "return list_argument_types(width)" => "`list_argument_types(width)`: `list_argument_types` needs 2 values"]
 
 @testset "the checker of the questions about types" begin
     @test [body => found for (body, expected) in GOOD_BODIES for found in [check_body(body)] if found != expected] == []
@@ -325,10 +347,11 @@ const OPEN_BODIES = [
     "return isabstracttype(type)" => "isabstracttype",
     "return isconcretetype(typeof(value))" => "isconcretetype",
     "return isstructtype(type)" => "isstructtype",
-    "return ismutabletype(type)" => "ismutabletype"]
+    "return ismutabletype(type)" => "ismutabletype",
+    "return subtypes(type)" => "subtypes"]
 const EXACT_BODIES = [
     "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
-    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)"]
+    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return subtypes(Item)", "return list_argument_types(width, 1)"]
 
 "The use that breaks the fact in the function with a body, or an empty text, and whether the machine code agrees with it."
 function find_open_use(body::String)
@@ -343,4 +366,147 @@ end
 
 @testset "a function has exact types unless only the run knows the type of a question, and its machine code agrees" begin
     @test [body => found for (body, use) in [OPEN_BODIES; EXACT_BODIES .=> ""] for found in [find_open_use(body)] if found != (use, true)] == []
+end
+
+const TYPE_LIST_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    abstract type Deep <: Holder{Int} end
+    struct Ring <: Deep end
+    abstract type Kind end
+    const Alias = Kind
+    struct Aliased <: Alias end
+    abstract type Left <: Kind end
+    abstract type Right <: Kind end
+    abstract type Lone end
+    struct Zebra <: Right
+        size::Int
+    end
+    struct Ant <: Right end
+    mutable struct Mole <: Right end
+    abstract type Format end
+    struct JsonFormat <: Format end
+    struct YamlFormat <: Format end
+    struct TextFormat <: Format end
+    function get_extensions(format::YamlFormat)
+        return [".yaml"]
+    end
+    function get_extensions(format::JsonFormat)
+        return [".json"]
+    end
+    function get_extensions(format::JsonFormat, depth::Int)
+        return [".json"]
+    end
+    function get_extensions(format::Format, name::String)
+        return [name]
+    end
+    function get_extensions(count::Int; is_long::Bool = false)
+        return [string(count, is_long)]
+    end
+    function pair_up(first::Any, second::Float64 = 1.5, third::Vector{Int} = [1])
+        return first
+    end
+    function pair_up(first::Tuple{Int,String}, second::Item)
+        return first
+    end
+    function Base.length(sheet::Sheet)
+        return sheet.size
+    end
+    @noinline function show_types(types::Vector{Any})::String
+        shown = string(length(types))
+        for type in types
+            shown = string(shown, " ", type::DataType)
+        end
+        return shown
+    end
+    @noinline function list_leaves(type::DataType)::String
+        if !isabstracttype(type)
+            return string(nameof(type), " ")
+        end
+        shown = string("(", nameof(type), " ")
+        for subtype in subtypes(type)
+            shown = string(shown, list_leaves(subtype::DataType))
+        end
+        return string(shown, ") ")
+    end
+    @noinline function count_subtypes(items::Vector{T})::Int where {T}
+        return length(subtypes(T))
+    end
+    @noinline function count_types(f::F)::Int where {F<:Function}
+        return length(list_argument_types(f, 1))
+    end
+    function run_known(text::String)
+        shown = string(show_types(subtypes(Kind)), show_types(subtypes(Right)), show_types(subtypes(Lone)), show_types(subtypes(Format)), show_types(subtypes(Deep)))
+        shown = string(shown, show_types(subtypes(Holder{Int})), show_types(subtypes(Holder{Vector{Int}})), show_types(subtypes(Holder{String})))
+        return string(shown, subtypes(Right), subtypes(Lone), typeof(subtypes(Kind)), count_subtypes(Right[]), count_subtypes(Deep[]))
+    end
+    function run_found(text::String)
+        return string(list_leaves(Kind), list_leaves(Right), list_leaves(Format), list_leaves(Lone), list_leaves(get_open(Deep)::DataType), list_leaves(Ant))
+    end
+    function run_places(text::String)
+        shown = string(list_argument_types(get_extensions, 1), list_argument_types(get_extensions, 2), list_argument_types(get_extensions, 3))
+        shown = string(shown, list_argument_types(pair_up, 1), list_argument_types(pair_up, 2), list_argument_types(pair_up, 3), list_argument_types(length, 1))
+        return string(shown, typeof(list_argument_types(length, 7)), count_types(get_extensions), count_types(pair_up), list_argument_types(get_extensions, 1)[2] === JsonFormat)
+    end
+    """
+
+@testset "subtypes and list_argument_types give the types in the order of their names" begin
+    program = compile_program(TYPE_LIST_PROGRAM)
+    @test find_differences(program, TYPE_LIST_PROGRAM, ["run_known" => "", "run_found" => "", "run_places" => ""]) == []
+    @test [result.text for result in run_calls(program, ["run_found" => ""])] ==
+          ["(Kind Aliased (Left ) (Right Ant Mole Zebra ) ) (Right Ant Mole Zebra ) (Format JsonFormat TextFormat YamlFormat ) (Lone ) (Deep Ring ) Ant "]
+end
+
+# A list ends the run when it holds a type that is no value of the language.
+const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    function measure(item::Union{Label,Sheet})
+        return item.size
+    end
+    function measure(items::Vector{T}) where {T}
+        return length(items)
+    end
+    function measure(first::Int, box::Box)
+        return first
+    end
+    function fold(first::T, second::Vector{T}) where {T}
+        return first
+    end
+    function use_list(text::String)
+        if text == "family"
+            return length(subtypes(Shape))
+        elseif text == "union"
+            return length(list_argument_types(measure, 1))
+        elseif text == "open type"
+            return length(list_argument_types(measure, 2))
+        elseif text == "type parameter"
+            return length(list_argument_types(fold, 1))
+        elseif text == "struct"
+            return length(subtypes(typeof(get_open(Label(1)))))
+        elseif text == "language"
+            return length(subtypes(supertype(typeof(get_open(1)))))
+        elseif text == "any"
+            return length(subtypes(supertype(typeof(get_open("a")::Any))))
+        elseif text == "braces"
+            return length(subtypes(supertype(typeof(get_open(Held(1))))))
+        end
+        return 0
+    end
+    function run_limit(text::String)
+        try
+            return string(use_list(text))
+        catch exception
+            return "a catch"
+        end
+    end
+    """
+
+@testset "a list of types ends the run when it needs what the language does not have" begin
+    describe_family(name) = "$name is no value in the language, so no array can hold it"
+    ends = ["family" => describe_family("Holder"), "union" => describe_family("Union{Label, Sheet}"), "open type" => describe_family("Box"),
+            "type parameter" => "a method has a type with a type parameter at this place, which is no value in the language",
+            "struct" => "$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first",
+            "language" => "$(NEEDS_ABSTRACT_TYPE)Signed is a type of the language, and Julia has other types below it",
+            "any" => "$(NEEDS_ABSTRACT_TYPE)AbstractString is a type of the language, and Julia has other types below it",
+            "braces" => "the types below Holder{Int64}, which only the run knows, are not in the language yet"]
+    results = run_calls(compile_program(TYPE_LIST_LIMIT_PROGRAM), ["run_limit" => first(pair) for pair in ends])
+    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test all(result -> result.outcome == Giulia.stopped, results)
 end

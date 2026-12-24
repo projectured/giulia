@@ -419,6 +419,11 @@ const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
 
+# The slots of the lists of types that only the run process reads: `below Item` for `subtypes(Item)`, and `arguments get_extensions(1)` for
+# `list_argument_types(get_extensions, 1)`. `below Any` leads to the list of each abstract type of the program.
+const BELOW_SLOT_START = "below "
+const ARGUMENTS_SLOT_START = "arguments "
+
 # The slot that the code of `%call_name(…)` reaches. Only a run of a program that reaches it gets the names of its methods.
 const CALL_NAMES_SLOT = "names of calls"
 
@@ -471,7 +476,12 @@ function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
-        starts_with(text, FIELD_SLOT_START) || starts_with(text, ENDED_SLOT_START) || text == CALL_NAMES_SLOT
+        starts_with(text, FIELD_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT
+end
+
+# Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.
+function is_type_list_slot(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, BELOW_SLOT_START) || has_slot_start(names, slot, ARGUMENTS_SLOT_START)
 end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.
@@ -500,6 +510,7 @@ end
 #   - `found size(Item)` for a name that the run looked for in a type, also when the type does not have the field. Its key is the answer of `ASK_FIELD` for
 #     `size(Item)`. `found (Item)` stands for all names of the fields of the type.
 #   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
+#   - `below Item` or `arguments get_extensions(1)` for a list of types that the run read. Its key is the code of this slot too.
 #   - `name Box` for a type or a function whose name is in a text of the run. Its key is the name of now.
 const SELECTED_NAME_START = "selected "
 const FOUND_NAME_START = "found "
@@ -561,7 +572,7 @@ end
 
 function is_selected_name(names::TextTable, name::Int)
     return has_slot_start(names, name, SELECTED_NAME_START) || has_slot_start(names, name, FOUND_NAME_START) || has_slot_start(names, name, SHOWN_NAME_START) ||
-           is_type_slot(names, name)
+           is_type_slot(names, name) || is_type_list_slot(names, name)
 end
 
 # The question whose answer is the key of a name in the record of a test, and the name of this question. The key of a slot is its code.

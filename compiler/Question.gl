@@ -54,7 +54,9 @@ const ASK_SIGNATURE = 45                     # the types of the arguments of a m
 const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
 const ASK_SHARED_FIELDS = 49                 # an input: the fields of a struct that another struct has too, which is an error: for each one a line with the field and
                                              # one with the other struct
-const KIND_COUNT = 49
+const ASK_SUBTYPES = 55                      # an input: the types whose definition names a type as the one above it, one in each line; for `Any`, only the abstract
+                                             # types without another one above them. The numbers from 50 to 54 are empty
+const KIND_COUNT = 55
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -144,7 +146,7 @@ end
 
 function is_input(kind::Int)
     return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS || kind == ASK_TYPE_NAMES ||
-           kind == ASK_SHARED_FIELDS
+           kind == ASK_SHARED_FIELDS || kind == ASK_SUBTYPES
 end
 
 function get_question_state(program::Program, number::Int)
@@ -585,7 +587,15 @@ function set_definition!(program::Program, slot::Int, text::String)
         sort_texts!(texts)
         set_input!(program, ASK_METHODS, name, join_texts(texts, "\n"))
     elseif name == 0
-        set_type_name!(program, slot, is_type_name_text(program, text))
+        set_listed_slot!(program, ASK_TYPE_NAMES, NAME_MODULE, slot, is_type_name_text(program, text))
+        old_supertype = find_listing_supertype(program, old_text)
+        supertype = find_listing_supertype(program, text)
+        if old_supertype != 0 && old_supertype != supertype
+            set_listed_slot!(program, ASK_SUBTYPES, old_supertype, slot, false)
+        end
+        if supertype != 0
+            set_listed_slot!(program, ASK_SUBTYPES, supertype, slot, true)
+        end
     end
 end
 
@@ -599,23 +609,38 @@ function is_type_name_text(program::Program, text::String)
     return false
 end
 
-# Say whether a constant is a name for a type.
-function set_type_name!(program::Program, constant::Int, is_type::Bool)
-    known = read_lines(program, get_input_text!(program, ASK_TYPE_NAMES, NAME_MODULE))
-    if is_type == has_number(known, constant)
+# The type whose input `ASK_SUBTYPES` has the type with a definition: the written name of the type above it, or 0 for a definition that no such input has.
+function find_listing_supertype(program::Program, text::String)
+    for index in 1:ncodeunits(text)
+        if has_text_at(text, index, "<:") || has_text_at(text, index, "abstract type ")
+            tree = read_source(program, text)
+            supertype = get_type_name(program.names, get_supertype(tree))
+            if tree.kind == NODE_ABSTRACT_TYPE || is_struct(tree) && supertype != NAME_ANY
+                return supertype
+            end
+            return 0
+        end
+    end
+    return 0
+end
+
+# Say whether a slot is in an input with a list of slots, such as whether a constant is a name for a type.
+function set_listed_slot!(program::Program, kind::Int, name::Int, slot::Int, is_listed::Bool)
+    known = read_lines(program, get_input_text!(program, kind, name))
+    if is_listed == has_number(known, slot)
         return
     end
     texts = String[]
-    if is_type
-        push!(texts, get_text(program.names, constant))
+    if is_listed
+        push!(texts, get_text(program.names, slot))
     end
     for other in known
-        if other != constant
+        if other != slot
             push!(texts, get_text(program.names, other))
         end
     end
     sort_texts!(texts)
-    set_input!(program, ASK_TYPE_NAMES, NAME_MODULE, join_texts(texts, "\n"))
+    set_input!(program, kind, name, join_texts(texts, "\n"))
 end
 
 # Put a struct into the input `ASK_FIELD_STRUCTS` of the name of each field that its definition has, or take it away.

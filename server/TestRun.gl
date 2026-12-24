@@ -290,7 +290,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         read_types = Int[]
         for offset in 1:words[place + 8]
             slot = find_value(slots, words[place + 10 + offset])
-            if is_type_slot(program.names, slot)
+            if is_type_slot(program.names, slot) || is_type_list_slot(program.names, slot)
                 push!(read_types, slot)
             else
                 push!(used, slot)

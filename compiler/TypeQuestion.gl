@@ -6,6 +6,14 @@
 # name compiles nothing.
 #
 # A side of `<:` in the text can also be a type that is no value, as after `isa`: `T <: Union{Label,Sheet}`.
+#
+# `subtypes(T)` and `list_argument_types(f, place)` give arrays of types. The list of the types is the entry of a slot, which only the run process reads: `below Item` for
+# `subtypes(Item)`, and `arguments get_extensions(1)`. So a new type or a new method makes a new list, and it compiles no function that asks for the list. The process puts
+# the types in the order of their names of now, and it puts the slot of the list and each name into the record of a test.
+#
+# A list has a count, and two numbers for each type. The first one is the number of the type, below 0 for a type that is no value of the language, or 0 for one with a type
+# parameter of a method. The second one is the slot of the list below an abstract type without braces, such as `below Holder`, or 0. For a type that only the run knows,
+# the process starts at `below Any` and goes from list to list, along the types above the asked one.
 
 # ------------------------------------------------------------------------------------------------------------------------- the check
 
@@ -105,6 +113,55 @@ function find_other_supertype(names::TextTable, type::Int)
         return "`Base.AbstractPipe`"
     end
     return ""
+end
+
+# The type of `subtypes(T)` or of `list_argument_types(f, place)`.
+function find_type_list_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    asked = node.children[1]
+    if node.name == NAME_LIST_ARGUMENT_TYPES
+        type = find_value_type!(checker, asked)
+        place = node.children[2]
+        find_value_type!(checker, place)
+        fault = describe_asked_function_fault(program, type)
+        if fault != ""
+            add_check_error!(checker, node, combine_texts(["`list_argument_types` ", fault]))
+        elseif place.kind != NODE_INTEGER || place.name < 1
+            add_check_error!(checker, node, "`list_argument_types` needs the place of an argument as a number in the text, from 1 on")
+        end
+        return get_vector_type(program.names, NAME_DATA_TYPE)
+    elseif !check_subtype_side!(checker, node, asked)
+        return 0
+    end
+    type = get_checked_question_type(checker, asked)
+    if type != 0 && !is_own_abstract_type(program, type)
+        reason = " is no abstract type; test it with `isabstracttype` first"
+        if type == NAME_ANY || is_language_supertype(type)
+            reason = " is a type of the language, and Julia has other types below it"
+        end
+        add_check_error!(checker, node, combine_texts(["`subtypes` needs an abstract type of the program, and ", get_text(program.names, type), reason]))
+        return 0
+    end
+    return get_vector_type(program.names, NAME_ANY)
+end
+
+# Why a call can not ask for the methods of a value with a type, or "".
+function describe_asked_function_fault(program::Program, type::Int)
+    if type == 0 || names_unknown_type(program.names, type) && is_subtype(program, type, NAME_FUNCTION_TYPE)
+        return ""
+    elseif type == NAME_FUNCTION_TYPE || is_open_type(program, type)
+        return "needs a function that the compiler knows, such as the name of one"
+    elseif !is_function_type(program.names, type)
+        return combine_texts(["needs a function, and the value gives ", get_text(program.names, type)])
+    elseif is_closure_type(program.names, type)
+        return "takes no closure, which has one method"
+    end
+    return ""
+end
+
+# Whether a type has a definition `abstract type` in the program.
+function is_own_abstract_type(program::Program, type::Int)
+    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_ABSTRACT_TYPE
 end
 
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
@@ -323,4 +380,117 @@ function write_unread_side!(writer::LlvmWriter, asked::Node)
     elseif asked.kind == NODE_CALL
         write_value!(writer, asked.children[1])
     end
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the lists of types
+
+# `subtypes(T)` or `list_argument_types(f, place)`. The run process makes the array.
+function write_type_list!(writer::LlvmWriter, node::Node)::String
+    program = writer.checker.program
+    names = program.names
+    asked = node.children[1]
+    slot = 0
+    value = "null"
+    element = "0"
+    if node.name == NAME_LIST_ARGUMENT_TYPES
+        write_value!(writer, asked)
+        called = combine_texts([get_text(names, get_named_function(names, asked.type)), "(", make_number_text(node.children[2].name), ")"])
+        slot = make_selection_slot(names, ARGUMENTS_SLOT_START, get_number!(names, called))
+    else
+        type = get_question_type(program, asked)
+        if type == 0
+            type = NAME_ANY
+            value = write_side!(writer, asked)
+        else
+            write_unread_side!(writer, asked)
+        end
+        slot = make_selection_slot(names, BELOW_SLOT_START, type)
+        element = get_type_number!(writer, NAME_DATA_TYPE)
+    end
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_LIST_TYPES), "(ptr %table, i64 \$", make_number_text(add_slot!(writer.checker, slot)), ", ptr ", value,
+        ", i64 ", get_type_number!(writer, node.type), ", i64 ", element, ")"])
+end
+
+# The code of a slot such as `below Item` or `arguments get_extensions(1)`.
+function compute_type_list(program::Program, slot::Int)
+    names = program.names
+    checker = make_slot_checker(program, slot)
+    types = Int[]
+    if has_slot_start(names, slot, BELOW_SLOT_START)
+        types = find_subtypes(program, get_inner_slot(names, slot))
+    else
+        types = find_argument_types(program, get_inner_slot(names, slot))
+    end
+    words = [combine_texts(["i64 ", make_number_text(length(types))])]
+    for type in types
+        list = "0"
+        if type == 0
+            push!(words, "i64 0")
+        else
+            sign = ""
+            if is_union_type(names, type) || leaves_part_open(program, type)
+                sign = "-"
+            end
+            if has_slot_start(names, slot, BELOW_SLOT_START) && !has_braces(names, type) && is_own_abstract_type(program, type)
+                list = combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, BELOW_SLOT_START, type)))])
+            end
+            push!(words, combine_texts(["i64 ", sign, "\$", make_number_text(add_slot!(checker, get_type_slot(names, type)))]))
+        end
+        push!(words, combine_texts(["i64 ", list]))
+    end
+    slots = [slot]
+    for called in checker.called_slots
+        push!(slots, called)
+    end
+    return write_code(program, slots, combine_texts(["; the types ", get_text(names, slot), "\n@f\$0 = constant ", write_list(words), ", align 8\n"]))
+end
+
+# The types right below an abstract type of the program, such as `Held{Int}` below `Holder{Int}`, or the abstract types of the program right below `Any`. A type with an
+# error is none of them, as if the program did not have it.
+function find_subtypes(program::Program, type::Int)
+    names = program.names
+    family = get_type_name(names, type)
+    listed = read_lines(program, ask(program, ASK_SUBTYPES, family))
+    # A definition can also name the type above it by a constant that is a name for it.
+    type_names = ask_type_names(program)
+    for name in type_names
+        meaning = find_type_meaning(program, name, type_names, Int[])
+        if meaning != 0 && get_type_name(names, meaning) == family
+            for subtype in read_lines(program, ask(program, ASK_SUBTYPES, name))
+                push!(listed, subtype)
+            end
+        end
+    end
+    found = Int[]
+    for subtype in listed
+        if is_layout_valid(ask_layout(program, subtype)) && (type != NAME_ANY || is_own_abstract_type(program, subtype)) && can_meet(program, subtype, type)
+            for member in get_member_types(names, narrow_type(program, subtype, type))
+                add_number!(found, member)
+            end
+        end
+    end
+    return found
+end
+
+# The types that the methods of a function have at a place, each one time, for the slot `f(1)`. It gives 0 for a type with a type parameter of a method.
+function find_argument_types(program::Program, slot::Int)
+    names = program.names
+    text = get_text(names, slot)
+    place = 0
+    for index in (find_slot_byte(text, 40) + 1):(ncodeunits(text) - 1)
+        place = 10 * place + Int(get_byte(text, index)) - 48
+    end
+    found = Int[]
+    for method in ask_methods(program, find_function_name(program, slot))
+        types = get_method_types(program, get_positional_slot(names, method))
+        if place <= length(types)
+            if has_slot_mark(names, [types[place]])
+                add_number!(found, 0)
+            elseif has_type(program, types[place])
+                add_number!(found, types[place])
+            end
+        end
+    end
+    return found
 end

@@ -339,6 +339,11 @@ function asks_type(name::Int)
     return name >= NAME_NAMEOF && name <= NAME_ISMUTABLETYPE
 end
 
+# Whether a name is a function of the language that gives an array of types: `subtypes` or `list_argument_types`.
+function lists_types(name::Int)
+    return name == NAME_SUBTYPES || name == NAME_LIST_ARGUMENT_TYPES
+end
+
 # Whether a name tests which kind of type a type is, such as `isabstracttype`.
 function tests_kind_of_type(name::Int)
     return name >= NAME_ISABSTRACTTYPE && name <= NAME_ISMUTABLETYPE

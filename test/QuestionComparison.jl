@@ -299,6 +299,8 @@ function list_open_steps(program, slot)
     # `fieldnames(Label)` and `nameof(Label)` ask the run for the names of now, but the compiler knows the type: its slot is in the two lines before the call.
     known_type = r"(%\w+) = getelementptr ptr, ptr %table, i64 \$(\d+)\n  (%\w+) = load ptr, ptr \1\n  %\w+ = call (?:ptr @list_field_names\(ptr %table, i64 \$\d+|i64 @ask_type\(ptr %table, i64 [12]), ptr \3,"
     known_calls = [found.offset + first(findfirst("call", found.match)) - 1 for found in eachmatch(known_type, code.text) if startswith(slots[parse(Int, found[2])+1], Compiler.TYPE_SLOT_START)]
+    # `subtypes(T)` gives the run the type only when the compiler does not know it.
+    append!(steps, (found.match for found in eachmatch(r"call ptr @list_types\(ptr %table, i64 \$\d+, ptr %", code.text)))
     append!(steps, (found.match for found in questions if !ends_in_fault(found.offset) && !(found.offset in known_calls)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.

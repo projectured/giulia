@@ -1,5 +1,5 @@
 // What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)` and
-// `ismutabletype(T)`. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
+// `ismutabletype(T)`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
 // description of the type. They mark each type that they read, so a kept result of a test goes when the type gets another description.
 
 // `compiler/TypeQuestion.gl` has the same numbers.
@@ -15,6 +15,12 @@ static bool is_any_type(const TypeDescription *description) { return description
 static bool is_type_family(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     return part->kind == VALUE_OPEN && part->seed;
+}
+
+// The name of a type with braces, such as `Box` for `Box{Int}`, or 0. It comes right after the type in the list of the types above it.
+static int64_t find_type_family(char **table, const TypeDescription *description) {
+    const int64_t *supertypes = get_type_list(description);
+    return description->kind != DESCRIPTION_UNION && supertypes[0] && is_type_family(table, supertypes[1]) ? supertypes[1] : 0;
 }
 
 // Whether a value can have a type itself.
@@ -142,9 +148,8 @@ static int64_t find_type_name(char **table, int64_t type) {
     const char *name = part->kind == VALUE_ARRAY ? "Array" : part->kind == VALUE_POINTER ? "Ptr" : has_part_names(part) ? "NamedTuple" :
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
     if (!name) {
-        const int64_t *supertypes = get_type_list(description);
-        bool has_family = description->kind != DESCRIPTION_UNION && supertypes[0] && is_type_family(table, supertypes[1]);
-        name = read_type_name(table, has_family ? supertypes[1] : type);
+        int64_t family = find_type_family(table, description);
+        name = read_type_name(table, family ? family : type);
         for (size_t index = 0; index < sizeof other_names / sizeof other_names[0]; index++)
             if (part->kind == VALUE_MUTABLE_STRUCT && strcmp(name, other_names[index][0]) == 0) name = other_names[index][1];
     }
@@ -178,4 +183,59 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_MUTABLE: return has_identity(part);
     default: fail("the code asks an unknown question about a type");
     }
+}
+
+// The slot of the list of the types right below an abstract type that only the run knows. `slot` is that of `below Any`, where the way along the types above it starts.
+static int64_t find_list_below(char **table, int64_t slot, int64_t type) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (!is_any_type(description) && description->kind != DESCRIPTION_ABSTRACT)
+        stop_field(table, "`subtypes` needs an abstract type of the program, and %s is no abstract type; test it with `isabstracttype` first", name_type(table, type));
+    if (find_type_family(table, description))
+        stop_field(table, "the types below %s, which only the run knows, are not in the language yet", name_type(table, type));
+    const int64_t *supertypes = get_type_list(description);
+    for (int64_t place = is_any_type(description) ? 0 : supertypes[0]; slot && place >= 0; place--) {
+        int64_t above = place ? supertypes[place] : type;
+        // The name of a type with braces came before it, and the list of the name has each type below the one with braces.
+        if (find_type_family(table, (const TypeDescription *)table[above])) continue;
+        const int64_t *list = (const int64_t *)table[slot];
+        int64_t index = 0;
+        while (index < list[0] && llabs(list[2 * index + 1]) != above) index++;
+        slot = index < list[0] ? list[2 * index + 2] : 0;
+    }
+    if (!slot)
+        stop_field(table, "`subtypes` needs an abstract type of the program, and %s is a type of the language, and Julia has other types below it", name_type(table, type));
+    return slot;
+}
+
+static char **named_table;
+
+static int compare_type_names(const void *first, const void *second) {
+    return strcmp(name_type(named_table, *(const int64_t *)first), name_type(named_table, *(const int64_t *)second));
+}
+
+// `subtypes(T)` or `list_argument_types(f, place)`: an array with the types of a list, in the order of their names of now. `compiler/TypeQuestion.gl` describes the list.
+// `asked` is the address of the description of `T` when only the run knows it, or NULL. The elements of the array have an open type when `element_type` is that of a type
+// as a value. The slot of the list goes into the record of a test, as that of a description, and so does each name.
+static char *list_types(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type) {
+    if (asked) {
+        int64_t type = find_julia_part((const TypeDescription *)asked)->type;
+        mark_type(table, type);
+        slot = find_list_below(table, slot, type);
+    }
+    mark_type(table, slot);
+    const int64_t *list = (const int64_t *)table[slot], count = list[0];
+    Array *array = (Array *)make_object(table, array_type, sizeof *array);
+    *array = (Array){make_elements(table, array_type, count, sizeof(int64_t)), count, count};
+    int64_t *types = (int64_t *)array->elements;
+    for (int64_t index = 0; index < count; index++) {
+        types[index] = list[2 * index + 1];
+        if (types[index] < 0) stop_field(table, "%s is no value in the language, so no array can hold it", name_type(table, -types[index]));
+        if (!types[index]) stop_field(table, "a method has a type with a type parameter at this place, which is no value in the language");
+        read_type_name(table, types[index]);
+    }
+    named_table = table;
+    qsort(types, count, sizeof *types, compare_type_names);
+    for (int64_t index = 0; index < count; index++)
+        types[index] = element_type ? (int64_t)make_word(table, element_type, (int64_t)table[types[index]]) : (int64_t)table[types[index]];
+    return (char *)array;
 }

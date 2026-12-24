@@ -3874,6 +3874,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_field_call_type!(checker, node)
     elseif asks_type(node.name)
         return find_type_question_type!(checker, node)
+    elseif lists_types(node.name)
+        return find_type_list_type!(checker, node)
     end
     first = node.children[1]
     if node.name == NAME_THROW
