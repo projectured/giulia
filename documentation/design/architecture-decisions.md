@@ -3331,7 +3331,7 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **Thirteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
   `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
   `FaultsTest`, `LanguageProgramTest`, `BuildTest` and `ProfileTest`. **The owner**, on
-  2026-12-23, for the first ten; the last three are a proposal of the assistant. The budget does not count them, and the check of each day also gives the share of all files.
+  2026-12-23, for the first ten, and on 2026-12-24 for the last three. The budget does not count them, and the check of each day also gives the share of all files.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
 - **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
