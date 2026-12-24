@@ -85,3 +85,76 @@ const COMPARISON_CALLS = ["$name(hide($value), hide($other))"
     @test filter(((_, text),) -> !contains(text, r"^Giulia has no `(<|isless)` of `(String|Vector.*)` and `(String|Vector.*)` yet"), differences) == []
     @test length(differences) < 30
 end
+
+# `isequal` and `hash` call each other's parts, an own `==`, and themselves for the parts of arrays, tuples and structs. `Own` has both methods for each `T`, `Half` has them for some of the types, and
+# `Same` has an own `==` in place of `isequal`.
+const OWN_HASHES = """
+    struct Label
+        size::Int
+    end
+    struct Own{T}
+        value::T
+        note::Int
+    end
+    struct Half{T}
+        value::T
+        note::Int
+    end
+    struct Same{T}
+        value::T
+        note::Int
+    end
+    struct Plain{T}
+        value::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    function Base.isequal(a::Own{T}, b::Own{S}) where {T,S}
+        return a.note == b.note
+    end
+    function Base.hash(a::Own{T}, seed::UInt64) where {T}
+        return hash(a.note, seed)
+    end
+    function Base.isequal(a::Half{T}, b::Half{T}) where {T<:Integer}
+        return a.note == b.note
+    end
+    function Base.hash(a::Half{T}, seed::UInt64) where {T<:Integer}
+        return hash(a.note, seed)
+    end
+    function Base.:(==)(a::Same{T}, b::Same{T}) where {T}
+        return a.note == b.note
+    end
+    function Base.hash(a::Same{T}, seed::UInt64) where {T}
+        return hash(a.note, seed)
+    end
+    function compare_equal(a, b)
+        return string(isequal(a, b), hash(a) == hash(b), hash(a, UInt64(5)) == hash(b, UInt64(5)))
+    end
+    function compare_equal_arrays(a, b)
+        return string(isequal(Any[a], Any[b]), isequal(Any[a, 1], Any[b, 1]), hash(Any[a]) == hash(Any[b]))
+    end
+    function compare_equal_tuples(a, b)
+        return string(isequal((a, 1), (b, 1)), isequal((1, a), (1, b)), hash((a, 1)) == hash((b, 1)))
+    end
+    function compare_equal_inside(a::T, b::S) where {T,S}
+        return string(isequal(a, b), isequal([a], [b]), hash([a]) == hash([b]), hash(a) == hash(b), isequal((a, b), (b, a)))
+    end
+    function compare_equal_boxes(a, b)
+        return string(isequal(Plain(a), Plain(b)), hash(Plain(a)) == hash(Plain(b)))
+    end
+    function compare_seeds(a, b)
+        return string(hash(a, UInt64(7)) == hash(b, UInt64(8)), isequal(b, a))
+    end
+    """
+const HASHED_VALUES = ["Own(1, 1)", "Own(2, 1)", "Own(1, 2)", "Own(\"a\", 1)", "Own{Any}(1, 1)", "Half(1, 1)", "Half(2, 1)", "Half(1.5, 1)", "Half(\"a\", 1)", "Half(true, 1)", "Same(1, 1)", "Same(2, 1)",
+                       "Same(\"a\", 1)", "Same(\"b\", 1)", "Same{Any}(1, 1)", "Plain(1)", "1", "1.0", "\"a\"", "nothing", "Label(1)", "[1]", "Own[Own(1, 1)]", "[Own(1, 1)]", "[Own(2, 1)]"]
+const HASHED_PAIRS = [(value, other) for value in HASHED_VALUES for other in HASHED_VALUES]
+const HASH_CALLS = ["$name(hide($value), hide($other))"
+                    for (index, name) in enumerate(("compare_equal", "compare_equal_arrays", "compare_equal_tuples", "compare_equal_inside", "compare_equal_boxes", "compare_seeds"))
+                    for (value, other) in shuffle(Xoshiro(index), HASHED_PAIRS)[1:40]]
+
+@testset "an own isequal and an own hash with a type parameter win where the language calls them" begin
+    # All 3,750 calls of these pairs had no difference.
+    @test find_call_differences(OWN_HASHES, HASH_CALLS) == []
+end

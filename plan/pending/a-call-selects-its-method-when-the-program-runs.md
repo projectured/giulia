@@ -2870,7 +2870,7 @@ What the language has for open values then does the work: a field by its name, a
     calls the body. So no signature of a function changes.
   - *A keyword whose type names a type parameter* keeps this type in the small code, which tests the value with the type of the run and throws the `TypeError` of Julia. The slot of the body has the type as the text
     of the method writes it, `keep(T; other::T) where {*}`. No value has the type `T`, so a call never reaches the body without the test.
-  - *A default value of a keyword without the declared type is a stop.* In an exact code it is an error of the method, and Julia throws a `MethodError` that names the hidden function of the body.
+  - *A default value of a keyword without the declared type* throws the `MethodError` of Julia after all default values are computed, in the exact code and in the general code (fault 56).
   - *`T` as a value* is the type of the run: `type = T`, `return T`, `T == Int`, and an argument of a call. `T(value)`, `string(T)` and `sizeof(T)` stay a stop.
   - *A closure that names a type parameter* has one more field, behind its variables: the address of the list of the types. The closure can run after the method, so the word of the machine does not have its types any
     more. The same types have one list, so two such closures are the same value for `===` where their variables are. A closure that names a type parameter in its arguments or in its written result stays a stop,
@@ -2889,7 +2889,7 @@ What the language has for open values then does the work: a field by its name, a
   |---|---|---|
   | `==` | `a != b`, `==` of two arrays and of two tuples for their parts, and the tree of an order | done: `HiddenComparisonTest` compares own methods for each `T` and for some types with stock Julia; the trees of an open call are in `find_open_tree` |
   | `isless` | `a < b`, and by it `a > b`, `a <= b` and `a >= b` | done: the same test, `can_compute_open_call` |
-  | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | the branch `equal-and-hash` refuses an open value until this step. This branch has no own `isequal` and `hash` yet, so the row comes after the merge with it |
+  | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | done since the merge of `equal-and-hash`: `HiddenComparisonTest` has 240 calls beside own methods for each `T` and for some types, and all 3,750 calls of these values gave the result of stock Julia |
   | `show` | `print`, `string`, a text with a value in it, `repr`, and the parts of a shown value | in this branch since the merge of `own-show`: `OwnPrintTest` compares 18 forms with stock Julia beside an own method for `Box{T}` |
   | `print` | `string`, `println` and a text with a value in it | the same |
   | `showerror` | the report of an exception that ends the run | the same, and an executable writes its last value with such an own `show` |
@@ -2921,10 +2921,13 @@ What the language has for open values then does the work: a field by its name, a
     `value isa Box{<:DataType}` was true for a `Box{Type}`, and `Union{Nothing,T}` with `Type` as `T` became `Union{Nothing,DataType}`. Now only a union with two members or more is taken apart.
   - *`new{T}(value)` with fewer values than fields* runs in a general code too. `make_struct` gets the count of the values, and behind them the value `nothing` for the fields that start with it. Only a `mutable struct`
     permits it there: for another struct the compiler refuses the code, because only the run knows whether the empty field holds an address.
+  - *An empty `T[]` beside a change of a struct with a `maintains`* ended each test of the branch (fault 61, found by the session "Giulia adversarial"). The facts of the general code asked for the size of an element of
+    `Vector`, which has no type in braces. An array without elements needs no size. `GeneralCodeTest` now asks for the facts and for the traced code of each general code in its programs.
   - *An element without a value in a new array* was `nothing` in a general code for each union with `Nothing` as its first member, also for `Union{Nothing,Vector{Int}}`, where Julia throws an `UndefRefError` for the read. The run
     process now asks whether a type of the union has an address, as the checker does.
   - *An instance did not find a new type after an update,* because the table of the known types stayed that of the first program. The update empties it now.
   - *The call of a value whose method has a type such as `Vector` or `Box{<:Real}`* (fault 40) selects the right method with this part. On `main` such a call gives the value of a wider method, or a wrong `MethodError`.
+    `GeneralCodeTest` compares 109 such calls with stock Julia. *Rejected:* a stop of the run at such a call on `main` before this part (`dce3f211f`). This part comes first, so the stop would only cost a seed.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract

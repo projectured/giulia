@@ -176,7 +176,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | In the body | What the run process does |
 | --- | --- |
 | `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
-| `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field |
+| `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field; `new` can leave the last fields of a struct that can change [without a value](language.md#a-field-without-a-value) |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
 | `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
@@ -198,7 +198,7 @@ step whose method only the run finds, such as `length(values) > 0` with `values:
 new value when the program has a `maintains(Pile{Int}, …)`.
 
 A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `T(value)`, at a closure that names one in its arguments or in its result, at
-`invoke`, and at a form that needs a value of an exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
+`invoke`, at a `new` that leaves a field of a struct that can not change without a value, and at a form that needs a value of an exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
 result.
 
 ## The machine
