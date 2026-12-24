@@ -516,6 +516,8 @@ become pages of the memory around it. A report of the run names the write.
 1. The machine copies the result into the memory around the block. The copy takes only values of this arena, one time each, also when they refer to each other. It keeps each older value as it is.
 2. It frees all pages of the arena, and keeps one of them for the next block. It clears the part that the block used.
 
+**LLVM must see the end of a block as a write of all memory,** as in point 7 of [section 9.8](#98-the-design-of-form-c-if-the-owner-keeps-the-step): an address of the arena gets a new use there without a search.
+
 **No step reads the stack.** The block is a function that ended, so no variable of it lives. What it could leave behind is its result, an exception, or a write, and each one has its rule. The regions of stock Julia have windows
 without this form, so their end must stop all threads and read all stacks: 27 µs in the median with one thread.
 
