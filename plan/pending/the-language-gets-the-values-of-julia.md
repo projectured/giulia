@@ -1580,6 +1580,17 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
 - **The entries 159 to 162 of the machine and the helpers 93 to 99 are those of `names-as-values`,** and the helpers 101 to 104 those of this step. The entry 158 is empty.
 - **Two branches gave the number 5791 to a new group of the library.** The numbers of `library/output.gl` move behind those of `four-signs`, because this step lands last.
 
+**The last merge, with `four-signs` 67f38827 and `test-program-parts` 89ade29d, in the morning of 2026-12-24.** All 73 local test files pass with 35,331 checks. The new seed has the code of 4,288 functions in
+4,092,945 bytes, and `CloneTest` passes with it. What the merge needed:
+
+- **The functions of `library/output.gl` have the numbers 5792 to 5795.** The small numbers behind the names in the file follow them, and the server writes the same bytes.
+- **`ProofTest` has a new seed.** The random programs of the three branches are other programs, and the seed 3124 gave no restart. One of twelve seeds, 3128, covers each case.
+- **`KeptAnswerTest` can use 4,500 MB,** and each other file 3,500 MB as before. The test edits the compiler, so it holds the program of the compiler: 1,913 MB with 2,748 functions, against 1,639 MB with
+  2,383 functions on `main` aa2bcbf3. The two programs of a round need up to 1,104 MB, and Julia keeps about 415 MB after the compile of the random generator. The peak is about 4,000 MB, and nothing stays after
+  a round. A limit of 600 MB for the heap of Julia saves 355 MB, which is not enough, and costs 11 % more instructions.
+- **The tests of the compiler in Giulia run in two files,** `TestProgramTest` with 10.7 % of the budget and `ReaderProgramTest` with 5.5 %. In one file they reached the limit of 13 %.
+- **The budget:** the local files use 146.4 %, and 122.5 % at 8be8b711. Six new files need 7.9 points, and the 67 files of both runs 15.5 points more. How the budget holds again is a decision of the owner.
+
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
 
