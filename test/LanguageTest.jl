@@ -1891,6 +1891,30 @@ end
     end
 end
 
+# LLVM knows that a check which fails ends the run, so it takes the check of `same_result` out of the loop.
+@testset "at level 2, a loop that reads the memory of C has vector instructions" begin
+    if Sys.which("objdump") === nothing
+        @test_skip "objdump is not on this machine"
+    else
+        program = ask_about("""
+            function sum_numbers(numbers::Ptr{Int32}, count::Int)
+                sum = 0
+                for index in 1:count
+                    sum = sum + Int(unsafe_load(numbers, index))
+                end
+                return sum
+            end
+            """)
+        code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, "sum_numbers(Ptr{Int32}, Int)"))
+        @test contains(code.text, "call void @check_read(")
+        mktemp() do path, file
+            write(file, make_block(Compiler.fill_slot_numbers(code.text, collect(1:length(code.slots)))))
+            close(file)
+            @test contains(read(`objdump -D -b binary -m i386:x86-64 $path`, String), "paddq")
+        end
+    end
+end
+
 @testset "a run at level 2 counts the text of `unsafe_string` as a new value, and no struct that it reads from the memory of C" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
