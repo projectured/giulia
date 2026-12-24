@@ -195,6 +195,14 @@ const OPEN_TUPLES = TEXT_FUNCTIONS * """
         numbers[1] = ()
         throw(Shown((path.steps, path.numbers, lists, numbers)))
     end
+    # A `Bool` and a `Float32` show their type where only the run knows it.
+    function fail_known_parts(text::String)
+        flag = ncodeunits(text) > 0
+        throw(Shown((Tuple[(flag, 1.5f0), ([flag], (flag,), Any[flag])], Tuple{Vararg{Bool}}[(flag,), (flag, true)], Tuple{Bool,Vararg}[(flag, flag, 1.5f0)],
+            Tuple{Vararg{Tuple{Bool,Any}}}[((flag, flag),)], Tuple{Vararg{@NamedTuple{a::Bool}}}[((a = flag,),)], [(a = flag, b = 1)],
+            Tuple{Bool,Any}[(flag, flag)], Tuple{Vararg{Union{Nothing,Float32}}}[(1.5f0, nothing)],
+            Union{Nothing,Tuple{Vararg{Bool}}}[(flag,)], Vector{Tuple{Vararg{Bool}}}[Tuple{Vararg{Bool}}[(flag,)]], Any[(flag,)])))
+    end
     function fail_joined(text::String)
         steps = (1,)
         if ncodeunits(text) > 0
@@ -440,6 +448,97 @@ end
         (true, "Giulia does not change a value of `Tuple{Int64, Float64}` into `Tuple{Vararg{Int64}}` yet, and Julia does"), (false, "caught"),
         (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type String"),
         (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type Int64")]
+end
+
+# -------------------------------------------------------------------------------------------------------------- `Tuple` beside each other type
+
+# The compiler compares two types to order two methods, to join two values, for the limit of a type parameter, in a union and in a test with `isa`. In each of these
+# forms, `Tuple` stands beside each of these types. `S` is a type parameter of the method.
+const TYPES_BESIDE_TUPLE = ["Tuple{}", "Tuple{Int,Int}", "Tuple{Vararg{Int}}", "Tuple{Int,Vararg{String}}", "Tuple{S,S}", "Tuple{Vararg{S}}", "NamedTuple", "Int", "Vector{Int}",
+                            "Union{Nothing,Tuple}"]
+const PAIR_VALUES = ["()", "(1,)", "(1, 2)", "(1, \"a\")", "(a = 1,)", "5", "[1]", "nothing"]
+
+# The arguments of two methods, their type parameters, and those of a call.
+const PAIR_METHODS = [
+    ("parts::TYPE", "", "VALUE"), ("name::T, parts::TYPE", "T", "1, VALUE"), ("name::T, parts::TYPE, last::T", "T", "1, VALUE, 2"),
+    ("parts::Union{Float64,TYPE}", "", "VALUE"), ("parts::Tuple{Int,TYPE}", "", "(1, VALUE)"), ("parts::Tuple{Vararg{TYPE}}", "", "(VALUE, VALUE)"),
+    ("parts::Vector{<:TYPE}", "", "[VALUE]"), ("parts::T, other::T", "T<:TYPE", "VALUE, VALUE")]
+
+# Two functions with the two types: one gives a value of one of them, and one tests a value.
+const PAIR_FUNCTIONS = """
+    function choose(flag::Bool, first::Tuple, second::TYPE)::Union{Tuple,TYPE}
+        if flag
+            return second
+        end
+        return first
+    end
+    function split_values(value::Union{Tuple,TYPE})
+        if value isa TYPE
+            return Any[1, value]
+        elseif value isa Tuple
+            return Any[2, value]
+        end
+        return Any[3, value]
+    end
+    """
+
+"""
+The two methods of a form with `Tuple` and a type, and the calls of them. Each function has a number in its name, so one program can have all pairs. The text for
+Julia reads the type parameter `S`, which throws when a call leaves it without a type. Giulia refuses such a call.
+"""
+function make_method_pair(number::Int, type::String, (arguments, parameters, call)::NTuple{3,String}; is_for_julia::Bool)
+    make_method(type, result) = begin
+        has_parameter = contains(type, r"\bS\b")
+        names = filter(!=(""), [has_parameter ? "S" : "", replace(parameters, "TYPE" => type)])
+        "function pick_$number($(replace(arguments, "TYPE" => type)))$(isempty(names) ? "" : " where {$(join(names, ", "))}")\n" *
+        "    return $(is_for_julia && has_parameter ? "length(S[]) + " : "")$result\nend\n"
+    end
+    return make_method("Tuple", 1) * make_method(type, 2), ["pick_$number($(replace(call, "VALUE" => value)))" for value in PAIR_VALUES]
+end
+
+function make_function_pair(number::Int, type::String)
+    text = replace(PAIR_FUNCTIONS, "TYPE" => type, "choose" => "choose_$number", "split_values" => "split_values_$number")
+    return text, [call for value in PAIR_VALUES for call in ("choose_$number(true, (1, \"a\"), $value)", "choose_$number(false, $value, $value)", "split_values_$number($value)")]
+end
+
+"The text of all pairs and their calls."
+function make_all_pairs(; is_for_julia::Bool)
+    pairs = Tuple{String,Vector{String}}[]
+    for type in TYPES_BESIDE_TUPLE
+        has_parameter = contains(type, r"\bS\b")
+        for form in PAIR_METHODS
+            # A type parameter that stands two times in the limit of another one takes one exact type in Julia, and any type here.
+            has_parameter && any(contains("<:"), form) || push!(pairs, make_method_pair(length(pairs) + 1, type, form; is_for_julia))
+        end
+        has_parameter || push!(pairs, make_function_pair(length(pairs) + 1, type))
+    end
+    return join(first.(pairs)), reduce(vcat, last.(pairs))
+end
+
+"The results of the calls of a list in Julia, without the calls that fit no method."
+function find_julia_results(text::String, calls)
+    program = Module()
+    Base.include_string(program, text)
+    results = Pair{String,String}[]
+    for call in calls
+        try
+            push!(results, call => repr(Base.include_string(program, call)))
+        catch exception
+            (exception isa LoadError ? exception.error : exception) isa Union{MethodError,UndefVarError} || rethrow()
+        end
+    end
+    return results
+end
+
+@testset "`Tuple` beside each other type at each place where the compiler compares two types" begin
+    expected = find_julia_results(make_all_pairs(is_for_julia = true)...)
+    @test length(expected) > 300
+    # The print of an array shows at most 20 elements.
+    parts = collect(Iterators.partition(expected, 20))
+    runs = ["function run_part_$index(text::String)\n    throw(Shown(Any[$(join(first.(part), ", "))]))\nend\n" for (index, part) in enumerate(parts)]
+    program = compile_program("$(TEXT_FUNCTIONS)struct Shown <: Exception\n    value::Any\nend\n$(first(make_all_pairs(is_for_julia = false)))$(join(runs))")
+    results = run_calls(program, ["run_part_$index" => "" for index in eachindex(parts)])
+    @test [first.(part) => result.text for (part, result) in zip(parts, results) if result.text != "Shown(Any[$(join(last.(part), ", "))])"] == []
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------------- the checker
