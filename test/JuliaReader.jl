@@ -52,7 +52,8 @@ function split_struct(definition)
     check(all(methods) do part
         method = something(find_noinline_method(part), part)
         signature = Meta.isexpr(method, :function, 2) ? first(split_where(method.args[1])) : nothing
-        Meta.isexpr(signature, :call) && signature.args[1] === name
+        signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
+        Meta.isexpr(signature, :call) && first(split_braces(signature.args[1])) === name
     end)
     return [Expr(:struct, is_mutable, head, Expr(:block, fields...)); methods]
 end
@@ -121,12 +122,34 @@ function describe_definition(expression)
         # The value of `(limit::AtLeast)(value)` is the first argument of the function `::`.
         is_value_method = Meta.isexpr(signature.args[1], :(::))
         called = is_value_method ? [describe_called_value(signature.args[1])] : []
-        name = is_value_method ? "::" : describe_function_name(signature.args[1])
+        # A method of a type in braces, such as `function Box{T}(value) where {T}`. The type `Box{}` is `Box`.
+        name, parts = is_value_method ? (nothing, nothing) : split_braces(signature.args[1])
+        check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
+        braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
+        function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
-        return join_parts("function", name, arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]),
+        return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]), braces...,
                           describe_type_parameters(parameters)...)
+    elseif head === :call && args[1] === :maintains
+        return describe_maintained_condition(args)
     end
     reject()
+end
+
+"`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition."
+function describe_maintained_condition(args)
+    check(length(args) == 3 && args[2] isa Symbol)
+    name, condition = split_named_condition(args[3])
+    return join_parts("function", "maintains", join_parts(join_parts(describe_variable(name), describe_name(args[2]))), "-", join_parts("block", join_parts("return", describe_value(condition))))
+end
+
+"The name of the value and the condition in `list -> condition`. `(list,) -> condition` has one argument too."
+function split_named_condition(closure)
+    check(Meta.isexpr(closure, :->, 2))
+    name, body = closure.args
+    name = Meta.isexpr(name, :tuple, 1) ? only(name.args) : name
+    check(name isa Symbol && Meta.isexpr(body, :block) && length(get_parts(body)) == 1)
+    return name, only(get_parts(body))
 end
 
 "The value before the arguments of a method of its call. Its type is one struct or one abstract type of the program."
@@ -141,7 +164,7 @@ end
 function describe_function_name(name)
     name isa Symbol && return describe_name(name)
     check(Meta.isexpr(name, :., 2) && name.args[1] === :Base && is_symbol(name.args[2]))
-    text = string(name.args[2].value)
+    text = string(get_sign_function(name.args[2].value))
     return Base.isidentifier(text) ? "Base.$text" : "Base.:($text)"
 end
 
@@ -218,7 +241,7 @@ describe_part_name(name) = all(==('_'), string(name)) ? string(name) : describe_
 
 "A place that an assignment gives a value."
 function describe_place(place)
-    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
+    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, place)) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
     return describe_value(place)
 end
 
@@ -338,13 +361,9 @@ function describe_condition(statement)
     default_level = args[1] === :requires ? 1 : 2
     levels = level === nothing || level == default_level ? String[] : [string(level)]
     args[1] === :requires && return join_parts("requires", describe_value(args[2]), levels...)
-    condition = args[2]
-    Meta.isexpr(condition, :->, 2) || return join_parts("provides", "-", describe_value(condition), levels...)
-    name, body = condition.args
-    # `(share,) -> …` has one argument, as `share -> …`.
-    name = Meta.isexpr(name, :tuple, 1) ? only(name.args) : name
-    check(name isa Symbol && Meta.isexpr(body, :block) && length(get_parts(body)) == 1)
-    return join_parts("provides", describe_variable(name), describe_value(only(get_parts(body))), levels...)
+    Meta.isexpr(args[2], :->, 2) || return join_parts("provides", "-", describe_value(args[2]), levels...)
+    name, condition = split_named_condition(args[2])
+    return join_parts("provides", describe_variable(name), describe_value(condition), levels...)
 end
 
 function describe_statement(statement)
@@ -390,7 +409,7 @@ function describe_statement(statement)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
         check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)) || is_async(guarded))
-        check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS))
+        check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS) || guarded.args[1] === :|>)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
@@ -403,10 +422,14 @@ is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@a
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
-const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>, :∘, :|>]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa)), OPERATORS)
+
+"The operators that are another name of a function. The tree of the language has the name of the function."
+const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)
+get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
 
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
@@ -428,7 +451,7 @@ function describe_value(value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
     value in (:Vector, :Type, :Val) && return describe_name(value)
-    value in VALUE_OPERATORS && return string(value)
+    (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
     (; head, args) = value
@@ -476,9 +499,10 @@ function describe_value(value)
         return join_parts("@async", describe_closure("-", [], nothing, Meta.isexpr(args[3], :block) ? args[3] : Expr(:block, args[3])))
     end
     check(head === :call)
+    args = [get_sign_function(args[1]); args[2:end]]
     is_condition_type(args[1]) && return describe_call("Base.Condition", args[2:end]; has_keywords = false)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
-    args[1] in (:(Base.isempty), :(Base._wait2)) && return describe_call(string(args[1]), args[2:end]; has_keywords = false)
+    args[1] in (:(Base.isempty), :(Base._wait2), :(Random.seed!)) && return describe_call(string(args[1]), args[2:end]; has_keywords = false)
     if Meta.isexpr(args[1], :curly)
         # `Ptr{T}(address)`, `Vector{T}(undef, count)`, `Val{:dark}()`, `Box{Int}(3)` and `new{T}(3)`.
         family = args[1].args[1]
@@ -500,6 +524,7 @@ function describe_value(value)
     args[1] === :with && return describe_with(args)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
+    args[1] === :rand && return describe_random(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
     values = map(describe_value, args[2:end])
@@ -508,6 +533,16 @@ function describe_value(value)
     check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
+end
+
+"`rand()` has at most two values, and the first one can be a range without a step."
+function describe_random(args)
+    check(length(args) <= 3 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+    values = map(args[2:end]) do value
+        value === args[2] && Meta.isexpr(value, :call, 3) && value.args[1] === :(:) || return describe_value(value)
+        return join_parts(":", map(describe_value, value.args[2:end])...)
+    end
+    return join_parts("rand", values...)
 end
 
 "A call of a function or of a type with its values and its keywords."
@@ -629,7 +664,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
-    kind == Compiler.NODE_SYMBOL && return ":" * name
+    (kind == Compiler.NODE_SYMBOL || kind == Compiler.NODE_FIELD_NAME) && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     if kind == Compiler.NODE_JOINED_TEXT
@@ -653,6 +688,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
     kind == Compiler.NODE_TYPE_PARAMETERS && return join_parts("where", parts...)
+    kind == Compiler.NODE_BRACES && return join_parts("braces", parts...)
     kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))
     # A call of a variable is a call as each other one in the tree of Julia.
     kind == Compiler.NODE_VALUE_CALL && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)

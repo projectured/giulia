@@ -90,8 +90,8 @@ or removes one.
 | `saved_origins` | such a program that has a file `origins` in git: the text of this file, with the long numbers of the definitions ([git.md](git.md#where-a-definition-came-from)). It also has a row in `kept` with the reason `origins`. |
 | `waiting_origins` | an entry of `origins` for one definition whose program the store does not have yet: the hash of the files of this program, the program that was made from it, and the long number of the definition. This program has a row in `saved_origins`. |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
-| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
-| `branch_settings` | a setting of a branch: the number of the branch, a name and a value. The one name of today is `git`. |
+| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row, and so does a request whose tests run before the branch gets the program, with the reason `candidate <number of the branch>` ([server.md](server.md#a-branch-whose-tests-must-pass)). A new table that names a program also gives it a row here, so an older server keeps the program too. |
+| `branch_settings` | a setting of a branch: the number of the branch, a name and a value. The names of today are `git` and `tests`. |
 | `git_branches` | the newest commit of the git branch that follows a branch, which the store made or from which it went on, and the reason why commits wait |
 | `waiting_commits` | a commit that git does not have yet: its branch, its program, its author, its time, its text, and the commit from which the last try started ([git.md](git.md#a-move-and-its-commit)) |
 

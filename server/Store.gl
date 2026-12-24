@@ -20,8 +20,9 @@
 #              one in `kept` with the reason `origins`. An older server writes no such file.
 #   waiting_origins   the entries of `origins` whose program the store does not have, by the hash of its files; `SavedOrigins.gl` uses both tables
 #   commits    the program of each commit of git that `load` read, for one folder of its repository
-#   kept       each program that `collect` must keep for another reason than a branch or git, with this reason
-#   branch_settings   each setting of a branch, by the number of the branch: its name and its value. An older server moves the branch without it.
+#   kept       each program that `collect` must keep for another reason than a branch or git, with this reason: `waiting commit <number>`, `origins`, or
+#              `candidate <number of a branch>` for a program whose tests run before the branch has it
+#   branch_settings   each setting of a branch, by the number of the branch: its name, `git` or `tests`, and its value. An older server moves the branch without it.
 #   git_branches      for a branch with the setting `git`: the newest commit of the git branch that the store made or from which it went on, or "" before the
 #              first one, and why commits wait, or "". An older server makes no commit, and the next one of a newer server has all edits of this time.
 #   waiting_commits   each commit that the git branch does not have yet, in the order of the moves: the program, `<name> <address>` of the author, the seconds
@@ -199,7 +200,7 @@ const QUERY_INSTANCE_MERGE = 94
 const QUERY_PROGRAM_PARENT = 95
 const QUERY_SIDE_VERSIONS = 96
 const QUERY_TYPE_SLOTS = 97
-const QUERY_BRANCH_NUMBER = 98
+const QUERY_BRANCH_SETTINGS = 98
 const QUERY_SETTING = 99
 const QUERY_GIT_BRANCH = 100
 const QUERY_SET_GIT_BRANCH = 101
@@ -222,7 +223,8 @@ const QUERY_DELETE_WAITING_ORIGIN = 117
 const QUERY_BEHIND = 118
 const QUERY_FORMER_PLACES = 119
 const QUERY_KEEP_SAVED_ORIGINS = 120
-const QUERY_COUNT = 120
+const QUERY_LEFT_CANDIDATES = 121
+const QUERY_COUNT = 121
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -240,7 +242,7 @@ mutable struct Store
     code_numbers::Vector{Int}                # the code files that this process holds a shared lock of
     code_files::Vector{Int}
     new_libraries::Vector{LibraryVersion}    # the versions that this process computed and the table `libraries` does not have yet
-    move::BranchMove                         # what the request knows about the move of a branch that a git branch follows
+    move::BranchMove                         # what the request knows about the move of its branch
 end
 
 function make_store()

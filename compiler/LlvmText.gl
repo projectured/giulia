@@ -90,6 +90,10 @@ mutable struct LlvmWriter
     throws_record::String                    # when the run checks which exceptions leave the method: the address of its record in the frame, else ""
     throws_address::String                   # when the body runs: the address of the word of the machine for these records, else ""
     outer_throws::String                     # and the value that the word had at the start of the body
+    touch_mark::String                       # when the function can break the condition of a struct and the run checks it: an address in its frame, else ""
+    touched_types::Vector{Int}               # the structs whose condition has a constant in the text
+    given_types::Vector{String}              # the type of each memory for the arguments of a call that `write_given_check!` can use again
+    given_memories::Vector{String}           # and its name
 end
 
 function make_writes_check()
@@ -111,7 +115,8 @@ end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, "", "",
-                      make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "")
+                      make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
+                      String[])
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -133,6 +138,7 @@ function write_function_code!(writer::LlvmWriter)
     if has_active_throws(checker.program, checker.tree)
         writer.throws_record = add_value!(writer, ["alloca ", THROWS_RECORD_TYPE])
     end
+    write_touch_mark!(writer)
     write_loop_memory!(writer)
     write_writes_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
@@ -146,6 +152,7 @@ function write_function_code!(writer::LlvmWriter)
     write_memory_marks!(writer)
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
+    write_clock_line!(writer)
     write_memory_start!(writer)
     write_writes_start!(writer)
     write_measure_start!(writer)
@@ -255,6 +262,7 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
         add_line!(writer, ["store i1 ", flag, ", ptr ", get_flag(index)])
     end
     write_question_memory!(writer)
+    write_touch_mark!(writer)
     write_text_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
@@ -419,6 +427,7 @@ end
 
 # End the function with a value of a type, or without a value.
 function write_end!(writer::LlvmWriter, type::Int, value::String)
+    write_touched_end!(writer)
     if writer.checker.is_request
         write_request_end!(writer, type, value)
         return
@@ -491,6 +500,18 @@ function write_declaration_start!(writer::LlvmWriter)
         own = add_value!(writer, ["select i1 ", is_stronger, ", i64 ", writer.outer_declaration, ", i64 ", own])
     end
     add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
+end
+
+# The line of a code text of a test that declares `outside_effect`, so its run has the clocks and the random numbers of the system. The store finds a kept result
+# by the code of the test. So the line gives this code another key than that of the same test without the declaration, whose run has its own clock and numbers.
+const SYSTEM_CLOCK_LINE = "; a test with the clocks of the system"
+
+function write_clock_line!(writer::LlvmWriter)
+    checker = writer.checker
+    declared = find_declared_value(checker.program.names, checker.tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if declared == FACT_NO && is_test_method(checker.program, checker.slot, checker.tree)
+        add_line!(writer, [SYSTEM_CLOCK_LINE])
+    end
 end
 
 # Whether the run checks the measure of the method of a tree: at the safety level 2, for a method that declares `ends`. The answer comes from
@@ -1299,6 +1320,9 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.name == NAME_ERROR && node.kind == NODE_CALL
         write_error!(writer, node)
         return false
+    elseif node.kind == NODE_STOP
+        write_stop!(writer, node)
+        return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
         note_node!(writer, node)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_METHOD), ", i64 0, i64 \$",
@@ -1352,6 +1376,9 @@ function write_return!(writer::LlvmWriter, node::Node)
         end
         leave_handlers!(writer, 0)
         write_end!(writer, NAME_NOTHING, "")
+        return
+    elseif node.children[1].kind == NODE_STOP
+        write_stop!(writer, node.children[1])
         return
     end
     value = ""
@@ -1435,11 +1462,14 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
         end
         # A tuple with names gets the written types of the place here too.
         placed = write_placed!(writer, node, value, type, place.type)
+        write_field_touch!(writer, place, object, 0)
         write_open_field_store!(writer, place, object, write_converted!(writer, placed, place.type, NAME_ANY))
         return
     end
     address = write_field_address!(writer, place, object, struct_type)
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", write_placed!(writer, node, value, type, place.type), ", ptr ", address])
+    placed = write_placed!(writer, node, value, type, place.type)
+    write_field_touch!(writer, place, object, 0)
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address])
     note_write!(writer, struct_type, object, make_number_text(place.target))
 end
 
@@ -1667,6 +1697,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         if reads_waiting_calls(catch_block)
             add_line!(writer, ["call void ", use_helper!(writer, HELPER_KEEP_CALLS), "(ptr %table, ptr %catch_calls", memory, ")"])
         end
+        write_caught_check!(writer, catch_handler)
         write_boxes!(writer, catch_block.number)
         if node.target != 0
             write_store_variable!(writer, node.target, write_converted!(writer, exception, NAME_ANY, writer.checker.variable_types[node.target]))
@@ -1735,6 +1766,7 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     before = add_value!(writer, ["load ptr, ptr ", place])
     add_line!(writer, ["store ptr ", before, ", ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
     copy_machine_words!(writer, handler, true)
+    write_try_number!(writer, handler)
     jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ") returns_twice"])
     is_thrown = add_value!(writer, ["icmp ne i32 ", jump, ", 0"])
     number = make_label_number!(writer)
@@ -1892,6 +1924,8 @@ function write_for!(writer::LlvmWriter, node::Node)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
+    elseif lists_open_names(values)
+        write_names_loop!(writer, node)
     elseif is_tuple_type(writer.checker.program.names, values.type)
         write_tuple_loop!(writer, node)
     else
@@ -2024,7 +2058,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", values])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
     element = add_value!(writer, ["load ", type, ", ptr ", address])
-    if can_be_undefined(writer.checker.program, element_type)
+    if can_be_undefined(writer.checker, element_type)
         note_node!(writer, node.children[1])
         write_defined_check!(writer, element, element_type)
     end
@@ -2068,7 +2102,9 @@ function write_passed_value!(writer::LlvmWriter, node::Node)::String
 end
 
 function write_node_value!(writer::LlvmWriter, node::Node)::String
-    if node.kind == NODE_INTEGER
+    if node.kind == NODE_STOP
+        return write_stopped_value!(writer, node)
+    elseif node.kind == NODE_INTEGER
         return make_number_text(node.name)
     elseif node.kind == NODE_FLOAT
         return write_float!(writer, node)
@@ -2131,7 +2167,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_invoke!(writer, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         return write_operator!(writer, node)
-    elseif node.name == NAME_NEW
+    elseif is_name_of_new(writer.checker.program.names, node.name)
         return write_call!(writer, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return write_language_call!(writer, node)
@@ -2233,16 +2269,19 @@ function write_field!(writer::LlvmWriter, node::Node)
     object = write_value!(writer, node.children[1])
     struct_type = find_field_struct(checker.program, type)
     if struct_type == 0
+        write_read_touch!(writer, node, object)
         return write_open_field!(writer, node, object)
     end
     layout = get_layout!(checker, struct_type)
     if layout.is_mutable || struct_type != type
         address = write_field_address!(writer, node, object, struct_type)
+        write_read_touch!(writer, node, object)
         if struct_type == NAME_WEAK_REFERENCE
             write_run_read_check!(writer, node)
         end
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
     end
+    write_read_touch!(writer, node, object)
     return add_value!(writer, ["extractvalue ", layout.fields_type, " ", object, ", ", make_number_text(node.target - 1)])
 end
 
@@ -2273,8 +2312,13 @@ function write_field_address!(writer::LlvmWriter, node::Node, object::String, st
         add_line!(writer, ["unreachable"])
         add_label!(writer, "has_field", number)
     end
+    return write_place_address!(writer, object, struct_type, node.target)
+end
+
+# The address of the field with a place in an object that is of a struct for sure.
+function write_place_address!(writer::LlvmWriter, object::String, struct_type::Int, place::Int)
     layout = get_layout!(writer.checker, struct_type)
-    return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(node.target - 1)])
+    return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(place - 1)])
 end
 
 # Give a variable a value of a type, as an assignment does.
@@ -2354,7 +2398,7 @@ end
 
 # Write the check that an element of an array has a value (`can_be_undefined`).
 function write_defined_check!(writer::LlvmWriter, value::String, type::Int)
-    if can_be_undefined(writer.checker.program, type)
+    if can_be_undefined(writer.checker, type)
         write_address_check!(writer, value, type)
     end
 end
@@ -2368,7 +2412,7 @@ function write_address_check!(writer::LlvmWriter, value::String, type::Int)
     elseif type == NAME_SYMBOL
         write_check!(writer, ["icmp ne i64 ", value, ", 0"], FAULT_UNDEFINED, "0", "0")
     else
-        place = find_undefined_field(checker.program, type)
+        place = find_undefined_field(checker, type)
         field = add_value!(writer, ["extractvalue ", llvm_type, " ", value, ", ", make_number_text(place - 1)])
         layout = get_layout!(checker, type)
         write_address_check!(writer, field, layout.field_types[place])
@@ -2418,7 +2462,7 @@ function write_undefined_array!(writer::LlvmWriter, node::Node)
     count = write_value!(writer, node.children[1])
     element_type = get_element_type(checker.program.names, node.type)
     filler = "null"
-    if holds_nothing_first(checker.program, element_type)
+    if holds_nothing_first(checker, element_type)
         filler = write_empty_value!(writer, NAME_NOTHING_TYPE)
     end
     note_node!(writer, node)
@@ -2472,6 +2516,9 @@ function write_call_of!(writer::LlvmWriter, node::Node, arguments::Vector{String
     end
     append_text!(call, ")")
     note_node!(writer, node)
+    if !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
+        write_given_check!(writer, get_called_types(writer.checker, writer.checker.called_slots[node.target]), arguments)
+    end
     return add_call_line!(writer, node, make_text(call))
 end
 
@@ -2488,7 +2535,7 @@ function write_invoke!(writer::LlvmWriter, node::Node)
     written_types = list_question_types(node)
     for index in 1:length(written_types)
         if !is_subtype(checker.program, call.children[index].type, written_types[index])
-            write_argument_test!(writer, values[index], call.children[index].type, written_types[index])
+            write_type_error_test!(writer, INVOKE_WORD, values[index], call.children[index].type, written_types[index])
         end
     end
     types = get_called_types(checker, checker.called_slots[call.target])
@@ -2499,23 +2546,28 @@ function write_invoke!(writer::LlvmWriter, node::Node)
     return write_call_of!(writer, call, arguments)
 end
 
-# Throw the exception of Julia when a value of the type `found` has not the written type of an `invoke`: a `TypeError`, whose last two fields hold this
-# type and this value.
-function write_argument_test!(writer::LlvmWriter, value::String, found::Int, type::Int)
+# The first field of the `TypeError` that Julia throws for an `invoke`.
+const INVOKE_WORD = "invoke: argument type error"
+
+# Throw a `TypeError` when a value of the type `found` has not the type that its place needs. `word` names the function that throws in Julia.
+function write_type_error_test!(writer::LlvmWriter, word::String, value::String, found::Int, type::Int)
     number = make_label_number!(writer)
     is_good = write_known_type_test!(writer, value, found, type)
     add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %fits_not", number])
     add_label!(writer, "fits_not", number)
-    func = write_value!(writer, make_node(NODE_SYMBOL, get_number!(writer.checker.program.names, "invoke: argument type error"), Node[]))
+    write_type_error!(writer, word, write_type_value!(writer, type), write_converted!(writer, value, found, NAME_ANY))
+    add_label!(writer, "fits", number)
+end
+
+# Throw the `TypeError` of Julia with the needed type `expected` and the value `got` of an open type.
+function write_type_error!(writer::LlvmWriter, word::String, expected::String, got::String)
+    func = write_value!(writer, make_node(NODE_SYMBOL, get_number!(writer.checker.program.names, word), Node[]))
     context = write_constant_text!(writer, "")
-    expected = write_type_value!(writer, type)
     exception = make_node(NODE_CALL, NAME_TYPE_ERROR, Node[])
     exception.type = NAME_TYPE_ERROR
-    got = write_converted!(writer, value, found, NAME_ANY)
     fields = [combine_texts(["i64 ", func]), combine_texts(["ptr ", context]), combine_texts(["ptr ", expected]), combine_texts(["ptr ", got])]
     add_ended_slot!(writer, NAME_TYPE_ERROR)
     write_throw!(writer, write_box!(writer, write_struct!(writer, exception, fields), NAME_TYPE_ERROR))
-    add_label!(writer, "fits", number)
 end
 
 # A closure is the values of the variables that it uses, as a value of a struct that can not change.
@@ -2541,21 +2593,26 @@ function write_value_call!(writer::LlvmWriter, node::Node)
         return write_call!(writer, node)
     end
     called = write_converted!(writer, write_value!(writer, node.children[1]), node.children[1].type, NAME_ANY)
-    values = UInt8[]
+    values = String[]
     for value in list_call_values(node)
-        append_text!(values, ", ptr ")
-        append_text!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
+        push!(values, combine_texts(["ptr ", write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY)]))
     end
-    return write_open_call!(writer, node, called, make_text(values))
+    return write_open_call!(writer, node, called, values)
 end
 
-# The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM, each one with a `, ` before it. The function gives a null
-# address when it has no value.
-function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::String)
+# The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.
+function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
     note_node!(writer, node)
+    arguments = [combine_texts(["ptr ", called])]
+    types = [NAME_ANY]
+    for value in values
+        push!(arguments, value)
+        push!(types, NAME_ANY)
+    end
+    write_given_check!(writer, types, arguments)
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
         make_number_text(length(node.children) - 1), ")"])
-    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ptr ", called, values, ")"])
+    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ", join_texts(arguments, ", "), ")"])
 end
 
 # `value::Type` gives the value, and throws a `TypeError` when it has another type.
@@ -2624,17 +2681,19 @@ function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String}
             address = add_value!(writer, ["getelementptr ", type, ", ptr ", object, ", i32 0, i32 ", make_number_text(index - 1)])
             add_line!(writer, ["store ", arguments[index], ", ptr ", address])
         end
+        write_made_check!(writer, node, object)
         return object
     end
     value = "zeroinitializer"
     for index in 1:length(arguments)
         value = add_value!(writer, ["insertvalue ", type, " ", value, ", ", arguments[index], ", ", make_number_text(index - 1)])
     end
+    write_made_check!(writer, node, value)
     return value
 end
 
 # The code that calls the function in the slot `index` of `called_slots` through the program table, or "" when the slot is that of a type or of a
-# block of methods. The compiler can put the function itself into its place. `body` holds a call of it.
+# block of methods. The compiler can put the function itself into its place. `body` holds a call of it, or makes a value whose condition it is.
 function write_caller(checker::FunctionChecker, body::Node, index::Int)
     if is_memory_slot(checker.called_slots[index])
         return write_memory_marker(index)
@@ -2642,11 +2701,15 @@ function write_caller(checker::FunctionChecker, body::Node, index::Int)
         return ""
     end
     node = find_call(body, index)
-    if node.kind == NODE_NONE
-        return ""
-    end
     number = combine_texts(["\$", make_number_text(index)])
     entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
+    if node.kind == NODE_NONE
+        if !has_made_check(checker, checker.called_slots[index])
+            return ""
+        end
+        type = get_llvm_type!(checker, get_slot_types(checker.program.names, checker.called_slots[index])[1])
+        return write_caller_function("i1", number, [type], entry, combine_texts(["i1 %f(ptr %table, ", type, " %a1)"]))
+    end
     result = get_result_type(checker, node.type)
     if node.kind == NODE_C_CALL
         return write_c_caller(node, result, number, entry)
@@ -2665,7 +2728,7 @@ end
 # The types of the arguments of a called slot. The slot `select f(T)` gets each argument as one pointer, and the code of a closure gets the closure first.
 function get_called_types(checker::FunctionChecker, slot::Int)
     names = checker.program.names
-    types = get_slot_types(names, slot)
+    types = get_method_types(checker.program, slot)
     if has_slot_start(names, slot, SELECT_SLOT_START)
         for index in 1:length(types)
             types[index] = NAME_ANY

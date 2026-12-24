@@ -1151,8 +1151,8 @@ From the [report of the converter](https://github.com/projectured/projectured-ju
 - **Its groups** have names such as `library/text.gl`. So its definitions stay apart from the groups of a program that takes them.
 - **In git,** one folder of the repository of Giulia holds the program, as `giulia save` writes it. `giulia load` brings it into a store. Later, a copy from another store can bring it
   ([stage 7](a-store-copies-the-versions-of-another-store.md)).
-- **An operator that the language does not have is a function with this name.** `a => b`, `first:last` as a value, `a ÷ b`, `a % b`, `f ∘ g` and `x |> f` are calls. The language has only the syntax, and the library has the
-  functions. A program without the function gets a message that names the library.
+- **An operator that the language does not have is a function with this name.** `a => b`, `first:last` as a value, `f ∘ g` and `x |> f` are calls. The language has only the syntax, and the library has the
+  functions. `a ÷ b` and `a % b` are none of them, because they are calls of `div` and `rem`, which the language has ([the four signs](the-language-gets-four-more-signs.md)). A program without a method of `∘` or `|>` gets a message that names the method and the text without the sign.
 
 ### The small forms
 

@@ -91,6 +91,18 @@ function combine_texts(texts::Vector{String})
     return join_texts(texts, "")
 end
 
+# The number of the letters of a text. The bytes 128 to 191 continue a letter.
+function count_letters(text::String)
+    count = 0
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte < 128 || byte > 191
+            count = count + 1
+        end
+    end
+    return count
+end
+
 function get_text_part(text::String, first::Int, last::Int)
     bytes = UInt8[]
     for index in first:last
@@ -217,6 +229,12 @@ function add_number!(numbers::Vector{Int}, number::Int)
     end
 end
 
+function add_numbers!(numbers::Vector{Int}, others::Vector{Int})
+    for number in others
+        add_number!(numbers, number)
+    end
+end
+
 function has_same_numbers(numbers::Vector{Int}, others::Vector{Int})
     if length(numbers) != length(others)
         return false
@@ -237,5 +255,20 @@ function remove_number!(numbers::Vector{Int}, number::Int)
             pop!(numbers)
             return
         end
+    end
+end
+
+# Remove each entry with a number, and keep the order of the others.
+function remove_in_order!(numbers::Vector{Int}, number::Int)
+    count = 0
+    for index in 1:length(numbers)
+        entry = numbers[index]
+        if entry != number
+            count = count + 1
+            numbers[count] = entry
+        end
+    end
+    while length(numbers) > count
+        pop!(numbers)
     end
 end

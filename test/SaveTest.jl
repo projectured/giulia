@@ -47,7 +47,7 @@ hide_long_numbers(text) = replace(text, r" [a-z][a-z0-9]{9}\b" => " …")
 
                 # Keep a position below the limit.
                 function wrap₄(position::Int)
-                    return rem(position, LIMIT)              # or 0
+                    return position % LIMIT                  # or 0
                 end
 
                 function wrap₄(state::State)
@@ -94,7 +94,11 @@ hide_long_numbers(text) = replace(text, r" [a-z][a-z0-9]{9}\b" => " …")
             @test show_file() == "function f end\n\nconst A = 1\n\n$second_method\n$first_method"
             ask("set", "main"; input = "# What f does.\nfunction f end")
             @test show_file() == "# What f does.\nfunction f end\n\nconst A = 1\n\n$second_method\n$first_method"
-            ask("delete", "main", "A"), ask("set", "main"; input = "function f end")
+            ask("set", "main"; input = "keeps(f, ends)")
+            @test show_file() == "keeps(f, ends)\n\nconst A = 1\n\n$second_method\n$first_method"
+            ask("delete", "main", "A")
+            @test show_file() == "keeps(f, ends)\n\n$second_method\n$first_method"
+            ask("set", "main"; input = "function f end")
             @test show_file() == "$second_method\n$first_method"
             ask("delete", "main", "f(Int)"), ask("delete", "main", "f(Bool)")
             @test show_file() == "function f end\n"

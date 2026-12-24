@@ -2,7 +2,7 @@
 //
 // The request and the answers are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the names of the types among them (their count, and the slot, the
-//   size and the bytes of each name), then the slot of each test
+//   size and the bytes of each name), then for each test its slot, and 1 when it declares an effect outside of the program, or 0
 //   answer, one for each test when it ends: slot, outcome, signal, 1 when the test depends on the memory that its code uses, the kind of the
 //   fault and its two numbers, size of the text of the fault, number of marks, number of the numbers of the selections, marked slots, the
 //   selections, the calls that waited (the count of them, and the slot and the place of each one that `WaitingCalls` holds), and then the text of
@@ -40,20 +40,24 @@ typedef struct {
     int64_t slot;
     char *marks;
     int64_t *selections;
-    struct { int64_t depends_on_memory, kind, first, second, size; WaitingCalls calls; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { int64_t depends_on_memory, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
 static RequestHeader header;
+// A test of the request. One that declares an effect outside of the program has the clocks of the system.
+typedef struct { int64_t slot, has_outside_effect; } RequestedTest;
+
 static Program program;
 static int answer_file;                 // the number of the file of the answers; a copy closes it
 
-_Noreturn static void run_copy(const TestCopy *copy) {
+_Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     close(answer_file);
     if (mremap(copy->marks, program.marks_size, program.marks_size, MREMAP_MAYMOVE | MREMAP_FIXED, program.marks) == MAP_FAILED)
         fail("cannot move the marks");
     record_selections(copy->selections, SELECTION_LIMIT);
+    use_test_clock(!has_outside_effect);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
     copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied();
@@ -63,6 +67,7 @@ _Noreturn static void run_copy(const TestCopy *copy) {
         copy->fault->kind = fault->kind;
         copy->fault->first = fault->first;
         copy->fault->second = fault->second;
+        copy->fault->tasks = fault->tasks;
         copy->fault->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(copy->fault->bytes, fault->text, copy->fault->size);
     }
@@ -75,7 +80,8 @@ static TestCopy *find_copy(TestCopy *copies, pid_t process) {
     return NULL;
 }
 
-static void start_test(TestCopy *copy, int64_t slot) {
+static void start_test(TestCopy *copy, const RequestedTest *test) {
+    int64_t slot = test->slot;
     if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a test has no code");
     memset(copy->marks, 0, program.marks_size);
     memset(copy->fault, 0, sizeof *copy->fault);
@@ -83,7 +89,7 @@ static void start_test(TestCopy *copy, int64_t slot) {
     copy->slot = slot;
     copy->process = fork();
     if (copy->process < 0) fail("cannot make a copy of the process");
-    if (copy->process == 0) run_copy(copy);
+    if (copy->process == 0) run_copy(copy, test->has_outside_effect);
 }
 
 static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
@@ -106,6 +112,10 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     write_bytes(answer_file, copy->selections + 1, answer[9] * sizeof *answer);
     int64_t calls[WAITING_CALL_NUMBERS];
     write_bytes(answer_file, calls, get_call_numbers(&copy->fault->calls, calls) * sizeof *calls);
+    const WaitingTasks *tasks = &copy->fault->tasks;
+    write_bytes(answer_file, &tasks->count, sizeof tasks->count);
+    for (int64_t index = 0; index < tasks->count && index < WAITING_TASK_LIMIT; index++)
+        write_bytes(answer_file, calls, get_call_numbers(&tasks->calls[index], calls) * sizeof *calls);
     write_bytes(answer_file, copy->fault->bytes, (copy->fault->size + 7) / 8 * 8);
 }
 
@@ -116,7 +126,7 @@ void run_tests(const char *code_path) {
     program = open_program(code_path, header.slot_count);
     read_entries(&program, STDIN_FILENO, header.entry_count);
     read_names(&program, STDIN_FILENO);
-    int64_t *tests = allocate(header.test_count, sizeof *tests);
+    RequestedTest *tests = allocate(header.test_count, sizeof *tests);
     if (!read_bytes(STDIN_FILENO, tests, header.test_count * sizeof *tests)) fail("the request is not complete");
     empty_file(STDIN_FILENO);
     answer_file = take_answer_file();
@@ -133,7 +143,7 @@ void run_tests(const char *code_path) {
     for (int64_t started = 0, ended = 0; ended < header.test_count;) {
         TestCopy *free_copy = find_copy(copies, 0);
         if (free_copy && started < header.test_count) {
-            start_test(free_copy, tests[started++]);
+            start_test(free_copy, &tests[started++]);
             continue;
         }
         int status;

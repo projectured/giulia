@@ -140,6 +140,23 @@ const SHOWN_TYPES = """
         print(io, "mark ", mark.code)
     end
 
+    struct Cell{T}
+        value::T
+    end
+
+    struct Couple{A,B}
+        first::A
+        second::B
+    end
+
+    struct Chest{T}
+        value::T
+    end
+
+    function Base.show(io::IO, chest::Chest)
+        print(io, "chest of ", chest.value)
+    end
+
     function width(point::Point)
         return point.x
     end
@@ -167,6 +184,9 @@ const SHOWN_VALUES = [
     "Tuple{Union{Nothing,Bool},Union{Nothing,Float32}}[(true, 1.5f0), (nothing, nothing)]", "Union{Nothing,Tuple{Bool,Int}}[(true, 1), nothing]",
     "[Only(nothing, Empty())]", "Any[[Only(nothing, Empty())]]", "[(Only(nothing, Empty()), 1)]", "[Box(nothing)]", "Choice(UInt16(7), 1.5f0, true)", "[Choice(UInt16(7), 1.5f0, true)]", "Choice(nothing, nothing, nothing)",
     "Money(3)", "[Money(3)]", "Mask(3)", "(Mask(3), 1)", "Name(\"n\")", "Any[Name(\"n\")]", "Letter(3)", "[Letter(3)]", "Coin(3)", "Any[Coin(3), 1]", "Mark(3)", "[Mark(3)]",
+    "Cell(1)", "Cell(true)", "Cell(1.5f0)", "Cell(\"a\")", "Cell(Cell(UInt8(1)))", "Cell{Any}(1)", "Cell([true])", "Cell((1, true))", "[Cell(1), Cell(2)]", "Cell{Int}[]",
+    "Any[Cell(:a), Cell(1)]", "(Cell(1), 2)", "Couple(1, true)", "Couple(Cell(1), nothing)", "[Couple(1, 2.0f0)]", "Cell{Int}", "Couple{Int,Bool}", "Box(Cell(1))",
+    "Chest(1)", "[Chest(true)]", "Any[Chest(\"x\"), Chest(2)]", "Cell(Chest(1.0f0))",
     "collect_numbers(20)", "collect_numbers(21)", "Any[collect_numbers(25), 1]"]
 
 const SHOWN_PROGRAM = string(SHOWN_TYPES, """
@@ -181,6 +201,37 @@ const SHOWN_PROGRAM = string(SHOWN_TYPES, """
 
     """, (string("function run_", index, "(text::String)\n    value = ", value, "\n    other = hide(", value,
                  ")\n    return string(repr(value), \"\\n\", value, \"\\n\", repr(other), \"\\n\", other)\nend\n\n") for (index, value) in enumerate(SHOWN_VALUES))...)
+
+# Own methods with type parameters. Each value has an exact type, because the run process selects no method with type parameters.
+const PARAMETER_TYPES = """
+    struct Cell{T}
+        value::T
+    end
+
+    struct Couple{A,B}
+        first::A
+        second::B
+    end
+
+    function Base.show(io::IO, cell::Cell{T}) where {T<:Integer}
+        print(io, "whole ", cell.value, " of ", T)
+    end
+
+    function Base.show(io::IO, couple::Couple{A,A}) where {A}
+        print(io, "two of ", A)
+    end
+
+    function Base.print(io::IO, couple::Couple{Int,B}) where {B}
+        print(io, couple.first, " beside ", couple.second)
+    end
+    """
+
+const PARAMETER_VALUES = [
+    "Cell(1)", "Cell(true)", "Cell(1.5)", "Cell(\"a\")", "Cell(Cell(1))", "[Cell(1)]", "[Cell(1.5)]", "(Cell(UInt8(1)), Cell(2.0f0))", "Couple(1, 2)", "Couple(1, true)",
+    "Couple(true, 1)", "Couple(Cell(1), Cell(2))", "[Couple(1, 2)]", "Couple(Couple(1, 2), 3)"]
+
+const PARAMETER_PROGRAM = string(PARAMETER_TYPES, (string("\nfunction run_", index, "(text::String)\n    value = ", value,
+    "\n    return string(repr(value), \"\\n\", value)\nend\n") for (index, value) in enumerate(PARAMETER_VALUES))...)
 
 # Some tests write the name of a type or of a function into a text, and some do not.
 const NAMED_PROGRAM = """
@@ -234,6 +285,12 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
 @testset "show" begin
     @testset "the print of each kind of value is that of Julia" begin
         differences = find_differences(SHOWN_PROGRAM, ["run_$index" => "" for index in eachindex(SHOWN_VALUES)]; is_interpreted = true)
+        foreach(difference -> println(difference), differences)
+        @test isempty(differences)
+    end
+
+    @testset "an own method with type parameters takes the values that it takes in Julia" begin
+        differences = find_differences(PARAMETER_PROGRAM, ["run_$index" => "" for index in eachindex(PARAMETER_VALUES)]; is_interpreted = true)
         foreach(difference -> println(difference), differences)
         @test isempty(differences)
     end

@@ -145,10 +145,53 @@ this program, and reads from the store only what the holder does not have.
 | `explain --facts` | reads the summary of each method that the name gives, and follows the cause of a fact through the summaries of the called methods | [FactsAnswer.gl](../../../server/FactsAnswer.gl) |
 | `start`, `evaluate`, `update` | A copy of the holder starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent. The server keeps a row of the instance in the table of the holders, which does not count in their number. The instance runs a merge of the program of its branch with the branch `tools`, which the store keeps as a program on no branch: `start` and `update` find it or store it, and the first request of `start` sets the variable `program`. `evaluate` asks the instance for the types of its variables, compiles the request with the program of the instance, and sends the code on the same connection. During the code, the copy answers the questions of the tools: a read in a copy of itself, and an edit in its memory (`RequestEdit` in [OpenProgram.gl](../../../server/OpenProgram.gl)), which each later read of the request sees. When the code ended well, the copy stores the edit as `set` does, with `store_edit!` of [EditAnswer.gl](../../../server/EditAnswer.gl), and tells the instance to keep or to drop its new variables ([instance.md](../runtime/instance.md#code-that-reads-and-changes-the-program)). | [Instance.gl](../../../server/Instance.gl), [Tools.gl](../../../server/Tools.gl) |
 | `save` | reads the folder, and writes only the files that changed. A lock of the file `saves` in the store lets one save at a time write. | [SaveAnswer.gl](../../../server/SaveAnswer.gl) |
-| `branch-settings`, `branches` | write and read the settings of a branch. `branches` also counts the kept results of the tests, and runs none. | [BranchSetting.gl](../../../server/BranchSetting.gl), [git.md](git.md#a-git-branch-that-follows) |
+| `branch-settings`, `branches` | write and read the settings of a branch: `git` ([git.md](git.md#a-git-branch-that-follows)) and `tests` ([below](#a-branch-whose-tests-must-pass)). `branches` also counts the kept results of the tests, and runs none. | [BranchSetting.gl](../../../server/BranchSetting.gl) |
 | `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
 | `collect` | deletes what no branch needs, and writes a new code file when a block went away | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
 | `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
+
+## A branch whose tests must pass
+
+A branch can have the setting `tests` ([decision 178](../../design/architecture-decisions.md#178-a-branch-says-what-its-tests-must-show-and-a-program-is-a-candidate-until-then)).
+Then a request that would move the branch runs the tests first:
+
+```
+$ giulia branch-settings main tests=no-worse
+{"branch": "main", "program": 12, "settings": {"tests": "no-worse"}}
+$ giulia merge agent-a main
+{"program": 12, "refused": {"setting": "tests=no-worse", "tests": ["test_wrap()"], "errors_in": []}, "changes": […], …, "tests": {"passed": 30, "problems": [{"test": "test_wrap()", …}], …}}
+```
+
+| Value | The branch gets the new program when |
+| --- | --- |
+| `no-worse` | each test that does not pass, and each definition with an error, is one that did not pass or had an error in the program before |
+| `all-pass` | each test passes, and no definition has an error |
+
+| Step | What the request does |
+| --- | --- |
+| 1 | takes the lock of the branch, as for [a git branch that follows](git.md#a-move-and-its-commit), and deletes each candidate that a crash left |
+| 2 | makes the edit in the newest program. One transaction writes the new program and its row in `kept`. The program is now a candidate: no branch has it, and `collect` keeps it. |
+| 3 | runs the tests of the candidate in the process of the tests. With `no-worse`, this process runs each test that does not pass also in the program before. |
+| 4 | moves the branch, deletes the row, and adds the commit for git to its list, in one transaction. When the setting does not hold, only the row goes away. |
+| 5 | makes the commits, gives the lock free, and answers |
+
+- **A move is each change of the branch:** `set`, `delete`, `bind`, `rename`, `move`, `merge`, `load`, and an edit by the code of an instance. The instance waits for the tests. When the
+  setting does not hold, its variables also stay as they were.
+- **The other requests see the program before,** also a program that runs with the branch. The other requests that move this branch wait for the end of the tests.
+- **A refused edit changes nothing** that a command shows. `program` in the answer is the program that the branch keeps, and the exit code is 1.
+- **A request that began before the setting came** finds the setting in the transaction of step 2. It cancels, takes the lock, and begins again.
+- **When `delete-branch` takes the branch away during the tests,** the request is refused.
+
+The answer of a move has more fields with the setting:
+
+| Field | What it has |
+| --- | --- |
+| `refused` | the setting that does not hold, and the tests and the definitions with an error that are the reason |
+| `failed_before` | the tests that pass neither in the program before nor in the new one; only with `no-worse` |
+| `errors_before` | the definitions with an error in both programs; only with `no-worse` |
+| `removed_tests` | the tests that only the program before has. A rename that takes `test_` away removes a test too. |
+
+The text of a commit in git has `failed_before` and `removed_tests` too, in the lines `failed before:` and `removed tests:`.
 
 ## The facts of a method
 
@@ -202,6 +245,37 @@ A `yes` can rest on a promise in what the method calls: on a `declares`, or on a
 the way to this promise. No `keeps` accepts such a `yes`. The facts of a method that keeps a set are those of its own steps, also when it breaks the set. Its callers read each word of the
 set as a `yes` ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 
+### The steps that can break the condition of a struct
+
+A struct can have a condition, as `maintains(List, list -> list.count <= length(list.items))`. For such a struct, `explain --facts` also gives `conditions`: the condition,
+and each step of a method that can break it, with its method and its line. A method that has such a step gives the same steps in `can_break`, with the condition of each one.
+This example shows the answer in more lines, and without the facts of `add!`:
+
+```
+$ giulia explain main List --facts
+{"conditions": [{"condition": "maintains(List)", "can_break": [
+  {"method": "make_list()", "line": 2, "step": "makes a value of the type List"},
+  {"method": "add!(List, Int)", "line": 2, "step": "`push!` changes an array of List"},
+  {"method": "add!(List, Int)", "line": 3, "step": "an assignment changes a value of the type List"},
+  {"method": "clear_list!(List)", "line": 3, "step": "gives an array of List to clear!(Vector{Int})"}]}], "methods": []}
+$ giulia explain main add! --facts
+{"methods": [{"method": "add!(List, Int)", "facts": {…}, "can_break": [
+  {"condition": "maintains(List)", "line": 2, "step": "`push!` changes an array of List"},
+  {"condition": "maintains(List)", "line": 3, "step": "an assignment changes a value of the type List"}]}]}
+```
+
+Four steps can break a condition:
+
+- **A call that makes a value of the struct:** `List(items, 0)`, or `new(items, 0)` in an inner method.
+- **An assignment to a field that the condition reads.** An assignment to another field can not break it.
+- **A change of an array that the method read out of the value:** `push!(list.items, 1)`, or the same through a variable, as after `items = list.items`. An array in an array and an
+  array of a struct that can not change belong to the value too.
+- **A call that gets such an array and can change it.** The summary of the called method says whether it can. The called method itself has no such step, because it does not know the list.
+
+The compiler does not follow an array that another method gives as its result, nor an array that a tuple, a closure or another struct holds. So the list of the steps can miss one that
+goes through such a value. The facts of a method count the condition: a method with such a step calls the condition, and `throws_nothing` has a `ConditionError` in its `types`. A run at the
+safety level 2 checks the values of these steps ([language.md](../compiler/language.md#the-check-of-the-condition-of-a-struct)).
+
 ## The keeper
 
 The keeper is a copy of the server that holds the store open. It waits for a change of the log of SQLite, `store.sqlite-wal`. Then it waits 10 s
@@ -243,10 +317,11 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
-| [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
+| [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause, and the steps that can break the condition of a struct |
 | [Profile.gl](../../../server/Profile.gl) | `profile`: the methods that need the time of a function ([profile.md](../runtime/profile.md)) |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [SavedOrigins.gl](../../../server/SavedOrigins.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; its file `origins`; the programs of the commits of a repository |
 | [BranchMove.gl](../../../server/BranchMove.gl), [GitBranch.gl](../../../server/GitBranch.gl), [BranchSetting.gl](../../../server/BranchSetting.gl) | the lock and the list of the moves of a branch; the commits of the git branch that follows; `branch-settings` and `branches` |
+| [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
@@ -264,6 +339,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
+| [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
 | [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |
 
 The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
@@ -271,6 +347,7 @@ The random comparison `kills` ends the processes of a holder at each place. The 
 
 ## Limits of today
 
+- **The tests of a branch with the setting `tests` hold its lock.** A test that does not end holds it until the limit of its time. Two merges into one branch run their tests one after the other.
 - The first request of a branch, and the first one after a `collect`, waits while a new holder reads each thing from the store: with 10,000
   functions, `show main` takes 193 ms without a holder.
 - The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.

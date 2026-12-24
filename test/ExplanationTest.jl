@@ -490,7 +490,7 @@ const TASK_CASES = [
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "div(number, 1)"); time_limit = 0.1)
         @test startswith(answer, "{\"test\": \"test_half()\", \"outcome\": \"time_over\", \"passed_in\": 2")
         @test read_difference(answer) == ("halve(40)", nothing, "10", "the run did not end in its time")
-        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": \"div(number, 1)\"")
+        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": \"number ÷ 1\"")
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "number + 0"); time_limit = 0.1)
         @test contains(answer, "\"call\": \"halve(40)\", \"expression\": null")
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "if count == 0" => "if count == 11"))
@@ -641,6 +641,34 @@ const TASK_CASES = [
             @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `compute_share(Int, Int)`\"")
             @test contains(answer, "\"compiled\": []")
         end
+    end
+
+    @testset "a broken condition of a struct" begin
+        program = """
+            mutable struct List
+                items::Vector{Int}
+                count::Int
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            function add!(list::List)
+                push!(list.items, 7)
+                list.count = list.count + 1
+                return list.count
+            end
+            function test_add()
+                return add!(List([5], 1)) == 2
+            end
+            """
+        reason(method, value) = "`$method` broke `list.count <= length(list.items)` of `List`, with list = List($value)"
+        # The traced run of the good program checks the same values as the traced run of the other one, and none of them is broken.
+        answer = explain_edits("test_add()", program, replace(program, "+ 1" => "+ 2"))
+        @test contains(answer, "\"exception\": \"ConditionError\", \"reason\": \"$(reason("add!(List)", "[5, 7], 3"))\"")
+        # The check runs at the end of the method, so the call has the values from there, and no expression.
+        @test contains(answer, "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"$(reason("add!(List)", "[5, 7], 3"))\", " *
+                               "\"call\": \"add!(List([5, 7], 3))\", \"expression\": null")
+        # The call of the struct has an expression.
+        answer = explain_edits("test_add()", program, replace(program, "[5], 1" => "[5], 2"))
+        @test contains(answer, "\"reason\": \"$(reason("test_add()", "[5], 2"))\", \"call\": \"test_add()\", \"expression\": \"List([5], 2)\"")
     end
 
     @testset "a merge of two branches that pass" begin

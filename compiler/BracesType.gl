@@ -1,0 +1,603 @@
+# The types with type parameters. `struct Box{T} value::T end` gives a type for each type in the braces: `Box{Int}` is exact, and its tree is the tree of `Box`
+# with `Int` in the place of `T`. So its layout, its description and its code are those of a struct without type parameters.
+#
+# `Box`, `Box{<:Item}`, `Vector` and `Vector{<:Item}` leave a type parameter open. Each one is an open type, as an abstract type is: its values have more than
+# one exact type.
+
+# An unknown type stands for one type that the compiler does not know, such as `#T {Item}` for the type parameter `T` with the limit `Item`. It is below its
+# limit, and no other type is below it. The space before the brace says that no program can write it.
+const UNKNOWN_TYPE_START = 35
+
+function is_unknown_type(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_byte(text, 1) == UNKNOWN_TYPE_START && find_byte(text, 32) != 0
+end
+
+function make_unknown_type(names::TextTable, name::String, limit::Int)
+    return get_number!(names, combine_texts(["#", name, " {", get_text(names, limit), "}"]))
+end
+
+function get_unknown_limit(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, find_byte(text, 123) + 1, ncodeunits(text) - 1))
+end
+
+# The name of a type without what stands in its braces: `Box` for `Box{Int}` and for `Box`.
+function get_type_name(names::TextTable, type::Int)
+    if has_braces(names, type)
+        return get_type_family(names, type)
+    end
+    return type
+end
+
+# What stands in the braces of a type, or no part for a type without braces.
+function get_type_parts(names::TextTable, type::Int)
+    if has_braces(names, type)
+        return get_type_arguments(names, type)
+    end
+    return Int[]
+end
+
+# Whether the text of the tree of a struct or of an abstract type has type parameters. They are the last child, so the text ends with the ends of four nodes: a
+# limit, its type parameter, the list and the definition. Without them, at most the type of a field, the field and the definition end there.
+function ends_with_type_parameters(text::String)
+    count = ncodeunits(text)
+    if count < 4
+        return false
+    end
+    for index in (count - 3):count
+        if get_byte(text, index) != NODE_END
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a name is that of a struct or of an abstract type with type parameters.
+function takes_type_parts(program::Program, name::Int)
+    kind = ask_tree_kind(program, name)
+    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(ask(program, ASK_TREE, name))
+end
+
+# The type parameters that a type takes in its braces: those of its definition, and one for `Vector`.
+function list_type_parameters(program::Program, name::Int)
+    if is_family_name(name)
+        return [make_node(NODE_TYPED_NAME, get_number!(program.names, "T"), [make_node(NODE_NAME, NAME_ANY, Node[])])]
+    elseif !takes_type_parts(program, name)
+        return Node[]
+    end
+    return get_type_parameters(ask_tree(program, name))
+end
+
+# Whether a type leaves a type parameter open, such as `Box` and `Box{<:Item}`.
+function leaves_part_open(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type)
+        return type == NAME_VECTOR || (type < FIRST_TYPE || type > LAST_TYPE) && !is_unknown_type(names, type) && takes_type_parts(program, type)
+    elseif is_union_type(names, type) || is_tuple_type(names, type) || is_vector_type(names, type)
+        return false
+    end
+    parts = get_type_arguments(names, type)
+    return has_limit(names, parts) || length(parts) < length(list_type_parameters(program, get_type_family(names, type)))
+end
+
+# A type with an unknown type at each open place, such as `Box{#1 {Item}}` for `Box{<:Item}`. A type is below another one when this type is.
+function fill_open_parts(program::Program, type::Int)::Int
+    names = program.names
+    if !leaves_part_open(program, type)
+        return type
+    end
+    name = get_type_name(names, type)
+    parameters = list_type_parameters(program, name)
+    parts = get_type_parts(names, type)
+    filled = Int[]
+    for index in 1:length(parameters)
+        limit = replace_parameters(names, parameters[index].children[1].name, parameters, filled)
+        if index <= length(parts) && !is_limit(names, parts[index])
+            push!(filled, parts[index])
+        else
+            if index <= length(parts) && get_limit_type(names, parts[index]) != NAME_ANY
+                limit = get_limit_type(names, parts[index])
+            end
+            push!(filled, make_unknown_type(names, make_number_text(index), limit))
+        end
+    end
+    return make_braces_type(names, name, filled)
+end
+
+# A type with the first types of a list in the place of the type parameters.
+function replace_parameters(names::TextTable, type::Int, parameters::Vector{Node}, types::Vector{Int})::Int
+    if is_limit(names, type)
+        return make_limit(names, replace_parameters(names, get_limit_type(names, type), parameters, types))
+    elseif !has_braces(names, type)
+        for index in 1:length(types)
+            if parameters[index].name == type
+                return types[index]
+            end
+        end
+        return type
+    end
+    parts = Int[]
+    for part in get_type_arguments(names, type)
+        push!(parts, replace_parameters(names, part, parameters, types))
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
+end
+
+# Put the types into each type of a tree.
+function replace_tree_parameters!(names::TextTable, node::Node, parameters::Vector{Node}, types::Vector{Int})
+    if node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
+        node.name = replace_parameters(names, node.name, parameters, types)
+    end
+    for child in node.children
+        replace_tree_parameters!(names, child, parameters, types)
+    end
+end
+
+# The tree of a type with braces: that of its definition with the types in the place of the type parameters. A type that leaves a part open is an abstract type.
+# Its supertype is not in its tree, because it can have an open part itself. Without a definition that takes these parts, there is no tree.
+function make_braces_tree(program::Program, type::Int)
+    names = program.names
+    name = get_type_family(names, type)
+    if is_language_name(name)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    tree = ask_tree(program, name)
+    parts = get_type_arguments(names, type)
+    parameters = get_type_parameters(tree)
+    if !is_type_definition(tree) || length(parts) > length(parameters) || length(parameters) == 0
+        return make_node(NODE_NONE, 0, Node[])
+    elseif length(parts) < length(parameters) || has_limit(names, parts)
+        return make_node(NODE_ABSTRACT_TYPE, type, Node[])
+    end
+    pop!(tree.children)
+    tree.name = type
+    replace_tree_parameters!(names, tree, parameters, parts)
+    return tree
+end
+
+# The first type with a name in the chain of a type and of the types above it, or 0: `AbstractBox{Int}` for `Box{Int}` and `AbstractBox`. The type leaves no part open.
+function find_type_above(program::Program, type::Int, name::Int)::Int
+    names = program.names
+    current = type
+    visited = Int[]
+    while current != NAME_ANY && !has_number(visited, current)
+        if get_type_name(names, current) == name
+            return current
+        elseif is_function_type(names, current)
+            return find_type_above(program, NAME_FUNCTION_TYPE, name)
+        elseif is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) || is_tuple_type(names, current)
+            return 0
+        end
+        push!(visited, current)
+        if is_plain_type(current) || is_language_supertype(current)
+            current = get_language_supertype(current)
+        else
+            current = ask_supertype(program, current)
+        end
+    end
+    return 0
+end
+
+# Whether the parts of a type fit those of another type with the same name, which can have limits or less parts.
+function fits_type_parts(program::Program, type::Int, other::Int)
+    names = program.names
+    if type == other
+        return true
+    end
+    parts = get_type_parts(names, type)
+    other_parts = get_type_parts(names, other)
+    if length(other_parts) > length(parts)
+        return false
+    end
+    for index in 1:length(other_parts)
+        part = parts[index]
+        other_part = other_parts[index]
+        if !is_limit(names, other_part)
+            if part != other_part
+                return false
+            end
+        elseif get_limit_type(names, other_part) != NAME_ANY && (is_type_value(names, part) || !is_subtype(program, part, get_limit_type(names, other_part)))
+            return false
+        end
+    end
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------- the values that two types share
+
+# The type of the values that have both of two types, or 0 when no value has both. No type is a union, and none is below the other: `Box{Int}` for `Box` and
+# `AbstractBox{Int}`. The type can have more values than these, because it says nothing of two open parts that must be equal.
+function find_shared_type(program::Program, type::Int, other::Int)::Int
+    names = program.names
+    if is_unknown_type(names, type)
+        return find_unknown_share(program, type, other)
+    elseif is_unknown_type(names, other)
+        return find_unknown_share(program, other, type)
+    elseif is_tuple_type(names, type)
+        return narrow_tuple_type(program, type, other)
+    elseif !is_abstract_type(program, type) || !is_abstract_type(program, other)
+        return find_filled_share(program, type, other)
+    end
+    shared = find_lower_share(program, type, other)
+    if shared == 0
+        return find_lower_share(program, other, type)
+    end
+    return shared
+end
+
+# An unknown type can be each type below its limit.
+function find_unknown_share(program::Program, type::Int, other::Int)
+    limit = get_unknown_limit(program.names, type)
+    if can_meet(program, limit, other)
+        return narrow_type(program, limit, other)
+    end
+    return 0
+end
+
+# The open parts of a type, and what another type says about each one: a type, or a narrower limit.
+mutable struct OpenParts
+    program::Program
+    unknown_types::Vector{Int}
+    found::Vector{Int}
+end
+
+# The shared type when the name of `type` is that of `other` or stands below it, or 0.
+function find_lower_share(program::Program, type::Int, other::Int)
+    names = program.names
+    filled = fill_open_parts(program, type)
+    above = find_type_above(program, filled, get_type_name(names, other))
+    if above == 0
+        return 0
+    end
+    open_parts = OpenParts(program, Int[], Int[])
+    parts = get_type_parts(names, filled)
+    for part in parts
+        if is_unknown_type(names, part)
+            push!(open_parts.unknown_types, part)
+            push!(open_parts.found, make_limit(names, get_unknown_limit(names, part)))
+        end
+    end
+    above_parts = get_type_parts(names, above)
+    other_parts = get_type_parts(names, other)
+    if length(above_parts) < length(other_parts)
+        # More types in braces than the definition takes are an error where the type stands, and no value has such a type.
+        return 0
+    end
+    for index in 1:length(other_parts)
+        if !share_part!(open_parts, above_parts[index], other_parts[index])
+            return 0
+        end
+    end
+    for index in 1:length(parts)
+        place = find_number_place(open_parts.unknown_types, parts[index])
+        if place != 0
+            parts[index] = open_parts.found[place]
+        end
+    end
+    return make_braces_type(names, get_type_name(names, type), parts)
+end
+
+# Whether a part in braces, which can be or hold an open part, and a part in other braces can be the same type. Keep what the other one says about an open part.
+function share_part!(open_parts::OpenParts, part::Int, other::Int)::Bool
+    program = open_parts.program
+    names = program.names
+    place = find_number_place(open_parts.unknown_types, part)
+    if part == other
+        return true
+    elseif place != 0
+        found = open_parts.found[place]
+        if !is_limit(names, found)
+            return !is_limit(names, other) && found == other || is_limit(names, other) && is_subtype(program, found, get_limit_type(names, other))
+        elseif !is_limit(names, other)
+            open_parts.found[place] = other
+            return get_limit_type(names, found) == NAME_ANY || !is_type_value(names, other) && is_subtype(program, other, get_limit_type(names, found))
+        elseif !can_meet(program, get_limit_type(names, found), get_limit_type(names, other))
+            return false
+        end
+        open_parts.found[place] = make_limit(names, narrow_type(program, get_limit_type(names, found), get_limit_type(names, other)))
+        return true
+    elseif is_limit(names, other)
+        limit = get_limit_type(names, other)
+        return limit == NAME_ANY || !is_type_value(names, part) && share_limit!(open_parts, part, limit)
+    elseif !names_unknown_type(names, part)
+        return false
+    elseif is_union_type(names, part) || is_union_type(names, other)
+        return true
+    elseif !has_braces(names, other) || get_type_family(names, part) != get_type_family(names, other)
+        return false
+    end
+    parts = get_type_arguments(names, part)
+    other_parts = get_type_arguments(names, other)
+    if length(parts) != length(other_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        if !share_part!(open_parts, parts[index], other_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The same for a part that is no open part itself, and the limit in the other braces.
+function share_limit!(open_parts::OpenParts, part::Int, limit::Int)::Bool
+    program = open_parts.program
+    names = program.names
+    if is_subtype(program, part, limit)
+        return true
+    elseif !names_unknown_type(names, part)
+        return false
+    elseif is_union_type(names, limit)
+        # More than one member can fit, so none of them says something about an open part.
+        found = copy(open_parts.found)
+        can_fit = false
+        for member in get_member_types(names, limit)
+            can_fit = share_limit!(open_parts, part, member) || can_fit
+            open_parts.found = copy(found)
+        end
+        return can_fit
+    elseif is_union_type(names, part) || is_tuple_type(names, part)
+        return can_meet(program, part, limit)
+    end
+    above = find_type_above(program, part, get_type_name(names, limit))
+    if above == 0
+        return false
+    end
+    parts = get_type_parts(names, above)
+    limit_parts = get_type_parts(names, limit)
+    if length(parts) < length(limit_parts)
+        return false
+    end
+    for index in 1:length(limit_parts)
+        if !share_part!(open_parts, parts[index], limit_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# Whether an unknown type is a type or stands in its braces. A closure in the own check of a method with type parameters has such a type too.
+function names_unknown_type(names::TextTable, type::Int)::Bool
+    if is_limit(names, type)
+        return names_unknown_type(names, get_limit_type(names, type))
+    elseif is_closure_type(names, type)
+        return find_unknown_name(get_text(names, type), 1) != 0
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if names_unknown_type(names, part)
+                return true
+            end
+        end
+        return false
+    end
+    return is_unknown_type(names, type)
+end
+
+# --------------------------------------------------------------------------------------------------------------- the faults of a type
+
+# Why the braces of a type do not fit its definition, or "": too many types, or a type that is not below the limit of its type parameter. `T` of the definition
+# that names the type can have a type that fits. The parts themselves can have faults of their own.
+function describe_parts_fault(program::Program, type::Int)::String
+    names = program.names
+    if !has_braces(names, type) || is_language_name(get_type_family(names, type))
+        return ""
+    end
+    name = get_type_family(names, type)
+    parts = get_type_arguments(names, type)
+    parameters = list_type_parameters(program, name)
+    if length(parameters) == 0
+        return combine_texts([get_text(names, name), " has no type parameters, so nothing stands in braces behind it"])
+    elseif length(parts) > length(parameters)
+        kind = " types"
+        if length(parameters) == 1
+            kind = " type"
+        end
+        return combine_texts([get_text(names, name), " takes ", make_number_text(length(parameters)), kind, " in its braces, and not ", make_number_text(length(parts))])
+    end
+    filled = get_type_parts(names, fill_open_parts(program, type))
+    for index in 1:length(parts)
+        limit = replace_parameters(names, parameters[index].children[1].name, parameters, copy_first_types(filled, index - 1))
+        part = parts[index]
+        has_unknown = names_unknown_type(names, part) || names_unknown_type(names, limit)
+        if limit != NAME_ANY && !is_limit(names, part) && !is_subtype(program, part, limit) && !(has_unknown && can_meet(program, part, limit))
+            return combine_texts([get_text(names, parameters[index].name), " of ", get_text(names, name), " takes only a type below ", get_text(names, limit), ", and not ",
+                get_text(names, part)])
+        end
+    end
+    return ""
+end
+
+# Why a type in braces needs another text, or "": Julia makes one type of a union and of the same union without a member that is below another one, and the braces of
+# a type compare the types in them.
+function describe_inner_union(program::Program, type::Int)::String
+    names = program.names
+    if is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            fault = describe_inner_union(program, part)
+            if fault != ""
+                return fault
+            end
+        end
+        return ""
+    elseif !is_union_type(names, type)
+        return ""
+    end
+    members = get_member_types(names, type)
+    for member in members
+        for other in members
+            if member != other && is_subtype(program, member, other)
+                return combine_texts(["write ", get_text(names, make_union_type(names, remove_member(members, member))), " in place of ", get_text(names, type),
+                    " in braces, because ", get_text(names, member), " is below ", get_text(names, other)])
+            end
+        end
+    end
+    return ""
+end
+
+function remove_member(members::Vector{Int}, member::Int)
+    kept = Int[]
+    for other in members
+        if other != member
+            push!(kept, other)
+        end
+    end
+    return kept
+end
+
+# ------------------------------------------------------------------------------------------------------------ the check of a definition
+
+# Put an unknown type into the tree of a definition at each place of a type parameter, such as `#T {Item}` for the `T` of `struct Box{T<:Item}`. The check of the
+# definition finds only what is wrong for each type.
+function put_unknown_types!(names::TextTable, tree::Node)
+    parameters = get_type_parameters(tree)
+    replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
+end
+
+# The unknown type of each type parameter.
+function list_unknown_types(names::TextTable, parameters::Vector{Node})
+    types = Int[]
+    for parameter in parameters
+        limit = replace_parameters(names, parameter.children[1].name, parameters, types)
+        push!(types, make_unknown_type(names, get_text(names, parameter.name), limit))
+    end
+    return types
+end
+
+# The most types inside each other in the types that the compiler follows: 1 for `Int`, and 3 for `Box{Vector{Int}}`.
+const NESTED_TYPE_LIMIT = 6
+
+# How many types stand inside each other in a type.
+function count_nested_types(names::TextTable, type::Int)::Int
+    most = 0
+    for part in get_type_parts(names, type)
+        count = count_nested_types(names, get_part_type(names, part))
+        if count > most
+            most = count
+        end
+    end
+    return most + 1
+end
+
+# Whether the run process must compare the parts in braces to test a type. The description of a type lists the names of the types above it, such as `Box`, and each
+# type above it without an open part. So only a type with a limit in its braces, and the name of each array, need more than this list. A value of a written type of a
+# tuple with names holds the numbers of the written types of its parts, so its test compares these numbers.
+function needs_type_form(program::Program, type::Int)::Bool
+    names = program.names
+    parts = Int[]
+    if is_named_tuple_type(names, type)
+        if has_parts_limit(names, type)
+            parts = get_part_types(names, type)
+        end
+    elseif is_union_type(names, type) || is_tuple_type(names, type)
+        parts = get_type_arguments(names, type)
+    else
+        return type == NAME_VECTOR || has_braces(names, type) && leaves_part_open(program, type)
+    end
+    for part in parts
+        if needs_type_form(program, part)
+            return true
+        end
+    end
+    return false
+end
+
+# --------------------------------------------------------------------------------------------------------------- the names for a type
+
+# The type that a name for a type means, such as `Box{Any}` for `Cell` of `const Cell = Box{Any}`, or 0 for a name that means itself through other names. `outer`
+# has the names whose meaning needs this one.
+function find_type_meaning(program::Program, name::Int, type_names::Vector{Int}, outer::Vector{Int})::Int
+    names = program.names
+    meaning = ask_tree(program, name).children[1].name
+    passed = copy(outer)
+    push!(passed, name)
+    named = Int[]
+    collect_named_types!(named, names, meaning)
+    for other in named
+        if has_number(passed, other)
+            return 0
+        elseif has_number(type_names, other)
+            inner = find_type_meaning(program, other, type_names, passed)
+            if inner == 0
+                return 0
+            end
+            meaning = replace_named_type(names, meaning, other, inner)
+        end
+    end
+    return meaning
+end
+
+# A type with the meaning of each name for a type in it. A name without a meaning stays, and its definition has the error.
+function put_type_meaning(program::Program, type::Int, type_names::Vector{Int})
+    named = Int[]
+    collect_named_types!(named, program.names, type)
+    for name in named
+        if has_number(type_names, name)
+            meaning = find_type_meaning(program, name, type_names, Int[])
+            if meaning != 0
+                type = replace_named_type(program.names, type, name, meaning)
+            end
+        end
+    end
+    return type
+end
+
+# The constants that are names for types. An answer that reads a type of a definition asks for them.
+function ask_type_names(program::Program)
+    return read_lines(program, ask(program, ASK_TYPE_NAMES, NAME_MODULE))
+end
+
+# Put the meaning of each name for a type into the tree of a definition. The tree of the name itself keeps the type as it is written.
+function put_type_meanings!(program::Program, tree::Node)
+    if tree.kind != NODE_CONSTANT
+        type_names = ask_type_names(program)
+        if length(type_names) > 0
+            put_node_meanings!(program, tree, type_names)
+        end
+    end
+end
+
+# Whether a program can call a type by a name for it. The reader checks the form of a call such as `Vector{Int}(undef, count)`, `Task(f)` and `Ptr{UInt8}(address)`, and
+# it does not know the meaning of a name. So the name stays in the tree, and the checker refuses the call.
+function can_call_meaning(names::TextTable, meaning::Int)
+    return is_own_type(names, meaning) && !is_union_type(names, meaning) || takes_methods(meaning)
+end
+
+function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int})
+    if node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
+        meaning = put_type_meaning(program, node.name, type_names)
+        if node.kind != NODE_CALL || meaning == node.name || can_call_meaning(program.names, meaning)
+            node.name = meaning
+        elseif has_braces(program.names, node.name)
+            node.name = get_type_family(program.names, node.name)
+        end
+    end
+    for child in node.children
+        put_node_meanings!(program, child, type_names)
+    end
+end
+
+# The types of the arguments and of the keywords of a method or of an exact code of it. The slot has the types as the text of the method writes them, and that of an
+# exact code has the types of the method.
+function get_method_types(program::Program, method::Int)::Vector{Int}
+    types = get_slot_types(program.names, method)
+    if is_exact_slot(program.names, method)
+        signature = ask_signature(program, get_general_slot(program.names, get_positional_slot(program.names, method)))
+        exact_types = get_exact_types(program.names, method)
+        if length(signature.parameters) != length(exact_types)
+            return types
+        end
+        exact_types = list_found_types(signature.parameters, exact_types)
+        for index in 1:count_arguments(program, method, signature)
+            types[index] = replace_parameters(program.names, signature.types[index], signature.parameters, exact_types)
+        end
+        return types
+    end
+    type_names = ask_type_names(program)
+    if length(type_names) > 0
+        for index in 1:length(types)
+            types[index] = put_type_meaning(program, types[index], type_names)
+        end
+    end
+    return types
+end

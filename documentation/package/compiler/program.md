@@ -20,7 +20,7 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
 | declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. A value without a name is a use as each other one: `declares(writes, var"#1", var"~h7c2p9x4ab".var"~t5w8n3k6ye")` names the first argument, and a field with its struct by their numbers. Only a method has it. |
-| keeps | the restrictions that a method keeps, as one statement after the lines of `declares`: words of the language, and sets by their long numbers, as in `keeps(var"~d6r1m8b3zu", reads_only)`. Only a method has it. |
+| keeps | the restrictions that a method keeps, as one statement after the lines of `declares`: words of the language, and sets by their long numbers, as in `keeps(var"~d6r1m8b3zu", reads_only)`. A method has it, and the line of a function. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
@@ -38,6 +38,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   [decision 121](../../design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing),
   [decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
   So the checker and the uses see one definition, and a merge takes a new body, a new condition and a new declaration together.
+- **The line of a function is a definition with two parts:** the content `function area end`, and the side part `keeps` with the set of the function. An agent reads and writes the two as
+  `keeps(area, Algorithm)`. The compiler has the line in a slot of its own, `keeps area`, so a caller that only reads the name `area` does not read the set.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
   the field. The number stays when the object gets another type, and then the use has an error. A use whose object can be of more than one struct keeps its name:
   it is an *open use*. It gets its number when the compiler knows the struct of its object after a later edit.
@@ -66,6 +68,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   edit can change it. So two branches that write different methods of `length` have no conflict
   ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
   A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
+- **The condition of a struct,** `maintains(List, list -> …)`, is a method of the function `maintains` of the language, with one argument of the type of the struct. So it is a thing of its own beside the
+  struct: it has its own place and comment, `move` and `delete` take it alone, and a new condition is no edit of the struct. Two branches that write a condition for one struct have a conflict.
+  The methods that can break the condition are its callers, so `show` names them, and `uses` gives the lines of their steps.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key
@@ -117,8 +122,12 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one deleted a thing, the other one wrote a new use of it | the use has an error | the same |
 | both moved a thing, or changed the comment of a group | the version of the second branch holds | refused |
 | one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
-| one deleted a function or a group, the other one put something into it | it stays | refused |
+| one deleted a function, a struct or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
+| both did this for one use, and each side has another thing with the name | refused | refused |
+
+A method that comes into a program without its struct or its function brings this owner back. The owner comes with all that its text names: a struct with the
+names of its fields, and both with the names of the things that they use. A used thing itself stays deleted, and the use has an error.
 
 The source of a merge can have a thing with the small number of another thing of the target, because the two came from two stores. This is never a
 conflict: the thing of the source gets a new small number ([Merge.gl](../../../compiler/Merge.gl)).

@@ -215,6 +215,9 @@ is_broken_throws(message) = occursin("`, and its run threw `", message)
 "Whether the message of an error in stock Julia is the reason of a run that reached another result while a declaration `same_result` was active."
 is_broken_result(message) = occursin("` declares `same_result`, and its run called the function `", message)
 
+"Whether a message of the compiler is the error of a method that breaks a word of its set. A condition and a test, which keep a set without a `keeps`, have another start."
+is_broken_set(message) = occursin(r"^`[^`]+` keeps `", message)
+
 "Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `reads_only` or `writes` keeps."
 is_broken_writes(message) = occursin("`, and its run changed the ", message)
 

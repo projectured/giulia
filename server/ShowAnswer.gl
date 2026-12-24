@@ -37,7 +37,7 @@ function show_name(bound::BoundProgram, name::Int)
     if name == 0
         return ""
     end
-    return show_names(bound, get_text(bound.program.names, name))
+    return show_names(bound, get_text(bound.program.names, get_shown_slot(bound.program.names, name)))
 end
 
 function show_sorted_names(bound::BoundProgram, names::Vector{Int})
@@ -48,14 +48,15 @@ function show_sorted_names(bound::BoundProgram, names::Vector{Int})
     return sort_shown_texts(texts)
 end
 
-# How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`.
+# How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`. The line of a function has the name of the
+# function, also when it has a set and so a slot of its own.
 function get_thing_slot(bound::BoundProgram, index::Int)
     names = bound.program.names
     thing = load_thing!(bound, index)
     stored = get_stored_thing!(bound, index)
-    if thing.content != "" && thing.slot != 0
+    if thing.content != "" && thing.slot != 0 && thing.kind != NODE_FUNCTION_NAME
         return get_text(names, thing.slot)
-    elseif thing.content == "" && stored.content != "" && stored.slot != 0
+    elseif thing.content == "" && stored.content != "" && stored.slot != 0 && stored.kind != NODE_FUNCTION_NAME
         return get_text(names, stored.slot)
     elseif is_field(thing)
         owner = load_thing!(bound, thing.owner)
@@ -92,28 +93,17 @@ function read_old_result_type(bound::BoundProgram, slot::Int)
     return read_result_type(program, get_answer_text!(program, stored.answer))
 end
 
-# The definitions that call the function in a slot, now or before the edit, also through a method that the compiler makes. For example, `a != b`
-# calls the method of `==`. A function that selects the function only when it runs is no caller.
-function list_calling_definitions(bound::BoundProgram, slot::Int, is_old::Bool)
-    found = Int[]
-    slots = [slot]
+# The definitions that called the method in a slot before the edit, as `find_method_callers` gives those of now.
+function list_old_calling_definitions(bound::BoundProgram, slot::Int)
+    callers = make_method_callers(bound.program, slot)
     place = 1
-    while place <= length(slots)
-        if is_old
-            callers = list_old_callers(bound, slots[place])
-        else
-            callers = list_callers(bound, slots[place])
-        end
-        for caller in callers
-            if has_made_tree(bound.program.names, caller)
-                add_number!(slots, caller)
-            elseif !is_made_slot(bound.program.names, caller)
-                add_number!(found, caller)
-            end
+    while place <= length(callers.slots)
+        for caller in list_old_callers(bound, callers.slots[place])
+            note_caller!(callers, bound.program, caller)
         end
         place = place + 1
     end
-    return found
+    return callers.definitions
 end
 
 # The slots of the functions that called the function in a slot before the edit.
@@ -297,7 +287,8 @@ function list_faults(bound::BoundProgram)
     for item in read_list(link.store, LIST_ERRORS)
         slot = load_name!(program, div(item, KIND_ROOM))
         is_function = rem(item, KIND_ROOM) == ASK_FUNCTION
-        if is_function || is_thing_number(get_text(program.names, slot))
+        # The layout of another slot is that of a type with its parameters, whose errors are those of its definition.
+        if is_function || is_thing_number(get_text(program.names, slot)) || has_slot_start(program.names, slot, FUNCTION_SET_SLOT_START)
             number = load_stored_question!(program, item)
             question = program.questions[number]
             if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_fault(program, question)
@@ -305,7 +296,8 @@ function list_faults(bound::BoundProgram)
                 # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
                 # definition that it makes the slot from.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
-                    push!(faults, Fault(slot, is_function, has_errors && find_made_definition(program, slot) == 0))
+                    is_own = find_made_definition(program, slot) == 0 || is_exact_slot(program.names, slot)
+                    push!(faults, Fault(slot, is_function, has_errors && is_own))
                 end
             end
         end
@@ -330,6 +322,9 @@ end
 
 # The errors of the definition in a slot. The lines are those of the text that an agent reads.
 function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
+    if is_exact_slot(bound.program.names, slot)
+        return show_exact_messages(bound, list_exact_errors(bound, slot))
+    end
     nodes = Int[]
     messages = String[]
     if is_function
@@ -353,9 +348,21 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     return errors
 end
 
+# The messages about an exact code of a method with type parameters, which stand at definitions.
+function show_exact_messages(bound::BoundProgram, messages::Vector{ExactMessage})
+    shown = ShownError[]
+    for message in messages
+        push!(shown, ShownError(show_name(bound, message.slot), message.line, show_names(bound, message.message)))
+    end
+    return shown
+end
+
 # The definition whose error stops a function that is not valid. A slot that the compiler makes stands for the definition that blocks it.
 function find_error_slot(bound::BoundProgram, slot::Int)
     while true
+        if is_exact_slot(bound.program.names, slot) && count_errors(bound, slot, true) > 0
+            return slot
+        end
         definition = find_blocking_method(bound.program, slot)
         if definition != 0
             slot = definition
@@ -408,6 +415,23 @@ function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
     return obstacles
 end
 
+# Add the errors of the exact codes of a method, each one in the order of `make_error_key`. The own check of the method does not find them.
+function add_exact_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
+    found = ShownError[]
+    keys = String[]
+    for fault in list_faults(bound)
+        if fault.has_errors && is_exact_slot(bound.program.names, fault.slot) && find_code_definition(bound.program, fault.slot) == method
+            for error in list_errors(bound, fault.slot, true)
+                push!(found, error)
+                push!(keys, make_error_key(error))
+            end
+        end
+    end
+    for index in compute_text_order(keys)
+        push!(errors, found[index])
+    end
+end
+
 # What an answer says about the faults of a program: its errors, the number of the other functions that can not run because of them, and its warnings.
 struct FaultLists
     errors::AnswerList
@@ -421,7 +445,7 @@ function list_program_faults(bound::BoundProgram)
     keys = String[]
     own_count = 0
     for fault in faults
-        if fault.is_function && fault.has_errors
+        if fault.is_function && fault.has_errors && !is_made_slot(bound.program.names, fault.slot)
             own_count = own_count + 1
         end
         if fault.has_errors
@@ -451,6 +475,23 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
     write_shown_list_if_any!(writer, shown[2])
 end
 
+# The warnings of the function in a slot, as its errors.
+function list_slot_warnings(bound::BoundProgram, slot::Int)
+    warnings = ShownError[]
+    thing = find_slot_thing(bound, slot)
+    if is_exact_slot(bound.program.names, slot)
+        return show_exact_messages(bound, list_exact_warnings(bound, slot))
+    elseif thing == 0
+        return warnings                      # a made slot, such as a call with keywords, has the warnings of its method, which the method names
+    end
+    answer = ask_function_answer(bound, slot)
+    lines = find_shown_lines(bound, thing, answer.warning_nodes)
+    for index in 1:length(lines)
+        push!(warnings, ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index])))
+    end
+    return warnings
+end
+
 # The warnings of the functions: each call that can stop the run.
 function list_warnings(bound::BoundProgram)
     program = bound.program
@@ -460,13 +501,8 @@ function list_warnings(bound::BoundProgram)
         slot = load_name!(program, div(item, KIND_ROOM))
         number = load_stored_question!(program, item)
         question = program.questions[number]
-        thing = find_slot_thing(bound, slot)
-        # A made slot, such as a call with keywords, has the warnings of its method, which the method names.
-        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question) && thing != 0
-            answer = ask_function_answer(bound, slot)
-            lines = find_shown_lines(bound, thing, answer.warning_nodes)
-            for index in 1:length(lines)
-                warning = ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index]))
+        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question)
+            for warning in list_slot_warnings(bound, slot)
                 push!(warnings, warning)
                 push!(keys, make_error_key(warning))
             end
@@ -581,7 +617,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     if thing.kind == NODE_FUNCTION_NAME
         methods = load_members!(bound, index)
         # A function with one method is this method.
-        if length(methods) == 1 && peek_byte(show_definition(bound, index), 1) != 35
+        if length(methods) == 1 && !has_function_text(thing)
             index = methods[1]
             thing = load_thing!(bound, index)
         end
@@ -597,17 +633,20 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
             push!(slots, show_names(bound, get_thing_slot(bound, method)))
         end
         write_texts_field!(writer, "methods", sort_shown_texts(slots))
-        return
+        if thing.slot == 0
+            return
+        end
     end
     is_function = thing.kind == NODE_FUNCTION
-    # A constant has a check only when it is a set of restrictions, a name for a type or a scoped value. Each other one has no layout.
+    # A constant has a check only when it is a set of restrictions, a name for a type or a scoped value. Each other one has no layout. The line of a
+    # function comes here only with a set.
     has_layout_answer = !is_function && ask(bound.program, ASK_LAYOUT, thing.slot) != ""
     obstacle = 0
     if is_function
         answer = ask_function_answer(bound, thing.slot)
         obstacle = answer.obstacle
         write_open_field!(writer, "result", show_name(bound, answer.result_type))
-        write_texts_field!(writer, "callers", show_sorted_names(bound, list_calling_definitions(bound, thing.slot, false)))
+        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers(bound, thing.slot).definitions))
     elseif has_layout_answer
         layout = ask_layout(bound.program, thing.slot)
         obstacle = layout.obstacle
@@ -615,7 +654,11 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     write_key!(writer, "errors")
     open_list!(writer)
     if is_function || has_layout_answer
-        for error in list_errors(bound, thing.slot, is_function)
+        errors = list_errors(bound, thing.slot, is_function)
+        if is_function && has_type_parameters(ask_tree(bound.program, thing.slot))
+            add_exact_errors!(errors, bound, thing.slot)
+        end
+        for error in errors
             start_value!(writer)
             open_object!(writer)
             write_error!(writer, error)

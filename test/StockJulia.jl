@@ -38,5 +38,6 @@ function add_language_functions!(julia_module::Module)
     Core.eval(julia_module, :(const println = $print_line_in_memory))
     Core.eval(julia_module, :(const ConditionError = $ConditionError))
     Core.eval(julia_module, :(using Base.ScopedValues: ScopedValue, with))
+    Core.eval(julia_module, :(import Random))
     return julia_module
 end

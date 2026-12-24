@@ -1,0 +1,234 @@
+# The functions that find the fields of a struct by their names, in the store and in each kind of run: what a new name of a field compiles and repeats, what the
+# commands show, and what an instance, `giulia run` and an executable find.
+
+load_helpers("InstanceUse", "NewServerUse", "OpenValueProgram", "ServerUse")
+
+const FIELD_STORE_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+        weight::Int
+    end
+    struct Ring <: Shape
+        size::Int
+    end
+    mutable struct Counter
+        total::Int
+        step::Int
+    end
+    function read_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function get_total(counter::Counter)
+        return getfield(counter, :total)
+    end
+    function set_total!(counter::Counter, total::Int)
+        setfield!(counter, :total, total)
+        return isdefined(counter, :total) && hasfield(Counter, :total) && fieldtype(Counter, :total) === Int
+    end
+    function list_names(type::DataType)
+        text = ""
+        for name in fieldnames(type)
+            text = string(text, name, " ")
+        end
+        return text
+    end
+    function has_weight(type::DataType)
+        return hasfield(type, :weight)
+    end
+    function test_box()
+        return read_field(Box(2, 3), :size) === 2
+    end
+    function test_ring()
+        return read_field(Ring(1), :size) === 1
+    end
+    function test_weight()
+        return has_weight(Box) && !has_weight(Ring)
+    end
+    function test_names()
+        return list_names(Ring) == "size "
+    end
+    function test_total()
+        return get_total(Counter(5, 1)) == 5
+    end
+    function test_change()
+        counter = Counter(1, 2)
+        setfield!(counter, Symbol("step"), 7)
+        return counter.step == 7
+    end
+    function test_set()
+        counter = Counter(1, 2)
+        return set_total!(counter, 5) && counter.total == 5
+    end
+    """
+
+"The tests that a request ran, and those that did not pass."
+function find_test_lists(answer)
+    list_names(text) = [String(name[1]) for name in eachmatch(r"\"(test_\w+)\(\)\"", text)]
+    return list_names(match(r"\"ran\": \[(.*?)\]", answer)[1]), [String(name[1]) for name in eachmatch(r"\"test\": \"(test_\w+)\(\)\", \"outcome\"", answer)]
+end
+
+@testset "a new name of a field compiles nothing, and repeats only the tests that went through the fields of the struct" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = FIELD_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 7,")
+        function rename_and_test(old, new)
+            ask("rename", old, new)
+            answer = ask("test")
+            @test contains(answer, "\"compiled\": []")
+            return find_test_lists(answer)
+        end
+        @test rename_and_test("Box.size", "width") == (["test_box"], ["test_box"])
+        # The report has the call where the two runs differ, although no code changed.
+        @test contains(ask("explain", "test_box()"), "\"first_difference\": {\"call\": \"read_field(Box(2, 3), :size)\", \"before\": \"2\", \"now\": \"a value of Box has no field size\"")
+        # The old name gives the old results.
+        @test rename_and_test("Box.width", "size") == ([], [])
+        @test rename_and_test("Ring.size", "width") == (["test_names", "test_ring"], ["test_names", "test_ring"])
+        @test contains(ask("explain", "test_names()"),
+                       "\"first_difference\": {\"call\": \"list_names(Ring)\", \"place\": \"result\", \"before\": \"\\\"size \\\"\", \"now\": \"\\\"width \\\"\"")
+        @test rename_and_test("Ring.width", "size") == ([], [])
+        # `setfield!` with a name that is a value.
+        @test rename_and_test("Counter.step", "pace") == (["test_change"], ["test_change"])
+        @test contains(ask("explain", "test_change()"), "\"reason\": \"a value of Counter has no field step\"")
+        @test rename_and_test("Counter.pace", "step") == ([], [])
+        # No test looks at the new struct. Another order of the fields changes what each name finds.
+        find_counts(answer) = parse.(Int, match(r"\"compiled_count\": (\d+), \"ran_count\": (\d+)", answer).captures)
+        @test find_counts(ask("set"; input = "struct Cube <: Shape\n    size::Int\nend\n")) == [0, 0]
+        answer = ask("set"; input = "struct Box <: Shape\n    weight::Int\n    size::Int\nend\n")
+        @test find_counts(answer) == [0, 2] && contains(answer, "\"test\": \"test_box()\", \"outcome\": \"failed\"")
+        @test find_counts(ask("set"; input = "struct Box <: Shape\n    size::Int\n    weight::Int\nend\n")) == [0, 0]
+        # A test keeps a name that the struct did not have, so a field with this name repeats the test.
+        answer = ask("set"; input = "struct Ring <: Shape\n    size::Int\n    weight::Int\nend\nfunction test_ring()\n    return read_field(Ring(1, 2), :size) === 1\nend\n")
+        @test contains(answer, "\"test\": \"test_weight()\", \"outcome\": \"failed\"") && contains(answer, "\"test\": \"test_names()\", \"outcome\": \"failed\"")
+    end
+end
+
+const TYPE_PARAMETER_STORE_PROGRAM = """
+    mutable struct Slot{T}
+        value::T
+        count::Int
+    end
+    function get_value(slot::Slot{T}) where {T}
+        return getfield(slot, :value)
+    end
+    function set_value!(slot::Slot{T}, value::T) where {T}
+        setfield!(slot, :value, value)
+        return isdefined(slot, :value) && hasfield(Slot{T}, :value) && fieldtype(Slot{T}, :value) === T
+    end
+    function read_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function test_value()
+        slot = Slot("a", 1)
+        return set_value!(slot, "b") && get_value(slot) == "b" && get_value(Slot(3, 1)) == 3
+    end
+    function test_name()
+        return read_field(Slot(4, 1), :value) === 4
+    end
+    """
+
+@testset "a new name of a field of a struct with type parameters changes its uses in the methods with type parameters" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = TYPE_PARAMETER_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,")
+        ask("rename", "Slot.value", "content")
+        answer = ask("test")
+        @test contains(answer, "\"compiled\": []") && find_test_lists(answer) == (["test_name"], ["test_name"])
+        @test contains(ask("show", "get_value"), "return getfield(slot, :content)")
+        shown = ask("show", "set_value!")
+        @test contains(shown, "setfield!(slot, :content, value)") && contains(shown, "isdefined(slot, :content) && hasfield(Slot{T}, :content) &&") && contains(shown, "fieldtype(Slot{T}, :content) === T")
+    end
+end
+
+@testset "a symbol beside its struct is a use of the field" begin
+    with_both_servers() do ask
+        ask("set"; input = FIELD_STORE_PROGRAM)
+        ask("rename", "Counter.total", "sum")
+        @test contains(ask("test"), "\"passed\": 7, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []")
+        @test contains(ask("show", "get_total"), "return getfield(counter, :sum)")
+        @test contains(ask("show", "set_total!"), "setfield!(counter, :sum, total)\\n    return isdefined(counter, :sum) && hasfield(Counter, :sum) && fieldtype(Counter, :sum) === Int")
+        uses = ask("uses", "Counter.sum")
+        @test all(name -> contains(uses, name), ("getfield(counter, :sum)", "setfield!(counter, :sum, total)", "hasfield(Counter, :sum)", "counter.sum == 5"))
+        # A symbol without a struct names no field, so it keeps its name.
+        ask("rename", "Box.weight", "mass")
+        @test contains(ask("show", "has_weight"), "hasfield(type, :weight)") && !contains(ask("uses", "Box.mass"), "has_weight")
+        # The use holds the number of a field that is gone, so `hasfield` has an error too, in place of `false`.
+        answer = ask("set"; input = "mutable struct Counter\n    step::Int\nend\n")
+        @test count("Counter has no field sum", answer) == 5
+        @test contains(answer, "{\"slot\": \"get_total(Counter)\", \"line\": 2, ") && contains(answer, "{\"slot\": \"set_total!(Counter, Int)\", \"line\": 3, ")
+        # A symbol of a field that the struct never had is `false`, and it gets the number of the field that comes later.
+        ask("set"; input = "function has_depth(ring::Ring)\n    return hasfield(typeof(ring), :depth)\nend\nfunction test_depth()\n    return has_depth(Ring(1))\nend\n")
+        @test "test_depth" in last(find_test_lists(ask("test")))
+        ask("set"; input = "struct Ring <: Shape\n    depth::Int\nend\n")
+        @test !("test_depth" in last(find_test_lists(ask("test"))))
+        ask("rename", "Ring.depth", "height")
+        @test contains(ask("show", "has_depth"), "hasfield(typeof(ring), :height)")
+    end
+end
+
+@testset "a run finds the names of now" begin
+    program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
+    @test program != FOUND_FIELD_RUN
+    with_open_server() do server, send
+        send("set", "main"; input = program)
+        with_run(process -> (@test edit_found_field_run(send, process) == FOUND_FIELD_RUN_LINES), server, "main")
+    end
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = program)) == 0
+            process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 1`); stderr = devnull))
+            try
+                @test edit_found_field_run(send, process) == FOUND_FIELD_RUN_LINES
+            finally
+                kill(process, Base.SIGKILL)
+                wait(process)
+            end
+        end
+    end
+end
+
+@testset "an instance and an executable find the fields" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = FIELD_STORE_PROGRAM)) == 0
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "reason", answer))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            # The code of the first request names no field, and the values of the instance get the names from the store.
+            evaluate("box = Any[Box(2, 3)][1]", "counter = Any[Counter(4, 5)][1]")
+            @test evaluate("getfield(box, :size)", "getfield(box, Symbol(\"weight\"))", "fieldnames(typeof(box))", "fieldcount(typeof(counter))", "isdefined(box, :depth)",
+                           "setfield!(counter, :step, 6)", "counter", "getfield(counter, Symbol(\"pace\"))", "setfield!(Any[box][1], :size, 1)", "fieldtype(typeof(box), :weight)",
+                           "setfield!(counter, Symbol(\"step\"), 6.5)") ==
+                  ["2", "3", "(:size, :weight)", "2", "false", "6", "Counter(4, 6)", "a value of Counter has no field pace",
+                   "Box is no `mutable struct`, so `setfield!` can not change its fields", "Int64", "TypeError(:setfield!, \"\", Int64, 6.5)"]
+            send("rename", "main", "Box.size", "width")
+            send("rename", "main", "Counter.step", "pace")
+            @test evaluate("fieldnames(typeof(box))") == ["(:size, :weight)"]
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("fieldnames(typeof(box))", "getfield(box, :width)", "getfield(box, Symbol(\"size\"))", "setfield!(counter, Symbol(\"pace\"), 7)", "counter") ==
+                  ["(:width, :weight)", "2", "a value of Box has no field size", "7", "Counter(4, 7)"]
+            @test first(send("set", "main"; input = """
+                function find_all(arguments::Vector{String})::Int
+                    counter = Counter(1, 2)
+                    for value in Any[Box(3, 4), counter]
+                        if hasfield(typeof(value), Symbol(arguments[1]))
+                            return getfield(value, Symbol(arguments[1]))::Int
+                        end
+                    end
+                    setfield!(counter, Symbol(arguments[2]), 50)
+                    return counter.pace + ncodeunits(list_names(typeof(Any[counter][1])))
+                end
+                """)) == 0
+            path = joinpath(folder, "find-all")
+            @test first(send("build", "main", "find_all(Vector{String})", path)) == 0
+            run_file(arguments...) = (errors = IOBuffer(); process = run(pipeline(ignorestatus(`$path $arguments`); stderr = errors)); (process.exitcode, String(take!(errors))))
+            @test run_file("width") == (3, "") && run_file("pace") == (2, "")
+            @test run_file("none", "pace") == (50 + ncodeunits("total pace "), "")
+            @test first(run_file("none", "none")) == 1 && startswith(last(run_file("none", "none")), "find-all: a value of Counter has no field none")
+            # A new name can give a struct two fields of one name. Then the name says nothing, so each of these functions ends the run but `fieldcount`.
+            send("rename", "main", "Box.weight", "width")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("getfield(box, Symbol(\"width\"))", "hasfield(typeof(box), Symbol(\"width\"))", "isdefined(box, Symbol(\"width\"))", "fieldnames(typeof(box))",
+                           "hasfield(typeof(box), Symbol(\"weight\"))", "fieldcount(typeof(box))") == [fill("Box has more than one field width", 4); "false"; "2"]
+            send("stop", "a")
+        end
+    end
+end

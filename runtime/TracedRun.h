@@ -77,6 +77,7 @@ typedef struct Side {
     Program outer, inner;
     SideMachine outer_machine, inner_machine;
     ScopedValues scoped_values;         // of both machines
+    TouchedValues touched_values;       // of both machines
     TaskLine tasks;                     // of both machines
     Task *next_task;                    // when a call gives way: the task that goes on, which is no longer in the line
     char **partners;                    // for each 8 bytes of the inner region: the address of the same object in the other run, or NULL

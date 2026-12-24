@@ -816,6 +816,18 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         value = find_function(text)::Shape
         return tell(width(value))
     end
+    # The method reads its own closures from arrays.
+    function run_arrays(text::String)
+        limit = ncodeunits(text)
+        tests = [value::Int -> value < limit]
+        push!(tests, tests[1])
+        pairs = [(() -> text, limit)]
+        shown = tell(tests[2](2))
+        for (give, count) in pairs
+            shown = join_texts([shown, give(), tell(count)], " ")
+        end
+        return shown
+    end
     function run_catch(text::String)
         try
             f = find_function(text)
@@ -956,7 +968,7 @@ end
 @testset "a method with closures makes and keeps only what its summary says" begin
     for (text, calls, least) in ((CLOSURE_TEXT, make_value_slots(), 15), (OPERATION_TEXT, OPERATION_CALLS, 8))
         program = ask_about(text)
-        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), (slot, result) -> list_result_objects(program, slot, result))
         declared_text, declared = declare_made_nothing(program, text)
         @test find_differences(declared_text, calls; safety_level = 2, change = add_kept_check) == []
         @test unique(check.faults) == []

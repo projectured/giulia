@@ -732,8 +732,8 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "evaluate", "try-3", "program.branch")["value"] == "\"branch-3\""
             changes = "set_text!(program, \"function take_step(index::Int)\\n    return rem(index, 9)\\nend\\n\")\n0"
             @test ask_json(send, "evaluate", "try-3", changes)["outcome"] == "passed"
-            @test contains(last(send("show", "branch-3", "take_step")), "rem(index, 9)")
-            @test contains(last(send("show", "main", "take_step")), "rem(index, 7)")
+            @test contains(last(send("show", "branch-3", "take_step")), "index % 9")
+            @test contains(last(send("show", "main", "take_step")), "index % 7")
             # The instance did not change.
             answer = ask_json(send, "evaluate", "work", question)
             @test (answer["value"], answer["program"], haskey(answer, "newer")) == (string(sum(row -> rem(row, 7), 1:20)), 2, false)
@@ -785,7 +785,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "exchange-instances", "work", "before")["branch"] == "other"
             changes = "set_text!(program, \"function take_step(index::Int)\\n    return rem(index, 5)\\nend\\n\")\n0"
             @test ask_json(send, "evaluate", "work", changes)["outcome"] == "passed"
-            @test contains(last(send("show", "other", "take_step")), "rem(index, 5)") && contains(last(send("show", "main", "take_step")), "rem(index, 2)")
+            @test contains(last(send("show", "other", "take_step")), "index % 5") && contains(last(send("show", "main", "take_step")), "index % 2")
         end
     end
 
@@ -1663,6 +1663,40 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "evaluate", "a", "make_mark(5)")
             @test (answer["code"], answer["outcome"]) == (1, "stopped") && endswith(answer["reason"], "with mark = Spot(5, [\"far\"])")
             @test ask_json(send, "evaluate", "a", "throw(Mark(5, String[]))")["code"] == 1 && ask_json(send, "evaluate", "a", "throw(Spot(5, String[]))")["exception"] == "Spot"
+        end
+    end
+
+    @testset "a request checks the condition of a struct, also for its own steps" begin
+        program = """
+            mutable struct List
+                items::Vector{Int}
+                count::Int
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            function make_list()
+                return List([1, 2], 2)
+            end
+            function add_wrong!(list::List)
+                list.count = list.count + 1
+                return list.count
+            end
+            """
+        reason(breaker, value) = "$breaker broke `list.count <= length(list.items)` of `List`, with list = List($value)"
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            evaluate(text) = (answer = ask_json(send, "evaluate", "a", text); (answer["code"], get(answer, "value", nothing), get(answer, "reason", nothing)))
+            @test evaluate("list = make_list()\nlist.count = 1\npush!(list.items, 3)\nlist.count = 3\nlist.count") == (0, "3", nothing)
+            @test evaluate("add_wrong!(list)") == (1, nothing, reason("`add_wrong!(List)`", "[1, 2, 3], 4"))
+            # A request that ends with a fault changes no variable.
+            @test evaluate("list.count") == (0, "3", nothing)
+            @test evaluate("list.count = 4") == (1, nothing, reason("the request", "[1, 2, 3], 4"))
+            @test evaluate("pop!(list.items)") == (1, nothing, reason("the request", "[1, 2], 3"))
+            @test evaluate("drop = () -> pop!(list.items)\ndrop()\n1") == (1, nothing, reason("the request", "[1, 2], 3"))
+            @test evaluate("List([1], 2)") == (1, nothing, reason("the request", "[1], 2"))
+            @test evaluate("other = make_list()\ntext = \"no\"\ntry\n    add_wrong!(other)\ncatch exception\n    if exception isa ConditionError\n        text = \"caught\"\n    end\nend\ntext") ==
+                  (0, "\"caught\"", nothing)
+            @test ask_json(send, "delete", "main", "maintains(List)")["code"] == 0 && ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("list.count = 4\nlist.count") == (0, "4", nothing)
         end
     end
 

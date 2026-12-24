@@ -140,7 +140,7 @@ end
 # an index that can be another value than a whole number.
 function meets_language_method(program::Program, method::Int, types::Vector{Int})
     names = program.names
-    method_types = get_slot_types(names, method)
+    method_types = find_limit_types(program, method)
     if is_vector_type(names, types[1])
         return !has_array_member(names, method_types[1]) || length(types) == 3 && !is_subtype(program, method_types[3], types[3])
     end
@@ -276,7 +276,8 @@ function compute_language_result_type(program::Program, slot::Int)
 end
 
 # The definition that blocks a slot which is not valid: for `language !=(Color, Color)` the one that its body needs, and for each other slot that the compiler
-# makes the one of `find_made_definition`. It is 0 for a slot with a definition of its own.
+# makes the one of `find_made_definition`. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types bring, because
+# the definition of that code has no error.
 function find_blocking_method(program::Program, slot::Int)
     names = program.names
     definition = find_made_definition(program, slot)
@@ -286,6 +287,11 @@ function find_blocking_method(program::Program, slot::Int)
         if program.needed != 0 || !is_valid
             return definition
         end
+    elseif is_exact_slot(names, slot)
+        text = ask(program, ASK_BODY, definition)
+        if program.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
+            return definition
+        end
     elseif !has_slot_start(names, slot, LANGUAGE_SLOT_START)
         return definition
     end
@@ -293,12 +299,15 @@ function find_blocking_method(program::Program, slot::Int)
     if program.needed != 0 || text == ""
         return definition
     end
-    obstacle = read_function_answer(program, text).obstacle
-    if obstacle == 0
+    answer = read_function_answer(program, text)
+    obstacle = answer.obstacle
+    if is_exact_slot(names, slot) && length(answer.error_nodes) > 0
+        return 0
+    elseif obstacle == 0
         return definition
     end
     definition = find_made_definition(program, obstacle)
-    if definition == 0
+    if definition == 0 || is_exact_slot(names, obstacle)
         return obstacle
     end
     return definition

@@ -20,7 +20,7 @@ A program goes into git as a few kinds of files. `giulia save` writes them, and 
 ```julia
 # motion.gl
 function wrap₄₁₂(position::Int)
-    return rem(position, LIMIT)
+    return position % LIMIT
 end
 ```
 
@@ -35,6 +35,9 @@ end
 - **An own method of a function of the language** has a line that starts with the name of this function, such as `==(12, 12) v5t8q1x4zn` for
   `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. The function has no number, because it is no thing of the program. These lines stand before all others,
   in the order of their texts.
+
+- **A method of a type in braces** has these types in its line, such as `51{12}(Int) r4t8m2x6cv` for `function Box₅₁{Point₁₂}(value::Int)`. So it has another line than
+  the method `function Box₅₁(value::Int)`.
 
 - **The files say all about a program** but the keys of the places, and the programs that it was made from as a whole. The commits say these.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
@@ -117,7 +120,8 @@ changed: compute_price(Int), test_compute_price()
 - **The first commit** has the whole program. When the git branch has a program already, the branch of the store must have all its edits. Otherwise the setting is
   refused.
 - **The text of a commit** starts with the text of `--message`. Without one, the first line says the command and the definitions, such as `set: wrap(Int)`. Below it are the
-  source of a merge and the names of the definitions that the move changed or removed.
+  source of a merge and the names of the definitions that the move changed or removed. With the setting `tests`, the lines `failed before:` and `removed tests:` name the tests that
+  did not pass before too, and the tests that went away ([server.md](server.md#a-branch-whose-tests-must-pass)).
 - **The author** is the person in the settings of git, as `git var GIT_AUTHOR_IDENT` says. The committer is `Giulia`.
 - **Each commit has a row in `commits`.** So `giulia load` of a commit gives the program that the branch had.
 - **A folder with files can not have the branch open.** The commit changes no file there, so git would show each file as changed.
@@ -125,7 +129,8 @@ changed: compute_price(Int), test_compute_price()
 
 ### A move and its commit
 
-One request at a time moves a branch that has the setting. A branch without the setting has no lock and no cost.
+One request at a time moves a branch that has the setting. A branch without a setting has no lock and no cost. When the branch has also the setting `tests`, the tests run between the
+steps 1 and 2, and step 2 occurs only when the setting holds ([server.md](server.md#a-branch-whose-tests-must-pass)).
 
 | Step | What the request does |
 | --- | --- |
@@ -207,4 +212,6 @@ The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../t
   branch wait for the end of the list. A merge into a branch that did not move since the start of the other one takes this time too, because the server then reads the program of the other branch.
 - A hook of git that does not end stops the moves of the branch.
 - When somebody kills git in the middle, git can leave a file `fast_import_crash_<number>` in the repository. Nobody deletes it.
+- **`load` takes only files with the text that this version of Giulia writes.** An older version can write a definition in another way, such as `div(a, b)` for `a ÷ b`. The new version then says that another program
+  would come from the file. To change such files, load them with the older version, and save the branch with the new one from the same store.
 - The files `numbers` and `hash` change in many commits, so a person who reads a commit sees them beside the definitions.

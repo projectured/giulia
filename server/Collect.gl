@@ -102,11 +102,11 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- code and results
 
-# The code and the results that the programs of the branches and of the instances use: the code of each function and of each C function and type that it needs, the code
-# that calls the tests or the start function of an executable, and the results of the tests with this code.
+# The code and the results that the programs of the branches, their candidates, and the programs of the instances use: the code of each function and of each C function and
+# type that it needs, the code that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store, instances::Vector{Int})
     work = KeptWork(make_number_map(), Int[], Vector{Int}[])
-    statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT DISTINCT program FROM branches")
+    statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
     for number in add_new_numbers!(take_numbers!(statement), instances)
         bound = open_program(store, number)
         program = bound.program
@@ -153,7 +153,13 @@ end
 
 # Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet. `kind` is `ASK_CODE` or `ASK_DIRECT_CODE`.
 function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, kind::Int, slot::Int)
-    for called in list_called_slots(program, ask(program, kind, slot))
+    code = ask(program, kind, slot)
+    called_slots = list_called_slots(program, code)
+    if code == "" && !has_made_code(program.names, slot)
+        # A function with an error has no code. The answer about it has the slots that it calls, and their code stays for the edit that repairs the function.
+        called_slots = read_function_answer(program, ask(program, ASK_FUNCTION, slot)).called_slots
+    end
+    for called in called_slots
         if is_made_slot(program.names, called)
             add_made_slot!(made_slots, waiting, called)
         end

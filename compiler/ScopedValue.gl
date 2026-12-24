@@ -114,7 +114,7 @@ function find_empty_index_type!(checker::FunctionChecker, node::Node)
         return find_method_result_type!(checker, node, get_first_slot(names, name))
     end
     type = find_type!(checker, name, node)
-    if type == 0
+    if type == 0 || !check_inner_union!(checker, type, node)
         return 0
     end
     return get_vector_type(names, type)
@@ -136,7 +136,7 @@ function find_with_type!(checker::FunctionChecker, node::Node)::Int
         call.number = node.number
         node.children[1] = call
     end
-    call.type = find_value_call_type!(checker, call)
+    type = keep_call_type!(call, find_value_call_type!(checker, call))
     for index in 2:length(node.children)
         pair = node.children[index]
         name = pair.children[1].name
@@ -144,13 +144,14 @@ function find_with_type!(checker::FunctionChecker, node::Node)::Int
         found = find_value_type!(checker, value)
         pair.target = 0
         if is_scoped_name(program, name)
-            pair.type = find_method_result_type!(checker, pair, get_first_slot(names, name))
-            check_placed_value!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
+            if keep_call_type!(pair, find_method_result_type!(checker, pair, get_first_slot(names, name))) != NEVER
+                check_placed_value!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
+            end
         else
             add_check_error!(checker, pair, describe_missing_thing(program, name, "there is no scoped value ", "scoped value"))
         end
     end
-    return call.type
+    return type
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the code
@@ -232,7 +233,7 @@ function write_first_call!(writer::LlvmWriter, call::Node, called::String)
         needed = get_called_types(checker, checker.called_slots[call.target])
         return write_call_of!(writer, call, [write_argument!(writer, called, call.children[1].type, needed[1])])
     end
-    return write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), "")
+    return write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), String[])
 end
 
 # `disable_sigint(f)`: the call of `f`, with one more delay of a stop in the machine. An exception that leaves the call takes the delay back at its `catch`.

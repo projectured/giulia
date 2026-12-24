@@ -1352,7 +1352,19 @@ the parts of a text have the same form. **The owner approved the change on 2026-
 ## 23. Three questions of the owner about the speed: the buffer, the processor and the check in a loop
 
 **The owner, 2026-12-23,** after the comparison with Julia and C: "we can have a buffer if that helps. Also, we should compile for the native CPU by default unless a different is asked for. As for the check in the
-loop, we should think about that". Nothing of this section is built. The points below are proposals of the assistant, and the owner did not approve them yet.
+loop, we should think about that". The points below are proposals of the assistant. **The owner approved them on the same day:** "yes, build the buffer and native code, probe the page read".
+
+- [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
+- [x] The native code (23.2).
+- [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
+- [ ] The towers of Hanoi in the measures, against Julia and against C, on a branch of its own after the land of the first two ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
+- [ ] The read of a page in the `while` loops of all code, on a branch of its own after the land of the first two ([section 23.6](#236-the-design-of-the-read-of-a-page)).
+
+**The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
+land.
+
+**Before this land, all 71 test files run** on the merge with `exact-types`, and not only those that the change reaches. On 0a3d70fc, which holds `steady-random` a604cfa3, only 31 of them ran. `SmallMergeTest` was not one
+of them, and the session of `steady-random` found that it fails with a604cfa3. The repair is 1d7743b5, three lines in `server/MergeReport.gl`, and it comes with `exact-types`.
 
 ### 23.1 A buffer for the output of an executable
 
@@ -1390,10 +1402,158 @@ A probe in C with clang 23 sorts 5,000 numbers as [Quicksort.gl](../../measure/Q
 | none | 220.8 µs | | a loop without a call can not stop |
 | a count of the passes, as built | 257.7 µs | 17 % more | |
 | the same, and LLVM unrolls the scans 8 times | 246.4 µs | 12 % more | more code |
-| a read of a page in each pass; a stop takes the access to the page away | 241.6 µs | 9 % more | a signal handler; it does not count the turns of the tasks, which the tests need |
+| a read of a page in each pass; a stop takes the access to the page away | 241.6 µs | 9 % more | a signal handler |
 | one comparison for the bounds of the array and for the end of the block | 236.5 µs | 7 % more | the compiler must see that an index moves by one in each pass |
 
 In a loop that turns 2 to 7 numbers of an array around, as in [Fannkuch.gl](../../measure/Fannkuch.gl), the count needs 12 % more time than no check, and the read of a page 1 % more.
 
-**The proposal:** the read of a page in the code of an executable, and the count in the code of the tests. The two kinds of code already differ in the calls of open types
-([decision 161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). First a probe in Giulia, with all programs of the measure.
+**The proposal:** the read of a page in place of the count, after a probe in Giulia with all programs of the measure. [Section 23.6](#236-the-design-of-the-read-of-a-page) has the design: one code for the tests and the
+executables.
+
+### 23.4 The buffer and the native code, as built
+
+Decisions [182](../../documentation/design/architecture-decisions.md#182-an-executable-keeps-its-output-in-the-buffer-of-the-c-library) and
+[183](../../documentation/design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine) have the rules.
+
+**The towers of Hanoi with 20 disks,** 1,048,575 lines, the least of 11 runs in turns on 2026-12-23, on 4 cores of a machine with other work. All programs have code for this processor. The time of a file of
+Giulia and of C has its start in it, and Julia runs in a warm process:
+
+| Program | Into a file | Into `/dev/null` |
+|---|---|---|
+| Giulia, a call of the system for each line | 207 ms | 119 ms |
+| **Giulia with the buffer** | **30 ms** | **27 ms** |
+| C with `printf` and its buffer | 46 ms | 43 ms |
+| C, a call of the system for each line | 219 ms | 126 ms |
+| Julia, as it prints without a word | 149 ms | 158 ms |
+
+**Native code against x86-64 code,** the least of 21 runs in turns: `MatrixProduct` needs 9 to 10 % less time, `Quicksort` 3 % less, and the other eight programs of the measure stay within 1.5 %. The instructions
+of a round fall much more: `GrownArray` 29 %, `MatrixProduct` 22 %, `Quicksort` 14 %, `Mandelbrot` 14 %, `Bodies` 12 %. So a count of instructions is no measure for the gain of vector code.
+
+**Against Julia with code for the same processor,** the least of 3 to 7 runs in turns: `Fibonacci` 0.7, `BinaryTree` 0.4, `TextWork` 0.4, `Shapes` and `GrownArray` about 0.9, `Bodies` 1.0, `Mandelbrot` 1.1,
+`Quicksort` 1.2, `MatrixProduct` 1.2 and `Fannkuch` 1.4 times the time of Julia. The medians of `Shapes` and `GrownArray` move much, because the times of Julia depend on when it searches for free memory.
+
+**What the work showed:**
+
+- **A build takes the blocks of the tests.** In the test of the option, the build makes 8 of 14 functions, and the tests gave the other 6. A function with a call of an open type has another code in a test, so
+  the build makes it itself.
+- **The text goes out also at a signal.** This is more than 23.1 says: `SIGTERM`, `SIGHUP`, `abort` and a crash write the buffer. Only `SIGKILL` loses it.
+- **The order against a C function that calls `write` itself is another one.** The comparison `executables` found it: its start function wrote with `write` of C, and the text came before older prints. Its programs
+  use `print` now. The output of C itself and of Julia into a file have the same limit.
+- **The start of a file has 5 % more instructions,** 168,707 to 177,323. The run process uses 8 more functions of the C library for the buffer, and the loader looks up each name. This is about 2 µs of the 213 µs
+  from the start to the end of a file. The check of the processor asks `cpuid` eleven times, and it costs almost nothing in this count.
+- **The first build of the compiler has 6.8 % more instructions,** and its file is 1.2 % larger, because LLVM works more for the vectors of this processor.
+- **An edit of `server/Llvm.gl` makes the first start of a clone 60 % more work.** Its hash is a part of the key of each block, so the second round compiled the server again: 448 G instructions in place of 276 G.
+  `CloneTest` found it. The two new constants are in `server/Build.gl` now.
+- **A measuring script must take away the variables of the tests.** `Setup.jl` sets `GIULIA_SEARCH_EACH` and two others. With them, `TextWork` needed 14 times its time.
+- **The records** of the exact run can have the native code or the code for each x86-64 processor. The table already holds for one processor only, so native code costs no comparison. In the exact run of 4ddb9b7b,
+  which has `main` 7ac756d4, 13 rows get better and 4 get worse. The owner accepted native code for the records, and each row above 2 %:
+
+| Row that gets worse | Record | Now | Change | Reason |
+|---|---|---|---|---|
+| the first build of the compiler, `set` and `build` | 127.35 G instructions | 135.40 G | +6.3 % | LLVM works more for the vectors of this processor |
+| from the start to the end of a file that only gives a number | 168,707 instructions | 177,047 | +4.9 % | 8 more functions of the C library for the buffer |
+| the size of `giulia`, on the merge with `steady-random` a604cfa3 | 570,480 bytes | 583,672 | +2.3 % | the buffer and the table of the instruction sets, also in the small run process inside |
+| a build after an edit of one function | 1.130 G instructions | 1.144 G | +1.2 % | LLVM, as in the first row |
+
+**The common entry of 2026-12-24.** `CloneTest` needed 13.8 % of the budget on a merge with `exact-types`, and its limit is 13 %. A new clone compiles each function of the server that the seed does not have: 314 G
+instructions in the first start in place of 269 G. So this branch lands together with `exact-types` (cfcf3a96) and `open-write-box` (09a681f8), with one new seed (ffad9769), and `CloneTest` needs 11.5 %.
+
+- **The tests:** `CloneTest` and the 74 other test files pass, 44,076 checks. The comparisons `executables` (3 rounds), `builds`, `servers`, `questions`, `proof` and `language` (2 rounds each) find no difference.
+- **The cost of the local test files** is 136.6 % of their budget. It is over the budget because of `exact-types`, which alone needs 145.3 % in a run of all files.
+- **The exact run** against that of cfcf3a96: the rounds of `GrownArray` need 29 % fewer instructions, `MatrixProduct` 22 %, `Quicksort` 14 %, `Mandelbrot` 14 % and `Bodies` 12 %. The compiler needs 0.6 % fewer. The three
+  rows that the owner accepted get worse by 6.1 % (the first build), 4.3 % (the start of a file) and 2.3 % (the size of `giulia`).
+- **Three more rows are above 2 %,** and they wait for the word of the owner:
+
+| Row that gets worse | cfcf3a96 | ffad9769 | Change |
+|---|---|---|---|
+| the file of `Shapes` | 240,673 bytes | 248,865 | +3.4 % |
+| the file of `MatrixProduct` | 239,201 bytes | 244,065 | +2.03 % |
+| the small run process that `giulia` carries | 231,448 bytes | 236,536 | +2.2 % |
+
+The other files of the measure get 1.6 to 1.9 % larger. The buffer and the table of the instruction sets add 5,088 bytes to the small run process. Its constant data now ends 1,632 bytes after the end of a page, so each
+file gets one page of 4,096 bytes more. The code of `Shapes` for this processor needs one page more too. A table without the names would save 1,344 bytes, which is not enough, and an error could then not name what the
+processor does not have.
+
+### 23.5 The probe of the read of a page
+
+Three copies of the compiler wrote another check into each `while` loop, and each copy built the same programs. A `for` loop and the start of a function kept their check. The least time of 15 to 41 runs in turns on
+2026-12-23, on 4 cores of a machine with other work, against the count of the passes as built:
+
+| Program | A read of a page in each pass | A read of the number of the stop, and a comparison with 0 | No check |
+|---|---|---|---|
+| `Fannkuch` | **8 to 10 % less** | 1.7 % more | 11 % less |
+| `Quicksort` | **5.5 % less** | 2.2 % less | 6 % less |
+| the compiler | 0.5 to 2.7 % less | 2.3 % less | 1.3 to 2.8 % less |
+| `GrownArray` | within 3 % | within 2 % | within 4 % |
+| the other seven, which have no `while` loop that matters | within 1.5 % | | within 1.5 % |
+
+- **The read of a page costs almost nothing:** it is within 3 % of a loop without a check. The file of the compiler gets 1.2 % smaller. Each pass has one instruction more and no second way out.
+- **The probe read the program table,** which has the same cost as a page beside it. So it shows the time of the check, and no stop.
+- **A read with a comparison does not help.** It would need no page and no signal, but the loop keeps two ways out. The probe read the word beside the number of the stop, which lies in the same line of the
+  cache.
+- **Against Julia,** `Fannkuch` would go from 1.4 to about 1.3 times its time, and `Quicksort` from 1.2 to about 1.15.
+
+**What it needs.** A stop takes the access to the page away with `mprotect`. The next read gives a `SIGSEGV`, and the handler lets the thread continue at a piece of code that saves all registers on the stack, calls
+`arrive_at_check` and goes back into the loop. The handler of a full stack already continues a run at another place. The search for free memory reads the stack, so it finds the values of the saved registers.
+
+**The proposal of the assistant:** build it, as a step of its own after the land of the buffer and of the native code. It changes
+[decision 59](../../documentation/design/architecture-decisions.md#59-a-thread-stops-at-a-check), which is one of the owner. The owner approved it.
+
+### 23.6 The design of the read of a page
+
+**What changes for a person: nothing but the speed.** Ctrl-C still stops a loop without a call in an executable, and a `finally` and a `disable_sigint` still delay the stop.
+
+1. **The code.** A `while` loop reads the page in each pass and has no count, in a test, in an executable and in the server. **The owner, 2026-12-23:** "We want to share the compilation work". So there is one code, and
+   a build takes the blocks of the tests from the store. A `for` loop, a loop over a text and the start of a function keep the count.
+2. **The page.** The run process has one page, and its address is at a fixed place beside the program table, so the loop needs no register for it. `ask_for_stop` writes 0 into `checks_left` as today, and also takes the
+   access to the page away.
+3. **The arrival.** The handler of `SIGSEGV` knows the address of the page. It gives the access back, and lets the thread continue at a piece of code in assembler. This code goes below the 128 bytes under the stack
+   pointer that LLVM can use without a word, saves the flags and all registers, also those of the vectors, calls `arrive_at_check`, and goes back to the read.
+   `arrive_at_check` can switch to another task, which then arrives too. So the address of the read and all registers go on the stack of the task, and never into a fixed place. The reserve of 128 kB below the
+   limit of the stack has room for them.
+4. **A stop that must wait** does not close the page again by itself. The timer of the stop does it each millisecond **until the stop is taken** (`is_stop_asked` is false), and not only until the first arrival, as it writes
+   0 into `checks_left` today. So a loop inside of a `disable_sigint` stays fast. The stop can also come while another task computes: `take_stop` then moves the first task to the front of the line, and this task gets
+   the exception at its next check. When it is in a `while` loop there, only the timer brings it to a check.
+5. **The search for free memory** reads the stack, and the saved registers lie there. So it finds each value that only a register has.
+6. **The tests with `GIULIA_SEARCH_EACH_CHECKS`** start a search at each n-th check, and a `while` loop counts no more. With this setting, the run process closes the page at a counted check, so a `while` loop still
+   arrives and searches.
+7. **The traced run** (`runtime/TracedRun.c`) runs the same blocks in a process with a `SIGSEGV` handler of its own. So it needs an open page at the same place too.
+
+**The count has no other use in a test today.** The owner decided on 2026-12-23 that a task of `@async` gives way only when it waits, also in a test
+([the plan of the tasks](a-program-has-tasks-files-and-processes.md)). Its step 5 brings turns of 10,000 checks for the tasks of `@spawn`. The starts of functions and the `for` loops still count there, so the order
+of a test stays the same in each run. Only a `while` loop without a call, such as `while !done[] end`, does not end its turn. A correct loop of this kind reads an atomic value, so step 5 can count this read as a check.
+
+**A test on 2026-12-23 shows that no turn exists today.** The test starts a task with `@async` that sets a field of a `mutable struct`, and then waits with `while !signal.is_ready end`:
+
+- **In Giulia** (code of 0a3d70fc, with the count) the test ends as `time_over`. With a `yield()` in the loop, it passes.
+- **In stock Julia with one thread** the same function did not end in 6 s, and we stopped it. With the `yield()`, it gives `true`.
+- **The code agrees.** `arrive_at_check` of `main` (8e3d67fe) starts a search when the setting asks for it, and handles a stop.
+  Only this stop can move a task to the end of the line, and it closes the page too.
+
+So no test gets a turn from the count today, and a program with tasks does not need to keep the count in its `while` loops. The build of this step runs the two tests again.
+
+**What it costs:**
+
+- The text for LLVM of each function with a `while` loop changes one time. A clone then compiles these functions of the server again in its second round, so the land probably needs a new seed.
+- The run of a program with a loop can now stop at any pass, and not at each 1,024th one. So the random programs of the comparisons `executables` and `memory` run with a page that a timer closes at random moments, with
+  a search for free memory at each arrival, and must give the results of stock Julia.
+
+**Rejected: the read of a page only in executables.** Each function with a `while` loop then has two blocks, a build compiles them after the tests did, and the tests check another code than people run.
+
+**The end of the step:** `Fannkuch` needs at least 6 % less time and `Quicksort` at least 4 % less, no program of the measure gets slower by more than 1 %, and each test of a stop passes with an executable. The
+comparison `tasks`, `TaskTest` and `TaskLibraryTest` pass. One new test lets a stop arrive while another task computes and the first task is in a `while` loop without a call. When one of these does not hold, the count stays, and the plan gets the reason.
+
+### 23.7 The towers of Hanoi in the measures
+
+**The owner, 2026-12-24:** "yes, add Hanoi with both rows after the land". No program of the measures prints lines today, so nothing guards the gain of the buffer and of the print without a text. Only the count of the
+writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes before the read of a page, because it is small.
+
+1. **The program** `measure/Hanoi.gl` prints the steps of [the towers of Hanoi](../../example/hanoi.gl). A round moves a fixed number of disks. It has the rows of the other programs, also those against Julia, and
+   the outputs of the systems must be the same, line by line.
+2. **The C version** `measure/Hanoi.c` prints with `printf`. It is built with `-O2` for the processor of this machine, and it has a buffer of 64 kB as Giulia has. So the row compares the code and not the size of the
+   buffer. The new rows are the processor time of a round in C, and Giulia against C with the limit 1.
+3. **No start counts,** for no system, because a round is the difference of two runs. So the ratios can differ from the first ones of 2026-12-23: 0.20 against Julia and 0.65 against C.
+4. **Before each land** the exact run compares the size of the file, the instructions of a round and the memory of the work. The two ratios are times, so only the run of the times compares them. No timer starts that run
+   before step 6 is done.
+
+**The end of the step:** the rows have records, and a version of Giulia without the buffer or with a text for each print fails a check. **Not in this step:** C versions of the other programs.

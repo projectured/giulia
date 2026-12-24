@@ -7,7 +7,7 @@ An executable is one file that runs a program without Giulia. Only the server in
 [a-program-becomes-an-executable.md](../../../plan/pending/a-program-becomes-an-executable.md): its steps 1 to 4 are built.
 
 `giulia build main 'count_words(Vector{String})' count-words` writes the file `count-words`. A person runs it with `./count-words notes.txt` on a Linux
-system with an x86-64 processor and the C libraries that the program uses. The system needs no Giulia, no LLVM and no SQLite
+system with the processor of the build and the C libraries that the program uses. The system needs no Giulia, no LLVM and no SQLite
 ([decision 68](../../design/architecture-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
 
 ## The file
@@ -17,10 +17,10 @@ The file is the small run process with a program behind its end:
 | Part | What it holds |
 | --- | --- |
 | the run process | the bytes of the small run process that `giulia` carries: only the code of a run. A build with `--small` leaves out the names of its functions. |
-| the list | twelve 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, and the count of the texts at the end. Then a slot and a place for each block. |
+| the list | thirteen 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, the count of the texts at the end, and the instruction sets that the code can use. Then a slot and a place for each block. |
 | the texts at the end | for each type whose value can end the run: the number of the type, or 0 for each type, and the slot of the function that gives the text of such a value ([below](#the-text-of-a-value-that-ends-the-run)) |
 | the names | the count of the names, and for each its slot, its size and its bytes, as the program shows the name: the name of each type, and the names of the call and of its methods of each block `methods f(T)`, which a selection that stops writes ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)) |
-| the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, and the line `safety` with the safety level |
+| the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, the line `safety` with the safety level, and the line `processor` with the name of the processor in LLVM |
 | the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `reads_only` or `writes` has one reason more for each argument, for a run that changed this argument. |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
 | the end | the place of the list, and the 8 bytes `giulia:1` |
@@ -44,18 +44,38 @@ the file also when a test does not pass, as an edit is stored then. The tests th
 loaded sections, because `gdb` can not open a file without them. The loaded bytes stay the same, also the machine code of the program. On 2026-12-23, the file of a function that only gives a number had 135,259 bytes with the option, and
 151,643 without it. The code starts at a full page, so the size changes in steps of 4,096 bytes.
 
-The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
+The calls go through the program table, as in a test
 ([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). One kind of code differs from that of a test: a call with a
 value of an open type finds its method without the run process
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). The store keeps this code, also after `collect`, so a second build compiles
 only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. After the entries of the
 table, the file holds the name of each type that the code reaches, because the print of a value writes it. The file holds no time and no
-path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
-the C libraries, and the safety level:
+path, so one program gives the same bytes on each machine with the same processor. The answer gives the program, the count of the functions and of those that the
+build compiled, the size, the C libraries, the safety level and the processor:
 
 ```
-{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 12, "size": 51105, "libraries": ["libc.so.6"], "safety": 2}
+{"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
+
+## The processor
+
+The code of a file is for the processor of the machine that builds it
+([decision 183](../../design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine)). It is the code that the tests run, so a build takes the blocks of the
+tests from the store. `--processor x86-64` makes code for each x86-64 processor.
+
+| `--processor` | The code | The file runs on |
+| --- | --- | --- |
+| `native`, and without the option | for the processor of this machine | each processor with the same instruction sets, or with more |
+| `x86-64` | with the instructions that each x86-64 processor has | each x86-64 processor |
+
+The list of the file has a word with a bit for each instruction set that LLVM can use in this code. [Processor.c](../../../runtime/Processor.c) has the table of these sets, and asks the
+processor with `cpuid`. The run process compares the word with its own processor before it runs the code. When a set is missing, the run ends with the exit code 1 and names it:
+
+```
+count-words: this processor does not have avx512f, avx512dq, and the code of this file is for the processor of the machine that built it; `giulia build` with `--processor x86-64` makes a file for each x86-64 processor
+```
+
+The check asks for each set of the building processor, also when the code of this program does not use it.
 
 ## The small run process
 
@@ -132,15 +152,25 @@ The last one has the texts of all exceptions of the language, because only the r
 
 ## The output
 
-A `print` or a `println` writes its text to the standard output at once, with one `write` when the system takes the whole text (`write_output` in
-[Executable.c](../../../runtime/Executable.c)). So the lines of the program and of a C library come in the order of their calls, and a crash loses no text.
+A terminal gets the text of each `print` and `println` at once. A file or a pipe gets it from a buffer of 64 kB (`write_output` in
+[Executable.c](../../../runtime/Executable.c)). So a program with a million short lines needs 700 calls of the system and not a million.
 
-| Case | What the process does |
+The buffer is the one of `stdout` of the C library. The run process gives the C library the memory of this buffer. So the lines of the program and of a C function such as `puts` come in the order of
+their calls. `fflush` of the C library also writes the text of the program.
+
+| When | What the process does |
 | --- | --- |
+| the buffer has no room for the next text | writes the buffer. A text of 64 kB or more goes out alone. |
+| the program sleeps, or all its tasks wait for a time | writes the buffer first, so a reader sees all lines |
+| the program ends, also with an error or with `exit` of C | writes the buffer, and then the reason of the error |
+| a signal ends the process: `SIGTERM`, as the command `timeout` sends it, `SIGHUP`, a second Ctrl-C, `abort` or a crash | writes what the reader takes without a wait. When the signal comes during a write, the rest of this text is lost. |
+| `SIGKILL` | the text in the buffer is lost |
 | the system takes only a part of the text | writes the rest |
 | the output is a pipe that does not wait, and it is full | waits with `poll` until there is room |
 | nobody reads the pipe any more, as in `./hanoi 20 \| head` | ends with the signal `SIGPIPE`, as a program in C. Julia throws an `IOError`. |
 | another error, such as a full disk | ends with exit code 1 and the line `hanoi: cannot write the output: No space left on device`; no `catch` of the program takes it |
+
+A C function that calls `write` for the standard output itself does not use this buffer, so its text can come before an older one of the program. This is as in C.
 
 ## What was measured
 

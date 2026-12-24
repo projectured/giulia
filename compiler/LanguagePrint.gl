@@ -894,18 +894,16 @@ function compute_print_selection(program::Program, slot::Int)::String
     name = find_function_name(program, slot)
     types = get_slot_types(names, slot)
     type = types[2]
-    has_own = false
-    is_decided = true
-    for method in find_possible_methods(program, slot)
-        if !has_slot_start(names, method, LANGUAGE_SLOT_START)
-            has_own = true
-            is_decided = is_decided && (fits_types(program, types, get_slot_types(names, method)) || has_unchecked_type(names, method))
-        end
+    own_methods = list_own_prints(program, slot)
+    has_own = length(own_methods) > 0
+    is_decided = has_own
+    for method in own_methods
+        is_decided = is_decided && is_print_decided(program, method, types)
     end
-    if has_own && is_decided
+    if is_decided
         texts = String[]
         for method in list_best_methods(program, slot)
-            push!(texts, get_text(names, method))
+            push!(texts, get_text(names, find_called_slot(program, method, name, types)))
         end
         return join_texts(texts, "\n")
     elseif has_own && !is_exact_union(program, type)
@@ -918,6 +916,32 @@ function compute_print_selection(program::Program, slot::Int)::String
         type = NAME_ANY
     end
     return get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, type])))
+end
+
+# The methods of the program that can take a value of the type in a slot such as `show(IO, Label)`. An exact type leaves only those that fit it: `Box{String}` can
+# meet the widest types of `show(IO, Box{T}) where {T<:Integer}`, and does not fit it.
+function list_own_prints(program::Program, slot::Int)
+    names = program.names
+    types = get_slot_types(names, slot)
+    is_exact = is_exact_type(program, types[2])
+    methods = Int[]
+    for method in find_possible_methods(program, slot)
+        if !has_slot_start(names, method, LANGUAGE_SLOT_START) &&
+           (!is_exact || has_unchecked_type(program, method) || fits_method(program, find_function_name(program, slot), types, method))
+            push!(methods, method)
+        end
+    end
+    return methods
+end
+
+# Whether the compiler knows that a method takes each value of some types. The type parameters of a method get their types only from an exact type.
+function is_print_decided(program::Program, method::Int, types::Vector{Int})
+    if has_unchecked_type(program, method)
+        return true
+    elseif !is_exact_type(program, types[2]) && length(ask_signature(program, method).parameters) > 0
+        return false
+    end
+    return fits_method(program, find_function_name(program, method), types, method)
 end
 
 # Whether a type is a union whose members are exact types.
@@ -945,12 +969,7 @@ end
 
 # Whether an own method of `show` can take a value of a type.
 function has_own_show(program::Program, type::Int)
-    for method in find_possible_methods(program, get_slot!(program.names, NAME_SHOW, [NAME_IO, type]))
-        if !has_slot_start(program.names, method, LANGUAGE_SLOT_START)
-            return true
-        end
-    end
-    return false
+    return length(list_own_prints(program, get_slot!(program.names, NAME_SHOW, [NAME_IO, type]))) > 0
 end
 
 # ---------------------------------------------------------------------------------------------------------------- the functions for exact types
@@ -1104,7 +1123,7 @@ function add_array_lines!(body::PrintBody, program::Program, type::Int)
     add_print_line!(body, "while index <= count")
     add_print_line!(body, "if is_cut && index == 11\nseparator = \"  …  \"\nindex = count - 9\nend")
     push!(body.parts, "separator")
-    can_miss = can_be_undefined(program, element)
+    can_miss = can_be_undefined(make_slot_checker(program, type), element)
     if can_miss
         add_print_line!(body, "if ask(3, value, index) == 0")
         add_print_text!(body, "#undef")

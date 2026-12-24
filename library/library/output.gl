@@ -7,34 +7,34 @@ function take!₁₁₀(io::IOBuffer)::Vector{UInt8}
 end
 
 # The value of a key that an `IOContext` around an output has, or `default`. The key `:limit` says that a long array shows only its ends.
-function get₅₇₉₂(io::IO, key::Symbol, default)
+function get₅₇₉₃(io::IO, key::Symbol, default)
     return Base.get(io, key, default)
 end
 
 # The text that a function writes to the `IO` that it gets, such as `sprint(show, value)`. The `IO` has the keys of `context`. The buffer grows by itself, so
 # nothing needs `sizehint`.
-function sprint₅₇₉₃(write_values::Function; context::Union{Nothing,IO} = nothing,
+function sprint₅₇₉₄(write_values::Function; context::Union{Nothing,IO} = nothing,
                     sizehint::Int = 0)::String
     buffer = IOBuffer()
     write_values(add_context(buffer, context))
     return String(Base.take!(buffer))
 end
 
-function sprint₅₇₉₃(write_values::Function, value; context::Union{Nothing,IO} = nothing,
+function sprint₅₇₉₄(write_values::Function, value; context::Union{Nothing,IO} = nothing,
                     sizehint::Int = 0)::String
     buffer = IOBuffer()
     write_values(add_context(buffer, context), value)
     return String(Base.take!(buffer))
 end
 
-function sprint₅₇₉₃(write_values::Function, value, other; context::Union{Nothing,IO} = nothing,
+function sprint₅₇₉₄(write_values::Function, value, other; context::Union{Nothing,IO} = nothing,
                     sizehint::Int = 0)::String
     buffer = IOBuffer()
     write_values(add_context(buffer, context), value, other)
     return String(Base.take!(buffer))
 end
 
-function add_context₅₇₉₄(buffer::IOBuffer, context::Union{Nothing,IO})::IO
+function add_context₅₇₉₅(buffer::IOBuffer, context::Union{Nothing,IO})::IO
     if context isa IO
         return IOContext(buffer, context)
     end

@@ -347,7 +347,7 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
     if outcome != OUTCOME_PASSED
         fault = RunFault(kind, 0, 0, text)
         if has_fault_slot(kind)
-            fault = RunFault(kind, find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
+            fault = read_instance_fault(program, kind, first, text)
         end
         write_shown_fault!(writer, bound, fault)
         write_waiting_calls!(writer, bound, calls)
@@ -386,7 +386,8 @@ end
 
 # End a request whose code made an edit and ended well. The instance waits while this process stores the edit as `set` does, and then gets the word: keep
 # when the edit took effect, or drop, also after a fault in this process. The tests of the new program run after the word, so the instance waits only for
-# the store. The instance answers the word; without that answer, the instance is gone.
+# the store. When the branch has the setting `tests`, they decide whether the edit takes effect, so the instance waits for them too. The instance answers the word; without
+# that answer, the instance is gone.
 function end_edited_request!(store::Store, holder::Holder, connection::Int, branch::String)
     edit = holder.edit
     edited = edit.programs[1]
@@ -771,6 +772,19 @@ function list_closure_texts(program::Program, method::Int)
         push!(texts, make_text(bytes))
     end
     return texts
+end
+
+# The fault of a request, whose first number holds numbers of slots of the store. The slot of a request itself is 0.
+function read_instance_fault(program::Program, kind::Int, first::Int, text::String)
+    slot = 0
+    place = div(first, CONDITION_PLACE_UNIT)
+    if rem(first, CONDITION_PLACE_UNIT) != 0
+        slot = find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT))
+    end
+    if kind == FAULT_MAINTAINS
+        place = find_slot_of_number(program, place)
+    end
+    return RunFault(kind, slot, place, text)
 end
 
 # Whether a program has the function of a type, such as `Typeof {width}` or `Closure {1, f(Int)}`.

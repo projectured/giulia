@@ -10,7 +10,8 @@
 # the program.
 #
 # The functions of the clock are here too, because `sleep(seconds)` is a wait. `time()` gives the seconds since 1970, and `time_ns()` the nanoseconds of a
-# clock that nobody sets. What they give depends on the machine, so they count as an effect outside of the program.
+# clock that nobody sets. A test has a clock of its own, so they are no effect outside of the program. But each read of this clock moves it, so they change the
+# memory of the run and give another result each time, as `objectid` of a value that can change.
 
 const TASK_FORM = "write `Task(f)`, where `f` is a function without arguments, as in `Task(() -> value)`"
 const SCHEDULE_FORM = "write `schedule(task)`, `schedule(task, value)` or `schedule(task, exception; error = true)`"
@@ -21,11 +22,10 @@ function is_task_name(name::Int)
     return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name >= NAME_SLEEP && name <= NAME_ERRORMONITOR || name == NAME_TASK || name == NAME_CONDITION
 end
 
-# Whether a function of the language has an effect outside of the program: a C function without the pure declaration, a write of the memory of C, `sleep` and
-# the clock, a task that writes to the standard error, and a print.
+# Whether a function of the language has an effect outside of the program: a C function without the pure declaration, a write of the memory of C, a task that
+# writes to the standard error, and a print.
 function has_effect_outside(name::Int)
-    return name == NAME_CCALL || name == NAME_UNSAFE_STORE || name == NAME_SLEEP || name == NAME_TIME || name == NAME_TIME_NS ||
-           name == NAME_ERRORMONITOR || is_print_name(name)
+    return name == NAME_CCALL || name == NAME_UNSAFE_STORE || name == NAME_ERRORMONITOR || is_print_name(name)
 end
 
 # Whether a name is that of a function of the tasks for which a program can write methods, such as `Base.wait(event::Event)`.
@@ -131,7 +131,7 @@ end
 # Whether a value of a type can be a struct with a method of its call that needs no other value, such as `(limit::AtLeast)()`.
 function can_call_struct(program::Program, type::Int)
     for method in list_methods(program, NAME_DECLARE)
-        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, get_slot_types(program.names, method)[1])
+        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
             return true
         end
     end
@@ -250,8 +250,7 @@ function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
         type = node.children[1].type
         if is_number_type(type)
-            # The run process reads the clock, and refuses the same numbers as `sleep`.
-            add_step!(facts, STEP_EFFECT, 0, NAME_TIME_NS, node)
+            # The run process refuses the same numbers as `sleep`.
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
             add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
         end

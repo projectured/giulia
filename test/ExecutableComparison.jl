@@ -5,12 +5,6 @@ load_helpers("LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgr
 
 # The start function of each random program: it calls `run_<k>` with a text and writes the result.
 const START_RUN = """
-    const OUTPUT_LIBC = "libc.so.6"
-
-    function write_output(text::String)
-        return ccall((:write, OUTPUT_LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
-    end
-
     function start_run(arguments::Vector{String})::Int
         text = ""
         if arguments[1] == "1"
@@ -20,7 +14,7 @@ const START_RUN = """
         else
             text = run_3(arguments[2])
         end
-        write_output(text)
+        print(text)
         return 0
     end
     """
@@ -79,8 +73,7 @@ function find_expected_end(result::CallResult, reason, printed, name, program, b
     return nothing
 end
 
-# An end of a call, with the types of each union and the two methods of each selection that stops in the order of their texts. The code of the tests and the file
-# order them by other names.
+# An end of a call, with the two methods of each selection that stops and the types of each union in the order of their texts. The code of the tests and the file order them by other names.
 sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(sort_unions(found[3])))
 
 """
@@ -115,7 +108,9 @@ function compare_executables(random, count)
                 code, answer = send("set", branch; input = text)
                 name_of_file = "$round-$index"
                 path = joinpath(folder, name_of_file)
-                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path))
+                # Each second file has the code for each x86-64 processor, and also each file that another machine can run later.
+                processor = iseven(index) || !isempty(folder_of_files) ? "x86-64" : "native"
+                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path, "--processor", processor))
                 if code != 0
                     println("The edit or the build of a program failed: $answer\nin the program:\n$text\n")
                     different += 1
