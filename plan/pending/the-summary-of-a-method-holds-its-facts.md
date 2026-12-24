@@ -2219,8 +2219,13 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
 
 ### The parts
 
-- [ ] **Part 1: the depth without a declaration.** `explain --facts`, and the count for the methods of the compiler. *Written on 2026-12-24, and its tests did not run yet.*
-- [ ] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia. *Written on 2026-12-24, and its tests did not run yet.*
+- [x] **Part 1: the depth without a declaration.** `explain --facts`, and the count for the methods of the compiler. *Done on 2026-12-24.*
+  - **The compiler knows the depth of 1,220 of the 2,406 methods of its own program.** 314 of them call no other method, and the largest depth is 11.
+  - **Each of the 1,186 others reaches a cycle of calls that nothing cuts,** and none has another reason. The program has 85 such cycles with 947 methods. The largest one has 707 methods, and 64 have one method, which calls itself.
+    So one declared depth in a method gives a number to a few callers only: 117 of the 1,186 reach one cycle, and 1,001 reach more than three.
+  - The numbers of all 2,406 methods take 0.013 s in stock Julia, when the store has the local facts.
+- [ ] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia. *Written on 2026-12-24.* The tests of the changed files pass, and
+  16 rounds of `language` have no difference: 138,296 calls went as deep as the computed depth, none went deeper, and 91 calls ended their run because they were one too many. The rounds of `questions` are open.
   - The reason of a run is "`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other". It has the text of the depth, as the reason of a loop has the text of its measure.
   - A depth that rests on a declared one says so: `"from": "the declarations of the cycle of calls"`, and for a caller `"from": "a promise in what the method calls"`. The fact `ends` had "the measures of the cycle of calls",
     and it has the same new words, because a cycle can have both.
