@@ -388,6 +388,7 @@ end
 
 # The bytes of a new array with some elements: the object with three numbers, and the block with two numbers and the elements.
 function compute_array_bytes(checker::FunctionChecker, type::Int, count::Int)
+    requires(count >= 0)
     size = compute_value_size(checker, get_element_type(checker.program.names, type)).bytes
     if size > 0 && count > div(LARGEST_BYTES, 2 * size)
         return UNKNOWN_BYTES

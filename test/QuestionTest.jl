@@ -3234,6 +3234,46 @@ end
         function make_room(n::Int)::Vector{Int32}
             return Vector{Int32}(undef, 11)
         end
+        struct Wide
+            total::Int
+            is_open::Bool
+        end
+        function make_wide(n::Int)::Vector{Wide}
+            return [Wide(n, true), Wide(n, false)]
+        end
+        function make_group(n::Int)::Vector{Counter}
+            return [make_counter(n)]
+        end
+        function put_named(n::Int)::Any
+            return ((first = n, last = n), n)
+        end
+        function make_large(n::Int)::Int
+            return length(Vector{Int}(undef, 17000000000000))
+        end
+        function use_large(n::Int)::Int
+            return make_large(n) + make_large(n) + make_large(n)
+        end
+        function check_count(n::Int)::Int
+            requires(length([n]) > 0)
+            return n
+        end
+        function check_room(n::Int)::Int
+            requires(length([n]) + length(Vector{Int}(undef, n)) > 0)
+            return n
+        end
+        function measure_loop(n::Int)::Int
+            while n > 0
+                declares(ends, measure = n + length([n]))
+                n = n - 1
+            end
+            return n
+        end
+        function refuse_count(n::Int)::Int
+            if n > 0
+                return length(Vector{Int}(undef, -1000))
+            end
+            return length([n])
+        end
         function put_any(n::Int)::Any
             return n
         end
@@ -3339,9 +3379,13 @@ end
     @test find_errors(program) == []
     # The size of a struct is that of LLVM, with 8 bytes for its type. An array has 48 bytes and those of its elements.
     of_int = ["make_point" => 0, "make_counter" => 24, "make_small" => 24, "make_no_field" => 8, "make_two" => 48, "make_list" => 72, "make_no_element" => 48,
-              "make_points" => 64, "make_flags" => 56, "make_flag_items" => 64, "make_room" => 96,
+              "make_points" => 64, "make_flags" => 56, "make_flag_items" => 64, "make_room" => 96, "refuse_count" => nothing, "make_wide" => 80, "make_group" => 80,
+              # No program has room for more than 2^48 bytes, so a larger sum is unknown.
+              "make_large" => 136000000000048, "use_large" => nothing,
+              # A condition of the method and a measure make their values too.
+              "check_count" => 56, "check_room" => nothing, "measure_loop" => nothing,
               # A box has the bytes of its value, and a tuple in a tuple has a box of its own. The box of a number of the text is a constant.
-              "put_any" => 16, "put_literal" => 0, "put_tuple" => 40, "put_nested" => 80, "put_point" => 24, "put_flags" => 16, "put_parts" => 40,
+              "put_any" => 16, "put_literal" => 0, "put_tuple" => 40, "put_nested" => 80, "put_point" => 24, "put_flags" => 16, "put_parts" => 40, "put_named" => nothing,
               # Both sides of an `if` count, and what only an exception needs does not. The variable that a closure shares has a box.
               "choose" => 96, "share" => 16, "leave" => 72,
               "loop_calls" => nothing, "loop_makes" => nothing, "loop_nothing" => 56, "make_text" => nothing, "grow" => nothing,
@@ -3359,6 +3403,9 @@ end
     ways = ["make_two(Int)" => [], "choose(Int)" => [], "cut(Int)" => [],
             "loop_calls(Int)" => ["calls make_counter(Int), in a loop"],
             "loop_makes(Int)" => ["makes a value of the type `Vector{Int}`, in a loop"],
+            "measure_loop(Int)" => ["makes a value of the type `Vector{Int}`, in a loop"],
+            "check_room(Int)" => [unknown],
+            "use_large(Int)" => ["calls make_large(Int), and the sum of the bytes is too large"],
             "make_text(Int)" => ["makes a value of the type `String`, and the compiler does not know how many bytes"],
             "grow(Int)" => ["calls grow(Int), which is in the same cycle of calls"],
             "copy_items(Vector{Int})" => [unknown], "fix_items(Vector{Int})" => [unknown],

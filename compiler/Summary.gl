@@ -1970,7 +1970,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_value_steps!(facts, checker, node.children[1])
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         bytes = UNKNOWN_BYTES
-        if node.children[1].kind == NODE_INTEGER
+        if node.children[1].kind == NODE_INTEGER && node.children[1].name >= 0
             bytes = compute_array_bytes(checker, name, node.children[1].name)
         end
         add_make_step!(facts, checker, STEP_MAKE, name, node, bytes)

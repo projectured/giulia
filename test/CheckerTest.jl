@@ -1835,6 +1835,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         grow(bytes) = "function f(items::Vector{Int})::Vector{Int}\n declares(makes, bytes = $bytes)\n if length(items) == 0\n  return [1]\n end\n return f(copy(items))\nend\n"
         @test find_own(grow("length(f(items))")) == errors((2, "a number of bytes can not call f(Vector{Int}), which is in the cycle of calls of the method"))
         @test find_own(grow("1000")) == none
+        # Such a call has one error, also when the method changes its argument.
+        @test find_own(replace(grow("length(f(items))"), "return f(copy(items))" => "push!(items, 1)\n return f(items)")) ==
+              errors((2, "a number of bytes can not call f(Vector{Int}), which is in the cycle of calls of the method"))
         # The compiler does not need the declaration of a number that it finds, and of a method that makes nothing. A smaller number is right for some calls.
         make(bytes, line) = "function f(a::Int)\n declares(makes, bytes = $bytes)\n $line\nend\n"
         for (bytes, is_needed) in ((71, true), (72, false), (100, false))
