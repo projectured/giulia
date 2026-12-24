@@ -261,6 +261,10 @@ end
 # select another method. So the method of the default values gives the error of the call only when the second call has an error too.
 function compute_default_result_type(program::Program, slot::Int)
     names = program.names
+    code = ask_tree(program, slot)
+    if code.kind != NODE_FUNCTION
+        return NO_FUNCTION
+    end
     method = find_keyword_method(program, get_positional_slot(names, slot))
     tree = ask_tree(program, method)
     put_exact_types!(names, slot, tree)
@@ -291,7 +295,7 @@ function compute_default_result_type(program::Program, slot::Int)
             end
         end
     end
-    return compute_method_result_type(program, slot, ask_tree(program, slot))
+    return compute_method_result_type(program, slot, code)
 end
 
 # The selection of a slot with keywords: the slot of the method that the values before the `;` select. Two methods or none are the answer for the

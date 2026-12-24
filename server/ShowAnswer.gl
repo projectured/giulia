@@ -229,16 +229,7 @@ function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int
         # A call that can select the tree of a comparison read the methods of the comparison, as each other call of it.
         called_slot = get_inner_slot(program.names, slot)
     end
-    name = find_function_name(program, called_slot)
-    value_slots = Int[]
-    if called_slot == slot || name != NAME_EQUAL || can_select(program, get_slot!(program.names, name, [NAME_ANY, NAME_ANY]), slot)
-        # A call of the value `==` has values of open types, so it reaches no tree for two exact types, such as the one for two weak references, which calls `isequal`.
-        push!(value_slots, get_type_slot(program.names, make_named_function_type(program.names, name)))
-        if name == NAME_EQUAL
-            # The value `isequal` calls `==`.
-            push!(value_slots, get_type_slot(program.names, make_named_function_type(program.names, NAME_ISEQUAL)))
-        end
-    end
+    value_slots = list_value_slots(program, slot)
     for read in list_call_questions!(program, called_slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
@@ -249,6 +240,41 @@ function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int
         end
     end
     return callers
+end
+
+# The slots of the types of the functions whose call as a value can reach the function in a slot. Such a call has values of open types. So it reaches no tree of `==` for two
+# exact types, such as the one for two weak references, which calls `isequal`, and of the codes of a method only those that the selection can call.
+function list_value_slots(program::Program, slot::Int)
+    names = program.names
+    called_slot = slot
+    is_language = has_slot_start(names, slot, LANGUAGE_SLOT_START)
+    if is_language || has_slot_start(names, slot, DEFAULT_SLOT_START)
+        called_slot = get_inner_slot(names, slot)
+    end
+    name = find_function_name(program, called_slot)
+    value_slots = Int[]
+    if is_method_code(names, slot) || is_language && name == NAME_EQUAL
+        types = Int[]
+        for type in get_slot_types(names, get_positional_slot(names, called_slot))
+            push!(types, NAME_ANY)
+        end
+        if !can_select(program, get_slot!(names, name, types), slot)
+            return value_slots
+        end
+    end
+    push!(value_slots, get_type_slot(names, make_named_function_type(names, name)))
+    if name == NAME_EQUAL
+        # The value `isequal` calls `==`.
+        push!(value_slots, get_type_slot(names, make_named_function_type(names, NAME_ISEQUAL)))
+    end
+    return value_slots
+end
+
+# Whether the compiler makes the code of a slot from a method: for default values, for keywords or for type parameters. After an edit of the method, the store also has older slots of
+# it, which no call reaches. So such a slot is behind a selection only when the selection can call its code.
+function is_method_code(names::TextTable, slot::Int)
+    return !is_closure_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) &&
+           (has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
 end
 
 # Whether a function calls `select f(T)` for a call that can call the method in a slot, or has a function as a value that reaches the method. `value_slots` has the slots of
@@ -272,7 +298,7 @@ end
 # `isequal(a, b)` calls `a == b`. The tree of `==`, `isequal` and `hash` calls the same function for the elements of an array or of a tuple. No question asks for the body of the
 # tree of `==`, so the calls are named here.
 function can_select(program::Program, call::Int, slot::Int)::Bool
-    if has_number(find_possible_methods(program, call), slot) || has_number(find_possible_codes(program, call), slot)
+    if !is_method_code(program.names, slot) && has_number(find_possible_methods(program, call), slot) || has_number(find_possible_codes(program, call), slot)
         return true
     end
     names = program.names

@@ -4365,15 +4365,19 @@ end
 
 # Let a node call a method, and find its type from `result`, the answer about the result type of the method.
 function use_method!(checker::FunctionChecker, node::Node, method::Int, result::String)
-    if is_call_error(result) && is_default_call(checker, node)
-        add_call!(checker, node, method)
-        return NAME_NOTHING
-    elseif is_call_error(result)
+    is_default = is_default_call(checker, node)
+    if is_call_error(result) && !is_default
         add_check_error!(checker, node, get_call_error(result))
         return 0
     end
     add_call!(checker, node, method)
-    if result == ""
+    if is_default && takes_unfit_type(checker.program, method)
+        # Such a type has no layout, so the call has no code.
+        set_obstacle!(checker, method, node)
+        return 0
+    elseif is_call_error(result)
+        return NAME_NOTHING
+    elseif result == ""
         set_obstacle!(checker, method, node)
         return 0
     elseif result == NEVER_RESULT
@@ -4384,6 +4388,16 @@ function use_method!(checker::FunctionChecker, node::Node, method::Int, result::
         return NAME_NOTHING
     end
     return find_type!(checker, type, node)
+end
+
+# Whether an argument of a method has a type whose braces do not fit its definition, such as `Row{T}` for a struct without type parameters.
+function takes_unfit_type(program::Program, method::Int)
+    for type in get_method_types(program, method)
+        if describe_parts_fault(program, type) != ""
+            return true
+        end
+    end
+    return false
 end
 
 # `hasmethod(f, Tuple{T...})` asks whether one method of `f` takes each value of the types `T` and wins, as in Julia: the answer of
