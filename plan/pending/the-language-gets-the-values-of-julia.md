@@ -1692,7 +1692,10 @@ one after an edit 970 M, +23.1 %.
 - [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
 - [x] After the last merge: all test files, 21 kinds of random comparisons, and the exact measures against the table above.
 - [x] The repair of the three faults, with a new seed, the near test files, the comparisons and the exact measures.
-- [ ] The word of the owner for the new values, and then their records.
+- [x] The word of the owner for the new values, and then their records. **The owner, 2026-12-24:** "Yes", to the question about the values of 1dfbeea0 against `main`, their records, the land of `own-show` and the push. The question
+  named each worse row that the tables above have, with a build without an edit at +26.3 % and one after an edit at +23.1 %.
+
+**For stores of trials:** a store that a build of this branch before 0893b60d used can hold wrong kept results. `giulia test --again` corrects them. `main` never had such a build.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
