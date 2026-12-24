@@ -151,7 +151,7 @@ end
 # Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet. `kind` is `ASK_CODE` or `ASK_DIRECT_CODE`.
 function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, kind::Int, slot::Int)
     code = ask(program, kind, slot)
-    called_slots = list_called_slots(program, code)
+    called_slots = read_code_slots(program, code)
     if code == "" && !has_made_code(program.names, slot)
         # A function with an error has no code. The answer about it has the slots that it calls, and their code stays for the edit that repairs the function.
         called_slots = read_function_answer(program, ask(program, ASK_FUNCTION, slot)).called_slots
@@ -162,20 +162,6 @@ function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vecto
             push!(waiting, called)
         end
     end
-end
-
-# The slots whose numbers a code text needs: the functions that it calls, and the types of the values that it makes. Only its head names them, so the
-# rest of the text stays unread.
-function list_called_slots(program::Program, text::String)
-    slots = Int[]
-    if text != ""
-        reader = TextReader(text, 1)
-        count = read_number_field!(reader)
-        for index in 1:count
-            push!(slots, read_name_field!(reader, program))
-        end
-    end
-    return slots
 end
 
 function keep_answer!(work::KeptWork, answer::Int)

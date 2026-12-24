@@ -7,6 +7,7 @@
 
 #include "Runtime.h"
 #include <dlfcn.h>
+#include <errno.h>
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -2734,6 +2735,9 @@ typedef struct {
     int64_t since;                      // the bytes, or the values with the setting, since the last search
     int64_t taken;                      // the bytes that the runs of the process took for values until now, but for those in the room of the machine
     int64_t limit;                      // the bytes, or the values, after which the next search starts; 0 while a search works, for a sample of the run
+    int64_t kept_limit;                 // the limit that a delay replaced, or 0
+    int64_t (*read_free_memory)(void);  // in a process whose searches wait (`delay_searches`), or NULL
+    int64_t delay_reserve;              // and the bytes that this function must give, so that a search waits
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
@@ -3234,6 +3238,79 @@ static int64_t compute_search_size(int64_t live) {
     return size > live ? size : live;
 }
 
+// The number at the start of a text, such as a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of
+// the C library 2.38 make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
+static int64_t read_count(const char *text) {
+    int64_t count = 0;
+    for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
+    return count;
+}
+
+// Reads the start of a small file of the system as a text. Without the file, the text is empty. A search can come between a call of C and the read of its
+// error number, so this number stays.
+static void read_system_file(const char *path, char *text, size_t room) {
+    int error = errno, file = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t size = file < 0 ? 0 : read(file, text, room - 1);
+    if (file >= 0) close(file);
+    text[size > 0 ? size : 0] = '\0';
+    errno = error;
+}
+
+// The bytes of memory that this process can still take: the free memory of the machine, with the memory of files that the system can take back, or less when
+// the control group of the process, or a group above it, has a limit. 0 when the system does not say it.
+static int64_t read_free_memory(void) {
+    static const char NAME[] = "MemAvailable:";
+    char text[512], groups[4200], path[4300];
+    read_system_file("/proc/meminfo", text, sizeof text);
+    const char *place = strstr(text, NAME);
+    if (place == NULL) return 0;
+    place += strlen(NAME);
+    int64_t free = read_count(place + strspn(place, " ")) * 1024;
+    read_system_file("/proc/self/cgroup", groups, sizeof groups);
+    const char *group = strstr(groups, "0::/");
+    if (group == NULL) return free;
+    group += strlen("0::");
+    for (int length = strcspn(group, "\n"); length >= 0; length--) {
+        if (length > 0 && group[length] != '/' && group[length] != '\n') continue;
+        snprintf(path, sizeof path, "/sys/fs/cgroup%.*s/memory.max", length, group);
+        read_system_file(path, text, sizeof text);
+        if (*text < '0' || *text > '9') continue;       // `max`, or no file
+        int64_t rest = read_count(text);
+        snprintf(path, sizeof path, "/sys/fs/cgroup%.*s/memory.current", length, group);
+        read_system_file(path, text, sizeof text);
+        rest -= read_count(text);
+        if (rest < free) free = rest > 0 ? rest : 0;
+    }
+    return free;
+}
+
+static bool has_delay_reserve(void) { return memory.read_free_memory != NULL && memory.read_free_memory() >= memory.delay_reserve; }
+
+// Whether a search that is due waits, in a process that `delay_searches` prepared. It waits for `LARGEST_SEARCH_SIZE` more bytes, and then the free memory
+// decides again, because other processes take memory at the same time. The last limit is a quarter of the region.
+static bool delay_search(void) {
+    int64_t last = memory.size / 4;
+    if (memory.limit >= last || memory.since >= last || !has_delay_reserve()) return false;
+    if (!memory.kept_limit) memory.kept_limit = memory.limit;
+    memory.limit = memory.since + LARGEST_SEARCH_SIZE < last ? memory.since + LARGEST_SEARCH_SIZE : last;
+    return true;
+}
+
+// For a process that ends soon, whose memory then goes back to the system: from now on, a search that is due waits until the run took a quarter of the
+// region, as long as the process can still take `reserve` bytes of memory. The pages that a search frees stay for the run until then. Only this function names
+// `read_free_memory`, so the run process of an executable does not have it.
+void delay_searches(int64_t reserve) {
+    memory.delay_reserve = reserve;
+    memory.read_free_memory = read_free_memory;
+}
+
+// The searches start at their usual limits again.
+void end_search_delay(void) {
+    memory.read_free_memory = NULL;
+    if (memory.kept_limit) memory.limit = memory.kept_limit;
+    memory.kept_limit = 0;
+}
+
 // The most bytes that can live at a search which starts at the limit, before the search gives up. Only the first search of a run can give up: it comes
 // early, for the runs that go on with the smallest size. In a run with more live values, it would cost much and give almost nothing back.
 static int64_t get_most_live(void) {
@@ -3297,12 +3374,12 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_li
         for (int64_t page = 0; page < memory.page_count; page++)
             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
     }
-    int64_t room = compute_search_size(free_pages());
-    give_back_pages(room);
+    int64_t size = compute_search_size(free_pages()), last = memory.size / 4;
+    give_back_pages(size < last && has_delay_reserve() ? last : size);
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
-    memory.since = 0;
+    memory.since = memory.kept_limit = 0;
     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
-    else memory.limit = room;
+    else memory.limit = size;
     return true;
 }
 
@@ -3399,7 +3476,7 @@ static int64_t find_free_pages(int64_t count) {
 
 // Gives the first of `count` free pages in a row, cleared, for values from now on. A search can start first.
 static int64_t take_pages(char **table, int64_t count, enum PageState state) {
-    if (!memory.values_between_searches && memory.since >= memory.limit) search_memory(table, get_most_live());
+    if (!memory.values_between_searches && memory.since >= memory.limit && !delay_search()) search_memory(table, get_most_live());
     int64_t first = find_free_pages(count);
     if (first < 0 && memory.since > 0) {
         search_memory(table, INT64_MAX);
@@ -3538,14 +3615,6 @@ void finish_output(bool is_signal) {
     if (finish_kept_output) finish_kept_output(is_signal);
 }
 
-// The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
-// make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
-static int64_t read_count(const char *text) {
-    int64_t count = 0;
-    for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
-    return count;
-}
-
 // Does the same for the runs of `call_function`, which keep their values in pages.
 void prepare_pages(size_t size, void (*leave)(void)) {
     prepare_memory(size, leave);
@@ -3605,7 +3674,7 @@ void start_run(Program *program, const CallStack *stack) {
             for (int64_t page = kept; page < memory.dirty_count; page++) memory.pages[page].is_dirty = false;
             memory.dirty_count = kept;
         }
-        memory.page_count = memory.free_page = memory.since = 0;
+        memory.page_count = memory.free_page = memory.since = memory.kept_limit = 0;
         memory.limit = memory.values_between_searches ? memory.values_between_searches : compute_search_size(0);
         memory.is_searched = false;
         machine.next = machine.end = memory.room_end = NULL;
