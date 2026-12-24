@@ -764,9 +764,9 @@ the rules from `merges`.
   has, and a new store gives the same answers.
 - `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
 
-**It found eight faults, and `merges` a ninth one.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, fault 5 stores a
-wrong text, fault 8 can give a condition another function without a question, and fault 9 deletes a struct whose method stays. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the
-faults 6 and 7 since the evening of the same day (c334c216).
+**The random comparisons found eleven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, fault 5 stores a
+wrong text, the faults 8 and 11 can give a use another thing without a question, fault 9 deletes a struct whose method stays, and fault 10 stops the merge. The repairs of the faults 1 to 5 are on `main` since
+2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day (c334c216).
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -858,6 +858,16 @@ no struct has the name `Edge`. Alice deletes `Box`. Bob writes `struct Edge` and
 The comparison `merges` found this fault with the random programs of the branch `exact-types` (seed 8415). The merge looked at the methods of a deleted struct only when the target
 had exactly the old text, and not when an open name in this text got its thing. Both cases have one rule now (`take_source_content!` in [Merge.gl](../../compiler/Merge.gl)). A function
 and a group have this rule too, but their text has no open name, so they did not have the fault.
+
+**10. A merge stopped with a fault of the server,** `the index 2 is outside`, also a full merge, in both servers. This fault is older than this plan. `f` uses the constant `g`, and an agent
+deleted `g`. The text of `f` then shows the number of the deleted thing, such as `g₁`, and a new text can mean it by this number. Alice writes `keeps(g₁, ends)`, which is a function
+with a set. Bob writes `const g₁ = 3`. The merge gave the constant of Bob the set of Alice. Now it finds that a constant and a struct can have no set
+(`can_have_side_parts` in [Merge.gl](../../compiler/Merge.gl)), and the answer has the conflict of `g`. The conflict shows the function of Alice with its set.
+
+**11. A merge took one side without a question** when an open name got a thing that its type has already, also a full merge, in both servers. This fault is older than this plan. `f` has
+the argument `x::Two{X,Y}`, and no struct has the name `Y`. Alice writes `struct Y`. Bob gives `X` the name `Y`, so his type is `Two{Y,Y}` with one thing. The merge counted the
+names of the type. Bob has one name less, so the merge took this for an edit of Bob, and kept it. Now the merge compares the types one by one and not the count of their names
+(`bind_to_version!`), for a content and for the conditions.
 
 **The comparison was wrong and not the server** in some other cases. It now knows them: a question that is not necessary because a name is open in one version only
 ([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in

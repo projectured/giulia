@@ -485,6 +485,24 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a function with a set, and a constant in the place of the same deleted thing" begin
+        with_program("const g = 1\nfunction f()\n    return g\nend") do store, edit
+            # `f` still uses the deleted thing, and a text can mean it by its number. No definition has the content of one side and the set of the other one.
+            edit("main", "delete", "g"), foreach(branch -> merge_branch!(store, "main", branch), ("a", "b"))
+            name = match(r"return (g[₀-₉]+)", show(store, "a"))[1]
+            edit("a", "set"; input = "keeps($name, ends)"), edit("b", "set"; input = "const $name = 3")
+            @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "g", part = "content", from = "keeps(g, ends)", into = "const g = 3")]
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "g", part = "content", from = "const g = 3", into = "keeps(g, ends)")]
+        end
+    end
+
+    @testset "an open name gets a thing that its type has already" begin
+        with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend") do store, edit
+            edit("a", "set"; input = "struct Y\nend"), edit("b", "rename", "X", "Y")
+            @test [(conflict.slot[1], conflict.part) for conflict in describe(() -> merge_branch!(store, "a", "b"))] == [('f', "content"), ('g', "declares")]
+        end
+    end
+
     @testset "both branches make something with the same name" begin
         with_program("function f(x::Int)\n    return x\nend") do store, edit
             # Two methods of one function with the same types are a conflict. Equal ones are not.
