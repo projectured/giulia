@@ -3330,13 +3330,16 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
 - **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
-  session whose land added the most makes room. The second of two runs counts, because the first run of new code also pays for the work of Julia to compile it.
+  session whose land added the most makes room. The last run counts, because the first run of new code also pays for the work of Julia to compile it. There are two runs, and up
+  to four when the second one is over the limit, until two runs differ by less than 1 point.
 - **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
 - **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The one of a night
   is the most rounds that a night makes.
 - **A comparison of a night ends itself after 45 minutes,** and says how many rounds it made. **The owner**, on 2026-12-24. Without this, GitHub stopped 18 of 27 kinds
   at the limit of the job in the night of 2026-12-23, so each of them opened an issue without a count, also the ones without a difference. A night with fewer rounds
-  than the short comparison does not pass, so that a kind that nearly stopped is seen.
+  than the short comparison does not pass, so that a kind that nearly stopped is seen. A kind can also name the least mean of a count, such as the files of `builds`, because
+  random edits that seldom lead to what the kind compares find nothing and pass.
+- **The kinds that find the most faults in an hour have two jobs in a night,** with other seeds: `store` and `forms`. The kind passed when both jobs passed.
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
