@@ -71,4 +71,4 @@ const C_MEMORY_PROGRAM = """
     """
 
 const C_MEMORY_ANSWER =
-    """{"passed": 5, "problems": [], "blocked": [], "compiled": [], "ran": ["test_number()", "test_read()", "test_text()", "test_write()"]}\n"""
+    """{"passed": 5, "outside_count": 1, "problems": [], "blocked": [], "compiled": [], "ran": ["test_number()", "test_read()", "test_text()", "test_write()"]}\n"""

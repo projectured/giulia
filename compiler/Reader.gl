@@ -269,7 +269,7 @@ function continue_after_fault!(parser::Parser, place::Int)
         token = parser.tokens[parser.place]
         is_start = is_noinline(parser) ||
                    token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT || token.name == NAME_CONST) ||
-                   token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT)
+                   token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT || token.name == NAME_MAINTAINS)
         if is_start && parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && parser.tokens[parser.place - 1].last + 1 == token.first
             return
         end
@@ -315,19 +315,26 @@ function find_slots!(reading::Reading)
     count = 0
     for definition in reading.definitions
         if definition.slot != 0
-            slot = get_text(reading.names, definition.slot)
+            slot = get_text(reading.names, get_shown_slot(reading.names, definition.slot))
             count = count + 1
             if get_number!(slots, slot) != count
-                add_error!(reading, definition.tree.line, combine_texts(["the text defines ", slot, " two times"]))
+                advice = ""
+                if is_maintained_condition(definition.tree)
+                    advice = "; write one `maintains` for a struct, with `&&` between its conditions"
+                end
+                add_error!(reading, definition.tree.line, combine_texts(["the text defines ", slot, " two times", advice]))
                 count = count - 1
             end
         end
     end
 end
 
-# The number of the place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a function.
+# The number of the place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a method, `Box{#1}(Any)` for
+# `function Box{T}(value) where {T}`, and `keeps wrap` for the set of a function.
 function find_slot(names::TextTable, tree::Node)
-    if tree.kind != NODE_FUNCTION
+    if has_function_set(tree)
+        return get_function_set_slot(names, tree.name)
+    elseif tree.kind != NODE_FUNCTION
         return tree.name
     end
     types = Int[]
@@ -336,7 +343,10 @@ function find_slot(names::TextTable, tree::Node)
             push!(types, argument.children[1].name)
         end
     end
-    if has_type_parameters(tree)
+    made = find_made_type(names, tree)
+    if made != 0
+        return find_made_type_slot(names, made, types, get_type_parameters(tree))
+    elseif has_type_parameters(tree)
         types = compute_slot_types(names, types, get_type_parameters(tree))
     end
     return get_slot!(names, tree.name, types)
@@ -430,9 +440,13 @@ end
 
 function check_definition_parts!(reading::Reading, node::Node)
     check_used_name!(reading, node.name, node.line)
-    check_condition_name!(reading, node.name, node.line)
+    if !is_maintained_condition(node)
+        check_condition_name!(reading, node.name, node.line)
+    end
     name = get_text(reading.names, node.name)
-    if node.kind == NODE_FUNCTION && takes_methods(node.name)
+    if is_maintained_condition(node)
+        check_maintained_type!(reading, node)
+    elseif node.kind == NODE_FUNCTION && takes_methods(node.name)
         check_language_method!(reading, node)
     elseif node.name >= FIRST_TYPE && node.name <= LAST_C_TYPE || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
         add_error!(reading, node.line, describe_language_name(reading.names, node.name))
@@ -443,7 +457,13 @@ function check_definition_parts!(reading::Reading, node::Node)
     elseif node.kind == NODE_CONSTANT && is_julia_name(name)
         add_error!(reading, node.line, combine_texts(["a constant can not have the name ", name, ", because Julia uses it"]))
     elseif node.kind == NODE_CONSTANT && node.children[1].kind == NODE_RESTRICTIONS && is_restriction_word(name)
-        add_error!(reading, node.line, combine_texts(["`", name, "` is a restriction of the language, so it can not be the name of a set"]))
+        user = "restriction"
+        if find_restricted_fact(name) == 0
+            user = "set"
+        end
+        add_error!(reading, node.line, combine_texts(["`", name, "` is a ", user, " of the language, so it can not be the name of a set"]))
+    elseif node.kind == NODE_FUNCTION_NAME
+        check_function_set!(reading, node)
     end
     if node.kind == NODE_CONSTANT
         check_type_name!(reading, node)
@@ -484,7 +504,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !takes_methods(name) || name == NAME_DECLARE
+    if !takes_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -493,6 +513,18 @@ function get_method_name(names::TextTable, name::Int)
 end
 
 const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+
+const NO_TYPED_CONDITION = "a `maintains` of a struct with type parameters is not in the language yet"
+
+# A condition names a struct of the program. Only the checker knows whether the name is one.
+function check_maintained_type!(reading::Reading, node::Node)
+    type = node.children[1].children[1].children[1]
+    if type.kind == NODE_PARAMETERS && is_own_type(reading.names, type.name)
+        add_error!(reading, node.line, NO_TYPED_CONDITION)
+    elseif type.kind != NODE_NAME || !is_own_type(reading.names, type.name)
+        add_error!(reading, node.line, "a `maintains` names a struct of the program")
+    end
+end
 
 # A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. A comparison with one value, such as `==(x)`, has no meaning in the
@@ -619,7 +651,7 @@ function takes_methods(name::Int)
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name)
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name) || name == NAME_MAINTAINS
 end
 
 # Whether a name is an operator that is a function, such as `+`. `&&`, `===` and `::` are none.
@@ -729,9 +761,9 @@ function check_used_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
-# A condition, a declaration and a set of restrictions have their own forms, so only a field can have their names.
+# A condition, a declaration, a set of restrictions and what a struct maintains have their own forms, so only a field can have their names.
 function check_condition_name!(reading::Reading, name::Int, line::Int)
-    if name == NAME_REQUIRES || name == NAME_PROVIDES || name == NAME_DECLARES || name == NAME_KEEPS || name == NAME_RESTRICTIONS
+    if name == NAME_REQUIRES || name == NAME_PROVIDES || name == NAME_DECLARES || name == NAME_KEEPS || name == NAME_RESTRICTIONS || name == NAME_MAINTAINS
         add_error!(reading, line, combine_texts(["`", get_text(reading.names, name), "` can not be a name here; ", describe_condition_place(name)]))
     end
 end
@@ -743,9 +775,12 @@ function describe_condition_place(name::Int)
         return combine_texts(["a `declares` stands only at the start of the body of a method, after each condition and before each other statement, ",
                               "and as the first statement of a `while`"])
     elseif name == NAME_KEEPS
-        return "a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement"
+        return combine_texts(["a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement, ",
+                              "and outside of a function as the line of a function, `keeps(area, Algorithm)`"])
     elseif name == NAME_RESTRICTIONS
         return "`restrictions(…)` stands only as the value of a constant"
+    elseif name == NAME_MAINTAINS
+        return "a `maintains` stands only at the top level"
     end
     return "a `provides` stands only at the start of the body of a method, after each `requires` and before each other statement"
 end
@@ -918,12 +953,25 @@ end
 
 function check_function_name!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
-    if is_julia_name(name) && !(node.kind == NODE_FUNCTION && takes_methods(node.name))
+    # Only a type of the program can have braces behind its name, so the checker says when the program has no such type.
+    if is_julia_name(name) && !has_name_braces(node) && !(node.kind == NODE_FUNCTION && takes_methods(node.name))
         add_error!(reading, node.line, combine_texts(["a function can not have the name ", name, ", because Julia uses it"]))
     end
 end
 
+# Check the names in the set of a function. No name of a method is there.
+function check_function_set!(reading::Reading, node::Node)
+    if has_function_set(node)
+        for restriction in node.children[1].children
+            check_name!(reading, restriction.name, restriction.line)
+        end
+    end
+end
+
 function check_function_definition!(reading::Reading, node::Node)
+    if has_name_braces(node)
+        check_method_braces!(reading, node, node.children[4])
+    end
     arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
     reader = make_path_reader(reading, has_result(node.children[3]))
@@ -948,8 +996,27 @@ function check_function_definition!(reading::Reading, node::Node)
         check_inner_type!(reader, result_type)
     end
     first = check_conditions!(reader, block, assigned)
+    if is_maintained_condition(node)
+        check_no_closure!(reader, block.children[1])
+    end
     if check_statements_from!(reader, block, first, assigned) && reader.gives_value
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
+    end
+end
+
+# Check the types in the braces behind the name of a method, and make one name of each.
+function check_method_braces!(reading::Reading, method::Node, braces::Node)
+    if has_number(reading.type_parameters, method.name)
+        add_code_error!(reading, method, combine_texts([get_text(reading.names, method.name), " is a type parameter, so nothing stands in braces behind it"]))
+    end
+    check_whole_type!(reading, braces)
+    for part in braces.children
+        type = read_type_part!(reading, part, false)
+        if type != 0
+            part.name = type
+            part.kind = NODE_NAME
+            part.children = Node[]
+        end
     end
 end
 
@@ -1478,6 +1545,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     elseif node.kind == NODE_FIELD
         check_expression!(reader, node.children[1], assigned)
         check_name!(reader.reading, node.name, node.line)
+    elseif node.kind == NODE_FIELD_NAME
+        check_name!(reader.reading, node.name, node.line)
     elseif node.kind == NODE_NAMED_TUPLE
         read_part_names!(reader.reading, node)
         for part in node.children
@@ -1594,6 +1663,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         return
     elseif node.name == NAME_INVOKE
         check_invoke!(reader, node, assigned)
+        return
+    elseif is_random_name(node.name)
+        check_random_call!(reader, node, assigned)
         return
     elseif node.name == NAME_RETHROW || node.name == NAME_CATCH_BACKTRACE
         name = get_text(reader.reading.names, node.name)
@@ -1762,6 +1834,7 @@ function check_question_types!(reader::PathReader, node::Node, form::String, ass
     end
     function_name = node.children[1]
     check_used_name!(reader.reading, function_name.name, function_name.line)
+    check_condition_name!(reader.reading, function_name.name, function_name.line)
     if find_variable(reader, function_name.name) != 0 || is_language_name(function_name.name)
         add_code_error!(reader.reading, function_name, combine_texts([form, "; a function as a value is not in the language"]))
         return false
@@ -1844,8 +1917,10 @@ end
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_VAL || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP ||
        name == NAME_POPFIRST || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_TYPEOF || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || name == NAME_SQRT
+       name == NAME_TYPEOF || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || name == NAME_SQRT
         return 1
+    elseif name == NAME_SETFIELD
+        return 3
     elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND || is_parse_name(name)
         return 2
     end

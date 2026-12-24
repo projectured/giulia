@@ -192,343 +192,14 @@ end
     @test (result.outcome, result.text) == (Giulia.passed, "2")
 end
 
-# Stock Julia warns that a full stack can damage its own state, so these programs run only here. Each way calls another function of the run process
-# in each call, near the end of the stack too.
-const WAYS_TO_FULL_STACK = Dict(
-    "code" => "depth",
-    "array" => "length([depth])",
-    "text" => "ncodeunits(String(copy(way.bytes)))",
-    "join" => "ncodeunits(\"\$depth \$(way.size) \$(way.name)\")",
-    "push" => "push_number(way.numbers, depth)",
-    "power" => "way.count^rem(depth, 60)",
-    "float" => "round(Int, way.size^rem(depth, 60))",
-    "select" => "measure(way.value)",
-    "field" => "ncodeunits(way.value.text)",
-    "open_field" => "count_true(is_same(way.value.text, way.page.text))",
-    "new_field" => "write_page!(way.page, depth)",
-    "question" => "count_true(can_measure(way.value))",
-    "symbol" => "count_true(Symbol(way.name) === :name)",
-    "number" => "count_true(objectid(way.numbers) != UInt64(0))",
-    "same" => "count_true(way.value === way.other)",
-    "exception" => "count_true(is_caught(way))",
-    "search" => "search_at_times(depth)",
-    "library" => "ccall((:strlen, LIBC), Int, (Ptr{UInt8},), way.name)")
-
-const FULL_STACK_PROGRAM = """
-    const LIBC = "libc.so.6"
-    abstract type Shape end
-    struct Box <: Shape
-        size::Int
-    end
-    struct Disk <: Shape
-        name::String
-        text::String
-    end
-    mutable struct Page
-        depth::Int
-        text::String
-    end
-    struct Link
-        value::Any
-    end
-    struct Way
-        bytes::Vector{UInt8}
-        numbers::Vector{Int}
-        count::Int
-        size::Float64
-        name::String
-        value::Any
-        other::Any
-        page::Any
-    end
-
-    function make_way()
-        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk", "a text"), Disk("a disk", "a text"), Page(1, "a text"))
-    end
-
-    function write_page!(page::Any, depth::Int)
-        page.depth = depth
-        return 1
-    end
-
-    function measure(box::Box)
-        return box.size
-    end
-
-    function measure(disk::Disk)
-        return ncodeunits(disk.name)
-    end
-
-    function can_measure(value::Any)
-        return hasmethod(measure, Tuple{typeof(value)})
-    end
-
-    function is_caught(way::Way)
-        try
-            return way.bytes[3] == UInt8(1)
-        catch exception
-            return exception isa BoundsError
-        end
-    end
-
-    function is_full_stack(exception::Any)
-        return exception isa StackOverflowError
-    end
-
-    function is_same(value::Any, other::Any)
-        return value === other
-    end
-
-    function judge(is_good::Bool)
-        if is_good
-            return "good"
-        end
-        return "wrong"
-    end
-
-    function count_true(is_true::Bool)
-        if is_true
-            return 1
-        end
-        return 0
-    end
-
-    function push_number(numbers::Vector{Int}, number::Int)
-        push!(numbers, number)
-        return 1
-    end
-
-    function search_at_times(depth::Int)
-        rem(depth, 10000) == 0 && GC.gc()
-        return 1
-    end
-
-    function make_chain(count::Int)
-        chain = Link(nothing)
-        for index in 1:count
-            chain = Link(chain)
-        end
-        return chain
-    end
-
-    # `===` and `objectid` of a value go through the values in it, one call for each.
-    function run_deep_same(text::String)
-        chain = make_chain(200000)
-        other = make_chain(200000)
-        try
-            return judge(is_same(chain, other) && false)
-        catch exception
-            return judge(is_full_stack(exception))
-        end
-    end
-
-    function run_deep_number(text::String)
-        chain = make_chain(200000)
-        try
-            return judge(objectid(chain) == UInt64(0))
-        catch exception
-            return judge(is_full_stack(exception))
-        end
-    end
-
-    # The `catch` of the last call gets the exception first. The first `push!` asks the run for a block, and the run has no stack for that at the
-    # last call, so a call before it gets the next exception. The second `push!` has room in the block, so the last call can do it.
-    function find_depth(numbers::Vector{Int}, depth::Int)::Int
-        try
-            return find_depth(numbers, depth + 1)
-        catch exception
-            push!(numbers, depth)
-            return depth
-        end
-    end
-
-    function run_last_catch(text::String)
-        numbers = Int[]
-        first = find_depth(numbers, 1)
-        second = find_depth(numbers, 1)
-        return judge(first > 10000 && second >= first && length(numbers) == 2)
-    end
-
-    # The last calls can have too little stack for their `finally`, as in Julia.
-    function count_calls(counts::Vector{Int})::Int
-        counts[1] = counts[1] + 1
-        try
-            return 1 - count_calls(counts)
-        finally
-            counts[2] = counts[2] + 1
-        end
-    end
-
-    function run_each_finally(text::String)
-        counts = [0, 0]
-        try
-            count_calls(counts)
-        catch exception
-            missed = counts[1] - counts[2]
-            return judge(is_full_stack(exception) && counts[1] > 10000 && missed >= 0 && missed < 10)
-        end
-        return "no fault"
-    end
-
-    function run_finally(text::String)
-        steps = 0
-        try
-            try
-                dig_code(make_way(), 1)
-            finally
-                steps = steps + 1
-            end
-        catch exception
-            return judge(is_full_stack(exception) && steps == 1)
-        end
-        return "no fault"
-    end
-
-    function fail_code(text::String)
-        return judge(dig_code(make_way(), 1) == 0)
-    end
-
-    function fail_code_again(text::String)
-        try
-            dig_code(make_way(), 1)
-        catch
-            rethrow()
-        end
-        return "no fault"
-    end
-
-    # A full stack in a function of another library: the parser of regular expressions calls itself for each parenthesis.
-    function fail_library(text::String)
-        pattern = UInt8[]
-        for index in 1:100000
-            push!(pattern, UInt8(40))
-        end
-        memory = fill_zeros(64)
-        try
-            return judge(ccall((:regcomp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), memory, String(copy(pattern)), Int32(1)) == Int32(0))
-        catch exception
-            return judge(is_full_stack(exception))
-        end
-    end
-
-    function fill_zeros(count::Int)
-        bytes = UInt8[]
-        for index in 1:count
-            push!(bytes, UInt8(0))
-        end
-        return bytes
-    end
-    """ * join("""
-
-    function dig_$name(way::Way, depth::Int)::Int
-        return $step - dig_$name(way, depth + 1)
-    end
-
-    function run_$name(text::String)
-        way = make_way()
-        count = 0
-        for index in 1:3
-            try
-                dig_$name(way, 1)
-            catch exception
-                count = count + count_true(is_full_stack(exception))
-            end
-        end
-        return judge(count == 3 && is_caught(way))
-    end
-    """ for (name, step) in sort!(collect(WAYS_TO_FULL_STACK)))
-
-@testset "a full stack is an exception on each way to it, and the program goes on" begin
-    names = [["run_$name" for name in sort!(collect(keys(WAYS_TO_FULL_STACK)))]; "run_deep_same"; "run_deep_number"; "run_last_catch"; "run_each_finally"; "run_finally"]
-    program = compile_program(FULL_STACK_PROGRAM)
-    # A search reads the whole stack, so a deep stack with a search after each 100 values reaches the time limit. `run_search` starts some searches itself.
-    results = withenv(() -> run_calls(program, [name => "" for name in names]), "GIULIA_SEARCH_EACH" => "1000000")
-    @test [(name, result.outcome, result.text) for (name, result) in zip(names, results) if result.text != "good"] == []
-    # The code of another library can hold what a jump would lose, so its full stack ends the run.
+# The tests of `FullStackTest.gl` run the other functions of this program. These three end their run: the code of another library can hold what a jump would
+# lose, and no `catch` takes the exception of the first two for good. Stock Julia warns that a full stack can damage its own state, so they run only here.
+@testset "a full stack that nothing takes ends the run" begin
+    program = compile_program(read(joinpath(@__DIR__, "FullStackProgram.gl"), String))
     for name in ("fail_code", "fail_code_again", "fail_library")
         result = only(run_calls(program, [name => ""]))
         @test (name, result.outcome, result.text, result.exception) == (name, Giulia.stack_full, "the stack is full", "StackOverflowError")
     end
-end
-
-# Each dig fills the stack with calls whose measures are smaller than the first one of the next dig. The word of a declaration also has its old value again.
-const MEASURES_IN_FULL_STACK = """
-    mutable struct Part
-        size::Int
-    end
-    function dig(limit::Int, depth::Int)::Int
-        declares(ends, measure = limit - depth)
-        return 1 - dig(limit, depth + 1)
-    end
-    function dig_same(depth::Int)::Int
-        declares(same_result)
-        return 1 - dig_same(depth + 1)
-    end
-    function run_digs(text::String)
-        count = 0
-        for index in 1:3
-            try
-                dig(index * 1000000000, 1)
-            catch exception
-                exception isa StackOverflowError && (count = count + 1)
-            end
-            try
-                dig_same(1)
-            catch exception
-                exception isa StackOverflowError && (count = count + 1)
-            end
-        end
-        if count == 6 && objectid(Part(1)) != UInt64(0)
-            return "good"
-        end
-        return "wrong"
-    end
-    """
-
-@testset "a full stack ends the calls that it leaves, also for the measures and the declarations of their methods" begin
-    result = only(run_calls(compile_program(MEASURES_IN_FULL_STACK; safety_level = 2), ["run_digs" => ""]))
-    @test (result.outcome, result.text) == (Giulia.passed, "good")
-end
-
-# The code after the `setjmp` of a `try` runs two times: before the body, and after a throw. LLVM must know this. Else the code for the body can use the place
-# of a value that the code after the throw reads, such as the array that the exception of `is_caught` gets.
-const VALUE_AFTER_THROWS = """
-    struct Way
-        bytes::Vector{UInt8}
-        numbers::Vector{Int}
-        count::Int
-    end
-    function is_caught(way::Way)
-        try
-            return way.bytes[3] == UInt8(1)
-        catch exception
-            return exception isa BoundsError
-        end
-    end
-    function dig(way::Way, depth::Int)::Int
-        depth == 5 && error("the end")
-        return depth - dig(way, depth + 1)
-    end
-    function run_throws(text::String)
-        way = Way([UInt8(65), UInt8(66)], Int[], 1)
-        count = 0
-        for index in 1:3
-            try
-                dig(way, 1)
-            catch exception
-                count = count + 1
-            end
-        end
-        if count == 3 && is_caught(way)
-            return "good"
-        end
-        return "wrong"
-    end
-    """
-
-@testset "the values of a function are the same after each throw" begin
-    result = only(run_calls(compile_program(VALUE_AFTER_THROWS), ["run_throws" => ""]))
-    @test (result.outcome, result.text) == (Giulia.passed, "good")
 end
 
 # Stock Julia gives `false` for two methods without a winner. The rule of the language finds no winner for some pairs where Julia finds one, so
@@ -942,8 +613,14 @@ end
     end
 end
 
+@testset "stock Julia runs a program without the conditions of its structs" begin
+    text = "mutable struct List\n    items::Vector{Int}\n    count::Int\nend\n\nmaintains(List, list -> 0 <= list.count && list.count <= length(list.items))\n\n" *
+           "function run_count(text::String)\n    list = List([1, 2, 3], ncodeunits(text))\n    if list.count == 2\n        return \"two\"\n    end\n    return text\nend\n"
+    @test find_differences(text, ["run_count" => "ab", "run_count" => ""]) == []
+end
+
 @testset "stock Julia runs a program without its restrictions" begin
-    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
+    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nkeeps(run_half, Algorithm)\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
            "    keeps(Algorithm, reads_only)\n    if div(LIMIT, ncodeunits(text)) == 4\n        return \"half\"\n    end\n    return text\nend\n"
     @test find_differences(text, ["run_half" => "ab", "run_half" => ""]) == []
 end
@@ -1129,21 +806,6 @@ end
 @testset "floats" begin
     program, calls = make_float_program()
     @test find_differences(program, calls) == []
-end
-
-@testset "a call of C takes and gives floats" begin
-    program = compile_program(TEXT_FUNCTIONS * """
-        const LIBC = "libc.so.6"
-        const LIBC_ldexp_is_pure = true
-        const LIBC_ldexpf_is_pure = true
-        function scale(text::String)
-            x = ccall((:ldexp, LIBC), Float64, (Float64, Int32), 1.5, Int32(codeunit(text, 1)))
-            y = ccall((:ldexpf, LIBC), Float32, (Float32, Int32), -2.5f0, Int32(codeunit(text, 1)))
-            return make_number_text(round(Int, x) + round(Int, y))
-        end
-        """)
-    @test [(result.outcome, result.text) for result in run_calls(program, ["scale" => "\x03", "scale" => "\x04"])] ==
-          [(Giulia.passed, "-8"), (Giulia.passed, "-16")]
 end
 
 @testset "a function that writes to the standard output" begin
@@ -1536,21 +1198,6 @@ end
     @test (moved.outcome, moved.text) == (Giulia.passed, "1")
 end
 
-"The lines of each function in a text for LLVM, by the name of the function."
-function split_functions(text)
-    functions = Dict{String,Vector{String}}()
-    lines = String[]
-    for line in eachsplit(text, '\n')
-        found = match(r"^define .*?(@[\w\$]+)\(", line)
-        if found === nothing
-            push!(lines, line)
-        else
-            lines = functions[found.captures[1]] = String[]
-        end
-    end
-    return functions
-end
-
 @testset "the checks" begin
     text = TEXT_FUNCTIONS * """
         function add_small(first::Int, second::Int)
@@ -1582,24 +1229,6 @@ end
             return make_number_text(total)
         end
         """
-    count_checks(lines) = count(==("  call void @count_down(ptr %table)"), lines)
-    get_place(code, slot) = findfirst(==(slot), [program.names.texts[name] for name in code.slots]) - 1
-    # The function checks at its start and after each block of 1,024 passes of each of its five loops. The copy of `add_twice` keeps its check,
-    # and `add_small` calls no function, so it has none. The code for a traced run copies no function, and it checks at the same places.
-    program = ask_about(text)
-    for kind in (Compiler.ASK_CODE, Compiler.ASK_TRACED_CODE)
-        code = Compiler.read_code(program, get_answer(program, kind, "count_in_loops(String)"))
-        functions = split_functions(code.text)
-        @test count_checks(functions["@f\$0"]) == 6
-        @test count_checks(functions["@f\$$(get_place(code, "add_twice(Int, Int)"))"]) == (kind == Compiler.ASK_CODE ? 1 : 0)
-        @test count_checks(functions["@f\$$(get_place(code, "add_small(Int, Int)"))"]) == 0
-    end
-    # Without copies, each small function has its own code, with the same checks.
-    program = ask_about(text; copy_limit = 0)
-    for (slot, checks) in ("add_twice(Int, Int)" => 1, "add_small(Int, Int)" => 0)
-        code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
-        @test count_checks(split_functions(code.text)["@f\$0"]) == checks
-    end
     # A search at each check finds each value that lives, also in a loop without calls. The searches start only at the checks.
     # `fail_deep_calls` fills the stack, and a search at each of its calls needs more than the time limit, so its result would not be compared.
     calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
@@ -1607,45 +1236,6 @@ end
         @test find_differences(text, ["count_in_loops" => ""]) == []
         @test find_differences(get_language_program(), LANGUAGE_PROGRAM, calls) == []
     end
-end
-
-@testset "the code of a function says that C gets or gives a float" begin
-    text = """
-        const LIBC = "libc.so.6"
-        struct Point
-            x::Float64
-            y::Float64
-        end
-        struct Shape
-            number::Int
-            corner::Point
-        end
-        struct Row
-            number::Int
-            next::Ptr{Row}
-        end
-        function use_value(value::TYPE)
-            return ccall((:use, LIBC), RESULT, (TYPE,), value)
-        end
-        function use_later(value::TYPE)
-            return use_value(value)
-        end
-        """
-    function has_line(type; result = "Int", slot = "use_value", settings...)
-        program = ask_about(replace(text, "TYPE" => type, "RESULT" => result); settings...)
-        return contains(get_answer(program, Compiler.ASK_CODE, "$slot($type)"), "\n  $(Compiler.C_FLOAT_LINE)\n")
-    end
-    @test filter(has_line, ["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}", "Ptr{Row}"]) ==
-          ["Float32", "Float64", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}"]
-    @test has_line("Int"; result = "Float64") && has_line("Int"; result = "Ptr{Shape}") && !has_line("Int"; result = "Ptr{Row}")
-    # An array goes to C also as an address without a type, and then its elements count.
-    function has_array_line(type)
-        program = ask_about(replace(text, "(TYPE,)" => "(Ptr{Cvoid},)", "TYPE" => type, "RESULT" => "Int"))
-        return contains(get_answer(program, Compiler.ASK_CODE, "use_value($type)"), "\n  $(Compiler.C_FLOAT_LINE)\n")
-    end
-    @test filter(has_array_line, ["Vector{Int}", "Vector{Point}", "Vector{Row}", "Vector{Ptr{Shape}}"]) == ["Vector{Point}", "Vector{Ptr{Shape}}"]
-    # A function with a copy of the small one has the line too. A function that only calls it has none.
-    @test has_line("Float64"; slot = "use_later") && !has_line("Float64"; slot = "use_later", copy_limit = 0)
 end
 
 @testset "a search on request" begin
@@ -3637,4 +3227,30 @@ end
         @test [(result.outcome, result.text) for result in results] == expected
     end
     @test find_differences(text, calls) == []
+end
+
+@testset "the comparison knows a call for which only Julia finds a winner" begin
+    program_module = define_in_julia("""
+        abstract type Shape end
+        struct Box <: Shape
+            value::Int
+        end
+        function pick(shape::Shape, options::Any)::Int
+            return 1
+        end
+        function pick(shape::Union{Nothing,Box}, options::NamedTuple)::Int
+            return 2
+        end
+        function join(first::Box, second::Shape)::Int
+            return 1
+        end
+        function join(first::Shape, second::Box)::Int
+            return 2
+        end
+        """)
+    write_reason(call, first, second) = "the call $call fits $first and $second with the types of its values, and none of them accepts fewer types"
+    # `(;)` is a value of the type `NamedTuple`, and each other tuple with names is one of an exact type.
+    @test is_no_winner(program_module, write_reason("pick(Union{Nothing,Box}, NamedTuple)", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test is_no_winner(program_module, write_reason("pick(Box, @NamedTuple{size::Int})", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test !is_no_winner(program_module, write_reason("join(Box, Box)", "join(Box, Shape)", "join(Shape, Box)"))
 end

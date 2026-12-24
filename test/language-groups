@@ -1,0 +1,9 @@
+compiler/Text.gl
+compiler/TextTable.gl
+test/Descriptions.gl
+test/LanguageProgram.gl
+test/LanguagePrograms.gl
+test/NumberProgram.gl
+test/LanguageCase.gl
+test/LanguageTest.gl
+test/NumberTest.gl

@@ -5,6 +5,9 @@ load_helpers("GitUse", "LanguageComparison", "LanguageRun", "LanguageText", "New
 
 const SIGNS = ("÷" => "div", "%" => "rem")
 
+"The text of the store for a text of definitions."
+print_text(text) = Compiler.print_definitions(read_text(text))
+
 "A function with two numbers and the body `body`."
 in_two_numbers(body) = "function f(a::Int, b::Int)\n $body\n return a\nend"
 

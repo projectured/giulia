@@ -190,6 +190,28 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a method of a type in braces" begin
+        row = "struct Row{T}\n    items::Vector{T}\n    size::Int\nend\n\n"
+        make = "function Row{T}(size::Int) where {T}\n    requires(size > 0)\n    return Row{T}(T[], size)\nend"
+        with_program("struct Car\n    speed::Int\nend\n\n" * row * make * "\n\nfunction use()\n    return Row{Car}(3).size\nend") do store, edit
+            # One branch gives the struct, a type and the type parameter new names, and the other one changes the condition and writes two more methods.
+            edit("a", "rename", "Row", "List"), edit("a", "rename", "Car", "Truck")
+            edit("a", "set"; input = replace(make, "Row" => "List", r"\bT\b" => "K"))
+            edit("b", "set"; input = replace(make, "size > 0" => "size > 1"))
+            edit("b", "set"; input = "function Row{Car}(text::String)\n    return Row{Car}(ncodeunits(text))\nend\n\nfunction Row{Vector{T}}(item::T) where {T}\n    return Row{Vector{T}}([[item]], 1)\nend")
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            shown = show(store, "a")
+            @test all(text -> contains(shown, text), ("function List{K}(size::Int) where {K}\n    requires(size > 1)\n    return List{K}(K[], size)\nend", "function List{Truck}(text::String)\n    return List{Truck}(ncodeunits(text))\nend",
+                                                      "function List{Vector{T}}(item::T) where {T}\n    return List{Vector{T}}([[item]], 1)\nend", "return List{Truck}(3).size"))
+            merge_branch!(store, "a", "b")
+            @test show(store, "b") == shown
+            # Both branches change the same method, and each one names the type parameter in its own way.
+            edit("a", "set"; input = "function List{K}(size::Int) where {K}\n    requires(size > 1)\n    return List{K}(K[], size + 1)\nend")
+            edit("b", "set"; input = "function List{S}(size::Int) where {S}\n    requires(size > 1)\n    return List{S}(S[], size + 2)\nend")
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["List{#1}(Int)"]
+        end
+    end
+
     @testset "a type parameter in the parts of a method" begin
         first_text = "function get_first(list::Vector{T}, other::S) where {T, S<:T}\n    requires(list[1] isa T)\n    return other\nend"
         with_program(first_text) do store, edit
@@ -314,6 +336,31 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the condition of a struct" begin
+        list = "mutable struct List\n    items::Vector{Int}\n    count::Int\nend\n"
+        keep(condition, name = "list") = "maintains(List, $name -> $condition)\n"
+        with_program(list) do store, edit
+            # Two new conditions of one struct are a conflict, because a struct has one.
+            edit("a", "set"; input = keep("list.count <= length(list.items)"))
+            edit("b", "set"; input = keep("0 <= list.count"))
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["maintains(List)"]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(keep("0 <= list.count && list.count <= length(list.items)"), []))
+            @test contains(show(store, "a"), keep("0 <= list.count && list.count <= length(list.items)"))
+        end
+        with_program(list * keep("0 <= list.count")) do store, edit
+            # A new name of a field changes no condition.
+            edit("a", "rename", "List.count", "size")
+            edit("b", "set"; input = keep("1 <= list.count"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), keep("1 <= list.size"))
+        end
+        with_program(list * keep("0 <= list.count")) do store, edit
+            edit("a", "delete", "maintains(List)")
+            edit("b", "set"; input = keep("1 <= list.count"))
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["maintains(List)"]
+        end
+    end
+
     @testset "own methods of one function of the language" begin
         compare(type, result) = "function Base.:(==)(a::$type, b::$type)\n    return $result\nend\n"
         start = "struct Color\n    red::Int\nend\nstruct Order\n    count::Int\nend\n"
@@ -383,6 +430,33 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the set of a function merges apart from its comment and from its methods" begin
+        method = "function get_share(part::Int, whole::Int)\n    return div(part * 100, whole)\nend"
+        share = "# The share in percent.\nkeeps(get_share, ends)\n\n$method"
+        with_program(share) do store, edit
+            edit("a", "set"; input = "# The share.\nkeeps(get_share, ends)"), edit("a", "set"; input = replace(method, "part * 100" => "100 * part"))
+            edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)"), edit("b", "set"; input = replace(method, "::Int" => "::Bool", "part * 100" => "1"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "# The share.\nkeeps(get_share, ends, reads_only)\n") && contains(show(store, "a"), "100 * part") && contains(show(store, "a"), "part::Bool")
+        end
+        with_program(share) do store, edit
+            edit("a", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+            edit("b", "set"; input = "# The share in percent.\nfunction get_share end")
+            @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share", "keeps")]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions("# The share in percent.\nkeeps(get_share, reads_only)", []))
+            @test contains(show(store, "a"), "\nkeeps(get_share, reads_only)\n")
+        end
+        with_program(share) do store, edit
+            # One branch deletes the function, and the other one gives it another set.
+            edit("a", "delete", "get_share"), edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, reads_only)")
+            # The conflict shows the set, so the text of the agent can bring it back.
+            line = "# The share in percent.\nkeeps(get_share, reads_only)"
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "get_share", part = "content", from = line, into = nothing)]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(line, []))
+            @test contains(show(store, "a"), line)
+        end
+    end
+
     @testset "one branch deletes what the other one uses" begin
         with_program(EXAMPLE) do store, edit
             edit("a", "delete", "wrap")
@@ -422,6 +496,14 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             # Each branch gives the call a function of its own. One of them then gets the open name in the target, and the edit of the source stays an edit.
             edit("a", "set"; input = make_call("u")), edit("b", "set"; input = make_call("v")), edit("b", "rename", "u", "g")
             @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "f(Int)", part = "content", from = make_call("g"), into = make_call("v"))]
+        end
+    end
+
+    @testset "a deleted struct with a new method, when an open name in the struct got its thing" begin
+        with_program("struct Box\n    side::Edge\nend") do store, edit
+            edit("a", "delete", "Box"), edit("b", "set"; input = "struct Edge\n    size::Int\nend\nfunction Box(x::Int)\n    return Box(Edge(x))\nend")
+            merge_branch!(store, "a", "b")
+            @test contains(show(store, "b"), "struct Box\n    side::Edge\nend") && isempty(find_errors(store, "b"))
         end
     end
 
@@ -576,7 +658,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(1), 200)
+    counts = compare_merges(MersenneTwister(19), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3
 end
 

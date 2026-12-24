@@ -48,7 +48,7 @@ Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dic
 Make a program from definitions, or from a text.
 """
 make_program(definitions::Vector{Definition}) =
-    Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions if !(definition isa FunctionName)))
+    Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions if !(definition isa FunctionName) || definition.has_set))
 make_program(text::String) = make_program(read_definitions(text))
 
 const PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER = Compiler.PART_NAME, Compiler.PART_PLACE, Compiler.PART_CONTENT, Compiler.PART_SHORT_NUMBER
@@ -108,8 +108,8 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
     things = unique(change.thing for change in changes if change.part in DEFINITION_PARTS)
     # A slot can go from one thing to another one, so each old definition goes away first.
     for thing in things
-        content = get(contents, thing, nothing)
-        content === nothing || content.definition === nothing || delete!(definitions, get_slot(content.definition))
+        slot = find_definition_slot(program, thing)
+        slot === nothing || delete!(definitions, slot)
     end
     for change in changes
         change.part == PART_CONTENT || continue
@@ -118,10 +118,18 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
     end
     new = change_parts!(Program(definitions, names, places, contents, short_numbers, side_texts...), changes)
     for thing in things
-        content = get(contents, thing, nothing)
-        content === nothing || content.definition === nothing || (definitions[get_slot(content.definition)] = get_definition(new, thing))
+        slot = find_definition_slot(new, thing)
+        slot === nothing || (definitions[slot] = get_definition(new, thing))
     end
     return new
+end
+
+"The slot of a thing that has a definition for the compiler, or `nothing` for a group and for a function without a set of restrictions."
+function find_definition_slot(program::Program, thing::String)
+    content = get(program.contents, thing, nothing)
+    content === nothing && return nothing
+    content.definition === nothing || return get_slot(content.definition)
+    return haskey(program.keeps, thing) ? make_function_set_slot(thing) : nothing
 end
 
 "The definition of a thing that the compiler reads: its content with its side parts."
@@ -163,7 +171,9 @@ end
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
 stop the run, and it blocks nothing. `value_slots` holds the slots that the
-closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value.
+closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value. `definition` is the slot of the function
+itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says that the code has
+the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
@@ -172,6 +182,8 @@ struct FunctionCheck <: Check
     blocked_by::Union{String,Nothing}
     warnings::Vector{CodeError}
     value_slots::Vector{String}
+    definition::Union{String,Nothing}
+    has_body::Bool
 end
 
 """
@@ -218,26 +230,35 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
 end
 
 """
-For each of some slots, the definitions that call the function in it, also in a closure, and also through a method that the compiler makes. For example, `a != b`
-calls the method of `==`. A function that selects the function only when it runs is no caller.
+For each of some slots, the definitions whose text calls the function in it, also in a closure. A call can go to a slot that the compiler makes from the
+function, such as `default f(Int)` and `f(Vector) where {Int}`, or to a method of the language that calls it: `a != b` calls the method of `==`. A function
+that selects the function only when it runs is no caller.
 """
 function find_callers(checks::Dict{String,Check}, slots::Vector{String})
-    direct_callers = Dict(slot => Set{String}() for slot in slots)
-    isempty(direct_callers) && return direct_callers
+    code_slots = Dict(slot => [slot] for slot in slots)
+    direct_callers = Dict{String,Set{String}}()
+    isempty(code_slots) && return direct_callers
     for (caller, check) in checks
         check isa FunctionCheck && !is_closure_slot(caller) || continue
-        foreach(slot -> (haskey(direct_callers, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), [check.called_slots; check.value_slots])
+        caller == check.definition || haskey(code_slots, check.definition) && push!(code_slots[check.definition], caller)
+        foreach(slot -> (haskey(code_slots, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), [check.called_slots; check.value_slots])
     end
-    return Dict(slot => find_defined_callers(direct_callers, slot) for slot in slots)
+    return Dict(slot => find_calling_definitions(checks, direct_callers, slot, code_slots[slot]) for slot in slots)
 end
 
-function find_defined_callers(direct_callers::Dict{String,Set{String}}, slot::String)
-    found, seen, waiting = Set{String}(), Set{String}(), [slot]
+"The definitions that call one of the slots of the function in `slot`. The small code before the body of the function itself calls the body, and the text has no such call."
+function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Dict{String,Set{String}}, slot::String, waiting::Vector{String})
+    found, seen = Set{String}(), Set{String}()
     while !isempty(waiting)
         for caller in get(direct_callers, pop!(waiting), ())
             caller in seen && continue
             push!(seen, caller)
-            has_made_tree(caller) ? push!(waiting, caller) : is_made_slot(caller) || push!(found, caller)
+            (; definition, has_body) = checks[caller]::FunctionCheck
+            if definition === nothing
+                has_made_tree(caller) && push!(waiting, caller)
+            elseif definition != slot || has_body
+                push!(found, definition)
+            end
         end
     end
     return found

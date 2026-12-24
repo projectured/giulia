@@ -1,0 +1,629 @@
+# The operators and the functions of numbers for each two values near the limits of each type, with the results that stock Julia gave. The program is
+# `test/NumberProgram.gl`. A row has the results for one value of the left side, or for each value of a type.
+
+function test_number_run_UInt16()
+    return is_long_text(run_UInt16(""), 3931, UInt64(562452734) << 32 | UInt64(2622394437))
+end
+
+function test_number_shift_UInt16()
+    return is_long_text(shift_UInt16(""), 1028, UInt64(4125316922) << 32 | UInt64(3014526345))
+end
+
+function test_number_run_Int()
+    return is_long_text(run_Int(""), 13204, UInt64(4271429602) << 32 | UInt64(1916706530))
+end
+
+function test_number_shift_Int()
+    return is_long_text(shift_Int(""), 3484, UInt64(1964820369) << 32 | UInt64(2549816952))
+end
+
+function test_number_run_Int32()
+    return is_long_text(run_Int32(""), 6845, UInt64(3400887517) << 32 | UInt64(2754382881))
+end
+
+function test_number_shift_Int32()
+    return is_long_text(shift_Int32(""), 1593, UInt64(3533046747) << 32 | UInt64(1941492823))
+end
+
+function test_number_run_UInt64()
+    return is_long_text(run_UInt64(""), 17858, UInt64(122828025) << 32 | UInt64(220457913))
+end
+
+function test_number_shift_UInt64()
+    return is_long_text(shift_UInt64(""), 5456, UInt64(2531756227) << 32 | UInt64(3321275752))
+end
+
+function test_number_run_Int8()
+    return is_long_text(run_Int8(""), 3517, UInt64(422383296) << 32 | UInt64(1194335067))
+end
+
+function test_number_shift_Int8()
+    return shift_Int8("") == "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -128 0 2 1 1 2 0 -128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 -128 -1 -2 -1 -1 -2 127 -128 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 4 2 2 4 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 -128 -2 -6 -3 -3 -6 126 -128 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -128 3 14 7 7 14 3 -128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 50 -56 100 100 -56 50 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -128 63 -2 127 127 -2 63 -128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -1 0 -64 0 -128 -128 0 64 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "
+end
+
+function test_number_run_Int16()
+    return is_long_text(run_Int16(""), 4821, UInt64(301949428) << 32 | UInt64(905646401))
+end
+
+function test_number_shift_Int16()
+    return is_long_text(shift_Int16(""), 1191, UInt64(898639630) << 32 | UInt64(1004260541))
+end
+
+function test_number_run_UInt32()
+    return is_long_text(run_UInt32(""), 6167, UInt64(3803485869) << 32 | UInt64(3459194287))
+end
+
+function test_number_shift_UInt32()
+    return is_long_text(shift_UInt32(""), 1400, UInt64(3345343014) << 32 | UInt64(1911938275))
+end
+
+function test_number_run_UInt8()
+    return is_long_text(run_UInt8(""), 3482, UInt64(3448928710) << 32 | UInt64(102316002))
+end
+
+function test_number_shift_UInt8()
+    return shift_UInt8("") == "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 0 2 1 1 2 0 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 4 2 2 4 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 1 6 3 3 6 1 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 3 14 7 7 14 3 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 50 200 100 100 200 50 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 128 63 254 127 127 254 63 128 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 64 0 128 128 0 64 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 128 127 254 255 255 254 127 128 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "
+end
+
+function test_number_div_UInt16()
+    return get_first_wrong([
+        find_wrong_row(div_UInt16, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt16, [2], 1, "DivideError, 1, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt16, [3], 1, "DivideError, 2, 1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt16, [4], 1, "DivideError, 3, 1, 1, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt16, [5], 1, "DivideError, 7, 3, 2, 1, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt16, [6], 1, "DivideError, 255, 127, 85, 36, 1, 0, 0, 0"),
+        find_wrong_row(div_UInt16, [7], 1, "DivideError, 256, 128, 85, 36, 1, 1, 0, 0"),
+        find_wrong_row(div_UInt16, [8], 1, "DivideError, 32768, 16384, 10922, 4681, 128, 128, 1, 0"),
+        find_wrong_row(div_UInt16, [9], 1, "DivideError, 65535, 32767, 21845, 9362, 257, 255, 1, 1")
+    ]) == ""
+end
+
+function test_number_rem_UInt16()
+    return get_first_wrong([
+        find_wrong_row(rem_UInt16, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(rem_UInt16, [2], 1, "DivideError, 0, 1, 1, 1, 1, 1, 1, 1"),
+        find_wrong_row(rem_UInt16, [3], 1, "DivideError, 0, 0, 2, 2, 2, 2, 2, 2"),
+        find_wrong_row(rem_UInt16, [4], 1, "DivideError, 0, 1, 0, 3, 3, 3, 3, 3"),
+        find_wrong_row(rem_UInt16, [5], 1, "DivideError, 0, 1, 1, 0, 7, 7, 7, 7"),
+        find_wrong_row(rem_UInt16, [6], 1, "DivideError, 0, 1, 0, 3, 0, 255, 255, 255"),
+        find_wrong_row(rem_UInt16, [7], 1, "DivideError, 0, 0, 1, 4, 1, 0, 256, 256"),
+        find_wrong_row(rem_UInt16, [8], 1, "DivideError, 0, 0, 2, 1, 128, 0, 0, 32768"),
+        find_wrong_row(rem_UInt16, [9], 1, "DivideError, 0, 1, 0, 1, 0, 255, 32767, 0")
+    ]) == ""
+end
+
+function test_number_convert_UInt16()
+    return get_first_wrong([
+        find_wrong_row(convert_UInt16_UInt16, Int[], 1, "0, 1, 2, 3, 7, 255, 256, 32768, 65535"),
+        find_wrong_row(convert_UInt16_Int, Int[], 1, "0, 1, 2, 3, 7, 255, 256, 32768, 65535"),
+        find_wrong_row(convert_UInt16_Int32, Int[], 1, "0, 1, 2, 3, 7, 255, 256, 32768, 65535"),
+        find_wrong_row(convert_UInt16_UInt64, Int[], 1, "0*2+0, 0*2+1, 1*2+0, 1*2+1, 3*2+1, 127*2+1, 128*2+0, 16384*2+0, 32767*2+1"),
+        find_wrong_row(convert_UInt16_Int8, Int[], 1, "0, 1, 2, 3, 7, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_UInt16_Int16, Int[], 1, "0, 1, 2, 3, 7, 255, 256, InexactError, InexactError"),
+        find_wrong_row(convert_UInt16_UInt32, Int[], 1, "0, 1, 2, 3, 7, 255, 256, 32768, 65535"),
+        find_wrong_row(convert_UInt16_UInt8, Int[], 1, "0, 1, 2, 3, 7, 255, InexactError, InexactError, InexactError")
+    ]) == ""
+end
+
+function test_number_div_Int()
+    return get_first_wrong([
+        find_wrong_row(div_Int, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int, [2], 1, "DivideError, 1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int, [3], 1, "DivideError, -1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int, [4], 1, "DivideError, 2, -2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int, [5], 1, "DivideError, -3, 3, -1, 1, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int, [6], 1, "DivideError, 7, -7, 3, -2, 1, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int, [7], 1, "DivideError, 100, -100, 50, -33, 14, 1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int, [8], 1, "DivideError, 9223372036854775807, -9223372036854775807, 4611686018427387903, -3074457345618258602, 1317624576693539401, 92233720368547758, 1, 0, 4294967295, -4294967294, 36170086419038336, 36028797018963967"),
+        find_wrong_row(div_Int, [9], 1, "DivideError, -9223372036854775808, DivideError, -4611686018427387904, 3074457345618258602, -1317624576693539401, -92233720368547758, -1, 1, -4294967296, 4294967294, -36170086419038336, -36028797018963968"),
+        find_wrong_row(div_Int, [10], 1, "DivideError, 2147483648, -2147483648, 1073741824, -715827882, 306783378, 21474836, 0, 0, 1, 0, 8421504, 8388608"),
+        find_wrong_row(div_Int, [11], 1, "DivideError, -2147483649, 2147483649, -1073741824, 715827883, -306783378, -21474836, 0, 0, -1, 1, -8421504, -8388608"),
+        find_wrong_row(div_Int, [12], 1, "DivideError, 255, -255, 127, -85, 36, 2, 0, 0, 0, 0, 1, 0"),
+        find_wrong_row(div_Int, [13], 1, "DivideError, 256, -256, 128, -85, 36, 2, 0, 0, 0, 0, 1, 1")
+    ]) == ""
+end
+
+function test_number_rem_Int()
+    return get_first_wrong([
+        find_wrong_row(rem_Int, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(rem_Int, [2], 1, "DivideError, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1"),
+        find_wrong_row(rem_Int, [3], 1, "DivideError, 0, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1"),
+        find_wrong_row(rem_Int, [4], 1, "DivideError, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2"),
+        find_wrong_row(rem_Int, [5], 1, "DivideError, 0, 0, -1, 0, -3, -3, -3, -3, -3, -3, -3, -3"),
+        find_wrong_row(rem_Int, [6], 1, "DivideError, 0, 0, 1, 1, 0, 7, 7, 7, 7, 7, 7, 7"),
+        find_wrong_row(rem_Int, [7], 1, "DivideError, 0, 0, 0, 1, 2, 0, 100, 100, 100, 100, 100, 100"),
+        find_wrong_row(rem_Int, [8], 1, "DivideError, 0, 0, 1, 1, 0, 7, 0, 9223372036854775807, 2147483647, 1, 127, 255"),
+        find_wrong_row(rem_Int, [9], 1, "DivideError, 0, 0, 0, -2, -1, -8, -1, 0, 0, -2, -128, 0"),
+        find_wrong_row(rem_Int, [10], 1, "DivideError, 0, 0, 0, 2, 2, 48, 2147483648, 2147483648, 0, 2147483648, 128, 0"),
+        find_wrong_row(rem_Int, [11], 1, "DivideError, 0, 0, -1, 0, -3, -49, -2147483649, -2147483649, -1, 0, -129, -1"),
+        find_wrong_row(rem_Int, [12], 1, "DivideError, 0, 0, 1, 0, 3, 55, 255, 255, 255, 255, 0, 255"),
+        find_wrong_row(rem_Int, [13], 1, "DivideError, 0, 0, 0, 1, 4, 56, 256, 256, 256, 256, 1, 0")
+    ]) == ""
+end
+
+function test_number_convert_Int()
+    return get_first_wrong([
+        find_wrong_row(convert_Int_UInt16, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, InexactError, InexactError, InexactError, InexactError, 255, 256"),
+        find_wrong_row(convert_Int_Int, Int[], 1, "0, 1, -1, 2, -3, 7, 100, 9223372036854775807, -9223372036854775808, 2147483648, -2147483649, 255, 256"),
+        find_wrong_row(convert_Int_Int32, Int[], 1, "0, 1, -1, 2, -3, 7, 100, InexactError, InexactError, InexactError, InexactError, 255, 256"),
+        find_wrong_row(convert_Int_UInt64, Int[], 1, "0*2+0, 0*2+1, InexactError, 1*2+0, InexactError, 3*2+1, 50*2+0, 4611686018427387903*2+1, InexactError, 1073741824*2+0, InexactError, 127*2+1, 128*2+0"),
+        find_wrong_row(convert_Int_Int8, Int[], 1, "0, 1, -1, 2, -3, 7, 100, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Int_Int16, Int[], 1, "0, 1, -1, 2, -3, 7, 100, InexactError, InexactError, InexactError, InexactError, 255, 256"),
+        find_wrong_row(convert_Int_UInt32, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, InexactError, InexactError, 2147483648, InexactError, 255, 256"),
+        find_wrong_row(convert_Int_UInt8, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, InexactError, InexactError, InexactError, InexactError, 255, InexactError")
+    ]) == ""
+end
+
+function test_number_div_Int32()
+    return get_first_wrong([
+        find_wrong_row(div_Int32, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int32, [2], 1, "DivideError, 1, -1, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int32, [3], 1, "DivideError, -1, 1, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int32, [4], 1, "DivideError, 2, -2, 1, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int32, [5], 1, "DivideError, -3, 3, -1, 1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int32, [6], 1, "DivideError, 7, -7, 3, -2, 1, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int32, [7], 1, "DivideError, 100, -100, 50, -33, 14, 1, 0, 0, 0, 0"),
+        find_wrong_row(div_Int32, [8], 1, "DivideError, 2147483647, -2147483647, 1073741823, -715827882, 306783378, 21474836, 1, 0, 8421504, 8388607"),
+        find_wrong_row(div_Int32, [9], 1, "DivideError, -2147483648, DivideError, -1073741824, 715827882, -306783378, -21474836, -1, 1, -8421504, -8388608"),
+        find_wrong_row(div_Int32, [10], 1, "DivideError, 255, -255, 127, -85, 36, 2, 0, 0, 1, 0"),
+        find_wrong_row(div_Int32, [11], 1, "DivideError, 256, -256, 128, -85, 36, 2, 0, 0, 1, 1")
+    ]) == ""
+end
+
+function test_number_rem_Int32()
+    return get_first_wrong([
+        find_wrong_row(rem_Int32, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(rem_Int32, [2], 1, "DivideError, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1"),
+        find_wrong_row(rem_Int32, [3], 1, "DivideError, 0, 0, -1, -1, -1, -1, -1, -1, -1, -1"),
+        find_wrong_row(rem_Int32, [4], 1, "DivideError, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2"),
+        find_wrong_row(rem_Int32, [5], 1, "DivideError, 0, 0, -1, 0, -3, -3, -3, -3, -3, -3"),
+        find_wrong_row(rem_Int32, [6], 1, "DivideError, 0, 0, 1, 1, 0, 7, 7, 7, 7, 7"),
+        find_wrong_row(rem_Int32, [7], 1, "DivideError, 0, 0, 0, 1, 2, 0, 100, 100, 100, 100"),
+        find_wrong_row(rem_Int32, [8], 1, "DivideError, 0, 0, 1, 1, 1, 47, 0, 2147483647, 127, 255"),
+        find_wrong_row(rem_Int32, [9], 1, "DivideError, 0, 0, 0, -2, -2, -48, -1, 0, -128, 0"),
+        find_wrong_row(rem_Int32, [10], 1, "DivideError, 0, 0, 1, 0, 3, 55, 255, 255, 0, 255"),
+        find_wrong_row(rem_Int32, [11], 1, "DivideError, 0, 0, 0, 1, 4, 56, 256, 256, 1, 0")
+    ]) == ""
+end
+
+function test_number_convert_Int32()
+    return get_first_wrong([
+        find_wrong_row(convert_Int32_UInt16, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, InexactError, InexactError, 255, 256"),
+        find_wrong_row(convert_Int32_Int, Int[], 1, "0, 1, -1, 2, -3, 7, 100, 2147483647, -2147483648, 255, 256"),
+        find_wrong_row(convert_Int32_Int32, Int[], 1, "0, 1, -1, 2, -3, 7, 100, 2147483647, -2147483648, 255, 256"),
+        find_wrong_row(convert_Int32_UInt64, Int[], 1, "0*2+0, 0*2+1, InexactError, 1*2+0, InexactError, 3*2+1, 50*2+0, 1073741823*2+1, InexactError, 127*2+1, 128*2+0"),
+        find_wrong_row(convert_Int32_Int8, Int[], 1, "0, 1, -1, 2, -3, 7, 100, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Int32_Int16, Int[], 1, "0, 1, -1, 2, -3, 7, 100, InexactError, InexactError, 255, 256"),
+        find_wrong_row(convert_Int32_UInt32, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, 2147483647, InexactError, 255, 256"),
+        find_wrong_row(convert_Int32_UInt8, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, InexactError, InexactError, 255, InexactError")
+    ]) == ""
+end
+
+function test_number_div_UInt64()
+    return get_first_wrong([
+        find_wrong_row(div_UInt64, [1], 1, "DivideError, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [2], 1, "DivideError, 0*2+1, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [3], 1, "DivideError, 1*2+0, 0*2+1, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [4], 1, "DivideError, 1*2+1, 0*2+1, 0*2+1, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [5], 1, "DivideError, 3*2+1, 1*2+1, 1*2+0, 0*2+1, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [6], 1, "DivideError, 50*2+0, 25*2+0, 16*2+1, 7*2+0, 0*2+1, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [7], 1, "DivideError, 127*2+1, 63*2+1, 42*2+1, 18*2+0, 1*2+0, 0*2+1, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [8], 1, "DivideError, 128*2+0, 64*2+0, 42*2+1, 18*2+0, 1*2+0, 0*2+1, 0*2+1, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [9], 1, "DivideError, 2147483648*2+0, 1073741824*2+0, 715827882*2+1, 306783378*2+0, 21474836*2+0, 8421504*2+1, 8388608*2+0, 0*2+1, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [10], 1, "DivideError, 4611686018427387903*2+1, 2305843009213693951*2+1, 1537228672809129301*2+0, 658812288346769700*2+1, 46116860184273879*2+0, 18085043209519168*2+0, 18014398509481983*2+1, 1073741823*2+1, 0*2+1, 0*2+0, 0*2+0"),
+        find_wrong_row(div_UInt64, [11], 1, "DivideError, 9223372036854775807*2+1, 4611686018427387903*2+1, 3074457345618258602*2+1, 1317624576693539401*2+0, 92233720368547758*2+0, 36170086419038336*2+1, 36028797018963967*2+1, 2147483647*2+1, 1*2+0, 0*2+1, 0*2+1"),
+        find_wrong_row(div_UInt64, [12], 1, "DivideError, 4611686018427387904*2+0, 2305843009213693952*2+0, 1537228672809129301*2+0, 658812288346769700*2+1, 46116860184273879*2+0, 18085043209519168*2+0, 18014398509481984*2+0, 1073741824*2+0, 0*2+1, 0*2+0, 0*2+1")
+    ]) == ""
+end
+
+function test_number_rem_UInt64()
+    return get_first_wrong([
+        find_wrong_row(rem_UInt64, [1], 1, "DivideError, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0, 0*2+0"),
+        find_wrong_row(rem_UInt64, [2], 1, "DivideError, 0*2+0, 0*2+1, 0*2+1, 0*2+1, 0*2+1, 0*2+1, 0*2+1, 0*2+1, 0*2+1, 0*2+1, 0*2+1"),
+        find_wrong_row(rem_UInt64, [3], 1, "DivideError, 0*2+0, 0*2+0, 1*2+0, 1*2+0, 1*2+0, 1*2+0, 1*2+0, 1*2+0, 1*2+0, 1*2+0, 1*2+0"),
+        find_wrong_row(rem_UInt64, [4], 1, "DivideError, 0*2+0, 0*2+1, 0*2+0, 1*2+1, 1*2+1, 1*2+1, 1*2+1, 1*2+1, 1*2+1, 1*2+1, 1*2+1"),
+        find_wrong_row(rem_UInt64, [5], 1, "DivideError, 0*2+0, 0*2+1, 0*2+1, 0*2+0, 3*2+1, 3*2+1, 3*2+1, 3*2+1, 3*2+1, 3*2+1, 3*2+1"),
+        find_wrong_row(rem_UInt64, [6], 1, "DivideError, 0*2+0, 0*2+0, 0*2+1, 1*2+0, 0*2+0, 50*2+0, 50*2+0, 50*2+0, 50*2+0, 50*2+0, 50*2+0"),
+        find_wrong_row(rem_UInt64, [7], 1, "DivideError, 0*2+0, 0*2+1, 0*2+0, 1*2+1, 27*2+1, 0*2+0, 127*2+1, 127*2+1, 127*2+1, 127*2+1, 127*2+1"),
+        find_wrong_row(rem_UInt64, [8], 1, "DivideError, 0*2+0, 0*2+0, 0*2+1, 2*2+0, 28*2+0, 0*2+1, 0*2+0, 128*2+0, 128*2+0, 128*2+0, 128*2+0"),
+        find_wrong_row(rem_UInt64, [9], 1, "DivideError, 0*2+0, 0*2+0, 0*2+1, 2*2+0, 48*2+0, 0*2+1, 0*2+0, 0*2+0, 2147483648*2+0, 2147483648*2+0, 2147483648*2+0"),
+        find_wrong_row(rem_UInt64, [10], 1, "DivideError, 0*2+0, 0*2+1, 0*2+1, 0*2+0, 3*2+1, 63*2+1, 127*2+1, 2147483647*2+1, 0*2+0, 4611686018427387903*2+1, 4611686018427387903*2+1"),
+        find_wrong_row(rem_UInt64, [11], 1, "DivideError, 0*2+0, 0*2+1, 0*2+0, 0*2+1, 7*2+1, 0*2+0, 127*2+1, 2147483647*2+1, 0*2+1, 0*2+0, 4611686018427387903*2+1"),
+        find_wrong_row(rem_UInt64, [12], 1, "DivideError, 0*2+0, 0*2+0, 1*2+0, 0*2+1, 4*2+0, 64*2+0, 0*2+0, 0*2+0, 0*2+1, 4611686018427387904*2+0, 0*2+0")
+    ]) == ""
+end
+
+function test_number_convert_UInt64()
+    return get_first_wrong([
+        find_wrong_row(convert_UInt64_UInt16, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_UInt64_Int, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, 4294967296, 9223372036854775807, InexactError, InexactError"),
+        find_wrong_row(convert_UInt64_Int32, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_UInt64_UInt64, Int[], 1, "0*2+0, 0*2+1, 1*2+0, 1*2+1, 3*2+1, 50*2+0, 127*2+1, 128*2+0, 2147483648*2+0, 4611686018427387903*2+1, 9223372036854775807*2+1, 4611686018427387904*2+0"),
+        find_wrong_row(convert_UInt64_Int8, Int[], 1, "0, 1, 2, 3, 7, 100, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_UInt64_Int16, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_UInt64_UInt32, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_UInt64_UInt8, Int[], 1, "0, 1, 2, 3, 7, 100, 255, InexactError, InexactError, InexactError, InexactError, InexactError")
+    ]) == ""
+end
+
+function test_number_div_Int8()
+    return get_first_wrong([
+        find_wrong_row(div_Int8, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int8, [2], 1, "DivideError, 1, -1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int8, [3], 1, "DivideError, -1, 1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int8, [4], 1, "DivideError, 2, -2, 1, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int8, [5], 1, "DivideError, -3, 3, -1, 1, 0, 0, 0, 0"),
+        find_wrong_row(div_Int8, [6], 1, "DivideError, 7, -7, 3, -2, 1, 0, 0, 0"),
+        find_wrong_row(div_Int8, [7], 1, "DivideError, 100, -100, 50, -33, 14, 1, 0, 0"),
+        find_wrong_row(div_Int8, [8], 1, "DivideError, 127, -127, 63, -42, 18, 1, 1, 0"),
+        find_wrong_row(div_Int8, [9], 1, "DivideError, -128, DivideError, -64, 42, -18, -1, -1, 1")
+    ]) == ""
+end
+
+function test_number_rem_Int8()
+    return get_first_wrong([
+        find_wrong_row(rem_Int8, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(rem_Int8, [2], 1, "DivideError, 0, 0, 1, 1, 1, 1, 1, 1"),
+        find_wrong_row(rem_Int8, [3], 1, "DivideError, 0, 0, -1, -1, -1, -1, -1, -1"),
+        find_wrong_row(rem_Int8, [4], 1, "DivideError, 0, 0, 0, 2, 2, 2, 2, 2"),
+        find_wrong_row(rem_Int8, [5], 1, "DivideError, 0, 0, -1, 0, -3, -3, -3, -3"),
+        find_wrong_row(rem_Int8, [6], 1, "DivideError, 0, 0, 1, 1, 0, 7, 7, 7"),
+        find_wrong_row(rem_Int8, [7], 1, "DivideError, 0, 0, 0, 1, 2, 0, 100, 100"),
+        find_wrong_row(rem_Int8, [8], 1, "DivideError, 0, 0, 1, 1, 1, 27, 0, 127"),
+        find_wrong_row(rem_Int8, [9], 1, "DivideError, 0, 0, 0, -2, -2, -28, -1, 0")
+    ]) == ""
+end
+
+function test_number_convert_Int8()
+    return get_first_wrong([
+        find_wrong_row(convert_Int8_UInt16, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, 127, InexactError"),
+        find_wrong_row(convert_Int8_Int, Int[], 1, "0, 1, -1, 2, -3, 7, 100, 127, -128"),
+        find_wrong_row(convert_Int8_Int32, Int[], 1, "0, 1, -1, 2, -3, 7, 100, 127, -128"),
+        find_wrong_row(convert_Int8_UInt64, Int[], 1, "0*2+0, 0*2+1, InexactError, 1*2+0, InexactError, 3*2+1, 50*2+0, 63*2+1, InexactError"),
+        find_wrong_row(convert_Int8_Int8, Int[], 1, "0, 1, -1, 2, -3, 7, 100, 127, -128"),
+        find_wrong_row(convert_Int8_Int16, Int[], 1, "0, 1, -1, 2, -3, 7, 100, 127, -128"),
+        find_wrong_row(convert_Int8_UInt32, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, 127, InexactError"),
+        find_wrong_row(convert_Int8_UInt8, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 100, 127, InexactError")
+    ]) == ""
+end
+
+function test_number_div_Int16()
+    return get_first_wrong([
+        find_wrong_row(div_Int16, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int16, [2], 1, "DivideError, 1, -1, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int16, [3], 1, "DivideError, -1, 1, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int16, [4], 1, "DivideError, 2, -2, 1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int16, [5], 1, "DivideError, -3, 3, -1, 1, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_Int16, [6], 1, "DivideError, 7, -7, 3, -2, 1, 0, 0, 0, 0"),
+        find_wrong_row(div_Int16, [7], 1, "DivideError, 255, -255, 127, -85, 36, 1, 0, 0, 0"),
+        find_wrong_row(div_Int16, [8], 1, "DivideError, 256, -256, 128, -85, 36, 1, 1, 0, 0"),
+        find_wrong_row(div_Int16, [9], 1, "DivideError, 32767, -32767, 16383, -10922, 4681, 128, 127, 1, 0"),
+        find_wrong_row(div_Int16, [10], 1, "DivideError, -32768, DivideError, -16384, 10922, -4681, -128, -128, -1, 1")
+    ]) == ""
+end
+
+function test_number_rem_Int16()
+    return get_first_wrong([
+        find_wrong_row(rem_Int16, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(rem_Int16, [2], 1, "DivideError, 0, 0, 1, 1, 1, 1, 1, 1, 1"),
+        find_wrong_row(rem_Int16, [3], 1, "DivideError, 0, 0, -1, -1, -1, -1, -1, -1, -1"),
+        find_wrong_row(rem_Int16, [4], 1, "DivideError, 0, 0, 0, 2, 2, 2, 2, 2, 2"),
+        find_wrong_row(rem_Int16, [5], 1, "DivideError, 0, 0, -1, 0, -3, -3, -3, -3, -3"),
+        find_wrong_row(rem_Int16, [6], 1, "DivideError, 0, 0, 1, 1, 0, 7, 7, 7, 7"),
+        find_wrong_row(rem_Int16, [7], 1, "DivideError, 0, 0, 1, 0, 3, 0, 255, 255, 255"),
+        find_wrong_row(rem_Int16, [8], 1, "DivideError, 0, 0, 0, 1, 4, 1, 0, 256, 256"),
+        find_wrong_row(rem_Int16, [9], 1, "DivideError, 0, 0, 1, 1, 0, 127, 255, 0, 32767"),
+        find_wrong_row(rem_Int16, [10], 1, "DivideError, 0, 0, 0, -2, -1, -128, 0, -1, 0")
+    ]) == ""
+end
+
+function test_number_convert_Int16()
+    return get_first_wrong([
+        find_wrong_row(convert_Int16_UInt16, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 255, 256, 32767, InexactError"),
+        find_wrong_row(convert_Int16_Int, Int[], 1, "0, 1, -1, 2, -3, 7, 255, 256, 32767, -32768"),
+        find_wrong_row(convert_Int16_Int32, Int[], 1, "0, 1, -1, 2, -3, 7, 255, 256, 32767, -32768"),
+        find_wrong_row(convert_Int16_UInt64, Int[], 1, "0*2+0, 0*2+1, InexactError, 1*2+0, InexactError, 3*2+1, 127*2+1, 128*2+0, 16383*2+1, InexactError"),
+        find_wrong_row(convert_Int16_Int8, Int[], 1, "0, 1, -1, 2, -3, 7, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Int16_Int16, Int[], 1, "0, 1, -1, 2, -3, 7, 255, 256, 32767, -32768"),
+        find_wrong_row(convert_Int16_UInt32, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 255, 256, 32767, InexactError"),
+        find_wrong_row(convert_Int16_UInt8, Int[], 1, "0, 1, InexactError, 2, InexactError, 7, 255, InexactError, InexactError, InexactError")
+    ]) == ""
+end
+
+function test_number_div_UInt32()
+    return get_first_wrong([
+        find_wrong_row(div_UInt32, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt32, [2], 1, "DivideError, 1, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt32, [3], 1, "DivideError, 2, 1, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt32, [4], 1, "DivideError, 3, 1, 1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt32, [5], 1, "DivideError, 7, 3, 2, 1, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt32, [6], 1, "DivideError, 100, 50, 33, 14, 1, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt32, [7], 1, "DivideError, 255, 127, 85, 36, 2, 1, 0, 0, 0"),
+        find_wrong_row(div_UInt32, [8], 1, "DivideError, 256, 128, 85, 36, 2, 1, 1, 0, 0"),
+        find_wrong_row(div_UInt32, [9], 1, "DivideError, 2147483648, 1073741824, 715827882, 306783378, 21474836, 8421504, 8388608, 1, 0"),
+        find_wrong_row(div_UInt32, [10], 1, "DivideError, 4294967295, 2147483647, 1431655765, 613566756, 42949672, 16843009, 16777215, 1, 1")
+    ]) == ""
+end
+
+function test_number_rem_UInt32()
+    return get_first_wrong([
+        find_wrong_row(rem_UInt32, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(rem_UInt32, [2], 1, "DivideError, 0, 1, 1, 1, 1, 1, 1, 1, 1"),
+        find_wrong_row(rem_UInt32, [3], 1, "DivideError, 0, 0, 2, 2, 2, 2, 2, 2, 2"),
+        find_wrong_row(rem_UInt32, [4], 1, "DivideError, 0, 1, 0, 3, 3, 3, 3, 3, 3"),
+        find_wrong_row(rem_UInt32, [5], 1, "DivideError, 0, 1, 1, 0, 7, 7, 7, 7, 7"),
+        find_wrong_row(rem_UInt32, [6], 1, "DivideError, 0, 0, 1, 2, 0, 100, 100, 100, 100"),
+        find_wrong_row(rem_UInt32, [7], 1, "DivideError, 0, 1, 0, 3, 55, 0, 255, 255, 255"),
+        find_wrong_row(rem_UInt32, [8], 1, "DivideError, 0, 0, 1, 4, 56, 1, 0, 256, 256"),
+        find_wrong_row(rem_UInt32, [9], 1, "DivideError, 0, 0, 2, 2, 48, 128, 0, 0, 2147483648"),
+        find_wrong_row(rem_UInt32, [10], 1, "DivideError, 0, 1, 0, 3, 95, 0, 255, 2147483647, 0")
+    ]) == ""
+end
+
+function test_number_convert_UInt32()
+    return get_first_wrong([
+        find_wrong_row(convert_UInt32_UInt16, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, InexactError, InexactError"),
+        find_wrong_row(convert_UInt32_Int, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, 2147483648, 4294967295"),
+        find_wrong_row(convert_UInt32_Int32, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, InexactError, InexactError"),
+        find_wrong_row(convert_UInt32_UInt64, Int[], 1, "0*2+0, 0*2+1, 1*2+0, 1*2+1, 3*2+1, 50*2+0, 127*2+1, 128*2+0, 1073741824*2+0, 2147483647*2+1"),
+        find_wrong_row(convert_UInt32_Int8, Int[], 1, "0, 1, 2, 3, 7, 100, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_UInt32_Int16, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, InexactError, InexactError"),
+        find_wrong_row(convert_UInt32_UInt32, Int[], 1, "0, 1, 2, 3, 7, 100, 255, 256, 2147483648, 4294967295"),
+        find_wrong_row(convert_UInt32_UInt8, Int[], 1, "0, 1, 2, 3, 7, 100, 255, InexactError, InexactError, InexactError")
+    ]) == ""
+end
+
+function test_number_div_UInt8()
+    return get_first_wrong([
+        find_wrong_row(div_UInt8, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt8, [2], 1, "DivideError, 1, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt8, [3], 1, "DivideError, 2, 1, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt8, [4], 1, "DivideError, 3, 1, 1, 0, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt8, [5], 1, "DivideError, 7, 3, 2, 1, 0, 0, 0, 0"),
+        find_wrong_row(div_UInt8, [6], 1, "DivideError, 100, 50, 33, 14, 1, 0, 0, 0"),
+        find_wrong_row(div_UInt8, [7], 1, "DivideError, 127, 63, 42, 18, 1, 1, 0, 0"),
+        find_wrong_row(div_UInt8, [8], 1, "DivideError, 128, 64, 42, 18, 1, 1, 1, 0"),
+        find_wrong_row(div_UInt8, [9], 1, "DivideError, 255, 127, 85, 36, 2, 2, 1, 1")
+    ]) == ""
+end
+
+function test_number_rem_UInt8()
+    return get_first_wrong([
+        find_wrong_row(rem_UInt8, [1], 1, "DivideError, 0, 0, 0, 0, 0, 0, 0, 0"),
+        find_wrong_row(rem_UInt8, [2], 1, "DivideError, 0, 1, 1, 1, 1, 1, 1, 1"),
+        find_wrong_row(rem_UInt8, [3], 1, "DivideError, 0, 0, 2, 2, 2, 2, 2, 2"),
+        find_wrong_row(rem_UInt8, [4], 1, "DivideError, 0, 1, 0, 3, 3, 3, 3, 3"),
+        find_wrong_row(rem_UInt8, [5], 1, "DivideError, 0, 1, 1, 0, 7, 7, 7, 7"),
+        find_wrong_row(rem_UInt8, [6], 1, "DivideError, 0, 0, 1, 2, 0, 100, 100, 100"),
+        find_wrong_row(rem_UInt8, [7], 1, "DivideError, 0, 1, 1, 1, 27, 0, 127, 127"),
+        find_wrong_row(rem_UInt8, [8], 1, "DivideError, 0, 0, 2, 2, 28, 1, 0, 128"),
+        find_wrong_row(rem_UInt8, [9], 1, "DivideError, 0, 1, 0, 3, 55, 1, 127, 0")
+    ]) == ""
+end
+
+function test_number_convert_UInt8()
+    return get_first_wrong([
+        find_wrong_row(convert_UInt8_UInt16, Int[], 1, "0, 1, 2, 3, 7, 100, 127, 128, 255"),
+        find_wrong_row(convert_UInt8_Int, Int[], 1, "0, 1, 2, 3, 7, 100, 127, 128, 255"),
+        find_wrong_row(convert_UInt8_Int32, Int[], 1, "0, 1, 2, 3, 7, 100, 127, 128, 255"),
+        find_wrong_row(convert_UInt8_UInt64, Int[], 1, "0*2+0, 0*2+1, 1*2+0, 1*2+1, 3*2+1, 50*2+0, 63*2+1, 64*2+0, 127*2+1"),
+        find_wrong_row(convert_UInt8_Int8, Int[], 1, "0, 1, 2, 3, 7, 100, 127, InexactError, InexactError"),
+        find_wrong_row(convert_UInt8_Int16, Int[], 1, "0, 1, 2, 3, 7, 100, 127, 128, 255"),
+        find_wrong_row(convert_UInt8_UInt32, Int[], 1, "0, 1, 2, 3, 7, 100, 127, 128, 255"),
+        find_wrong_row(convert_UInt8_UInt8, Int[], 1, "0, 1, 2, 3, 7, 100, 127, 128, 255")
+    ]) == ""
+end
+
+function test_number_floats_Float32()
+    return is_long_text(floats_Float32(""), 31406, UInt64(2992431816) << 32 | UInt64(2876733040))
+end
+
+function test_number_floats_Float64()
+    return is_long_text(floats_Float64(""), 114260, UInt64(2416158983) << 32 | UInt64(3850839812))
+end
+
+function test_number_whole_UInt16()
+    return is_long_text(whole_UInt16(""), 3283, UInt64(1989551065) << 32 | UInt64(2771739050))
+end
+
+function test_number_whole_Int()
+    return is_long_text(whole_Int(""), 6639, UInt64(1307780027) << 32 | UInt64(1707899652))
+end
+
+function test_number_whole_Int32()
+    return is_long_text(whole_Int32(""), 4762, UInt64(904082333) << 32 | UInt64(607660247))
+end
+
+function test_number_whole_UInt64()
+    return is_long_text(whole_UInt64(""), 6327, UInt64(2184299989) << 32 | UInt64(664694750))
+end
+
+function test_number_whole_Int8()
+    return is_long_text(whole_Int8(""), 3279, UInt64(497685677) << 32 | UInt64(509670483))
+end
+
+function test_number_whole_Int16()
+    return is_long_text(whole_Int16(""), 3947, UInt64(3166391119) << 32 | UInt64(1840789738))
+end
+
+function test_number_whole_UInt32()
+    return is_long_text(whole_UInt32(""), 4049, UInt64(1157023828) << 32 | UInt64(3860661726))
+end
+
+function test_number_whole_UInt8()
+    return is_long_text(whole_UInt8(""), 3229, UInt64(1248192767) << 32 | UInt64(2324462223))
+end
+
+function test_number_sqrt_Float32()
+    return find_wrong_row(sqrt_Float32, Int[], 1, "0, 2147483648, 1065353216, DomainError, 1060439283, 1067238513, 1070228162, DomainError, 1050798235, 1071494103, 1098874848, DomainError, 1166016512, 1161102580, 1602224127, 439682291, 536870912, 2139095040, DomainError, NaN32") == ""
+end
+
+function test_number_round_Float32()
+    return find_wrong_row(round_Float32, Int[], 1, "0, 0, 1, -1, 0, 2, 2, -2, 0, 3, 255, -128, 16777216, 8388609, InexactError, 0, 0, InexactError, InexactError, InexactError") == ""
+end
+
+function test_number_bits_Float32()
+    return find_wrong_row(bits_Float32, Int[], 1, "0, 2147483648, 1065353216, 3212836864, 1056964608, 1069547520, 1075838976, 3223322624, 1036831949, 1077936128, 1132396544, 3271557120, 1266679808, 1258291201, 2139095039, 1, 8388608, 2139095040, 4286578688, NaN32") == ""
+end
+
+function test_number_convert_Float32()
+    return get_first_wrong([
+        find_wrong_row(convert_Float32_UInt16, Int[], 1, "0, 0, 1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 3, 255, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float32_Int, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, 255, -128, 16777216, 8388609, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float32_Int32, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, 255, -128, 16777216, 8388609, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float32_UInt64, Int[], 1, "0*2+0, 0*2+0, 0*2+1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 1*2+1, 127*2+1, InexactError, 8388608*2+0, 4194304*2+1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float32_Int8, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, InexactError, -128, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float32_Int16, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, 255, -128, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float32_UInt32, Int[], 1, "0, 0, 1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 3, 255, InexactError, 16777216, 8388609, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float32_UInt8, Int[], 1, "0, 0, 1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 3, 255, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError")
+    ]) == ""
+end
+
+function test_number_sqrt_Float64()
+    return find_wrong_row(sqrt_Float64, Int[], 1, "0*2+0, 4611686018427387904*2+0, 2303591209400008704*2+0, DomainError, 2302272135608901094*2+1, 2304097289859534999*2+0, 2304899817709317545*2+1, DomainError, 2299684136457348231*2+1, 2305239641272100437*2+0, DomainError, 2312589603954974607*2+1, 2312598408654749696*2+0, DomainError, 2311273109000724809*2+1, 2321605573549621247*2+0, 2339620006418448384*2+0, 2374329729646829030*2+0, DomainError, 2375648803437936640*2+0, 2362138004555825152*2+0, 3425487358855236439*2+1, 1181376812737874490*2+1, 1094374709451030528*2+0, 1152921504606846976*2+0, 3456512714006855679*2+1, 4609434218613702656*2+0, DomainError, NaN, NaN") == ""
+end
+
+function test_number_round_Float64()
+    return find_wrong_row(round_Float64, Int[], 1, "0, 0, 1, -1, 0, 2, 2, -2, 0, 3, -7, 255, 256, -128, 128, 65535, 4294967295, 9223372036854774784, -9223372036854775808, InexactError, 4503599627370497, InexactError, 0, 0, 0, InexactError, InexactError, InexactError, InexactError, InexactError") == ""
+end
+
+function test_number_bits_Float64()
+    return find_wrong_row(bits_Float64, Int[], 1, "0*2+0, 4611686018427387904*2+0, 2303591209400008704*2+0, 6915277227827396608*2+0, 2301339409586323456*2+0, 2304717109306851328*2+0, 2306405959167115264*2+0, 6918091977594503168*2+0, 2295935090033478861*2+0, 2306968909120536576*2+0, 6921469677315031040*2+0, 2321588015723446272*2+0, 2321605607909490688*2+0, 6931039826523193344*2+0, 2319336215909761024*2+0, 2339619937699495936*2+0, 2375648803436888064*2+0, 2445454597662179327*2+1, 7057140616089567232*2+0, 2447706397475864576*2+0, 2420684799711641600*2+1, 4547494460564454094*2+0, 59311023944661420*2+1, 0*2+1, 2251799813685248*2+0, 4609434218613702655*2+1, 4609434218613702656*2+0, 9221120237041090560*2+0, NaN, NaN") == ""
+end
+
+function test_number_convert_Float64()
+    return get_first_wrong([
+        find_wrong_row(convert_Float64_UInt16, Int[], 1, "0, 0, 1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 3, InexactError, 255, 256, InexactError, InexactError, 65535, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float64_Int, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, -7, 255, 256, -128, InexactError, 65535, 4294967295, 9223372036854774784, -9223372036854775808, InexactError, 4503599627370497, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float64_Int32, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, -7, 255, 256, -128, InexactError, 65535, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float64_UInt64, Int[], 1, "0*2+0, 0*2+0, 0*2+1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 1*2+1, InexactError, 127*2+1, 128*2+0, InexactError, InexactError, 32767*2+1, 2147483647*2+1, 4611686018427387392*2+0, InexactError, InexactError, 2251799813685248*2+1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float64_Int8, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, -7, InexactError, InexactError, -128, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float64_Int16, Int[], 1, "0, 0, 1, -1, InexactError, InexactError, InexactError, InexactError, InexactError, 3, -7, 255, 256, -128, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float64_UInt32, Int[], 1, "0, 0, 1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 3, InexactError, 255, 256, InexactError, InexactError, 65535, 4294967295, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError"),
+        find_wrong_row(convert_Float64_UInt8, Int[], 1, "0, 0, 1, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, 3, InexactError, 255, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError, InexactError")
+    ]) == ""
+end
+
+function test_number_power_UInt16()
+    return get_first_wrong([
+        find_wrong_row(power_UInt16, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt16, [2], 1, "1, 1, 1, 1"),
+        find_wrong_row(power_UInt16, [3], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt16, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt16, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt16, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt16, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt16, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt16, [9], 1, "65535, 1, 65535, 1")
+    ]) == ""
+end
+
+function test_number_power_Int()
+    return get_first_wrong([
+        find_wrong_row(power_Int, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [2], 1, "1, 1, 1, 1"),
+        find_wrong_row(power_Int, [3], 1, "-1, 1, -1, 1"),
+        find_wrong_row(power_Int, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [9], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [10], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [11], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [12], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int, [13], 1, "DomainError, DomainError, DomainError, DomainError")
+    ]) == ""
+end
+
+function test_number_power_Int32()
+    return get_first_wrong([
+        find_wrong_row(power_Int32, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [2], 1, "1, 1, 1, 1"),
+        find_wrong_row(power_Int32, [3], 1, "-1, 1, -1, 1"),
+        find_wrong_row(power_Int32, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [9], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [10], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int32, [11], 1, "DomainError, DomainError, DomainError, DomainError")
+    ]) == ""
+end
+
+function test_number_power_UInt64()
+    return get_first_wrong([
+        find_wrong_row(power_UInt64, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [2], 1, "0*2+1, 0*2+1, 0*2+1, 0*2+1"),
+        find_wrong_row(power_UInt64, [3], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [9], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [10], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt64, [11], 1, "9223372036854775807*2+1, 0*2+1, 9223372036854775807*2+1, 0*2+1"),
+        find_wrong_row(power_UInt64, [12], 1, "DomainError, DomainError, DomainError, DomainError")
+    ]) == ""
+end
+
+function test_number_power_Int8()
+    return get_first_wrong([
+        find_wrong_row(power_Int8, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int8, [2], 1, "1, 1, 1, 1"),
+        find_wrong_row(power_Int8, [3], 1, "-1, 1, -1, 1"),
+        find_wrong_row(power_Int8, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int8, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int8, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int8, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int8, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int8, [9], 1, "DomainError, DomainError, DomainError, DomainError")
+    ]) == ""
+end
+
+function test_number_power_Int16()
+    return get_first_wrong([
+        find_wrong_row(power_Int16, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int16, [2], 1, "1, 1, 1, 1"),
+        find_wrong_row(power_Int16, [3], 1, "-1, 1, -1, 1"),
+        find_wrong_row(power_Int16, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int16, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int16, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int16, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int16, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int16, [9], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_Int16, [10], 1, "DomainError, DomainError, DomainError, DomainError")
+    ]) == ""
+end
+
+function test_number_power_UInt32()
+    return get_first_wrong([
+        find_wrong_row(power_UInt32, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [2], 1, "1, 1, 1, 1"),
+        find_wrong_row(power_UInt32, [3], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [9], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt32, [10], 1, "4294967295, 1, 4294967295, 1")
+    ]) == ""
+end
+
+function test_number_power_UInt8()
+    return get_first_wrong([
+        find_wrong_row(power_UInt8, [1], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt8, [2], 1, "1, 1, 1, 1"),
+        find_wrong_row(power_UInt8, [3], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt8, [4], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt8, [5], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt8, [6], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt8, [7], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt8, [8], 1, "DomainError, DomainError, DomainError, DomainError"),
+        find_wrong_row(power_UInt8, [9], 1, "255, 1, 255, 1")
+    ]) == ""
+end

@@ -15,7 +15,8 @@ is what a file is in other projects. A branch of the store is a version of the p
 3. Send whole definitions with `set`. The answer has the errors, and the results of the tests that the edit reaches. So you need no other command to test.
 4. If a test fails, ask `explain`.
 5. When all tests pass, `store/giulia merge main agent-a` brings the newer work of others into your branch. Look at the tests in the answer.
-6. `store/giulia merge agent-a main --message "why you made this change"` brings your work into `main`.
+6. `store/giulia merge agent-a main --message "why you made this change"` brings your work into `main`. When the answer has `refused`, a test or a definition is
+   broken, and `main` did not change. Do step 5 again, repair it in your branch, and send the merge again.
 
 Leave the branches `server` and `tools` as they are. When a command says that no server has the store open, ask the person to start it.
 
@@ -110,7 +111,9 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - These work as in Julia: tuples and `a, b = pair`, tuples with names, keywords and default values, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
 - A struct can be a function, as in Julia: with `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. A command names it `"(::AtLeast)(Int)"`.
-- There are no dictionaries, comprehensions, broadcasts, macros, type parameters, modules and `using`.
+- A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A call of such a method needs a
+  value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
+- There are no dictionaries, comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
   `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.
@@ -120,11 +123,16 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. When `store/giulia list agent-a` shows no group `library/text.gl`, two commands bring it. Here `<giulia>` is the clone of Giulia, which has this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`.
-- Tasks work as in Julia, on one thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. The library has `ReentrantLock`, `Event`, `Timer` and
+- Tasks work as in Julia, on one thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. A test has a clock of its own, so a `sleep` in it takes no time. The library has `ReentrantLock`, `Event`, `Timer` and
   `Channel(8)`. A `fetch` and a `take!` give the type `Any`, so write the type that you need. There is no `Channel{Int}(8)`, `@lock`, `@sync` and `@spawn`: write `lock(owned) do` … `end`, and
   a `wait` for each task.
+- Random numbers are those of Julia for the same seed: `rand()`, `rand(3)`, `rand(1:6)`, `rand(names)`, `rand(1:6, 3)` and `Random.seed!(1234)`, without `using Random`. A test always starts with the same numbers.
 - A method can start with what it needs and gives, which a run checks: `requires(count >= 0)` and `provides(result -> result > 0)`. `declares(makes_nothing)` says a fact about the method
   that the compiler or a run checks ([the list of the facts](../package/compiler/language.md)). No method needs one of them.
+- A struct can have a condition that each value of it keeps: `maintains(List, list -> list.count <= length(list.items))`, as a definition of its own beside the struct. A method can break it between two of its steps. A run ends
+  when it is false at the end of the method, or when the method gives the value to another method before.
+- `keeps(reads_only, ends)` at the start of a method forbids each code for which the compiler can not show these facts. `keeps(area, reads_only)` outside of a function says it for each method of
+  `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set. `keeps(condition)` says that each condition can call the method.
 - A program calls a C library with `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write the memory of C, and a wrong address ends the run. A test that writes there needs `declares(outside_effect)`. There is no `Ref`.
 - A comment above a definition is its documentation, and a text above it is an error.

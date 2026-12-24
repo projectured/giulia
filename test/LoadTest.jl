@@ -130,6 +130,22 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "the set of a function" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            method = "function area(size::Int)\n    return size * size\nend"
+            ask(one, "set", "main", "sets.gl"; input = "const Algorithm = restrictions(no_outside_effect)"), ask(one, "set", "main", "a.gl"; input = "keeps(area, Algorithm)\n\n$method")
+            @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Algorithm)\n\n$method")
+            ask(one, "rename", "main", "Algorithm", "Computation")
+            @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Computation)")
+            # The load reads another set, a comment above the line, and a file without the line.
+            for line in ("keeps(area, ends)\n\n", "# The size.\nkeeps(area, Computation, ends)\n\n", "", "keeps(area, ends)\n\n")
+                ask(one, "set", "main", "a.gl", "--whole"; input = string(line, method))
+                @test share() && contains(ask(other, "show", "main", "a.gl"), string("\n\n", line, method))
+            end
+        end
+    end
+
     @testset "a name in a file that did not change" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
@@ -149,6 +165,32 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             file = joinpath(folder, "numbers")
             write(file, replace(read(file, String), r"(?<=\n5 )\w+" => "a000000000")), write_hash(folder), commit_folder(folder)
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && read_program_files(other) == read_program_files(folder)
+        end
+    end
+
+    @testset "methods of a type in braces with the same arguments" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            method(name, body) = "function $name\n return $body\nend\n"
+            ask(one, "set", "main"; input = "struct Point\n x::Int\nend\nstruct Box{T}\n value::T\nend\n" * method("Box(value::Int)", 1) * method("Box{Int}(value::Int)", 2) *
+                                            method("Box{Point}(value::Int)", 3) * method("Box{T}(value::Int) where {T}", 4))
+            @test share()
+            # The line of each method has the types in the braces, so no two lines of the file are the same up to the long number.
+            numbers = read(joinpath(folder, "numbers"), String)
+            box, point = (match(Regex("struct $name\\{?T?\\}?([₀-₉]+)|struct $name([₀-₉]+)"), read(joinpath(folder, "main.gl"), String)) for name in ("Box", "Point"))
+            get_digits(found) = join(Int(character) - Int('₀') for character in something(found.captures...))
+            heads = [match(r"^\d+(\S.*) \w+$", line)[1] for line in split(numbers, '\n') if startswith(line, Regex(get_digits(box) * "[({]"))]
+            @test sort(heads) == ["(Int)", "{#1}(Int)", "{$(get_digits(point))}(Int)", "{Int}(Int)"]
+            # An edit of one of them, and another name of a type in the braces.
+            ask(one, "set", "main"; input = method("Box{Point}(value::Int)", 5)), ask(one, "rename", "main", "Point", "Place")
+            @test share() && contains(ask(other, "show", "main"), "function Box{Place}(value::Int)\n    return 5\nend")
+            ask(one, "delete", "main", "Box{Int}(Int)")
+            @test share() && !contains(ask(other, "show", "main"), "return 2") && contains(ask(other, "show", "main"), "return 1")
+            # The load finds the struct of a field in such a method by the type of its object.
+            ask(one, "set", "main"; input = "struct Spot\n x::Int\nend\n" * method("Box{Int}(place::Place)", "place.x") * method("Box{T}(spot::Spot) where {T}", "spot.x"))
+            @test share()
+            ask(other, "rename", "main", "Place.x", "column")
+            @test contains(ask(other, "show", "main"), "function Box{Int}(place::Place)\n    return place.column\nend")
         end
     end
 
@@ -174,6 +216,26 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && contains(ask(other, "show", "main"), "function (paint::Color)(factor::Int)")
             ask(one, "delete", "main", "(::Color)(Int)")
             @test share() && !contains(ask(other, "show", "main"), "factor")
+        end
+    end
+
+    @testset "the condition of a struct" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            keep(condition) = "# The items in use.\nmaintains(List, list -> $condition)\n"
+            ask(one, "set", "main"; input = "mutable struct List\n items::Vector{Int}\n count::Int\nend\n" * keep("list.count <= length(list.items)"))
+            @test share() && contains(read(joinpath(folder, "main.gl"), String), "\nend\n\n" * keep("list.count <= length(list.items)"))
+            ask(one, "set", "main"; input = keep("0 <= list.count")), ask(one, "move", "main", "maintains(List)", "other.gl")
+            @test share()
+            ask(one, "rename", "main", "List", "Stack"), ask(one, "rename", "main", "Stack.count", "size")
+            @test share() && contains(ask(other, "show", "main"), "maintains(Stack, list -> 0 <= list.size)")
+            ask(one, "delete", "main", "maintains(Stack)")
+            @test share() && !contains(ask(other, "show", "main"), "maintains")
+            ask(one, "set", "main"; input = "maintains(Stack, stack -> stack.size > 0)")
+            @test share()
+            # A condition that names no struct keeps the field that it reads, so the text has the number of the field.
+            ask(one, "set", "main"; input = "abstract type Held end"), ask(one, "bind", "main", "Stack", "Held")
+            @test share() && contains(ask(other, "show", "main"), r"maintains\(Held, stack -> stack\.size[₀-₉]+ > 0\)")
         end
     end
 

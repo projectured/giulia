@@ -42,6 +42,9 @@ function ask_about(text::String; settings...)
     return program
 end
 
+"Free the memory of a program of the compiler. The garbage collector does not see how large it is."
+free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))
+
 function get_answer(program, kind, slot)
     name = Compiler.get_number!(program.names, slot)
     Compiler.find_answer!(program, Compiler.get_question!(program, kind, name))
@@ -91,6 +94,23 @@ function append_block!(file, llvm_text, get_block = make_stored_block)
     return offset
 end
 
+"""
+A slot without code is a method with type parameters, which has only exact codes, or a function that calls an exact code with an error. This error is not among those of
+the definitions. Stop with the error of an exact code or with the name of the obstacle, or give the exact codes that the slot calls.
+"""
+function find_hidden_error(program, slot)
+    number = Compiler.get_number!(program.names, slot)
+    text = get_answer(program, Compiler.ASK_FUNCTION, slot)
+    text == "" && return String[]
+    answer = Compiler.read_function_answer(program, text)
+    isempty(answer.error_messages) || error("$slot: ", join(answer.error_messages, '\n'))
+    exact_slots = filter(name -> Compiler.is_exact_slot(program.names, Compiler.get_number!(program.names, name)), program.names.texts[answer.called_slots])
+    # An obstacle needs a reason: an error of an exact code that the slot calls.
+    answer.obstacle == 0 || any(name -> get_answer(program, Compiler.ASK_CODE, name) == "", exact_slots) ||
+        error("$slot has no code, and $(program.names.texts[answer.obstacle]) is the obstacle without an error")
+    return exact_slots
+end
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
 
 """
@@ -111,7 +131,12 @@ function compile_program(get_block::Function, text::String, slot_numbers::Dict{S
         slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
             kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
-            code = Compiler.read_code(program, get_answer(program, kind, slot))
+            code_text = get_answer(program, kind, slot)
+            if code_text == ""
+                append!(slots, setdiff(find_hidden_error(program, slot), slots))
+                continue
+            end
+            code = Compiler.read_code(program, code_text)
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
             append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), unique(program.names.texts[code.slots])))         # the loop also comes to them
@@ -188,10 +213,13 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
     kind == Compiler.FAULT_METHOD && return Compiler.show_function_types(text)
     Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
+    place = div(first, Compiler.CONDITION_PLACE_UNIT)
+    text_slot = kind == Compiler.FAULT_MAINTAINS ? slots[place] : slot
     # The text of a closure is a part of the text of its method.
-    method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, slot))
+    method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, text_slot))
     definition = get_answer(program.questions, Compiler.ASK_SOURCE, program.questions.names.texts[method])
-    return Compiler.describe_method_fault(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
+    shown = Compiler.describe_run_method(program.questions, Compiler.get_number!(program.questions.names, slot))
+    return Compiler.describe_method_fault(program.questions, definition, shown, kind, place, text)
 end
 
 """
@@ -248,6 +276,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
+    exception isa ArgumentError && startswith(exception.msg, "type does not have a definite") && return "the type has no definite number of fields"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
     exception isa UndefRefError && return "the program reads an element "
@@ -282,7 +311,7 @@ function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
-        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
         Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
         type <: AbstractString && Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
     end

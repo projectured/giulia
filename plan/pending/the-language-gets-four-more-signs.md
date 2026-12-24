@@ -2,7 +2,8 @@
 
 > **Status (2026-12-24):** both steps are built on the branch `four-signs`, and nothing is landed. The owner approved the design on 2026-12-23 with the three proposals of [section 7](#7-the-answers-of-the-owner), and ordered
 > step 2 on 2026-12-24. [Older files do not load](#8-the-facts-of-step-1), and the owner accepts this.
-> **Open:** the merge with the branches `names-as-values` and `own-show`, one common seed, the exact measures, and the word of the owner about the land.
+> The branch has [the merge of `names-as-values`](#10-the-facts-of-the-merge) since 2026-12-24.
+> **Open:** the merge with `own-show`, one common seed, `CloneTest`, the exact measures, and the word of the owner about the land.
 
 ## 1. The goal
 
@@ -188,4 +189,14 @@ On 2026-12-24 the owner answered two more questions:
   each of `reader`, `printer`, `language` and `operations` has no difference.
 - **`CloneTest` and the exact measures** wait for the merge and for the seed, because each number now would be one of the old seed.
 
-**Open before a land:** the merge of `names-as-values` and of `own-show` after `compiler-tests-cut`, the one seed for the three branches, `CloneTest`, the exact measures, and the word of the owner about the land.
+## 10. The facts of the merge
+
+- **The branch has the commit `ab999850` of `names-as-values`,** with `compiler-tests-cut` and the sets of restrictions in it. Eight files had conflicts.
+- **The numbers of the fixed names come from that commit:** `FIRST_SIGN` is 184, `|>` 224, `%` 233, `÷` 234, `∘` 235 and `LAST_SIGN` 261. The numbers 29 and 30 of the operations of open values were free.
+- **The width of a sign** needs no rule in the printer for the start of a value: `measure_start!` prints the value and counts its letters.
+- **The checks of the names and of the reader are Giulia tests now,** so the checks of the signs moved to [NamesTest.gl](../../test/NamesTest.gl), [ReaderTest.gl](../../test/ReaderTest.gl) and
+  [LanguageText.gl](../../test/LanguageText.gl).
+- **The tests of the merge** are the files that the branch changes and those that its code reaches: 24 files pass, with 3,748 checks. `SelfCompileTest`,
+  `TestProgramTest` with the tests of the compiler in Giulia, `NewServerTest` and `LanguageTest` are four of them. `CloneTest`, the random comparisons and the exact measures did not run on this merge.
+
+**Open before a land:** the merge of `own-show`, the one seed for the three branches, `CloneTest`, the exact measures, and the word of the owner about the land.

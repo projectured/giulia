@@ -6,7 +6,8 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM, "a task" => TASK_PROGRAM)
+    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM, "a task" => TASK_PROGRAM,
+                                                          "the condition of a struct" => MAINTAINED_PROGRAM)
         definitions = split_definitions(program)
         @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     end
@@ -35,7 +36,8 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_readers(minus) == (; accepted = length(minus), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(make_lists(["[a|b]", "[a|b, c]", "[a, [b|c]]", "a[b|c]", "[[a, b]|c]", "[f(a, b)|c, a]"])).different == 0
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
-    tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)"])
+    tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)",
+                        "[@async[b]|c]", "[a, @async[b]|c]", "[a, @async[b]|c, a]", "f(a, @async[b, b]|c)", "[@async[b|c], a]"])
     @test compare_readers(tasks).different == 0
     # The last comma makes a tuple with one part, or one argument that is taken apart, also when a new line or a comment follows it.
     lists = ["x = (a|)", "x = (a,|)", "x = (a, b,|)", "x = ((a, b),|)", "(a,|) = x", "x = f((a, b),|)", "x = -(a,|) ^ 2", "x = -(a|) ^ 2", "x = ((a, b)|) -> a", "x = ((a, b),|) -> a",
@@ -66,6 +68,29 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
+    # An inner method can have the type of its result.
+    inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
+    @test compare_readers(inner) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    # A value directly after a bracket is a product in Julia, and the assignment of a constant stands in no parentheses there.
+    statements = ["if $sign(x, a)$(gap)g(x)\n end" for sign in ("+", "==", "<", "f") for gap in ("", " ")]
+    @test compare_statements(statements).different == 0
+    @test compare_readers(["const(LIMIT = 1)", "const (LIMIT = 1)\nconst A = 2", "const (LIMIT) = 1", "const LIMIT = (1)"]).different == 0
+    # Only Julia reads the index of a number with a `-`, and an operator as the name of a field.
+    @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
+    # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.
+    write_task(gap) = "function f(x)\n return @async$gap\"a\$x\"\nend"
+    @test compare_readers(map(write_task, ("", " "))) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
+    write_loop(value) = "function f(x)\n for letter in$value\n  g(letter)\n end\nend"
+    values = ["\"a\$x\"", "\"a\\nb\"", "\"\"\"a\\nb\"\"\"", "\"ab\""]
+    @test compare_readers(map(write_loop, values)) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    @test compare_readers([[write_loop(" $value") for value in values]; write_loop("'a'")]) == (; accepted = 5, rejected = 0, stricter = 0, different = 0)
+    # The parser of Julia reads a function without a name after three new lines. When the last test fails, Julia has a repair, and `has_misread_method` can go.
+    write_method(gap) = "function (limit::AtLeast$gap)(value::Int)\n return value\nend"
+    @test compare_readers(write_method(gap) for gap in ("", "\n", "\n\n", "\n # c\n", " # c\n", " #= c\n\n\n =#")) == (; accepted = 6, rejected = 0, stricter = 0, different = 0)
+    misread = [write_method(gap) for gap in ("\n\n\n", "\n # c\n # d\n", " # c\n\n\n", "\n\n\n\n ")]
+    @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
+    @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
+    @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
     # A small round. The comparison `reader` of `run-comparisons.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0

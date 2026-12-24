@@ -104,6 +104,11 @@ function collect_uses(names::TextTable, tree::Node)
     elseif tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
         add_type_uses!(uses, names, tree.children[1], parameters)
     elseif tree.kind == NODE_FUNCTION
+        if has_name_braces(tree)
+            for part in tree.children[4].children
+                add_type_uses!(uses, names, part, parameters)
+            end
+        end
         # A default value sees only the type parameters and the arguments before it.
         arguments = copy(parameters)
         for argument in tree.children[1].children
@@ -120,6 +125,8 @@ function collect_uses(names::TextTable, tree::Node)
             add_type_uses!(uses, names, tree.children[2], parameters)
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
+    elseif has_function_set(tree)
+        add_restriction_uses!(uses, names, tree.children[1])
     elseif tree.kind == NODE_CONSTANT
         # The sets in a set of restrictions, or the written type of a scoped value.
         collect_block_uses!(uses, names, tree.children[1], Int[])
@@ -127,9 +134,13 @@ function collect_uses(names::TextTable, tree::Node)
     return uses
 end
 
-# The uses of the side statements of a method, in the order of the text.
+# The uses of the side statements of a method, or of the set in the line of a function, in the order of the text.
 function collect_side_uses(names::TextTable, tree::Node)
     uses = Use[]
+    if has_function_set(tree)
+        add_restriction_uses!(uses, names, tree.children[1])
+        return uses
+    end
     variables = collect_definition_variables(names, tree)
     for statement in tree.children[3].children
         if is_side_statement(statement)
@@ -172,7 +183,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     elseif node.kind == NODE_KEEPS || node.kind == NODE_RESTRICTIONS
         add_restriction_uses!(uses, names, node)
         return
-    elseif node.kind == NODE_FIELD
+    elseif node.kind == NODE_FIELD || node.kind == NODE_FIELD_NAME
         push!(uses, make_use(node, USE_FIELD))
     elseif node.kind == NODE_CLOSURE
         for argument in node.children[1].children

@@ -152,9 +152,12 @@ function list_called_methods(bound::BoundProgram, slot::Int)
     return methods.numbers
 end
 
-# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value.
+# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of such a value
+# leads to no method, because the value needs its function with each method, and not only those that the code can call now.
 function list_reached_slots(bound::BoundProgram, slot::Int)
-    if has_made_code(bound.program.names, slot)
+    if is_type_slot(bound.program.names, slot)
+        return Int[]
+    elseif has_made_code(bound.program.names, slot)
         return list_called_slots(bound, slot)
     end
     answer = ask_function_answer(bound, slot)
@@ -419,7 +422,9 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = make_distinct_numbers()
     slots = make_distinct_numbers()
-    add_number!(slots, slot)
+    for code_slot in list_code_slots(program, slot)
+        add_number!(slots, code_slot)
+    end
     place = 1
     while place <= length(slots.numbers)
         for read in list_call_questions!(program, slots.numbers[place])
@@ -513,14 +518,15 @@ function list_named_results(merge::SmallMerge, bound::BoundProgram, given::Vecto
         end
         set_value!(shown, target, 1)
         if is_live(load_thing!(bound, target))
-            if is_definition(bound, target)
+            # A function whose line lost its comment or its set has no text of its own any more.
+            if is_definition(bound, target) || before.kind == NODE_FUNCTION_NAME && has_stored_text(before)
                 name = show_slot(bound, target)
             end
         elseif is_live(load_thing!(merge.source_bound, source))
             if is_definition(merge.source_bound, source)
                 name = show_slot(merge.source_bound, source)
             end
-        elseif before.content != "" && before.kind != NODE_FUNCTION_NAME && before.kind != KIND_GROUP
+        elseif before.content != "" && (before.kind != NODE_FUNCTION_NAME || has_stored_text(before)) && before.kind != KIND_GROUP
             name = show_changed_names(bound, list_edited_things(bound, PartChange[], String[]), get_thing_slot(bound, target))
         end
         if name != ""
