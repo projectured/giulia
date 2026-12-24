@@ -75,6 +75,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # Julia calls a symbol with the name of a keyword or of an operator, which the language does not have.
     texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
     @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = 12, different = 0)
+    # Julia reads a sign in parentheses behind a `:` as a symbol. The rest of the text must be right.
+    signs = ["=", "+=", "//=", ".=", "&&", "||", "::", ":", "->", "=>", "...", "<:", "===", "~", "+", "<", "!"]
+    texts = [replace(place, "@" => sign) for sign in signs for place in ("x = :(@)", "return f(x, :( @ ), 1)", "x = [:(@)]")]
+    @test compare_statements(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
+    @test compare_statements(["x = (=)", "x = :(=) +", "x = :(=", "x = f(:(=), = a)"]) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
+    @test !any(statement -> has_sign_symbol("function f(x)\n $statement\nend"), ["x = :a", "x = (=)", "x = :(=) +"])
     # An inner method can have the type of its result.
     inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
     @test compare_readers(inner) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
