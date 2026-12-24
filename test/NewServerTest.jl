@@ -2750,6 +2750,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(last(send("explain", "main", "test_deep()", "--facts")),
                                "\"call_depth\": {\"value\": 3, \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"test_deep()\", \"line\": 2, " *
                                "\"step\": \"calls climb(Int)\"}, {\"method\": \"climb(Int)\", \"line\": 6, \"step\": \"calls climb(Int), which is in the same cycle of calls\"}]}")
+                @test contains(last(send("explain", "main", "climb", "--facts")), "\"call_depth\": {\"value\": 2, \"from\": \"the declarations of the cycle of calls\", ")
                 # The calls of a request count too, and a run that stopped leaves no call behind.
                 send("start", "main", "first")
                 @test contains(last(send("evaluate", "first", "climb(3)")), "\"outcome\": \"stopped\", \"reason\": \"$deeper\"")

@@ -50,9 +50,14 @@ end
 
 "The depth of the calls of some methods, or 0 for one whose depth the compiler does not know."
 function read_call_depths(program, slots)
-    numbers = [Compiler.get_number!(program.names, slot) for slot in slots]
-    found = Compiler.find_call_depths!(program, numbers)
-    return [Compiler.get_call_depth(found, number) for number in numbers]
+    found = Compiler.find_call_depths!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    return [found.depths[findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)] for slot in slots]
+end
+
+"The methods of a list whose depth of the calls rests on a declared one."
+function list_promised_depths(program, slots)
+    found = Compiler.find_call_depths!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    return filter(slot -> found.is_promised[findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)], slots)
 end
 
 "The slots of the methods in all groups of a program, in the order of their texts."

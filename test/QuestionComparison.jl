@@ -180,13 +180,6 @@ function walk_call_depths(program, slots)
     return map(walk, slots)
 end
 
-"How many of some functions have a depth of the calls that rests on a declared one."
-function count_declared_depths(program, slots)
-    numbers = [Compiler.get_number!(program.names, slot) for slot in slots]
-    found = Compiler.find_call_depths!(program, numbers)
-    return count(number -> Compiler.describe_depth_promise(found, number) != "", numbers)
-end
-
 "Whether a function ends by the declaration, with a loop as the cause."
 function ends_by_loop(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
@@ -652,7 +645,7 @@ function compare_questions(random, edit_count)
             depths, walked = read_call_depths(questions.program, slots), walk_call_depths(questions.program, slots)
             known_depths += count(>(1), depths)
             unknown_depths += count(==(0), depths)
-            declared_depths += count_declared_depths(questions.program, slots)
+            declared_depths += length(list_promised_depths(questions.program, slots))
             depths == walked || println("The depths of the calls differ: ", [(slot, pair...) for (slot, pair) in zip(slots, zip(depths, walked)) if !allequal(pair)])
             different += depths != walked
             for slot in keys(questions.known.definitions)

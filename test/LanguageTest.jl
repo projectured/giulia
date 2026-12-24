@@ -2821,7 +2821,7 @@ end
 
 # A small round of the same comparison.
 @testset "the calls that wait inside a call are never more than its depth, also when the depth of a method ends the run" begin
-    counts = compare_call_depths(MersenneTwister(1), 4)
+    counts = compare_call_depths(MersenneTwister(1), 10)
     @test counts.different == 0
     @test counts.exact >= 20 && counts.refused >= 5
     # The check finds a depth that is too small.
