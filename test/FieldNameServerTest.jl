@@ -254,6 +254,13 @@ find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in 
         ask("rename", "Label.size", "height")
         answer = ask("rename", "Icon.size", "height")
         @test !contains(answer, "open_uses") && contains(answer, "\"slot\": \"get_size(Item)\", \"line\": 2")
+        # `get_next` calls a function with an error, so its check knows no type, and the answer does not show an error of it. The list has its use.
+        ask("rename", "Icon.height", "size"), ask("rename", "Label.height", "size")
+        ask("set"; input = "function make_label(size::Int)\n    return Label(size)\nend\nfunction find_first(size::Int)\n    return make_label(size).size\nend\n" *
+                           "function get_next(item::Item)\n    first = find_first(1)\n    other = choose_item(item)\n    return other.size + first\nend\nfunction choose_item(item::Item)\n    return item\nend")
+        ask("set"; input = "function find_first(size::Int)\n    return missing_name\nend")
+        answer = ask("rename", "Label.size", "height")
+        @test contains(answer, "\"slot\": \"find_first(Int)\"") && Set(first.(find_lost_uses(answer))) == Set(["get_size(Item)", "print_size(Item)", "get_next(Item)"])
         # The list has the limit of the answer, and the definitions with a test stay in it.
         ask("set", "--whole"; input = "# group main.gl\n\n$LOST_USE_PROGRAM")
         ask("set"; input = join("function get_size_$index(item::Item)\n    return item.size + $index\nend\n" for index in 1:300) * "function test_last()\n    return get_size_300(Label(1)) == 301\nend")

@@ -88,6 +88,7 @@ Give each field of a random program another name, in a random order, and then th
 - Each other test that does not pass used a definition of the lists `open_uses` and `texts`, and the entry of the definition counts tests. Or the answer has a warning about a definition that it used.
 - When its run stopped because a struct has no such field, the place where it stopped is in such an entry. Only a function that gets the name from its caller is not.
 - An entry counts no more tests than those that ran.
+- `open_uses` has the definitions that `uses` gave for the field before the new name, but for those about which the answer has a warning or an error.
 
 Sometimes another branch gets a new open use before the new name. Its merge then lists this definition, and no use that the branch had before. Return how often each of these occurred.
 """
@@ -116,8 +117,10 @@ function compare_field_renames(random)
                 counts[:different] > 0 && break
                 is_merged = rand(random) < 0.2
                 is_merged && ask("branch", "agent-$index", "main")
+                uses = ask("uses", "main", "$owner.$name")
                 answer = ask("rename", "main", "$owner.$name", "z$index")
                 check_lost_uses!(counts, answer, "$owner.$name", old_problems)
+                check_same_uses(uses, answer, "$owner.$name")
                 if is_merged
                     ask("set", "agent-$index"; input = "function late_$index(value)\n    return value.$name\nend")
                     late = get_listed_uses(ask("merge", "agent-$index", "main"), "open_uses")
@@ -137,6 +140,20 @@ function compare_field_renames(random)
     return counts
 end
 
+"The errors and the warnings of an answer that name a field, such as `W1 has no field x1` and `a value of T2 can be no struct with a field x2`."
+list_reports(answer, name) = [entry for list in ("errors", "warnings") for entry in get(answer, list, []) if contains(entry["message"], Regex("field $name\\b"))]
+
+"Stop when the open uses of a field before its new name are other ones than those that the answer to the new name lists or reports."
+function check_same_uses(uses, answer, field)
+    before, lost = Set(entry["slot"] for found in get(uses, "open_uses", []) for entry in found["definitions"]), Set(use.slot for use in get_listed_uses(answer, "open_uses"))
+    issubset(lost, before) || error("the new name of $field has the open uses $(setdiff(lost, before)), which `uses` does not give")
+    reports = list_reports(answer, last(split(field, '.')))
+    # The message about an exact code starts with its method, such as `get_exact_first(T) with T = W1`.
+    is_reported(slot) = any(report -> report["slot"] == slot || startswith(report["message"], first(split(slot, '(')) * "("), reports)
+    missing_slots = filter(!is_reported, setdiff(before, lost))
+    isempty(missing_slots) || error("`uses` gives the open uses $missing_slots of $field, and the answer to the new name does not have them: $answer")
+end
+
 "Stop when a test that a new name of a field broke ran no definition of the lists."
 function check_lost_uses!(counts, answer, field, old_problems)
     open_uses, texts = get_listed_uses(answer, "open_uses"), get_listed_uses(answer, "texts")
@@ -150,8 +167,7 @@ function check_lost_uses!(counts, answer, field, old_problems)
     counts[:counted] += length(counted)
     all(use -> use.tests <= tests["ran_count"], [open_uses; texts]) || error("an entry of $field counts more tests than ran")
     # In a method with type parameters, the check of an exact code can find the use. The answer then has a warning or an error about the caller, and no open use.
-    name = last(split(field, '.'))
-    reported = [entry["slot"] for list in ("errors", "warnings") for entry in get(answer, list, []) if contains(entry["message"], "has no field $name")]
+    reported = [report["slot"] for report in list_reports(answer, last(split(field, '.')))]
     for problem in tests["problems"]
         problem["test"] in old_problems && continue
         counts[:broken] += 1

@@ -4454,6 +4454,7 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **A method with type parameters** has a check for each exact code that a call reaches, and these types count. Without such a code, the limit of the type parameter counts.
 - **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
 - **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
+  When a function has an error, or calls one with an error, the check knows no type from there on, and the answer names no other use in it. So the list has each use there without a type.
 - **A merge looks at two programs from before:** that of the branch, and that from which the merge takes its parts. When only the second one had the name, the list has only the definitions whose content the merge changed.
   An edit in an older program follows the same rule.
 - **The texts and the symbols that are equal to the old name** are in a list of their own, but only when the program has code that gets a field by a name that is a value. **The owner** decided this on

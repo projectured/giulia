@@ -601,8 +601,16 @@ So all parts have what they need.
 - [x] **Part 4: the names as values.** Done on 2026-12-24. The mark of a definition, and the list `texts`. Part 1 has the symbols beside a type that only the run knows. A `rename` of a field in a program with the mark runs the tests,
   so the next `giulia test` runs only those that stopped with a `FieldError`: the store keeps no result of a test that stopped.
 - [ ] **Part 5: the proof of the step.** 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
-  is put in on purpose, such as a list without `hasfield`. The documents are up to date. The random edits of `servers`, `store` and `forms` are no proof: 13 rounds with 3,900 commands had only 18 entries in `open_uses`, because few random programs have an open use and lose
-  the name of a field.
+  is put in on purpose, such as a list without `hasfield`. The documents are up to date.
+  - The random edits of `servers`, `store` and `forms` are no proof: 13 rounds with 3,900 commands had only 18 entries in `open_uses`, because few random programs have an open use and lose the name of a field. So a comparison of its
+    own does it, `field-renames`: each field of a random program gets a new name in both servers, and then the old one again. A round has 8 to 10 new names.
+  - Each test that does not pass after a new name used a definition of the lists whose entry counts a test. When the run stopped at the missing field, the place where it stopped is in such an entry.
+  - **It found two wrong counts, both repaired.** A test that goes through `fieldnames` compares a text with each name, and its entry had `tests` 0. And in an exact code of a method with type parameters the compiler answers
+    `hasfield(T, :size)` itself, so the record of the test has no name, and the entry had `tests` 0 too.
+  - **It found a use that no part of an answer named, repaired.** After the first call of a function with an error, the check asks for no more types. The answer counts such a function only in `blocked_count`, and the list left out each
+    use without a type. The list has these uses now. The comparison asks `uses` before each new name, and each definition of this answer must be in `open_uses`, `errors` or `warnings` after it. So it proves part 1 too: the comparison
+    `queries` can not see a use that `uses` leaves out when the compiler asks no question about it, as for `hasfield` with a type that only the run knows.
+  - A second new name of the same field finds the kept results of the first one, so the entries have `tests` 0 although `problems` has the tests. This follows the rule that only the tests of this command count. The command reference says so.
 - [ ] **Part 6: the cost.** A new row in the group `renames`: a new name of a field in a program with 10,000 functions, 1,000 of them with an open use of the name. Measure 5 of section 11 gives its limit of 50 ms, without the tests. An edit
   that takes no name from a struct must need the same instructions as before.
 

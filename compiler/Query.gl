@@ -396,6 +396,7 @@ const OBJECT_FITS = 1
 const OBJECT_UNKNOWN = 2
 
 const REPORTED_USE = -1                      # in place of the type of an object: the check reports the use itself, as an error or as a place where the run stops
+const HIDDEN_USE = -2                        # in the same place: the check knows no type of the object, and an error here or in a function that this one calls can be the reason
 
 function find_open_field_uses(bound::BoundProgram, field::FieldReference, groups::Vector{Int}, size_limit::Int)
     type = load_thing!(bound, field.type).number
@@ -438,7 +439,8 @@ struct DefinitionUses
 end
 
 # The open uses in some definitions that can mean a field which its struct does not have any more, in the order of the program. A use that the check reports is not there,
-# because the errors and the warnings of the program have it.
+# because the errors and the warnings of the program have it. After the first call of a function with an error, the check asks for no more types. Then a use without a type can mean
+# the field, and nothing else in an answer names it.
 function find_lost_field_uses(bound::BoundProgram, field::FieldReference, users::Vector{Int})
     type = load_thing!(bound, field.type).number
     uses = DefinitionUses[]
@@ -460,7 +462,7 @@ function list_answered_codes(program::Program, codes::Vector{Int}, objects::Vect
     for place in 1:length(codes)
         for node in nodes
             object = objects[place][node]
-            if object != 0 && object != REPORTED_USE && !names_unknown_type(program.names, object) && is_exact_type(program, object) && can_meet(program, object, type)
+            if object > 0 && !names_unknown_type(program.names, object) && is_exact_type(program, object) && can_meet(program, object, type)
                 add_number!(answered, codes[place])
             end
         end
@@ -504,7 +506,9 @@ function compute_object_fit(program::Program, objects::Vector{Vector{Int}}, node
     is_known = false
     for types in objects
         object = types[node]
-        if object == REPORTED_USE
+        if object == HIDDEN_USE
+            return OBJECT_FITS
+        elseif object == REPORTED_USE
             is_known = true
             if fit == OBJECT_UNKNOWN
                 fit = OBJECT_OTHER
@@ -534,7 +538,8 @@ function list_checked_codes(bound::BoundProgram, slot::Int)
     return codes
 end
 
-# The type of the object of each use of a field in the text of a definition, at the number of the node: one list for each of its codes. The type is 0 when the check does not know it. With `marks_reported`, a use that the check reports has the mark `REPORTED_USE`.
+# The type of the object of each use of a field in the text of a definition, at the number of the node: one list for each of its codes. The type is 0 when the check does not know
+# it. With `marks_reported`, a use that the check reports has the mark `REPORTED_USE`, and one whose object an error hides has `HIDDEN_USE`.
 function find_object_types(bound::BoundProgram, codes::Vector{Int}, marks_reported::Bool)
     lists = Vector{Int}[]
     for code in codes
@@ -556,6 +561,8 @@ function list_object_types(program::Program, slot::Int, marks_reported::Bool)
         end
         if marks_reported && (is_reported(checker, use.number) || is_reported(checker, use.call))
             types[use.number] = REPORTED_USE
+        elseif marks_reported && types[use.number] == 0 && (length(checker.error_nodes) > 0 || checker.obstacle != 0)
+            types[use.number] = HIDDEN_USE
         end
     end
     return types
