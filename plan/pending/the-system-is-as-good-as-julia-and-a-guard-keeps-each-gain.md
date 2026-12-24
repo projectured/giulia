@@ -1359,7 +1359,7 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The native code (23.2).
 - [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
 - [x] The towers of Hanoi in the measures, against Julia and against C, on the branch `hanoi-measure` ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)). Its records and its land are open.
-- [ ] The read of a page in the `while` loops of all code, on a branch of its own after the land of the first two ([section 23.6](#236-the-design-of-the-read-of-a-page)).
+- [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1505,6 +1505,8 @@ Three copies of the compiler wrote another check into each `while` loop, and eac
 
 ### 23.6 The design of the read of a page
 
+**Section 23.8 shows a fault in the points 1 and 3, and other forms of the read.** No right form meets the end of this step, so the count stays and nobody builds this design.
+
 **What changes for a person: nothing but the speed.** Ctrl-C still stops a loop without a call in an executable, and a `finally` and a `disable_sigint` still delay the stop.
 
 1. **The code.** A `while` loop reads the page in each pass and has no count, in a test, in an executable and in the server. **The owner, 2026-12-23:** "We want to share the compilation work". So there is one code, and
@@ -1583,3 +1585,49 @@ writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes bef
 | with a text for each print | 3,100,279, +23.7 % | 66,816 kB | 0.89 |
 
 So the exact run before a land finds both faults with the count of the instructions, and it does not need the run of the times for this.
+
+### 23.8 A fault in the design of the read, and other forms
+
+**The fault.** LLVM does not know that other code can run at the read of the page. So it keeps values of the memory in registers over the read, for example the length of an array. When other code makes the array longer
+at a stop and the loop then continues, it has the old length and the new block of elements. This can damage the memory. The loop of today is right, because it calls a function after each block of passes, and LLVM reads
+the memory again after a call.
+
+**When other code runs at a stop, and the loop then continues:**
+
+- **Today only after Ctrl-C:** a second task computes in a `while` loop without a call, and the first task goes on after the exception, because it catches it or a `finally` of it waits. No task lives between two requests of
+  an instance today: `end_tasks` in `runtime/Task.c` ends each one that did not end with its request.
+- **At each request, when an instance keeps its background tasks** ([decision 60](../../documentation/design/architecture-decisions.md#60-an-instance-keeps-its-background-tasks), and sections 3.2 and 3.3 of
+  [the plan of the copy](an-agent-works-on-a-copy-of-a-live-program.md)). All tasks stop at a check, the request changes the data, and the tasks continue from the same place.
+
+A search for free memory changes no value that a loop reads, so it is no problem.
+
+**The forms** in a probe on 2026-12-24, on main bd4d3e0a, with 2 cores of a machine with other work. Each number is the median of the ratios of 15 to 41 runs in turns, against the count of today. Two numbers are the least and
+the greatest median of the jobs:
+
+| Form | `Fannkuch` | `Quicksort` | `TextWork` | Right when the loop continues |
+|---|---|---|---|---|
+| 1. A plain read, the design of 23.6 | 0.915 to 0.918 | 0.946 to 0.947 | 0.978 to 0.982 | no |
+| 2. An instruction that LLVM sees as a read of all of the memory | 0.914 to 0.924 | 0.926 to 0.929 | 0.981 to 0.982 | no |
+| 3. A read with a fence: LLVM reads all of the memory again after it | 0.926 | 0.990 to 0.994 | 0.976 to 1.007 | yes |
+| 4. A read that can jump to a call | 1.000 to 1.005 | 0.970 to 0.971 | 0.984 to 0.985 | yes |
+| 5. The form 4, and the call keeps all registers | 1.005 | 0.967 | 0.986 | yes |
+| 6. The form 5, and LLVM can join the loop with the way out | 0.946 | 0.986 | 0.993 | yes |
+
+The other programs stay within 1 %, but `GrownArray` shows 1.022 in the form 6. The forms 5 and 6 ran in one job with six of the programs.
+
+- **The gain of `Quicksort` comes from values that stay in registers** over the check. This is the fault itself. The right forms gain 1 to 3 % there.
+- **A read that can jump costs more than a plain read** because LLVM can not join the jump with the test at the end of the pass. Each pass of the inner loop of `Fannkuch` then has one more counter (forms 4 and 5) or one
+  more jump (form 6).
+- **The form 2 needs a rule** that a loop never continues after another task ran at its read, and that the task ends with an `InterruptException`. With decision 60, each request would then end a task that computes in such a
+  loop. So this form is out.
+- **The fence would take gains away later.** LLVM gets no notes today about which writes can change which reads. With such notes, a loop with the count can keep the length and the address of an array in registers for a
+  whole block of passes. With the fence it reads them in each pass. No probe measured this yet.
+
+**No right form meets the end of the step in 23.6:** `Quicksort` needs at least 4 % less time. So the count stays.
+
+**The owner, 2026-12-24:** "Yes to both questions then", to the proposal of the assistant to keep the count and to probe the notes about writes and reads next.
+
+**An arrival needs no code in assembler,** if a later step takes a read of a page. The handler of `SIGSEGV` opens the page and sends the thread a second signal, which waits until this handler ends. The kernel then saves
+all registers on the stack of the task, below the 128 bytes that LLVM uses, and the second handler calls `arrive_at_check` there. The test [closed-page.c](../../probe/closed-page.c) closes the page about 640 times in a loop
+with sums of floats. Each time gives one arrival on the stack of the loop, and the sum stays the same. An exception leaves the second handler 200 of 200 times. The walk of the profile (`find_running_frame` in
+`runtime/WaitingCalls.c`) already starts at an instruction that is no call, so the exception can list its calls.
