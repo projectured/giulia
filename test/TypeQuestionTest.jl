@@ -133,6 +133,14 @@ const FUNCTION_NAME_PROGRAM = TYPE_QUESTION_PROGRAM * """
         sheet.size = sheet.size + 1
         return sheet
     end
+    @noinline function take_type!(sheet::Sheet)::DataType
+        sheet.size = sheet.size + 1
+        return Sheet
+    end
+    # The argument has the name of a type.
+    @noinline function is_below_argument(type::DataType, Box::DataType)::Bool
+        return type <: Box
+    end
     @noinline function get_function_name(f::Function)::String
         return string(nameof(f))
     end
@@ -152,7 +160,8 @@ const FUNCTION_NAME_PROGRAM = TYPE_QUESTION_PROGRAM * """
     function run_effects(text::String)
         sheet = Sheet(1)
         shown = string(nameof(typeof(change!(sheet))), supertype(typeof(change!(sheet))) === Shape, typeof(change!(sheet)) <: Item, Label <: typeof(change!(sheet)))
-        return string(shown, isabstracttype(typeof(change!(sheet))), ismutabletype(typeof(get_open(change!(sheet)))), typeof(get_open(change!(sheet))) <: Any, sheet.size)
+        return string(shown, isabstracttype(typeof(change!(sheet))), ismutabletype(typeof(get_open(change!(sheet)))), typeof(get_open(change!(sheet))) <: Any, take_type!(sheet) <: Any,
+                      is_below_argument(Label, Item), is_below_argument(Label, Shape), sheet.size)
     end
     function run_closure(text::String)
         try
@@ -167,7 +176,7 @@ const FUNCTION_NAME_PROGRAM = TYPE_QUESTION_PROGRAM * """
     program = compile_program(FUNCTION_NAME_PROGRAM)
     @test find_differences(program, FUNCTION_NAME_PROGRAM, ["run_known" => "", "run_found" => "", "run_effects" => ""]) == []
     results = run_calls(program, ["run_known" => "", "run_effects" => "", "run_closure" => ""])
-    @test [result.text for result in results] == ["width change! + length width push!", "Sheettruetruefalsefalsetruetrue8",
+    @test [result.text for result in results] == ["width change! + length width push!", "Sheettruetruefalsefalsetruetruetruetruefalse9",
                                                   "`nameof` has no name for a closure; it takes a type or a function with a definition"]
     @test last(results).outcome == Giulia.stopped
 end
@@ -319,6 +328,7 @@ const WRONG_BODIES = [
     "return list_argument_types(f, 1)" => ["`list_argument_types` needs a function that the compiler knows, such as the name of one"],
     "return list_argument_types(value, 1)" => ["`list_argument_types` needs a function that the compiler knows, such as the name of one"],
     "return list_argument_types(label, 1)" => ["`list_argument_types` needs a function, and the value gives Label"],
+    "return list_argument_types(5, 1)" => ["`list_argument_types` needs a function, and the value gives Int"],
     "return list_argument_types(x -> x, 1)" => ["`list_argument_types` takes no closure, which has one method"],
     "return list_argument_types(width, 0)" => [NEEDS_PLACE],
     "return list_argument_types(width, label.size)" => [NEEDS_PLACE]]
@@ -366,6 +376,20 @@ end
 
 @testset "a function has exact types unless only the run knows the type of a question, and its machine code agrees" begin
     @test [body => found for (body, use) in [OPEN_BODIES; EXACT_BODIES .=> ""] for found in [find_open_use(body)] if found != (use, true)] == []
+end
+
+"Whether the machine code of the function with a body asks the run process about a type, and whether it holds a text."
+function find_run_question(body::String, text::String)
+    program = ask_about("$(TYPE_QUESTION_PROGRAM)function f($QUESTION_ARGUMENTS)\n$body\nend\n")
+    code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, "f(Label, Any, DataType, DataType, Function)")).text
+    return contains(code, "@ask_type("), contains(code, text)
+end
+
+@testset "the code holds the name of a type of the language, and no name of a type of the program" begin
+    in_code = ["Int" => "Int64", "Float64" => "Float64", "Real" => "Real", "Function" => "Function", "Vector{Label}" => "Array", "Tuple{Label}" => "Tuple"]
+    @test [type => found for (type, name) in in_code for found in [find_run_question("return nameof($type)", name)] if found != (false, true)] == []
+    in_run = ["Label" => "Label", "Item" => "Item", "Box{Int}" => "Box", "typeof(label)" => "Label"]
+    @test [type => found for (type, name) in in_run for found in [find_run_question("return nameof($type)", name)] if found != (true, false)] == []
 end
 
 const TYPE_LIST_PROGRAM = TYPE_QUESTION_PROGRAM * """

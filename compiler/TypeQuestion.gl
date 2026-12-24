@@ -68,7 +68,6 @@ end
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
     if side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0 && (is_union_type(program.names, side.name) || leaves_part_open(program, side.name))
-        side.target = 0
         side.type = NAME_DATA_TYPE
         return find_type!(checker, side.name, side) != 0
     end
@@ -357,9 +356,6 @@ end
 
 # A type that a question asks about, as a value. The type in the text can be a union, which is no value elsewhere.
 function write_side!(writer::LlvmWriter, asked::Node)
-    if asked.kind == NODE_NAME && asked.target == 0 && asked.type == NAME_DATA_TYPE
-        return write_type_value!(writer, asked.name)
-    end
     return write_converted!(writer, write_value!(writer, asked), asked.type, NAME_DATA_TYPE)
 end
 
