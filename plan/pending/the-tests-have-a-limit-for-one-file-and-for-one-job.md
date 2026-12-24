@@ -12,7 +12,7 @@ This plan answers one question: **which limits keep the tests fast for the perso
 ## 2. The problem
 
 Today all test files of a run without a name share one budget: 3,300 G instructions, which are 60 s with 8 free cores
-([decision 146](../../documentation/design/architecture-decisions.md#146-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work)). Each feature adds tests, so the sum grows with the language:
+([decision 146](../../documentation/design/architecture-decisions.md#146-github-does-the-heavy-work-of-the-tests)). Each feature adds tests, so the sum grows with the language:
 
 | Commit | All files | The files that only GitHub runs | The files that count for the budget |
 |---|---|---|---|
@@ -86,7 +86,7 @@ The plan has five steps, and no step adds another one.
 
 - [ ] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
   the budget in decision 146. The requirement `GR-BOUNDED-TESTS`, `CLAUDE.md` and the testing guide get the new limits. *Done when* a run of all files over the old budget ends with the exit code 0, a planted file
-  over its limit does not pass, and the daily check writes no finding for the sum.
+  over its limit does not pass, and the daily check writes no finding for the sum. Section 9 has the design and the results.
 - [ ] **Step 2: the jobs on GitHub.** It starts after step 5 of [the tests of a land](the-tests-of-a-land-run-on-github.md), which measures the queue until 2026-12-26. Three parts:
   - [ ] **Part 1: the libraries.** They come from a cache of GitHub, or `apt` gets a limit of one minute and a second try.
   - [ ] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
@@ -134,3 +134,18 @@ No step changes the compiler, the server or the seed.
 - **The tests move from Julia into Giulia.** [The system needs no Julia](the-system-needs-no-julia.md) does this.
 - **A second try for a red run.** Decision 146 rejects it, because it hides the tests that fail by chance.
 - **The pushes of the editor,** which use the machines of the same account. The coordinator of the lands gives them a time.
+
+## 9. What step 1 gave
+
+**The design.**
+
+- **A test file has a limit of its own.** `INSTRUCTION_LIMIT` in [TestFiles.jl](../../test/TestFiles.jl) is 429 G instructions, and `INSTRUCTIONS_OF_FILES` names the files with another limit, today only `CloneTest`
+  with 462 G. The pool of the workers got a limit for each job. It compares the count after the file ended, because Linux gives the count of a process only then. The limit of the time stops a file that does not end.
+- **The last line of a run shows the sum,** and the sum never changes the exit code. A run ends with the exit code 1 only when a file did not pass.
+- **[check-test-files.sh](../../test/check-test-files.sh) takes the place of the check of the budget.** It has no option for a limit. It runs all files of `main` two times, takes the counts of the second run, and writes them into
+  `counts.tsv`. The table of the old check, `budget.tsv`, stays in the folder as it is.
+- **A finding compares the rounds of the comparisons with the last finding,** and not with the last check. On a day without a finding nobody reads the difference, so a smaller count of that day must stay for the next finding.
+- **A finding names the files that grew** by 2 points of their limit or more, the sum before and now, and the lands since the last check.
+- **The limit of a job is not in the check yet.** It is part 3 of step 2.
+
+**The checks.** A planted file with 848 G instructions did not pass: `over the limit of 429 G instructions 104.8 s  198 % of the limit`, and the exit code was 1.
