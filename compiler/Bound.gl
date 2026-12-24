@@ -104,7 +104,7 @@ end
 # to the set. So the depth of a method is the most calls that can wait in its set, and then the largest depth of a method that the set calls outside of it.
 function compute_depths!(found::CallDepths)
     number = 0
-    for members in find_call_sets(found.graph)
+    for members in find_call_sets(found.graph, true)
         number = number + 1
         for member in members
             found.sets[member] = number
@@ -601,7 +601,7 @@ end
 # itself, and neither a declaration nor a set cuts this cycle of calls.
 function compute_call_bytes!(found::CallBytes)
     push!(found.graph.starts, length(found.graph.targets) + 1)
-    for members in find_call_sets(found.graph)
+    for members in find_call_sets(found.graph, true)
         is_cycle = is_call_cycle(found.graph, members)
         for member in members
             if is_cycle && found.declared[member] > 0

@@ -87,15 +87,13 @@ function compute_cycles(program::Program)
         return ""
     end
     blocks = String[]
-    for members in find_call_sets(graph)
-        if is_call_cycle(graph, members)
-            texts = String[]
-            for member in members
-                push!(texts, get_text(names, graph.slots[member]))
-            end
-            sort_texts!(texts)
-            push!(blocks, join_texts(texts, "\n"))
+    for members in find_call_sets(graph, false)
+        texts = String[]
+        for member in members
+            push!(texts, get_text(names, graph.slots[member]))
         end
+        sort_texts!(texts)
+        push!(blocks, join_texts(texts, "\n"))
     end
     sort_texts!(blocks)
     return join_texts(blocks, "\n\n")
@@ -192,10 +190,10 @@ function get_slot_place(places::Vector{Int}, name::Int)
     return places[name]
 end
 
-# The sets of slots that reach each other, each as the places of its slots. A slot that no other one reaches and calls again is a set of its own. A set comes
-# after the sets that it calls. The search of Tarjan finds them in one walk. It keeps its own list of the slots that it is in, and does not call itself, so a
-# long chain of calls needs no deep stack.
-function find_call_sets(graph::CallGraph)
+# The sets of slots that reach each other, each as the places of its slots. A set comes after the sets that it calls. A slot in no cycle of calls is a set of
+# its own, and only a search with `has_single_slots` gives it. The search of Tarjan finds the sets in one walk. It keeps its own list of the slots that it is in,
+# and does not call itself, so a long chain of calls needs no deep stack.
+function find_call_sets(graph::CallGraph, has_single_slots::Bool)
     count = length(graph.slots)
     orders = Int[]                           # when the walk came to a slot: 1 for the first one, and 0 before
     lows = Int[]                             # the smallest order that a slot reaches among the slots that wait
@@ -244,7 +242,9 @@ function find_call_sets(graph::CallGraph)
                         is_waiting[member] = false
                         push!(members, member)
                     end
-                    push!(sets, members)
+                    if has_single_slots || is_call_cycle(graph, members)
+                        push!(sets, members)
+                    end
                 end
             end
         end
