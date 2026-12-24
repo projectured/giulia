@@ -208,6 +208,8 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     definition = method
     if has_slot_start(names, method, DEFAULT_SLOT_START)
         definition = find_default_method(program, method)
+    elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
+        definition = 0                       # no method of the language has a type parameter
     end
     text = ""
     if definition != 0
@@ -544,8 +546,8 @@ function fit_type!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Boo
         return fit_member!(match, type, other, is_value)
     elseif is_unknown_type(names, type)
         return fit_type!(match, get_unknown_limit(names, type), other, is_value)
-    elseif is_tuple_type(names, other) && grows_with_parts(names, other)
-        return is_tuple_type(names, type) && grows_with_parts(names, type) && fit_tuple!(match, type, other, is_value)
+    elseif holds_tuples(names, other) && grows_with_parts(names, other)
+        return holds_tuples(names, type) && grows_with_parts(names, type) && fit_tuple!(match, type, other, is_value)
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_family(names, other))
     if above == 0
@@ -616,17 +618,19 @@ function fit_member!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::B
 end
 
 function fit_tuple!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
-    parts = get_part_types(match.program.names, type)
-    other_parts = get_part_types(match.program.names, other)
-    if length(parts) != length(other_parts)
+    parts = read_tuple_parts(match.program.names, type)
+    others = read_tuple_parts(match.program.names, other)
+    if !fits_part_count(parts, others)
         return false
     end
-    for index in 1:length(parts)
-        if !fit_type!(match, parts[index], other_parts[index], is_value)
+    for index in 1:length(parts.types)
+        if !fit_type!(match, parts.types[index], get_part_type_at(others, index), is_value)
             return false
         end
     end
-    return true
+    # A part that repeats stands for two parts or more, so a type parameter that it gives a type two times takes only one exact type.
+    return parts.repeated == 0 ||
+           fit_type!(match, parts.repeated, others.repeated, is_value) && fit_type!(match, parts.repeated, others.repeated, is_value)
 end
 
 function add_lower_type!(match::TypeMatch, index::Int, type::Int)
@@ -661,7 +665,7 @@ function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
     elseif is_limit(names, type) || is_type_value(names, type) || get_type_name(names, type) != get_type_family(names, other)
         return false
     end
-    parts = get_type_parts(names, type)
+    parts = list_compared_parts(names, type)
     other_parts = get_type_arguments(names, other)
     if length(parts) > length(other_parts)
         return false
@@ -862,7 +866,9 @@ end
 # The type of one value with an open type: `Vector{#+1 {Item}}` for `Vector{<:Item}`, because each value has one type there. `place` is that of its argument.
 function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
-    if grows_with_parts(names, type)
+    if type == NAME_TUPLE || is_repeated_part(names, type)
+        return type                          # its parts can have more than one type in one value
+    elseif grows_with_parts(names, type)
         parts = Int[]
         for part in get_type_arguments(names, type)
             push!(parts, close_value_type(program, part, place * 10 + length(parts)))

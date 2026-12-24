@@ -36,14 +36,15 @@ jobs:
           needs_tests=true
           is_entry=false
           kinds=
-          # A job works for about 75 s before its tests, ends after 15 minutes, and GitHub runs 20 jobs at a time. So the jobs share the comparisons: each one,
+          # A job works for 75 to 150 s before its tests, ends after 20 minutes, and GitHub runs 20 jobs at a time. So the jobs share the comparisons: each one,
           # with the longest first, goes to the job with the least time. A job gets about 300 s, as the parts of the test files, while eight jobs are
-          # enough. Else there are more jobs, with about 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
-          # than 450 s alone has parts of at most 300 s, such as `collect:2/3`, and together they make all its rounds. All kinds need 15 jobs.
-          # `times` has the seconds on GitHub, and a kind without a number counts 100 s.
-          times=' collect 850 questions 440 language 360 proof 280 executables 280 printer 230 memory 225 builds 220 merges 210 conditions 180 harmless 170 tasks 155
-            binder 150 reader 150 queries 140 library 140 reports 135 again 135 servers 125 store 125 exchange 125 programs 120 forms 115 texts 110 operations 110 numbers 30
-            queues 25 '
+          # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
+          # than 450 s alone has parts of at most 300 s, such as `builds:2/2`, and together they make all its rounds. All kinds need 21 jobs.
+          # `times` has the seconds on GitHub with the number of processes that `run-comparisons.jl` chooses there, and a kind without a number counts 100 s.
+          times=' builds 735 language 525 questions 495 proof 420 memory 370 instances 355 printer 330 executables 320 prints 260 reports 240 harmless 230
+            conditions 225 library 220 again 215 merges 215 kills 185 collect 180 binder 165 programs 165 exchange 140 git-merges 140 servers 140 reader 135
+            agents 130 forms 130 queries 130 small-merges 130 tasks 130 store 120 operations 115 texts 115 type-parameters 115 loads 110 git-moves 95 scopes 95
+            program-merges 65 structs 60 numbers 40 queues 25 '
           times=$(tr -s '\n ' ' ' <<< "$times")
           share_kinds() {
             for kind in $kinds; do
@@ -54,7 +55,7 @@ jobs:
               for ((part = 1; part <= count; part++)); do echo "$((seconds / count)) $kind:$part/$count"; done
             done | sort -rn | awk '{ seconds[NR] = $1; name[NR] = $2; sum += $1 }
                                    END { count = int((sum + 299) / 300)
-                                         if (count > 8) { count = int((sum + 449) / 450); if (count < 8) count = 8 }
+                                         if (count > 8) { count = int((sum + 399) / 400); if (count < 8) count = 8 }
                                          if (count > NR) count = NR
                                          for (place = 1; place <= NR; place++) {
                                            best = 1; for (job = 2; job <= count; job++) if (time[job] + 0 < time[best] + 0) best = job
@@ -91,7 +92,7 @@ jobs:
     if: ${{ !cancelled() && needs.documents.outputs.work != '' && needs.documents.outputs.work != '[]' }}
     name: ${{ matrix.work }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

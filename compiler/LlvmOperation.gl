@@ -344,16 +344,23 @@ function write_type_test!(writer::LlvmWriter, value::String, test::Int)::String
     number = write_value_type_number!(writer, value)
     if is_tuple_type(program.names, test)
         return write_open_tuple_test!(writer, number, value, test)
+    elseif test != NAME_TUPLE && is_open_tuple_type(program.names, test)
+        return write_held_test!(writer, value, test)
     end
     return write_number_test!(writer, number, test)
 end
 
-# Whether the number of a type is that of a type which is no union and no tuple, or of a type below it.
+# Whether a value of an open type has a type whose test reads the parts of a tuple, by the run process.
+function write_held_test!(writer::LlvmWriter, value::String, test::Int)
+    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HOLDS_VALUE), "(ptr %table, i64 ", get_type_number!(writer, test), ", ptr ", value, ")"])
+end
+
+# Whether the number of a type is that of a type which is no union, or of a type below it. Of the types of tuples without names, only `Tuple` has a test by a number.
 function write_number_test!(writer::LlvmWriter, number::String, test::Int)
     program = writer.checker.program
     if test == NAME_ANY
         return "true"
-    elseif is_abstract_type(program, test)
+    elseif test != NAME_TUPLE && is_abstract_type(program, test)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_SUPERTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     end
     return add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, test)])
@@ -549,20 +556,26 @@ function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, 
     end
     wide = write_wide!(writer, from, value, is_signed(from))
     if to == NAME_BOOL
-        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, "2")
+        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, make_conversion_number(2, from, to))
     elseif from == NAME_BOOL || holds_each_number(to, from)
         return write_narrow!(writer, to, wide)
     elseif is_signed(from) && is_signed(to)
         # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
         half = make_number_text(1 << (count_number_bits(to) - 1))
         moved = add_value!(writer, ["add i64 ", wide, ", ", half])
-        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, make_conversion_number(0, from, to))
     elseif count_number_bits(from) == count_number_bits(to)
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "1")
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, make_conversion_number(1, from, to))
     else
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, make_conversion_number(0, from, to))
     end
     return write_narrow!(writer, to, wide)
+end
+
+# The second number of a `FAULT_NUMBER`: which function of Julia throws the exception (0 for `trunc`, 1 for `convert`, 2 for `Bool`), and the places of both types after
+# `Int`, from which the run process writes the text of `showerror`.
+function make_conversion_number(kind::Int, from::Int, to::Int)
+    return make_number_text(kind + 4 * (to - FIRST_TYPE) + 64 * (from - FIRST_TYPE))
 end
 
 # A number, or a `Bool`, as a float of the type `to`: the float nearest to its value, as in Julia.
@@ -685,6 +698,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         value = write_value!(writer, node.children[1])
         if is_tuple_type(writer.checker.program.names, node.children[1].type)
             return make_number_text(length(get_part_types(writer.checker.program.names, node.children[1].type)))
+        elseif is_open_tuple_type(writer.checker.program.names, node.children[1].type)
+            return write_part_count!(writer, value)
         end
         return write_length!(writer, value)
     elseif node.name == NAME_PUSH
@@ -712,8 +727,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_object_id!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     elseif node.name == NAME_TYPEOF
         return write_typeof!(writer, node)
-    elseif node.name == NAME_GETFIELD
-        return write_getfield!(writer, node)
+    elseif finds_fields(node.name)
+        return write_field_call!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
     elseif node.name == NAME_CATCH_BACKTRACE
@@ -726,6 +741,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_task_call!(writer, node)
     elseif is_random_name(node.name)
         return write_random_call!(writer, node)
+    elseif node.name == NAME_CALL_SYSTEM
+        return write_system_call!(writer, node)
     elseif node.name == NAME_SQRT
         return write_sqrt!(writer, node)
     elseif node.name == NAME_ROUND
@@ -734,6 +751,22 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_joined_text!(writer, node)
     elseif is_print_name(node.name)
         return write_print!(writer, node)
+    elseif node.name == NAME_DROP
+        write_passed_value!(writer, node.children[1])
+        return "zeroinitializer"
+    elseif node.name == NAME_APPEND_TEXT
+        return write_append_text!(writer, node)
+    elseif node.name == NAME_ASK
+        return write_value_question!(writer, node)
+    elseif node.name == NAME_PART
+        value = write_value!(writer, node.children[1])
+        index = write_value!(writer, node.children[2])
+        note_node!(writer, node)
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_READ_PART), "(ptr %table, ptr ", value, ", i64 ", index, ")"])
+    elseif node.name == NAME_PART_TYPE
+        type = write_value!(writer, node.children[1])
+        index = write_value!(writer, node.children[2])
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_PART_TYPE), "(ptr %table, ptr ", type, ", i64 ", index, ")"])
     elseif is_parse_name(node.name)
         return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET
@@ -1127,12 +1160,31 @@ function write_copy!(writer::LlvmWriter, node::Node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COPY_ARRAY), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
 end
 
-# `String(copy(bytes))` makes the text directly from `bytes`, because nothing else can see the copy.
+# `String(copy(bytes))` makes the text directly from `bytes`, because nothing else can see the copy. The array that another call gives is empty after it, as in
+# Julia.
 function write_new_text!(writer::LlvmWriter, node::Node)
     bytes = node.children[1]
-    array = write_value!(writer, bytes.children[1])
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ", i64 ",
+    is_copy = bytes.name == NAME_COPY
+    if is_copy
+        bytes = bytes.children[1]
+    end
+    array = write_value!(writer, bytes)
+    text = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ", i64 ",
         get_type_number!(writer, NAME_STRING), ")"])
+    if !is_copy
+        write_count!(writer, array, "0")
+        note_write!(writer, bytes.type, array, "0")
+    end
+    return text
+end
+
+# Add the bytes of a text to an array of bytes.
+function write_append_text!(writer::LlvmWriter, node::Node)
+    array = write_value!(writer, node.children[1])
+    text = write_value!(writer, node.children[2])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_APPEND_TEXT), "(ptr %table, ptr ", array, ", ptr ", text, ")"])
+    note_write!(writer, node.children[1].type, array, "-1")
+    return "zeroinitializer"
 end
 
 # The kinds of the parts of a text that the run process joins. `runtime/Runtime.h` has the same numbers.
@@ -1143,6 +1195,21 @@ const PART_FLOAT64 = 3                       # its bits
 const PART_FLOAT32 = 4                       # the bits of the `Float64` with the same value
 const PART_CHARACTER = 5
 const PART_BOOL = 6
+const PART_HEXADECIMAL_2 = 7                 # a whole number without a sign as `show` writes it: 2, 4, 8 or 16 digits
+const PART_HEXADECIMAL_4 = 8
+const PART_HEXADECIMAL_8 = 9
+const PART_HEXADECIMAL_16 = 10
+const PART_SHOWN_FLOAT32 = 11                # `1.0f0`
+const PART_KNOWN_FLOAT32 = 12                # `1.0`, where the type is known
+const PART_SHOWN_CHARACTER = 13
+const PART_SHOWN_VALUE = 14                  # a plain value of an open type, as `show` writes it
+const PART_TYPE = 15                         # the name of a type that is a value
+const PART_VALUE_TYPE = 16                   # the name of the type of a value of an open type
+const PART_FUNCTION = 17                     # the name of the function whose type is this one
+const PART_PRINTED_VALUE = 18                # a plain value of an open type, as `print` writes it
+const PART_CALL = 19                         # the name of a method, by the number of its slot
+const PART_CALL_TEXT = 20                    # a text of the run process with marks for the names of a call
+const PART_PLACE_UNIT = 256                  # times a place: the name of the part at this place of a tuple with names
 
 # `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values
 # have their places before the first part is there, because a value can be such a text too. The text of one text is this text.
@@ -1150,7 +1217,7 @@ function write_joined_text!(writer::LlvmWriter, node::Node)::String
     parts = list_joined_parts(writer.checker.program.names, node)
     if length(parts) == 0
         return write_constant_text!(writer, "")
-    elseif length(parts) == 1 && parts[1].type == NAME_STRING
+    elseif length(parts) == 1 && is_whole_text(parts[1])
         return write_value!(writer, parts[1])
     end
     write_text_parts!(writer, parts)
@@ -1202,12 +1269,19 @@ end
 # of its own.
 function write_text_parts!(writer::LlvmWriter, parts::Vector{Node})
     words = String[]
+    kinds = String[]
     for part in parts
-        push!(words, write_part_word!(writer, part.type, write_value!(writer, part)))
+        if is_shown_part(part)
+            push!(words, write_shown_word!(writer, part))
+            push!(kinds, write_shown_kind!(writer, part))
+        else
+            push!(words, write_part_word!(writer, part.type, write_value!(writer, part)))
+            push!(kinds, make_number_text(get_part_kind(part.type)))
+        end
     end
     for index in 1:length(parts)
         place = add_value!(writer, ["getelementptr { i64, i64 }, ptr %parts, i64 ", make_number_text(index - 1)])
-        add_line!(writer, ["store i64 ", make_number_text(get_part_kind(parts[index].type)), ", ptr ", place])
+        add_line!(writer, ["store i64 ", kinds[index], ", ptr ", place])
         word_place = add_value!(writer, ["getelementptr i64, ptr ", place, ", i64 1"])
         add_line!(writer, ["store i64 ", words[index], ", ptr ", word_place])
     end
@@ -1215,18 +1289,105 @@ end
 
 # The parts of a joined text or of a print, without each written text that is empty. A part that is a joined text itself gives its own parts, so the run
 # process makes no text of it.
-function list_joined_parts(names::TextTable, node::Node)::Vector{Node}
+function list_joined_parts(names::TextTable, node::Node)
+    return list_value_parts(names, node.children)
+end
+
+# The parts of the values of a joined text or of a print.
+function list_value_parts(names::TextTable, values::Vector{Node})::Vector{Node}
     parts = Node[]
-    for child in node.children
-        if is_joined_text(child)
-            for part in list_joined_parts(names, child)
+    for value in values
+        if is_joined_text(value)
+            for part in list_joined_parts(names, value)
                 push!(parts, part)
             end
-        elseif child.kind != NODE_TEXT || get_text(names, child.name) != ""
-            push!(parts, child)
+        elseif value.kind != NODE_TEXT || get_text(names, value.name) != ""
+            push!(parts, value)
         end
     end
     return parts
+end
+
+# Whether a part of a text is a text already, so that a text with only this part is this part.
+function is_whole_text(part::Node)
+    return part.type == NAME_STRING && !is_shown_part(part)
+end
+
+# Whether a part of a text writes a value as `show` does, or writes a name: `%shown(x)`, `%type_name(x)`, `%call_name(slot)` or `%part_name(x, index)`.
+function is_shown_part(part::Node)
+    return part.kind == NODE_CALL && (part.name == NAME_SHOWN || part.name == NAME_TYPE_NAME || part.name == NAME_CALL_NAME || part.name == NAME_PART_NAME)
+end
+
+# The kind of such a part. `%shown(x, true)` stands where the type of the value is known, and there a `Bool` is `1` or `0`. For a value of an open type, it is the
+# text of `print`. The text in `%call_name(text)` is that of a `MethodError`, which has marks in the place of the names.
+function write_shown_kind!(writer::LlvmWriter, part::Node)
+    program = writer.checker.program
+    type = part.children[1].type
+    is_known = length(part.children) == 2
+    kind = get_part_kind(type)
+    if part.name == NAME_CALL_NAME
+        add_slot!(writer.checker, get_number!(program.names, CALL_NAMES_SLOT))
+        kind = PART_CALL
+        if type == NAME_STRING
+            kind = PART_CALL_TEXT
+        end
+    elseif part.name == NAME_PART_NAME
+        return add_value!(writer, ["mul i64 ", write_value!(writer, part.children[2]), ", ", make_number_text(PART_PLACE_UNIT)])
+    elseif part.name == NAME_TYPE_NAME && is_open_type(program, type)
+        kind = PART_VALUE_TYPE
+    elseif part.name == NAME_TYPE_NAME && is_function_type(program.names, type)
+        kind = PART_FUNCTION
+    elseif part.name == NAME_TYPE_NAME
+        kind = PART_TYPE
+    elseif is_open_type(program, type) && is_known
+        kind = PART_PRINTED_VALUE
+    elseif is_open_type(program, type)
+        kind = PART_SHOWN_VALUE
+    elseif type == NAME_UINT8
+        kind = PART_HEXADECIMAL_2
+    elseif type == NAME_UINT16
+        kind = PART_HEXADECIMAL_4
+    elseif type == NAME_UINT32
+        kind = PART_HEXADECIMAL_8
+    elseif type == NAME_UINT64 || is_address_type(program.names, type)
+        kind = PART_HEXADECIMAL_16
+    elseif type == NAME_FLOAT32 && is_known
+        kind = PART_KNOWN_FLOAT32
+    elseif type == NAME_FLOAT32
+        kind = PART_SHOWN_FLOAT32
+    elseif type == NAME_CHAR
+        kind = PART_SHOWN_CHARACTER
+    elseif type == NAME_BOOL && is_known
+        kind = PART_UNSIGNED
+    end
+    return make_number_text(kind)
+end
+
+# The 8 bytes of such a part. A value of an open type is an address, and so is a type.
+function write_shown_word!(writer::LlvmWriter, part::Node)
+    program = writer.checker.program
+    value = part.children[1]
+    if part.name == NAME_TYPE_NAME && !is_open_type(program, value.type)
+        return add_value!(writer, ["ptrtoint ptr ", write_type_value!(writer, value.type), " to i64"])
+    elseif is_open_type(program, value.type) || is_address_type(program.names, value.type)
+        return add_value!(writer, ["ptrtoint ptr ", write_value!(writer, value), " to i64"])
+    end
+    return write_part_word!(writer, value.type, write_value!(writer, value))
+end
+
+# `%ask(question, x, index)`: the run process answers a question about a value of an open type or about an array. The index can be a type, whose description
+# the run process gets.
+function write_value_question!(writer::LlvmWriter, node::Node)::String
+    question = write_value!(writer, node.children[1])
+    value = write_value!(writer, node.children[2])
+    index = write_value!(writer, node.children[3])
+    if node.children[2].type == NAME_NOTHING_TYPE
+        value = "null"
+    end
+    if node.children[3].type == NAME_DATA_TYPE
+        index = add_value!(writer, ["ptrtoint ptr ", index, " to i64"])
+    end
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_DESCRIBE_VALUE), "(ptr %table, i64 ", question, ", ptr ", value, ", i64 ", index, ")"])
 end
 
 # Whether a value is `"$a: $b"` or `string(a, b)`.
@@ -1247,6 +1408,8 @@ function get_part_kind(type::Int)
         return PART_CHARACTER
     elseif type == NAME_BOOL
         return PART_BOOL
+    elseif type == NAME_DATA_TYPE
+        return PART_TYPE
     end
     return PART_TEXT
 end
@@ -1260,7 +1423,7 @@ function write_part_word!(writer::LlvmWriter, type::Int, value::String)
         return add_value!(writer, ["bitcast double ", wide, " to i64"])
     elseif type == NAME_SYMBOL
         return value
-    elseif type == NAME_STRING
+    elseif type == NAME_STRING || type == NAME_DATA_TYPE
         return add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
     elseif type == NAME_NOTHING_TYPE
         return add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, "nothing"), " to i64"])

@@ -248,6 +248,19 @@ function test_reader_refuses_a_method_of_the_language_without_an_argument_of_onl
         make_refused_signature("Base.:(+)(x::Union{Function,Nothing}, y)", "takes only structs and abstract types of the program, or `Function`, so that")])
 end
 
+# The language writes only into an `IO`, so a `write` with a path first has no meaning in the language.
+function test_reader_takes_a_method_of_write_with_a_path_first()
+    return are_read([make_signature_text("Base.write(path::String, text::String)"), make_signature_text("Base.write(path::String, bytes::Vector{UInt8})")])
+end
+
+function test_reader_refuses_a_method_of_write_with_another_type_first()
+    part = "the method of `Base.write` needs an argument that takes only structs"
+    return are_refused([
+        make_refused_signature("Base.write(x::Int, text::String)", part), make_refused_signature("Base.write(x, text::String)", part),
+        make_refused_signature("Base.write(x::Union{String,IO}, text::String)", part), make_refused_signature("Base.write(io::IO, x::Int)", part),
+        make_refused_signature("Base.write()", part)])
+end
+
 function test_reader_refuses_a_method_of_the_language_with_a_wrong_count_of_arguments()
     return are_refused([
         make_refused_signature("Base.:(+)(x::Row)", "a method of `Base.:(+)` has two arguments"),
@@ -255,6 +268,21 @@ function test_reader_refuses_a_method_of_the_language_with_a_wrong_count_of_argu
         make_refused_signature("Base.:!(x::Row, y::Row)", "a method of `Base.:(!)` has one argument"),
         make_refused_signature("Base.:-(x::Row, y::Row, z::Row)", "a method of `Base.:(-)` has one or two arguments"),
         make_refused_signature("Base.setindex!(x::Row)", "has the object, the new value and then the parts of the index")])
+end
+
+function test_reader_refuses_a_print_method_without_a_type_of_the_program()
+    show_part = "the second argument of a method of `Base.show`"
+    print_part = "the second argument of a method of `Base.print`"
+    return are_refused([
+        make_refused_signature("Base.show(io::IO, x::Function)", combine_texts([show_part, " needs a struct or an abstract type of the program"])),
+        make_refused_signature("Base.show(io::Row, x::Int)", show_part), make_refused_signature("Base.show(io::IO, x::Int)", show_part),
+        make_refused_signature("Base.print(io::IO, x::Union{Row,Function})", print_part)])
+end
+
+function test_reader_refuses_a_print_method_with_a_wrong_count_of_arguments()
+    return are_refused([
+        make_refused_signature("Base.print(x::Row)", "a method of `Base.print` has two arguments, as in `Base.print(io::IO, label::Label)`"),
+        make_refused_signature("Base.show(io::IO, x::Row; y::Int = 1)", "has two arguments, as in")])
 end
 
 # A type with braces belongs to the program when the name before them does, and a type parameter when its limit does.
@@ -465,7 +493,7 @@ end
 
 function test_reader_refuses_a_bad_operator()
     return are_refused([
-        make_refused_return("a // 2", "the operators are"), make_refused_return("a % 2", "the operators are"),
+        make_refused_return("a // 2", "the operators are"), make_refused_return("a \\ 2", "the operators are"),
         make_refused_return("a in a", ""), make_refused_return("a'", "the operators are"),
         make_refused_return("+a", "two values"), make_refused_return("==(a, a, a)", "two values"), make_refused_return("==()", "two values"),
         make_refused_return("*(a)", "two values"),
@@ -1017,11 +1045,11 @@ end
 
 function test_reader_refuses_a_bad_place_of_a_value_that_is_taken_apart()
     part = "each part of a tuple goes to"
-    dots = "`...` in a tuple is not in the language yet"
+    dots = "write a list in a tuple with a `,`"
     cases = [
         ExpectedText("(x, y), z = f(a)", part), ExpectedText("x, 1 = f(a)", part), ExpectedText("() = f(a)", "only a variable, a field or an element"),
-        ExpectedText("x, rest... = f(a)", dots), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
-        ExpectedText("x = (a, f(a)...)", dots), ExpectedText("x = f(a)..., a", dots),
+        ExpectedText("x, rest... = f(a)", "`...` before the `=` is not in the language yet"), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
+        ExpectedText("x = (f(a)...)", dots), ExpectedText("x = f(a)...", dots),
         ExpectedText("Cint, x = f(a)", "`Cint` is a type of the language, so it can not be a variable"),
         ExpectedText("x, y += f(a)", "write the whole assignment"), ExpectedText("a, b", "nothing uses this value"),
         ExpectedText("x = - (a, a)", "no space stands between an operator and the values of its call")]
@@ -1071,7 +1099,7 @@ function test_reader_refuses_a_bad_ntuple()
     end
     return are_unread(texts) && are_refused([
         make_refused_signature("f(x::NTuple{101,Int})", "a number from 0 to 100"),
-        make_refused_signature("f(x::Tuple)", "a type is"), make_refused_signature("f(x::Tuple{Int,1})", "a type is")])
+        make_refused_signature("f(x::Tuple{Int,1})", "a type is")])
 end
 
 function test_reader_takes_an_ntuple_of_0_to_100_values()
@@ -1554,6 +1582,45 @@ function test_reader_refuses_a_backslash_as_the_last_byte()
     return are_refused([
         RefusedText("const A = \"a\\", 1, "this text has no end"),
         RefusedText("const A = '\\", 1, "this letter in quotes has no end")])
+end
+
+# A text directly after `in` or after the name of a macro needs a space
+
+function make_letter_loop(value::String)::String
+    return combine_texts(["function f(name)\n for letter in", value, "\n  g(letter)\n end\nend"])
+end
+
+function test_reader_refuses_a_text_directly_after_in_or_a_macro()
+    message = "write a space between `in` and the text after it"
+    return are_refused([
+        RefusedText("function f(name)\n task = @async\"\$name\"\n return fetch(task)\nend", 2, "write a space between `async` and the text after it"),
+        RefusedText(make_letter_loop("\"a\""), 2, message), RefusedText(make_letter_loop("\"\$name\""), 2, message),
+        RefusedText(make_letter_loop("\"\"\"a\"\"\""), 2, message)])
+end
+
+# A character after `in`, and a text after a keyword, are the same in Julia with and without the space.
+function test_reader_takes_a_text_with_a_space_or_after_a_keyword()
+    return are_read([
+        "function f(name)\n task = @async \"\$name\"\n return fetch(task)\nend", make_letter_loop(" \"a\""), make_letter_loop(" \"\$name\""),
+        make_letter_loop(" \"\"\"a\"\"\""), make_letter_loop("'a'"), "function f(name)\n return\"\$name\"\nend"])
+end
+
+# A value directly after a bracket is a product in Julia, and the assignment of a constant stands in no parentheses there
+
+function test_reader_refuses_a_value_directly_after_a_bracket()
+    texts = String[]
+    for value in ["+(x, 1)g(x)", "==(x, 1)g(x)", "-(x)g(x)", "(x)g(x)"]
+        push!(texts, combine_texts(["function f(x)\n if ", value, "\n end\n return x\nend"]))
+    end
+    return are_rejected(texts, 2, "write `*` between a number or a text and the value after it")
+end
+
+function test_reader_refuses_a_constant_in_parentheses()
+    return are_rejected(["const(LIMIT = 1)", "const (LIMIT = 1) # c\n"], 1, "write a constant as")
+end
+
+function test_reader_takes_a_space_or_a_type_after_a_bracket()
+    return are_read(["function f(x)\n if ==(x, 1) g(x)\n end\n return +(x, 1)::Int\nend", "const (LIMIT) = 1"])
 end
 
 # A definition keeps its comments

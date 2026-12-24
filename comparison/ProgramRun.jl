@@ -32,7 +32,18 @@ end
 get_answer(program::AskedProgram, kind, slot) = ask_program(program, "answers", "$kind $slot")
 get_slots(program::AskedProgram) = program.slots
 find_errors(program::AskedProgram) = program.errors
-is_open_result(program::AskedProgram, slot) = startswith(ask_program(program, "results", slot), "open ")
+
+"The objects of a result of the method in a slot of a program."
+list_result_objects(program::AskedProgram, slot, result) = list_placed_objects(program, ask_program(program, "results", slot), result)
+
+"The depth of the calls of some methods, or 0 for one whose depth the compiler does not know."
+read_call_depths(program::AskedProgram, slots) = [parse(Int, ask_program(program, "depths", slot)) for slot in slots]
+
+"The most bytes that a call of each of some methods makes, or `nothing` for one whose bytes the compiler does not know."
+function read_made_bytes(program::AskedProgram, slots)
+    bytes = [parse(Int, ask_program(program, "bytes", slot)) for slot in slots]
+    return [number == Compiler.UNKNOWN_BYTES ? nothing : number for number in bytes]
+end
 
 "The slot of the body of a method from its head: the types of the arguments, and then each keyword with its type."
 describe_body_slot(head) = only(ask_compiler("body slots", ["function $(write_head(head))\nend\n"]))
@@ -47,7 +58,9 @@ mutable struct CompiledProgram
     called_names::Vector{String}
 end
 
-function compile_program(text::String; is_direct = false)
+"Check a program and make it ready for calls. Each command runs at the safety level 2, which is that of a request without the option `--safety`."
+function compile_program(text::String; is_direct = false, safety_level = 2)
+    safety_level == 2 || error("the calls run only at the safety level 2")
     program = ask_about(text)
     isempty(program.errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in program.errors), '\n'))
     return CompiledProgram(program, is_direct, String[])
@@ -68,8 +81,7 @@ const INSTANCE_NAME = "calls"
 """
 The start function of a program. Its first argument is the name of a function that gets a text and gives a text. The argument of the call is in a file, and the
 start function writes the processor time of the call in microseconds and the result into another one, because each of them can have any byte. When an exception
-ends the call, only the time stands there. With a second argument, the reason of the run is the type of the exception: `print` takes no type, and the reason
-shows each value that a program throws. `typeof` of a tuple ends the run before the file.
+ends the call, its type stands there in place of the result, and nothing for a tuple, because `typeof` of a tuple can end the run.
 """
 write_start_function(names) = """
     const COMPARISON_LIBRARY = "libc.so.6"
@@ -81,16 +93,12 @@ write_start_function(names) = """
         try
             $(join(("if arguments[1] == \"$name\"\n            result = $name(text)\n        end" for name in names), "\n        "))
         catch exception
-            if length(arguments) == 1
-                write_comparison_result(start, "")
-                rethrow()
-            elseif exception isa NamedTuple
-                write_comparison_result(start, "")
-                error("NamedTuple")
+            type = ""
+            if !(exception isa Tuple) && !(exception isa NamedTuple)
+                type = string(typeof(exception))
             end
-            type = typeof(exception)
-            write_comparison_result(start, "")
-            throw(type)
+            write_comparison_result(start, type)
+            rethrow()
         end
         write_comparison_result(start, result)
         return 0
@@ -118,22 +126,23 @@ write_start_function(names) = """
 
 "The number of the last program of the branch of the random programs. The first use makes the branch."
 const get_program_number = OncePerProcess{Base.RefValue{String}}(() -> Ref(read_program_number(send_command("branch", "program", "main"))))
-const HAS_INSTANCE = Ref(false)
-"The program that the executable or the instance has."
+# The program that the branch and the executable have, and the one that the instance has.
 const PREPARED_PROGRAM = Ref{Any}(nothing)
+const INSTANCE_PROGRAM = Ref{Any}(nothing)
+
+"Start the instance of the program that the branch has."
+function start_instance!(program)
+    INSTANCE_PROGRAM[] === nothing || send_command("stop", INSTANCE_NAME)
+    send_command("start", "program", INSTANCE_NAME, "--no-backup")
+    INSTANCE_PROGRAM[] = program
+end
 
 "Give the branch of the random programs the text of a program with a start function for some of its functions, and make the executable or the instance."
 function prepare_calls!(program::CompiledProgram, names)
     number = get_program_number()
     text = "# group main.gl\n$(program.questions.text)\n$(write_start_function(names))"
     number[] = read_program_number(send_edit("set", "program", "--from", number[], "--whole", "--all"; input = text))
-    if program.is_direct
-        send_command("build", "program", "start_comparison_run(Vector{String})", EXECUTABLE_FILE)
-    else
-        HAS_INSTANCE[] && send_command("stop", INSTANCE_NAME)
-        send_command("start", "program", INSTANCE_NAME, "--no-backup")
-        HAS_INSTANCE[] = true
-    end
+    program.is_direct ? send_command("build", "program", "start_comparison_run(Vector{String})", EXECUTABLE_FILE) : start_instance!(program)
     program.called_names = names
     PREPARED_PROGRAM[] = program
     return program
@@ -148,45 +157,62 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0)
     PREPARED_PROGRAM[] === program && issubset(names, program.called_names) || prepare_calls!(program, names)
     return map(calls) do (name, argument)
         result = run_call(program, name, argument, time_limit)
-        result.exception in ("", "StackOverflowError", "InterruptException", "DeclarationError", "FieldError", "LimitError") || can_throw(program.questions, "$name(String)", result.exception) ||
+        result.exception in ("", "StackOverflowError", "InterruptException", "DeclarationError", "FieldError", "LimitError") ||
+            can_throw(program.questions, "$name(String)", write_language_type(result.exception)) ||
             error("$name($(repr(argument))) throws $(result.exception), and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
         return result
     end
 end
 
-"Run one call. A second run names the type of the exception that ended the first one."
-function run_call(program, name, argument, time_limit)
-    write(ARGUMENT_FILE, argument)
-    outcome, text, has_file = run_start_function(program, [name], time_limit)
-    outcome in (Giulia.stopped, Giulia.stack_full) || return CallResult(outcome, text, "")
-    if has_file
-        type_outcome, type, has_type = run_start_function(program, [name, "the type"], time_limit)
-        type_outcome == Giulia.time_over && return CallResult(type_outcome, type, "")
-        return CallResult(outcome, text, has_type ? type : "Tuple")
-    end
-    # No `catch` of the program takes these ends.
-    return CallResult(outcome, text, contains(text, " declares `") ? "DeclarationError" : startswith(text, "no part of the tuple") ? "FieldError" : "LimitError")
+"""
+Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`, which belongs to the program. A
+call that reaches a limit of its run is not compared, because Julia has no such limits.
+"""
+function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, change = identity, settings...)
+    program = compile_program(known_text * text; settings...)
+    results = run_calls(program, calls; time_limit)
+    program_module = define_in_julia(text; known, is_interpreted, change)
+    return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)
+            for expected in (find_expected_end(program, program_module, call...),) if !is_same(expected, result)]
 end
 
-"Run the start function. Return how the run ended, the result or the reason of the end, and whether the function wrote its file."
-function run_start_function(program, arguments, time_limit)
+"What a call must give. When the program throws a value, an executable writes the text of its `showerror`, and an instance prints the value."
+function find_expected_end(program, program_module, name, argument)
+    outcome, reason, exception = run_in_julia(program_module, name, argument)
+    program.is_direct && outcome == Giulia.stopped || return outcome, reason, exception
+    return outcome, Base.invokelatest(find_file_reason, program_module, name, argument, CallResult(outcome, reason, exception)), exception
+end
+
+"The type of an exception as the language writes it, from its name in Julia. For a tuple, only that it is one."
+write_language_type(type) = startswith(type, "Tuple{") ? "Tuple" : startswith(type, "@NamedTuple{") ? "NamedTuple" : replace(type, r"\bInt64\b" => "Int", ", " => ",")
+
+"Run one call by the start function."
+function run_call(program, name, argument, time_limit)
+    write(ARGUMENT_FILE, argument)
     rm(RESULT_FILE; force = true)
-    outcome, reason = program.is_direct ? run_executable(arguments, time_limit) : run_in_instance(arguments, time_limit)
-    has_file = isfile(RESULT_FILE)
-    result = ""
-    if has_file
-        time, result = split(read(RESULT_FILE, String), '\n'; limit = 2)
-        parse(Int, time) > 1e6 * time_limit && (outcome = Giulia.time_over)
-    end
-    outcome == Giulia.time_over && return outcome, "the run needed more than $time_limit s", false
-    outcome == Giulia.passed && !has_file && error("the start function did not write its file")
-    return outcome, outcome == Giulia.passed ? String(result) : reason, has_file
+    outcome, reason = program.is_direct ? run_executable(name, time_limit) : read_outcome(run_in_instance(name, time_limit))
+    time, result = isfile(RESULT_FILE) ? split(read(RESULT_FILE, String), '\n'; limit = 2) : ("0", nothing)
+    (outcome == Giulia.time_over || parse(Int, time) > 1e6 * time_limit) && return CallResult(Giulia.time_over, "the run needed more than $time_limit s", "")
+    outcome == Giulia.passed && return CallResult(outcome, result, "")
+    outcome in (Giulia.stopped, Giulia.stack_full) || return CallResult(outcome, reason, "")
+    # No `catch` of the program takes these ends.
+    result === nothing && return CallResult(outcome, reason, contains(reason, " declares `") ? "DeclarationError" : startswith(reason, "no part of the tuple") ? "FieldError" : "LimitError")
+    return CallResult(outcome, reason, isempty(result) ? find_tuple_type(program, name, time_limit) : result)
+end
+
+"The type of the tuple that a call throws. Only the answer of an instance names it."
+function find_tuple_type(program, name, time_limit)
+    INSTANCE_PROGRAM[] === program || start_instance!(program)
+    answer = run_in_instance(name, time_limit)
+    type = read_text_field(answer, "exception")
+    type === nothing && error("the instance names no exception: $answer")
+    return type
 end
 
 "Run the executable in a process of its own. The process can need more time than the limit of its processor time, because the machine has other work."
-function run_executable(arguments, time_limit)
+function run_executable(name, time_limit)
     errors = IOBuffer()
-    process = run(pipeline(ignorestatus(`$EXECUTABLE_FILE $arguments`); stdout = devnull, stderr = errors); wait = false)
+    process = run(pipeline(ignorestatus(`$EXECUTABLE_FILE $name`); stdout = devnull, stderr = errors); wait = false)
     timer = Timer(_ -> kill(process, Base.SIGKILL), time_limit + 2)
     wait(process)
     is_over = !isopen(timer)
@@ -201,12 +227,13 @@ function run_executable(arguments, time_limit)
     return found[1] == "the stack is full" ? Giulia.stack_full : Giulia.stopped, String(found[1])
 end
 
-"Run the start function in the instance."
-function run_in_instance(arguments, time_limit)
-    code = "start_comparison_run([$(join(map(repr, arguments), ", "))])"
-    is_good, answer = send_request("evaluate", INSTANCE_NAME, code, "--time", string(ceil(Int, time_limit)))
+"Run the start function in the instance, and return the answer in JSON."
+run_in_instance(name, time_limit) = last(send_request("evaluate", INSTANCE_NAME, "start_comparison_run([$(repr(name))])", "--time", string(ceil(Int, time_limit))))
+
+"How the run of an answer ended, and its reason."
+function read_outcome(answer)
     outcome = read_text_field(answer, "outcome")
-    outcome === nothing && error("the instance gave no outcome, and the command $(is_good ? "passed" : "failed"): $answer")
+    outcome === nothing && error("the instance gave no outcome: $answer")
     reason = something(read_text_field(answer, "reason"), "")
     # The answer is JSON, so it shows a byte that starts no character as U+FFFD, and a long reason without its middle. Such a call is not compared.
     contains(reason, '\ufffd') || contains(reason, " bytes ⋯ ") ? (Giulia.time_over, "") : (getproperty(Giulia, Symbol(outcome)), reason)

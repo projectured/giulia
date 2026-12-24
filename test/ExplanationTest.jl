@@ -156,6 +156,24 @@ const LETTER_PROGRAM = """
     end
     """
 
+# C writes the exponent of the number into the `Ref`.
+const SPLIT_PROGRAM = """
+    const LIBM = "libm.so.6"
+    mutable struct Ref{T}
+        x::T
+    end
+    function split_number!(exponent::Ref{Cint}, number::Float64)
+        ccall((:frexp, LIBM), Cdouble, (Cdouble, Ptr{Cint}), number, exponent)
+        return nothing
+    end
+    function test_exponent()
+        declares(outside_effect)
+        exponent = Ref{Cint}(0)
+        split_number!(exponent, 40.0)
+        return exponent.x == Cint(6)
+    end
+    """
+
 const STEP_PROGRAM = """
     mutable struct Log
         steps::Vector{Int}
@@ -322,6 +340,11 @@ const TASK_CASES = [
               ("table.last", "\\\"a\\\"", "\\\"x\\\"")
     end
 
+    @testset "a value that C wrote into a `Ref`" begin
+        edit = replace(SPLIT_PROGRAM, "number, exponent)" => "number * 2.0, exponent)")
+        @test explain_edit("test_exponent()", SPLIT_PROGRAM, edit) == ("split_number!(Ref{Int32}(Int32(0)), 40.0)", "exponent.x", "Int32(6)", "Int32(7)")
+    end
+
     @testset "a text, a list of bytes, and an object with two names" begin
         explain(test, edit) = explain_edit(test, LETTER_PROGRAM, replace(LETTER_PROGRAM, edit))
         call, place, before, now = explain("test_letters()", "rem(index, 26)" => "rem(index, 25)")
@@ -339,6 +362,11 @@ const TASK_CASES = [
         # The array has the same elements in another way, so only the function after it gives something else.
         in_another_way = "popfirst!(queue)\n    end\nend\nfunction use" => "for place in 2:length(queue)\n queue[place - 1] = queue[place]\n end\n pop!(queue)\n    end\nend\nfunction use"
         @test explain(in_another_way, "sum = 0" => "sum = 1") == ("sum_items([15, 115, 16, 116, 17, 117, 18, 118, … 24 more])", "result", "2320", "2321")
+        # The array of the old program dropped 7 elements, and that of the new one 3.
+        long_program = replace(DROP_PROGRAM, "[5, 6, 7, 8, 9]" => "[-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]", "drop_items!(queue, 3)" => "drop_items!(queue, 7)", "10320" => "7561")
+        in_two_ways = replace(last(in_another_way), "for place" => "if index <= 3\n popfirst!(queue)\n else\n for place", "pop!(queue)\n    end" => "pop!(queue)\n end\n    end")
+        @test explain_edit("test_queue()", long_program, replace(long_program, first(in_another_way) => in_two_ways, "sum = 0" => "sum = 1")) ==
+              ("sum_items([113, 14, 114, 15, 115, 16, 116, 17, … 27 more])", "result", "2561", "2562")
         @test explain("popfirst!(queue)\n    end\nend" => "pop!(queue)\n    end\nend") == ("drop_items!([5, 6, 7, 8, 9], 3)", "queue[1]", "8", "5")
         @test explain("return copy(queue)" => "queue[1] = 0\n return copy(queue)") == ("use_queue!([8, 9], 30)", "queue[1]", "15", "0")
     end
@@ -490,7 +518,7 @@ const TASK_CASES = [
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "div(number, 1)"); time_limit = 0.1)
         @test startswith(answer, "{\"test\": \"test_half()\", \"outcome\": \"time_over\", \"passed_in\": 2")
         @test read_difference(answer) == ("halve(40)", nothing, "10", "the run did not end in its time")
-        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": \"div(number, 1)\"")
+        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": \"number ÷ 1\"")
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "number + 0"); time_limit = 0.1)
         @test contains(answer, "\"call\": \"halve(40)\", \"expression\": null")
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "if count == 0" => "if count == 11"))
@@ -698,6 +726,11 @@ const TASK_CASES = [
         answer = explain_edits("test_send()", NOTICE_PROGRAM, replace(NOTICE_PROGRAM, "value > 2" => "value > 7"))
         @test contains(answer, "\"ended\": {\"reason\": \"each task waits for another one\", \"call\": \"run_send(5)\", \"expression\": \"wait(condition)\", " *
                                "\"callers\": [{\"call\": \"test_send()\", \"expression\": \"run_send(5)\"}]}")
+        # The function of a task has no caller, so the report has the calls of the test in the new program. The run goes to its end, also through a task that did
+        # not run in the old program.
+        answer = explain_edits("test_more()", NEW_TASK_PROGRAM, NEW_TASK_EDIT)
+        @test !contains(answer, "\"ended\"")
+        @test contains(answer, "{\"call\": \"add_more!([4])\", \"result\": \"nothing\"}]")
         # An exception ends the run in the task.
         answer = explain_edits("test_send()", NOTICE_PROGRAM, replace(NOTICE_PROGRAM, "    if value > 2" => "    value > 4 && error(\"too large\")\n    if value > 2"))
         @test read_difference(answer) == ("send(Base.Condition(), 5)", nothing, "nothing", "too large")

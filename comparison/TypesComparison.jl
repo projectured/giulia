@@ -31,7 +31,7 @@ end
 list_functions(program) = filter(endswith(')'), ask_compiler("slots", [program.text]))
 
 "The result type that the compiler finds for each function of a program, by slot."
-find_result_types(program) = Dict(slot => String(last(split(ask_program(program, "results", slot), ' '; limit = 2))) for slot in list_functions(program))
+find_result_types(program) = Dict(slot => ask_program(program, "results", slot) for slot in list_functions(program))
 
 "The result type that Julia finds for each function of a program, by slot. A function that never ends has none."
 function find_julia_result_types(program)

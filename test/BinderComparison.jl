@@ -179,7 +179,7 @@ function make_random_text(random, checked)
         end
         make_place() = (choice = rand(random); choice < 0.4 ? "x" : choice < 0.9 ? "$(make_name("struct")).$(choose_name(random, "field"))" : make_name("constant"))
         places = join(", $(make_place())" for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1)))
-        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
+        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["depth", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
         return "$note declares($(make_word(fact))$places$values)\n"
     end
     make_kept() = rand(random) < 0.8 ? "" : (rand(random) < 0.2 ? " # Language $(rand(random, 1:3)).\n" : "") * " keeps($(make_restrictions()))\n"
@@ -216,7 +216,8 @@ end
 
 """
 The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer: to the answer about a
-use that has no number, and to `ASK_FIELD`, which finds a field by its name. Each other answer reads `ASK_NAME_ROLE`.
+use that has no number, and to `ASK_FIELD`, which finds a field by its name. The exact code of a method also asks the name of a field that the struct lost: stock Julia
+then reads another field with this name. Each other answer reads `ASK_NAME_ROLE`.
 """
 function find_name_readers(checked)
     (; program) = Giulia.use_questions!(checked)
@@ -225,7 +226,8 @@ function find_name_readers(checked)
     function has_open_field(slot)
         definition = Compiler.find_code_definition(program, Compiler.get_number!(program.names, slot))
         definition == 0 && return false
-        return any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[program.names.texts[definition]]))
+        fields = filter(startswith('.'), find_content_names(checked.program.definitions[program.names.texts[definition]]))
+        return any(!startswith(".var\"~"), fields) || !isempty(fields) && contains(slot, " where {")
     end
     return [(question.kind, slot) for question in program.questions if is_reader(question)
             for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
@@ -239,12 +241,30 @@ function choose_random_edit(random, checked)
     references = sort!(show_names(checked, [replace(slot, "~" => "~~") for slot in slots]))
     # The name of a function of the language means its methods.
     isempty(references) || append!(references, unique!(first.(OWN_METHODS)))
+    free_fields = list_free_fields(program)
+    if !isempty(free_fields) && rand(random) < 0.3
+        field = rand(random, free_fields)
+        return ["set"], "struct $(choose_name(random, "struct"))\n $(program.names[field])$(write_low(program.short_numbers[field]))::Int\nend"
+    end
     choice = rand(random)
     (choice < 0.5 || isempty(references)) && return ["set"], join((make_random_text(random, checked) for _ in 1:rand(random, 1:3)), "\n")
     choice < 0.65 && return ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "abstract", "function", "constant", "field"]))], ""
     choice < 0.75 && return ["delete", rand(random, references)], ""
     choice < 0.85 && return ["move", rand(random, references), rand(random, ["main.gl", "other.gl"])], ""
     return ["bind", rand(random, references), rand(random, references)], ""
+end
+
+"The fields of each struct of a program."
+list_struct_fields(program) =
+    [thing => [field.name for field in content.definition.fields] for (thing, content) in program.contents if content.definition isa StructDefinition]
+
+"Stop when two structs have one field. Its uses have only its number, so they could not say which struct they mean."
+check_field_structs(program) = allunique(Iterators.flatten(last.(list_struct_fields(program)))) || error("two structs have one field: $(list_struct_fields(program))")
+
+"The fields that something uses, and whose struct was deleted. A new struct can get such a field by its number."
+function list_free_fields(program)
+    used = Set(match[1] for content in values(program.contents) for match in eachmatch(r"\.var\"(~\w+)\"", content.text))
+    return sort!(collect(String, setdiff(used, Iterators.flatten(last.(list_struct_fields(program))))))
 end
 
 "The things of a program with a name."
@@ -258,6 +278,7 @@ end
 
 "Stop when a name waits for its thing and there is one, or when the checks are not those of a new compiler."
 function check_edited_program(checked)
+    check_field_structs(checked.program)
     for thing in keys(checked.program.contents)
         text = get_definition_text(checked.program, thing)
         for name in find_content_names(text)

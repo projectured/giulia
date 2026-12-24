@@ -20,13 +20,6 @@ function make_program_of_text(text::String)::Program
     return program
 end
 
-# The answer of the compiler to a question about a text.
-function get_answer_of(program::Program, kind::Int, text::String)::String
-    name = get_number!(program.names, text)
-    find_answer!(program, get_question!(program, kind, name))
-    return ask(program, kind, name)
-end
-
 # The program of the requests.
 function make_request_program_text()::String
     return make_lines([

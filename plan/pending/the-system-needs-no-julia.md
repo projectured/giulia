@@ -783,6 +783,16 @@ checks in Giulia, one time. Each merge has its own commit:
 - **Room in the budget. The owner decided it on 2026-12-24.** `LanguageProgramTest` (2.8 % of the budget), `BuildTest` (5.1 %) and `ProfileTest` (5.8 %) run only on GitHub. `BuildTest` and `ProfileTest`
   each test one command, and the testing guide names the files whose change needs a run by the name of the test. `SelfCompileTest` (5.4 %) stays here, because most branches change the compiler.
 - **Rejected: the setting `copy limit=0` for the server of these tests.** It saves only 1.2 points, and the tests then run other code than an agent gets.
+- **Where the time of `TestProgramTest` goes, measured on 2026-12-24** for 742 tests, in shares of the budget: the edit of the compiler with its check 2.2 %, all tests again without new code
+  1.6 %, and the start of the server 0.4 %. The rest, about 8 %, is mostly the machine code of 3,778 functions, and `RequestTest.gl` alone needs 1,719 of them.
+- **The tests of the reader, the printer and the names have a file of their own, `ReaderProgramTest`, since 2026-12-24.** `TestProgramTest` needed 12.4 %, and more with the branches after it. Now it needs 9.9
+  to 10.5 % for 460 tests, and `ReaderProgramTest` 5.1 to 5.2 % for 282 tests. All files together need about 3 points more, because both files check the compiler and make code for a part of the same
+  functions. The two halves of another split, with the checker beside the reader, needed 10.5 and 7.8 %. Two helpers moved from `NamesTest.gl` and `RequestTest.gl` to `Reading.gl`, so no file with tests
+  uses another one. `ReaderProgramTest` runs only on GitHub too, as the tests in it did before.
+- **Rejected: a store that starts from the seed in git.** The start of the clone needs 10.6 %, and the tests then find no code in it: the seed has code for each x86-64 processor, and a test gets code for
+  this one.
+- **A proposal that waits for the owner: the memory settings of an agent for these tests.** `TestProgramTest` with all tests then needs 10.5 % in place of 12.4 %, but its runs have no check of the memory.
+  It is the commit 53b98ddb on the branch `test-program-cost`.
 
 #### What a branch does that changes one of these Julia files
 
@@ -793,7 +803,7 @@ checks in Giulia, one time. Each merge has its own commit:
 4. Give each new file of `compiler/` its line in `test/groups`, in the order of `src/CompilerInJulia.jl`.
 5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
 6. Give each new piece of text of `LanguageText.jl` also to `LanguageText.gl`. `PrinterTest` fails without it.
-7. Run `julia --project test/runtests.jl TestProgramTest LanguageProgramTest` and the Julia files that you changed.
+7. Run `julia --project test/runtests.jl TestProgramTest ReaderProgramTest LanguageProgramTest` and the Julia files that you changed.
 
 ### Part 6: the folder `comparison/`, the design
 
@@ -875,7 +885,9 @@ So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and
 - **A fault of `main` that the comparison found on 2026-12-24,** with the seed 1005 of `library`: `evaluate` answers `a fault in the server: … the machine code has no function`. Three things
   together make it. A program has a value of the type `P1{S1}`. An edit then takes `S1` away and keeps `P1`. A request then reads a field of a value of an open type, as in `value.x1`. For such a request
   `list_struct_slots!` (`server/Instance.gl`) lists each struct type that the store ever had. It asks only `has_layout`, and `P1{S1}` still has a layout, with an error. But the description of the type asks `has_type`, and its
-  code is empty. The old type stays in the store, so each later request with such a field fails too. In a copy, the condition `has_type` in `list_struct_slots!` removes the fault for two programs of 15 lines and for the two
-  random programs. The correction is not in this part, because it changes the server and needs a test of its own.
-- **All kinds** with their few rounds need 4 to 6 min with 2 cores and 3 GB. A job of the night runs them for 40 minutes; this job is a proposal of the assistant.
+  code is empty. The old type stays in the store, so each later request with such a field fails too. The rounds of the kinds `library` and `language` met this fault one time in 60 to 100 programs. So the
+  correction is a commit of this branch: `list_struct_slots!` asks `has_type` too. A test in `FieldNameServerTest.jl` repeats the fault with a program of 9 lines.
+- **After the merge with the tuples of each length of `main` on 2026-12-24,** the comparison has the new checks of the old one: the depth of the calls, the bytes that a method makes, and the exact type of a thrown tuple.
+  Three questions to the compiler are new for them. All kinds pass: 338 checks in 7 min with 2 cores and 2.9 GB, of which 1.5 min are the new checks of the language.
+- **All kinds** with their few rounds need 5 to 7 min with 2 cores and 3 GB. A job of the night runs them for 40 minutes; this job is a proposal of the assistant.
 - **For the rest of part 7:** the definitions that `comparison/` takes from `CheckerTest.jl`, `CodeTest.jl`, `LanguageTest.jl` and `NamesTest.jl` move into `comparison/` when these files go away.

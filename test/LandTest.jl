@@ -178,6 +178,10 @@ end
         parts = [work for work in works if first(split(work, ':')) == kind]
         @test parts == [kind] || length(parts) > 1 && parts == ["$kind:$part/$(length(parts))" for part in eachindex(parts)]
     end
+    # A runner can be two times slower than the one of the table, and a job with 450 s then ends in its limit.
+    seconds = Dict(found[1] => parse(Int, found[2]) for found in eachmatch(r"([a-z-]+) (\d+)", match(r"times='(.*?)'"s, share_command)[1]))
+    count_seconds(work) = (parts = split(work, ('/', ':')); get(seconds, parts[1], 100) / (length(parts) == 1 ? 1 : parse(Int, parts[3])))
+    @test all(job -> sum(count_seconds, split(job)[2:end]) <= 450, share(kinds[2:end]))
     @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["numbers", "queues"]) == ["run-comparisons.jl numbers queues"]
     # Together the parts have the seeds of the whole comparison.
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))

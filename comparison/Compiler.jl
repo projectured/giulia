@@ -15,6 +15,7 @@ load_compiler_definitions("Node", "TextReader", "read_integer")
 load_compiler_definitions("Field", "skip_field!", "read_field!", "read_number_field!")
 load_compiler_definitions("Printer")
 load_compiler_definitions("Question")
+load_compiler_definitions("Bound")
 load_compiler_definitions("Summary", "Summary", "fill_facts", "make_unknown_summary", "read_keepers!", "read_texts!", "read_summary", "read_fact_value", "has_object",
                           "is_make_step", "is_outside_keeper")
 
@@ -38,7 +39,7 @@ const (JULIA_NAMES, NAMES) = let
     names, NameTable(texts, Dict(text => number for (number, text) in enumerate(texts)), parse.(Int, first.(parts)))
 end
 
-const NAME_EXCEPTION, NAME_SYMBOL = "Exception", "Symbol"
+const NAME_EXCEPTION, NAME_SYMBOL, NAME_TUPLE, NAME_NAMED_TUPLE = "Exception", "Symbol", "Tuple", "NamedTuple"
 
 make_names() = NAMES
 find_number(table, text) = get(table.numbers, text, 0)
@@ -116,6 +117,18 @@ print_definitions(reading) = only(ask_compiler("prints", [reading.text]))
 # The questions about the program that is open in the process of the compiler. A name of the program is its text here.
 get_number!(names, text) = text
 is_subtype(program, type, other) = only(ask_compiler("subtypes", ["$(ncodeunits(type)) $type$other"])) == "true"
+
+"Whether a value of a type can have different types."
+is_open_type(program, type) = first(ask_compiler("types", [type])) == "open"
+
+"The types of the parts of a value of an exact type."
+ask_layout(program, type) = (; field_types = ask_compiler("types", [type])[2:end])
+
+"The bytes that the steps of a method make, and the first step whose bytes the compiler does not know, or 0. `text` is the answer about its local facts."
+function read_local_facts(program, text)
+    made_bytes, unknown_make = parse.(Int, split(only(ask_compiler("local bytes", [text])), ' '))
+    return (; made_bytes, unknown_make)
+end
 
 "The step of a method that a fact names as its cause: its kind and the name that it is about."
 function find_cause_step(program, slot, step)

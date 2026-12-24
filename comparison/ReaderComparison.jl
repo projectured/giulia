@@ -5,8 +5,10 @@ foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "SlotCompari
 load_test_definitions("Example", "EXAMPLE")
 load_test_definitions("RandomEdit", "EXTRA_TOKENS", "split_tokens", "mutate")
 load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "TYPE_PARAMETER_PROGRAM", "MAINTAINED_PROGRAM", "JOINED_TEXT_PROGRAM", "TUPLE_PROGRAM", "TASK_PROGRAM", "NAMED_TUPLE_PROGRAM", "PIECES", "PLACES")
-load_test_definitions("JuliaReader", "JuliaReader", "describe_node", "describe_closure_block", "describe_single_statement", "describe_float")
-load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "HIDDEN_QUESTION", "HIDDEN_WITH", "is_stricter", "JULIA_TOKENS", "compare_random_texts")
+load_test_definitions("JuliaReader", "JuliaReader", "describe_definitions", "describe_node", "describe_closure_block", "describe_single_statement", "describe_float")
+load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "HIDDEN_QUESTION", "HIDDEN_WITH", "CALLED_SYMBOL", "SIGN_SYMBOL",
+                      "has_sign_symbol", "split_kinds", "has_misread_method", "find_messages", "is_stricter", "JULIA_TOKENS", "compare_random_texts", "describe_reading", "read_text", "BREAK_TOKENS",
+                      "find_wrong_lines", "find_comment_words", "find_printer_fault")
 
 "The files of the compiler, in the order of its groups."
 list_compiler_files() = filter(startswith("compiler/"), readlines(joinpath(ROOT_FOLDER, "test", "groups")))
@@ -16,11 +18,11 @@ const read_compiler_definitions = OncePerProcess{Vector{String}}(() -> ask_compi
 
 """
 Read texts with the compiler and with the parser of Julia. Return how many texts both accept with equal trees, both reject, only the compiler rejects because of a rule
-of the language, and how many differ.
+of the language, and how many differ. A text that the parser of Julia reads in a wrong way counts in none of them.
 """
 function compare_readers(texts)
     texts = collect(String, texts)
-    accepted = rejected = stricter = different = 0
+    accepted = rejected = stricter = misread = different = 0
     for (text, answer) in zip(texts, ask_compiler("trees", texts))
         trees = Compiler.read_trees(answer)
         messages = trees === nothing ? last(Compiler.read_errors(answer)) : String[]
@@ -32,12 +34,14 @@ function compare_readers(texts)
             accepted += 1
         elseif expected !== nothing && result === nothing && is_stricter(text, messages)
             stricter += 1
+        elseif result !== nothing && has_misread_method(text)
+            misread += 1
         else
             different += 1
             println("The readers differ:\n$text\nthe parser of Julia: $expected\nthe compiler: $result\n$(join(messages, '\n'))\n")
         end
     end
-    accepted + rejected + stricter + different == length(texts) || error("the compiler gave no answer for a text")
+    accepted + rejected + stricter + misread + different == length(texts) || error("the compiler gave no answer for a text")
     return (; accepted, rejected, stricter, different)
 end
 

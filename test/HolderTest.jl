@@ -42,9 +42,9 @@ end
 
 "Send a request to a server and return its connection. The agent of the command always waits for its answer, and a test here must not."
 function start_request(folder, arguments...)
-    text = join(argument * '\0' for argument in arguments)
+    text = join(argument * '\0' for argument in (arguments..., pwd()))
     connection = Sockets.connect(joinpath(folder, "socket"))
-    write(connection, sizeof(text), length(arguments), text)
+    write(connection, sizeof(text), -(length(arguments) + 1), text)
     return connection
 end
 
@@ -377,7 +377,7 @@ end
             @test wait_until(() -> has_one_holder(server) && count(contains("pidfd"), list_open_files(getpid(server))) == 1)
             before = count_files()
             # Three bytes, and a header whose arguments do not come.
-            for bytes in (UInt8[1, 2, 3], [collect(reinterpret(UInt8, [100, 3])); UInt8('s')])
+            for bytes in (UInt8[1, 2, 3], [collect(reinterpret(UInt8, [100, -3])); UInt8('s')])
                 socket = Sockets.connect(joinpath(folder, "socket"))
                 write(socket, bytes)
                 close(socket)

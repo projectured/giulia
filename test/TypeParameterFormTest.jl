@@ -129,7 +129,7 @@ const FORM_PROGRAM = TEXT_FUNCTIONS * """
         size::T
     end
     function (shape::Shape{T})(count::Int) where {T}
-        return show(shape.size, count)
+        return tell(shape.size, count)
     end
     function (shape::Shape{Int})(text::String)
         return join_texts([text, make_number_text(shape.size)], "=")
@@ -140,10 +140,10 @@ const FORM_PROGRAM = TEXT_FUNCTIONS * """
     function (shape::Shape)(value, other)
         return "two"
     end
-    function show(value::Int, count::Int)
+    function tell(value::Int, count::Int)
         return make_number_text(value * count)
     end
-    function show(value::String, count::Int)
+    function tell(value::String, count::Int)
         return join_texts([value, make_number_text(count)], ":")
     end
     function name_of(value::Int)
@@ -692,7 +692,8 @@ end
               "count = invoke(helper, Tuple{Int}, $value)", "count = helper(note!(notes); size = $value)", "count = $value::Int", "count = (item -> item)($value)", "numbers[note!(notes)] = $value",
               "numbers[$value] = note!(notes)", "count = numbers[end - $value]", "for place in note!(notes):$value\n  count = place\n end", "test = note!(notes) == 1 && $value == 1",
               "test = note!(notes) == 9 && $value == 1", "while $value == 1\n  break\n end", "test = $value isa Int", "test = !($value == 1)", "print(note!(notes), $value)",
-              "box = Box(helper($value))", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
+              "box = Box(helper($value))", "items = Any[note!(notes), values[1].missing, note!(notes)]",
+              "items = Any[note!(notes), values[1]::Int, note!(notes)]", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
     text = FORM_PROGRAM * "function helper(value::Int; size::Int = 1)::Int\n return value + size\nend\nfunction note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
     for (index, body) in enumerate(bodies)
         text *= "function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $body\n return count\nend\n"
@@ -833,11 +834,34 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
     function run_measure(text::String)
         return make_number_text(count_down([1, 2], 7))
     end
+    # A measure and a depth count for each exact code: a call with another type starts again.
+    function count_again(value::T, count::Int)::Int where {T}
+        declares(ends, measure = 1)
+        if count == 0
+            return 1
+        end
+        return count_again("b", 0)
+    end
+    function count_parts(value::T, count::Int)::Int where {T}
+        declares(ends, depth = 2)
+        if count == 0
+            return 1
+        elseif count == 2
+            return count_parts("b", 1)
+        end
+        return count_parts(value, count - 1)
+    end
+    function run_types(text::String)
+        return make_number_text(count_again(1, 1) + count_parts(1, 3))
+    end
+    function run_depth(text::String)
+        return make_number_text(count_parts(1, 4))
+    end
     """
 
 @testset "the conditions and the declarations of a method with type parameters" begin
     runs = ["run_good" => "abc", "run_reads" => "", "run_writes" => "", "run_empty" => "", "run_full" => "", "run_many" => "", "run_result" => "abc", "run_reads" => "a", "run_writes" => "a",
-            "run_measure" => ""]
+            "run_measure" => "", "run_types" => "", "run_depth" => ""]
     program = compile_program(CONDITION_PROGRAM; safety_level = 2)
     @test [result.text for result in run_calls(program, runs)] ==
           ["abc b 9 abc 1", "1", "4", "the caller broke `length(queue.values) > 0` of `take!(Queue{T}) with T = String`",
@@ -847,10 +871,11 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
            "`read_all(String, Vector{String}, T) with T = Float64` declares `reads_only`, and its run changed the argument `values`",
            "`change_one!(String, Vector{String}, Vector{T}) with T = Int` declares `writes`, and its run changed the argument `values` at a place that the declaration does not name",
            "`count_down(Vector{T}, Int) with T = Int` declares `ends`, and its measure is not smaller than the measure of the call of " *
-           "`count_down(Vector{T}, Int) with T = Int` that it runs in"]
+           "`count_down(Vector{T}, Int) with T = Int` that it runs in", "2",
+           "`count_parts(T, Int) with T = Int` declares `ends`, and more calls of it than its depth `2` wait inside each other"]
     # Stock Julia names the method without the types.
     differences = find_differences(program, CONDITION_PROGRAM, runs)
-    @test length(differences) == 7
+    @test length(differences) == 8
     @test all(((_, julia, result),) -> julia == (result.outcome, replace(result.text, r" with T = \w+`" => "`"), result.exception), differences)
 end
 

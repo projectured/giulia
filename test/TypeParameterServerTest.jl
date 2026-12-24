@@ -287,6 +287,10 @@ end
         @test [found[1] for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\"", get_facts("get_largest"))] == ["get_largest(Vector) where {Int}", "get_largest(Vector) where {Label}"]
         @test contains(get_facts("find_number"), "{\"method\": \"find_number()\", \"line\": 2, \"step\": \"calls get_largest(Vector) where {Int}\"}")
         @test contains(get_facts("get_other"), "{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, and no call gives them types\"}")
+        # Each exact code has its own depth of the calls.
+        @test count("\"call_depth\": {\"value\": 1}", get_facts("get_largest")) == 2
+        @test contains(get_facts("find_number"), "\"call_depth\": {\"value\": 3, ") &&
+              contains(get_facts("get_other"), "\"call_depth\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, ")
     end
 end
 

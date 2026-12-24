@@ -212,19 +212,45 @@ function find_comparison_space(text::String)::Int
     return place
 end
 
-# A question about the program. A text is the number of a question of the compiler and a name, the number of a step and a slot, or a slot alone.
-function answer_comparison_question(program::Program, question::String, text::String)
+# A question about the program whose text is a slot, a type or an answer of the compiler. Return whether it was one.
+function answer_comparison_name(program::Program, question::String, text::String)::Bool
     names = program.names
     if question == "results"
-        # `open` or `exact`, and the type of the result.
-        answer = read_function_answer(program, ask_comparison(program, ASK_FUNCTION, text))
-        kind = "exact "
-        if is_open_type(program, answer.result_type)
-            kind = "open "
+        # The type of the result.
+        print_comparison_answer(get_text(names, read_function_answer(program, ask_comparison(program, ASK_FUNCTION, text)).result_type))
+    elseif question == "types"
+        # `open`, or `exact` and the type of each part of a value.
+        type = get_number!(names, text)
+        if is_open_type(program, type)
+            print_comparison_answer("open")
+        else
+            print_comparison_answer("exact")
+            for part in ask_layout(program, type).field_types
+                print_comparison_answer(get_text(names, part))
+            end
         end
-        print_comparison_answer(combine_texts([kind, get_text(names, answer.result_type)]))
+    elseif question == "depths"
+        # The most calls that can wait inside a call of the method, or 0.
+        print_comparison_answer(make_number_text(find_call_depths!(program, [get_number!(names, text)]).depths[1]))
+    elseif question == "bytes"
+        # The most bytes that a call of the method makes, or `UNKNOWN_BYTES`.
+        print_comparison_answer(make_number_text(find_call_bytes!(program, [get_number!(names, text)]).bytes[1]))
+    elseif question == "local bytes"
+        # The bytes that the steps of the method make, and the first step whose bytes the compiler does not know, or 0.
+        facts = read_local_facts(program, text)
+        print_comparison_answer(combine_texts([make_number_text(facts.made_bytes), " ", make_number_text(facts.unknown_make)]))
+    else
+        return false
+    end
+    return true
+end
+
+# A question about the program. A text is a name alone, the number of a question of the compiler and a name, or the number of a step and a slot.
+function answer_comparison_question(program::Program, question::String, text::String)
+    if answer_comparison_name(program, question, text)
         return nothing
     end
+    names = program.names
     space = find_comparison_space(text)
     number = parse(Int, get_text_part(text, 1, space - 1))
     name = get_text_part(text, space + 1, ncodeunits(text))

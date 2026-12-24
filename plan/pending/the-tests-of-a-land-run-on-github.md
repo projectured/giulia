@@ -281,8 +281,14 @@ more. All kinds need 14 jobs. The short comparison `builds` has 20 rounds in pla
 **A comparison that needs more than 450 s alone has parts in different jobs.** `collect` was alone in a job of the entry own-show, and the job reached 15 minutes. With this branch, its programs have own `show` methods and prints,
 and its 24 rounds need 758 s on the machine of the owner, about two times as long as on `main`. A list of the jobs can not help, because one kind was the smallest piece of work. Now `run-comparisons.jl` has
 the option `--part 2/3`, as `runtests.jl` has it, and the workflow gives such a kind parts of at most 300 s, such as `collect:2/3`. The count of the rounds stays in `COMPARISONS`, and all parts together make each round one time.
-[LandTest.jl](../../test/LandTest.jl) checks this with the text of the workflow. `collect` counts 850 s and has three parts, not two: a runner can be two times slower than another one, and a job with a half of `collect` would then reach the limit again.
-All kinds need 15 jobs.
+[LandTest.jl](../../test/LandTest.jl) checks this with the text of the workflow. `collect` counted 850 s and had three parts, not two: a runner can be two times slower than another one, and a job with a half of `collect` would then reach the limit again.
+
+**`times` has new seconds for all 39 kinds, and a job has a limit of 20 minutes.** The next run of own-show with all kinds stopped the job of `builds`, `store` and `prints` at 15 minutes, with no difference. `builds` needed 407 s, and the table
+had 220 s. `prints` needed 258 s and had no number. It was the fifth job in two days that the limit stopped without a fault. Two runs of own-show gave the seconds of each kind, and the table has the larger one. `builds`, `language` and `questions` have parts now, no job counts more than
+450 s, and LandTest checks this sum. With the 75 to 150 s before the tests, a job with 450 s needs up to 17.5 minutes on a runner that is two times slower, so the limit is 20 minutes and not 15. All kinds need 21 jobs. With the three jobs of the test files, four of them wait for a runner.
+
+**Four kinds have fewer processes, because the memory of a runner was nearly full.** With four processes, `builds` left 318 MB of 16 GB free, `instances` 453 MB, `kills` 619 MB and `git-merges` 1,274 MB. Now `instances` has two
+processes, and the other three have three. The 20 rounds of `builds` do not divide well over three processes, so it counts 735 s and has three parts.
 
 **The check of each day makes up to four runs.** The second run of `main` gave 123.8 %, the third one 116.0 % and the fourth one 117.2 %. So when the second run is over the limit, the files run
 again, at most two times, until two runs differ by less than 1 point. It has 3 processes in place of 4: with 4 of them, the system ended processes because the 8 GB were full, and
