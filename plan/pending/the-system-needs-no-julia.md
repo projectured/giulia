@@ -1,8 +1,8 @@
 # The system needs no Julia
 
-> **Status (2026-12-17):** approved by the owner. Steps 1 and 2 are done ([section 9](#9-what-step-1-gave), [section 10](#10-what-step-2-gave)). Steps 3 to 6 come directly
-> after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), and before its step 7.
+> **Status (2026-12-22):** approved by the owner. Steps 1 to 3 are done ([section 9](#9-what-step-1-gave), [section 10](#10-what-step-2-gave),
+> [section 12](#12-what-step-3-gave)). Steps 4 to 6 come directly after step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md),
+> and before its step 7. Step 6 of that plan is done, so step 4 started on 2026-12-22. [Section 13](#13-the-design-of-step-4) has its design.
 
 ## 1. The goal
 
@@ -404,3 +404,383 @@ start four clones. The comparisons `servers 10` and `store 10` give no differenc
 - **The line of an error in the source of a clone** is the line in the text of all 61 files together, such as `19854` above. `set_server_branch!` uses
   `answer_edit`, which ends the request with its answer. To name the file and its line, the function must do the steps of the edit itself.
 - **`server/groups` and `src/ServerBuild.jl`** both know the files of the server until step 5 removes the build in Julia. The build reads the list.
+
+## 13. The design of step 4
+
+Written on 2026-12-22, before the work. All choices are proposals of the assistant.
+
+**What changed since section 4.** The folder `test/` has 89 files with 23,004 lines. Section 4 counted 36 files with 6,554 lines. A count of each
+file by its kind:
+
+| Kind | Files | Lines | Step |
+|---|---|---|---|
+| the compiler | 13 | 5,431 | 4, except `LibraryTest.jl` |
+| the server | 22 | 8,188 | 5 |
+| a comparison with stock Julia | 9 | 2,239 | 4 for the reader, the language, the names and the compiler, and 5 for the others |
+| a helper that other files use | 31 | 4,338 | with the files that use it |
+| a tool: the runner, the measures, the faults, the documents | 14 | 2,808 | 5 |
+
+The 12 files of step 4 are `ReaderTest.jl` (409 lines), `PrinterTest.jl` (282), `NamesTest.jl` (36), `RequestTest.jl` (190), `SelfCompileTest.jl` (49),
+`MutationTest.jl` (31), `CheckerTest.jl` (837), `CheckedProgramTest.jl` (117), `QuestionTest.jl` (860), `BinderTest.jl` (690), `CodeTest.jl` (186) and
+`LanguageTest.jl` (1,688). `LibraryTest.jl` starts `giulia` as a process and changes the environment, so it goes with the tests of the server in step 5.
+
+**What the tests use and the language does not have:** dictionaries (104 places in `CheckerTest.jl`, 11 in `QuestionTest.jl`), closures (28 in
+`QuestionTest.jl`, 14 in `CheckerTest.jl`, 10 in `CodeTest.jl`), `@testset` and `@test`, tuples, and files and processes. The compiler is written without
+them, so a test of the compiler can be written without them too: a table becomes an array of a struct, and a closure becomes a function with a name.
+These tests do not wait for the plans that bring these parts.
+
+### Where a test lives
+
+The tests of today test the compiler in its form without a store: `compiler/*.gl` with `NoStore.gl` and `EmptyStore.gl`. The Julia files in `src/`
+give them `make_program(text)`, `check_program`, `make_checked_program` and `is_valid`. The server has the other form, with the store.
+
+- **The program of the tests** is the compiler without a store, the helpers in Giulia that take the place of these files of `src/`, and the tests. The
+  file `test/groups` names its files in their order. Each test is a file `test/<Name>.gl` beside the Julia file that it replaces.
+- **A test** is a function `test_…()` without arguments that gives a `Bool`, as each test of a program of Giulia. A check that differs gives `false`,
+  and `giulia explain` names the cause. One test has one subject, so that its name says what failed.
+- **The branch `tests`** of a store holds this program. It is not the branch `server`, for one reason: the file `source` of the seed has the hash of the
+  whole program of the branch `server`, so a test in this branch would need a new seed for each change of a test.
+- **A run:** until step 5, a Julia file of the suite starts a clone with an empty store, gives the branch `tests` the files of `test/groups` with the
+  commands of `giulia`, runs `giulia test tests`, and checks that each test passed. Step 5 removes this file, as the other files in Julia.
+- **One program for each subject.** The owner decided on 2026-12-23 that the language tests and the full stack tests are programs of their own, each in a
+  branch of its own: `language-tests` and `full-stack-tests`, beside `tests`. The lists of their files are `test/language-groups` and
+  `test/full-stack-groups`. The reason: the program of the compiler alone needs most of the 30 s that a command has, and the language tests do not use the
+  compiler. The program of the full stack also has names that the program of the language defines in another form.
+- **The places that ask Julia** become a test with its expected result, and a line in `comparison/` that asks Julia again, as section 4 says.
+- **A part of a test file that starts a server** goes to step 5.
+
+### The parts
+
+The number of parts is fixed. Each part ends with its tests green, the documents up to date, and one commit.
+
+1. **Done on 2026-12-22 ([section 14](#14-what-step-4-gave)). The frame:** `test/groups`, the helpers in Giulia, the Julia file that runs the branch `tests`, and `ReaderTest.gl`. `ReaderTest.jl` asks Julia
+   nothing and needs only `Example.jl`.
+2. **Done on 2026-12-22 ([section 14](#part-2-the-printer-the-names-and-the-requests)).** `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
+3. **Done on 2026-12-22 ([section 14](#part-3-the-checker)).** `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
+4. **Done on 2026-12-22 ([section 14](#part-4-the-questions-and-the-binder)).** `QuestionTest`, `BinderTest` and `CodeTest`.
+5. **Done on 2026-12-23 ([section 14](#part-5-the-language)).** `LanguageTest`, with the expected results of its 24 places that ask Julia.
+6. **`comparison/`** for the reader, the language, the names and the compiler: the places of parts 1 to 5 that asked Julia, and the comparisons of
+   these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
+7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
+   with each helper that only they use. This large run is a job of the evening or of GitHub, as the order of the sessions says.
+
+**The order changed on 2026-12-23, and the owner agreed.** The measure of part 7 comes before part 6, and after it each Julia test set that has a version in Giulia
+goes away. The reason: each day brought large changes of these Julia files, and each change had to go into the Giulia files too. Part 6 and the rest of part 7
+stay as they are ([section 14](#part-7-first-half-the-measure-and-the-test-sets-that-go)).
+
+### The other sessions
+
+The files in Giulia are new, and the files in Julia stay until part 7, so the parts 1 to 6 change no file that another branch changes, except
+`test/TestFiles.jl` for the new Julia file. When another branch changes a test in Julia after its part, the change also goes into the file in Giulia.
+The report of part 7 names each open branch that changes one of the 12 files.
+
+### Risks
+
+- **The tests see the compiler without a store.** A fault only in the form with the store shows only in the tests of the server of step 5.
+- **A test that fails says less than `@test a == b`,** which prints both values. `giulia explain` must give enough. If it does not, part 1 says what
+  it lacks.
+- **The helpers in Giulia can have the name of a function of the compiler.** The checker refuses the program, and the helper gets another name.
+- **The time of a run from an empty store** grows with each part. Part 1 measures it, and measure 3 of section 6 has its limit.
+
+## 14. What step 4 gave
+
+### Part 1: the frame and the tests of the reader
+
+Part 1 ran on 2026-12-22. The design of section 13 holds.
+
+- **The program of the tests** is the 43 files of the compiler in the order of `src/CompilerInJulia.jl`, then `test/Reading.gl` with 22 helpers, and
+  `test/ReaderTest.gl` with 92 tests. The server takes it in the branch `tests` of an empty store without an error.
+- **The tests of the reader:** `ReaderTest.jl` has 402 checks when each case of a loop counts as one. 401 of them are in the 92 tests. The one that
+  stays out checks the print of a `ReadException` by `showerror`, which is a part of `src/` and goes away with it in step 5.
+- **The time:** `TestProgramTest.jl` needs 14.9 s for the start of the server, the edit with the whole program and `giulia test tests`.
+- **A test can fail:** with a wrong part of a message in one case, 91 tests passed, the changed one failed, and the file printed the answer of
+  `giulia explain`. This answer names the call that gave `false`, with its arguments. When a test checks a list of cases with one call, such as
+  `are_refused`, it does not name the case. So a test that checks a list must keep its cases short enough to read in this answer.
+- **A copy:** `make_example_text` in `Reading.gl` has the text of `EXAMPLE` from `test/Example.jl`. The copy stays until `Example.jl` goes in step 5, because the tests of the server also use it.
+
+### Part 2: the printer, the names and the requests
+
+Part 2 ran on 2026-12-22. The design of section 13 holds. Each choice below is a proposal of the assistant.
+
+| File in Julia | Tests in Giulia | What goes to another part |
+|---|---|---|
+| `PrinterTest.jl` | `PrinterTest.gl`: 22 tests, and one test for each of the 35 places | the print of the files of the compiler and of `LanguageProgram.gl`, the 60 random programs with random layouts, and the check that Julia reads the same program: part 6 |
+| `NamesTest.jl` | `NamesTest.gl`: 3 tests | the comparison of the names that no function can have, and of the order of the operators, with Julia: part 6 |
+| `RequestTest.jl` | `RequestTest.gl`: 11 tests | the check that LLVM compiles the code of 25 requests: step 5 |
+| `SelfCompileTest.jl` | none | the machine code of the compiler against Julia, which runs the source: part 6. The faults of the machine code as errors in Julia test `src/`, so they go with `src/` in step 5. |
+| `MutationTest.jl` | none | 4,000 random changes of the example, whose types only Julia knows: part 6 |
+
+- **A program can not read a file.** The print of the files of the compiler needs their texts, so it goes to part 6, with the check that Julia
+  reads the printed program. The check of the comment words `cN` only finds a fault in the random layouts, so it goes with them. The four texts
+  of `PrinterTest.jl` get the other checks of the print in Giulia: the reader accepts the printed text, gives the same trees and notes, and the
+  printer then gives the same bytes.
+- **One test for each place.** The check of each piece in each place reads 17,850 texts, and a test has 1 s of processor time. So each of the 35
+  places has its own test. In place of "more than 1,000 texts" for all places, each test checks that the reader accepts at least as many texts of
+  its place as on 2026-12-22: 3,445 in all. One place accepts none.
+- **The lines that are too long** come from the tokenizer of the compiler, in place of the tokenizer of JuliaSyntax. A comment is no part of a
+  line, and a break sign with one space after it is a place for a new line.
+- **The trees of two readings** are equal when their descriptions are equal. `describe_tree` in `Printing.gl` writes a tree as `describe_node` in
+  `JuliaReader.jl` does. A float is its bits, so the digits of a number do not count, and a closure with one `return` is its value.
+- **A fixed list of the fixed names.** The test in Julia found each constant `NAME_…` of the compiler, and a program can not search its
+  constants. So `NamesTest.gl` names each of the 146 constants with its text, and a new constant needs a new line in this list.
+- **The names that no function can have.** A copy of the list of Julia in a test only repeats the constant. The test checks that the 238 words
+  are in the order of their bytes, each one time, and hold `eval` and `include`. Part 6 compares the list with Julia.
+- **LLVM goes to step 5.** The program of the tests is the compiler without a store, and it has no LLVM. An instance of step 5 compiles each
+  request with LLVM.
+- **The checks for step 5 stay in Julia after part 7:** the print of a `ReadException`, the faults of the machine code as errors in Julia, and
+  the check of LLVM. When part 7 removes the 12 files, these checks stay in their files. Step 5 moves the check of LLVM into the tests of the
+  instance, and removes the other two with `src/`.
+- **The expected values** came from a script that asked the compiler and stock Julia one time: the texts of the names, the ranks of 53
+  operators in Julia, the types of 25 requests, and the count of texts in each place. For each request, Julia gave the types of the compiler.
+- **A copy:** `LanguageText.gl` has the texts `CLOSURE_PROGRAM`, `PIECES` and `PLACES` of `LanguageText.jl`, until this file goes in step 5.
+- **The check of the edit:** a test with an error can not run, and the answer of `giulia test` only names it in `blocked`. So
+  `TestProgramTest.jl` now checks that the field `errors` of the answer of the edit is empty, and prints this answer when it is not.
+- **The time:** `TestProgramTest.jl` needs 24.1 s for the 163 tests.
+- **A test can fail:** with a wrong text of a name, a wrong answer of a request and a count of 75 for a place with 74, these three tests failed
+  and 160 passed. A test that checks a list compares the text of the first wrong case with `""`, so `giulia explain` showed the wrong case:
+  `"wherex is where"`, `"point gives arguments: point; value: Point; results: -"` and `PlaceCheck(74, "")`.
+
+### Part 3: the checker
+
+Part 3 ran on 2026-12-22. The design of section 13 holds. Each choice below is a proposal of the assistant.
+
+| File in Julia | Tests in Giulia | What goes to another part |
+|---|---|---|
+| `CheckerTest.jl` | `CheckerTest.gl`: 102 tests | five comparisons of the result types with Julia: part 6. The chain of 10,000 calls: step 5. |
+| `CheckedProgramTest.jl` | `CheckedProgramTest.gl`: 2 tests | the random edits with kept checks and keys, the checks again after an edit, and `find_obstacles`: they test `src/`, so they go with `src/` in step 5 |
+
+- **The helpers:** `Checking.gl` checks each definition and each slot without a definition that the program needs, as `check_program` of
+  `src/Questions.jl` does, with the answers of the compiler. Its helpers compare the result with expected errors, types, messages and called
+  slots. An expected table of Julia becomes an array of a struct, such as `SlotError(slot, line, message)`, in the same order as in the Julia
+  file. The comparison of errors and of types does not count the order, and the comparison of the messages of one slot does.
+- **A trial first:** four tests with the helpers passed before the conversion. A Sonnet agent then converted the two files, and I checked its
+  work: each message of the Julia file is in the Giulia file, the new names are free in the program, and a run with two wrong expected values
+  failed in these two tests only.
+- **The comparisons with Julia:** five test sets compare the result types with stock Julia. The Giulia tests keep the explicit expected table of
+  each one, and part 6 asks Julia again.
+- **The order of the checks:** the 200 random programs, each checked in 3 orders, are 8 tests with 25 programs each, because a test has 1 s of
+  processor time. A small generator in the tests takes the place of `MersenneTwister`, as section 4 says for a random test that compares Giulia
+  with itself. So the programs are others than in Julia. In place of "more than 1,000 functions without a result type" for all, each test needs
+  more than 125.
+- **The long chain of calls** in Giulia has 1,000 functions, because 10,000 take more than 1 s. This is weaker: a fault that only a deep chain
+  shows can pass. So the chain of 10,000 stays in `CheckerTest.jl` after part 7, beside the other checks for step 5, and step 5 moves it to a test
+  of the server, whose edit has no limit of 1 s.
+- **A check of `src/` that tests the compiler:** "a new method changes only the calls where it wins" reads `program.computed` of the compiler
+  directly. "Two functions that begin to call each other have no type" edits one program with `set_definition!` and `update_program!` in place
+  of `make_checked_program` with a program before.
+- **The time:** `TestProgramTest.jl` needs 28.7 s for the 267 tests.
+
+### Part 4: the questions and the binder
+
+Part 4 ran on 2026-12-22. The design of section 13 holds. Each choice below is a proposal of the assistant.
+
+| File in Julia | Tests in Giulia | What goes to another part |
+|---|---|---|
+| `QuestionTest.jl` | `QuestionTest.gl`: 40 tests from 14 of its 18 test sets | four test sets go to step 5: "the table of section 3 of the plan" starts a server, "an edit of a body of the compiler …" needs the whole compiler as a program, "a kept answer is the one of a new computation" changes the machine code of the compiler with LLVM, and "the questions start again when they use too much memory" reads the memory regions of `src/` |
+| `BinderTest.jl` | `BinderTest.gl`: 6 tests from "between two keys there is another one" | the other 20 test sets edit with `edit_program` of `src/Edit.jl`: step 5, where they test the edit commands of the server |
+| `CodeTest.jl` | none | each test set runs machine code in a store. The four that compare its results with Julia go to part 6, and the other three go to step 5. |
+
+- **The order of the work:** the table above came from a survey of each test set first. A Sonnet agent then converted the two files, and I checked its
+  work. Each text of the 14 test sets is in the Giulia file, except the names of the test sets and the docstrings. The new names are free in the
+  program. A run with two wrong expected values failed in these two tests only, and `giulia explain` showed the wrong calls.
+- **One program for each test.** A test set in Julia makes its edits one after another on one program. Each test in Giulia starts from the first
+  program and makes only the edits that its check needs. So two checks start from another program than in Julia: the two edits of `broken` in "a
+  fact of a method is yes, no or unknown …" start from the first text of `add`, and "the first texts again" in "a declaration of what a method
+  changes …" removes only the declarations that its test made. The expected values are the values of Julia, and the tests pass with them.
+- **An edit without `src/`:** "an edit that lets a function write …" uses one program of the compiler, `set_definition!` for each definition,
+  `update_program!` and `check_definition` of `Checking.gl`, in place of `use_program!` and `make_check` of `src/`.
+- **The order of texts:** the six lists are three tests with `NumberSource`, which takes the place of `MersenneTwister`. In place of the
+  comparison with `sort` of Julia, each test checks that no text comes before the text ahead of it, and that the result has each input text one
+  time. A sorted list with the same texts is the one list that `sort` gives, so this check is equal to the check in Julia, and part 6 does not
+  need it.
+- **The random keys:** the 200 rounds are four tests of 50 rounds. The keys with a count must each come after the one before. Julia only needs
+  them in order, so this check is stronger.
+- **The groups of methods** have 600 methods, as in Julia. The agent first used 300, and a run with 600 showed that each test stays in its 1 s.
+- **The answer from a circle:** `isa FunctionAnswer` has no form in Giulia. The test reads the answer with `read_function_answer`, and an answer
+  that can not be read stops the test with an error.
+- **The checks for step 5 stay in Julia after part 7.** `QuestionTest.jl`, `BinderTest.jl` and `CodeTest.jl` then keep only the test sets of the
+  table above that go to step 5. Part 6 moves the four comparisons of `CodeTest.jl` into `comparison/`.
+- **The time:** `TestProgramTest.jl` needs 29.2 s for the 313 tests.
+- **The merge of `main` before part 5:** `main` changed `ReaderTest.jl` and `NamesTest.jl` after parts 1 and 2. `ReaderTest.gl` got the three new
+  closures that the reader takes and a test for the 12 closures with a list after an operator, which it refuses, so it has 93 tests.
+  `NamesTest.gl` names the new constant `NAME_STACK_OVERFLOW_ERROR`, so its list has 147 constants. Part 5 starts from the `LanguageTest.jl` of
+  this merge, with its 287 new lines.
+
+### The second merge of `main`, before part 5
+
+On 2026-12-23, `main` had 575 new commits, with closures, tuples, type parameters, own methods of the operations, calls with keywords that select their method when the
+program runs, restrictions and more facts about a method. The 12 Julia files of step 4 got 3,869 new lines in one day. 26 of the 314 tests in Giulia failed, all because
+`main` changed what the compiler accepts or says. Two Sonnet agents brought the Giulia files up to date, and I checked the texts of each change and samples of the tests.
+
+| File | Tests before | Tests now |
+|---|---|---|
+| `ReaderTest.gl` | 93 | 149 |
+| `PrinterTest.gl` | 57 | 72 |
+| `NamesTest.gl` | 3, with 147 constants | 3, with 165 constants |
+| `RequestTest.gl` | 11, with 25 requests | 15, with 38 requests |
+| `CheckerTest.gl` | 102 | 199 |
+| `CheckedProgramTest.gl` | 2 | 5 |
+| `QuestionTest.gl` | 40 | 78 |
+| `BinderTest.gl` | 6 | 6 |
+
+- **The list of the files:** `test/groups` needs each new file of the compiler. `TestProgramTest.jl` now compares the list with the one of `src/CompilerInJulia.jl`.
+- **The kept program:** "a kept program asks about a struct that an edit took away" compares with `compare_answers` of `src/` in Julia. In Giulia, a helper compares each answer of
+  the kept program with the one of a new program.
+- **What stays in Julia:** the new test sets of `BinderTest.jl`, which edit with `src/Edit.jl`, and the new checks that run machine code, start a server or use the random programs. They
+  go to steps 5 and 6, as the ones before them.
+- **Four new test files of the compiler** came to `main`: `TupleTest.jl` (1,223 lines), `ClosureTest.jl` (1,157), `WaitingCallsTest.jl` (617) and `ScopedValueTest.jl` (545). They are not
+  among the 12 files of section 13, so no part of step 4 moves them yet.
+
+### Part 5: the language
+
+Part 5 ran on 2026-12-23, after a second merge of `main`. The owner decided the split into three programs of tests. Each other choice below is a proposal
+of the assistant.
+
+| Program | Files | Tests | What it takes from `LanguageTest.jl` |
+|---|---|---|---|
+| `language-tests` | `LanguageTest.gl`, `NumberTest.gl` | 113 and 66 | "the language", "numbers", "floats", "a call of C takes and gives floats", "characters", "symbols", "the values of a function are the same after each throw" |
+| `full-stack-tests` | `FullStackTest.gl` | 20 | the two test sets about a full stack that the program survives |
+| `tests` | `CodeTextTest.gl` | 6 | "the code of a function says that C gets or gives a float", and the part of "the checks" that counts them in the text for LLVM |
+
+- **The expected results** come from a script that ran each call of these test sets in stock Julia with `run_in_julia` of `LanguageRun.jl`: 3,975 calls of
+  248 functions. A count of the calls in `LanguageTest.gl` and `NumberTest.gl` gives the same number. A result of more than 1,000 bytes has its length and its hash.
+  No result of Giulia differed from the one of Julia.
+- **A function as a value:** the closures of step 3 of plan B are on `main`, so one helper runs each function: `find_wrong_case(fail_index, [...])`. A trial without them
+  had a runner for each function and needed 8,725 lines. The three files now have 1,608 lines. The 3,300 calls for numbers and floats are rows, one text for all
+  values of the last byte of the argument.
+- **What a test can not see:** the reason of a run that ends, the print of an exception that no `catch` takes, the output of the program, the limits of a run,
+  and the settings of the memory. The test sets about them go to step 5: the prints and the messages of the faults, "a function that writes to the standard output", "the limits
+  of a run", "a search on request", "C functions", the weak references, and each set about a run at level 2 that ends. Five of them also compare the code at the levels 0 and
+  1. This comparison uses the program of its set, so it goes with it.
+- **What goes to part 6:** the two test sets about a program without its restrictions and without its `declares`, because they ask stock Julia. The calls of "the language" ran with two settings in Julia, with copies of small functions and without. The tests in Giulia run with
+  the first one. The search at each check of "the checks" is a setting too.
+- **The time of the run.** The first edit of `tests` in an empty store needed 26.4 and 27.6 s before this part, and 11.8 and 14.2 s without the settings of the memory of the tests: a search
+  after each 100 values, a check of the memory, and a move of each value. The tests of the compiler in Julia never had these checks. So `tests` and `full-stack-tests`
+  search after each 1,000,000 values, and `language-tests` after each 100, as before. `full-stack-tests` needs this too, because a search reads the whole stack: with a
+  search after each 100 values, three of its tests reach their limit of 1 s. The test in Julia has the same setting.
+- **An edit for each file.** `TestProgramTest.jl` gives the files of the compiler in one edit, and then each other file as a group of its own. An edit runs the tests that it
+  reaches, so each command is short: the longest one, with the compiler, needs 6.4 s of the 30 s of a command. An error also names its file. So a file of the tests uses only the
+  files before it in the list, and `make_lines` and `make_line_cases` went to other files for this.
+- **The three programs run at the same time,** each in a server with a store of its own. `TestProgramTest.jl` needs 28 to 30 s for the 732 tests with 4 cores on a machine with a load of 20 to 25, and
+  9.5 % of the budget of all test files. One file can use 13 %.
+- **The proof of the tests:** four wrong expected values in the three files of the language, and two in `CodeTextTest.gl`, failed in exactly their tests. `giulia explain` showed the
+  wrong case, for example `the argument <4> gives <throws BoundsError>, not <throws DivideError>`.
+
+### Part 7, first half: the measure and the test sets that go
+
+This part ran on 2026-12-23, before part 6. Each choice below is a proposal of the assistant.
+
+- **Two more merges of `main`** brought texts with values, `popfirst!`, the end of an index, the kinds of Julia, and operations with two kinds of numbers. Two Sonnet agents brought the
+  Giulia files up to date. A script looked for each text of the changed Julia lines in the Giulia files, and I read the ones that it did not find. After the
+  merges, `tests` has 561 tests, `language-tests` 211 and `full-stack-tests` 21. No result of Giulia differed from the one of Julia.
+- **A random fault reaches the tests in Giulia as an edit.** `run-faults.jl` takes `TestProgramTest` as a file. A server without the fault holds two branches, the
+  compiler with its tests and the program of the server. An edit of the first one runs the tests that the fault reaches, in 0.6 to 3 s. If they all pass, the fault
+  goes into the second branch, `giulia write-seed` gives a server with the fault, and this server runs `language-tests` and `full-stack-tests`, in 10 to 17 s.
+- **A limit for the memory of each process of these servers.** With one fault, four tests at the same time asked for memory without an end. A test has 4 GB and 1 s, so together they filled a job
+  of 4 GB, and the system stopped the command. Now the command ends each process of a server that uses more than 1 GB, and the fault counts as found. The first limit was
+  600 MB. It ended a process without a fault: such a process holds up to 642 MB, and it shares a part of it with other processes until they end.
+- **What was tried and is not there:** the program `tests` in the server with the fault. It needed 32 to 40 s for a fault, and it found none of 7 faults that the two other
+  ways missed.
+- **The measure has two halves.** First, the tests in Giulia get 1,000 random faults. Then the Julia test sets that go away get the faults that the tests in Giulia missed, and the
+  Julia files that stay get the faults that these sets found. So the measure answers one question: which fault does only a test set find that goes away?
+- **The result: no fault.** The 1,000 seeds gave 963 different faults. The tests in Giulia found 627. The sets that go away found 6 of the 336 others, and a file that stays found each of
+  these 6.
+
+| Area of the compiler | Faults | Found in Giulia | Missed | Of these, found by a set that goes away | Julia files that stay |
+|---|---|---|---|---|---|
+| the reader | 227 | 183 | 44 | 0 | `NamesTest`, `PrinterTest`, `ReaderComparisonTest` |
+| the type parameters | 19 | 18 | 1 | 0 | `BinderTest` |
+| the printer | 66 | 41 | 25 | 0 | `SaveTest`, `PrinterTest`, `QueryTest` |
+| the things and the edits | 93 | 39 | 54 | 0 | `StoreTest`, `WholeTextTest`, `BinderTest` |
+| the merge and the load | 35 | 0 | 35 | 0 | `LoadTest`, `MergeTest` |
+| the queries and the requests | 23 | 6 | 17 | 0 | `RequestTest`, `QueryTest`, `InstanceTest` |
+| the checker | 180 | 134 | 46 | 0 | `CheckerTest`, `MutationTest`, `CheckedProgramTest`, `LanguageTest` |
+| the closures | 21 | 17 | 4 | 0 | `ClosureTest` |
+| the scoped values | 8 | 5 | 3 | 0 | `ScopedValueTest` |
+| the tuples | 24 | 9 | 15 | 2 | `TupleTest` |
+| the questions and the facts | 147 | 92 | 55 | 2 | `CheckedProgramTest`, `KeptAnswerTest`, `QuestionTest`, `MergeTest` |
+| the machine code | 120 | 83 | 37 | 2 | `CodeTest`, `TestRunTest`, `LanguageTest` |
+| all | 963 | 627 | 336 | 6 | |
+
+| Fault | What it changes | Found by a file that stays |
+|---|---|---|
+| 66 | `clear_marks!` of `NoStore.gl` keeps a mark. The server has its own function. | `QuestionTest` |
+| 294 | `compute_caller` reads each argument from the wrong place. Only the Julia package calls it. | `CodeTest` |
+| 488, 811 | `write_open_part_address!` does not see a part of an open type before the part that it reads | `TupleTest` |
+| 734 | `write_request_code` also writes the number of the statement that runs, and a request has no place for it | `RequestTest`, with the request `throw(total)` |
+| 949 | `update_program!` does not ask for the layouts, which the Julia package reads | `CheckerTest` |
+
+- **What the measure does not say:** which of the 330 other faults a Julia file finds that stays. Many of them are in areas whose tests in Julia no part of step 4 moves, such as the merge, the
+  load and the queries, and some change nothing that a test can see. The numbers of the table tell where the tests in Giulia are thin when these Julia files go in part 7.
+- **The set of the requests lost five programs at first.** The deleted sets also compiled five requests with LLVM, and `REQUEST_CODES` did not have them. The set that stays has them now, and one
+  of them finds the fault 734.
+
+**What stays in the Julia files**, because a program of Giulia can not have it:
+
+| File | What stays |
+|---|---|
+| `ReaderTest.jl` | the print of a `ReadException` |
+| `PrinterTest.jl` | the print of the files of the compiler and of the programs of the language, of each piece at each place, and of random programs, all with the parser of Julia; and that the texts of `LanguageText.gl` are those of `LanguageText.jl` |
+| `NamesTest.jl` | the names that no function can have, and the order of the operators, both from Julia, and the numbers of the compiler against those of `runtime/Runtime.h` |
+| `RequestTest.jl` | LLVM compiles each request, and the types of each request are those of Julia |
+| `CheckerTest.jl` | the types of eight programs are those of Julia, the calls that Julia finds ambiguous, and a chain of 10,000 calls |
+| `CheckedProgramTest.jl` | random edits, what an edit reaches, and what stops a function that can not run |
+| `QuestionTest.jl` | the table of section 3 of the first plan, the same machine code with each restriction, the new start of the questions, and each place of the machine code that takes memory |
+| `BinderTest.jl` | all test sets but the one of the keys, because they edit with `src/Edit.jl` |
+| `LanguageTest.jl` | each comparison with stock Julia, each run that ends, and the settings of the memory |
+| `SelfCompileTest.jl`, `MutationTest.jl`, `CodeTest.jl` | all |
+
+- **A full stack that ends the run:** the Julia test set about a full stack also ran three functions that end their run. A test in Giulia can not see the end of its own process, so this
+  part stays in Julia. It reads its program from `FullStackProgram.gl`, so there is one copy.
+- **The check of the cut:** a script looked for each of the 3,369 texts of the deleted lines in the tests that stay. 74 were not there with the same bytes, and I found each of them
+  in another form, such as a message that a function builds from parts.
+
+**The merge after the measure.** The branch then took `main` a9835696 and the branch `print-values-merge` 6827aca3, which holds five other pieces of work. They brought 1,700 new lines of Julia
+tests for the parts that the Giulia files have now: tuples with names, open fields, the memory of C, and the facts "makes nothing", "keeps nothing" and "a fresh result". Three Sonnet agents wrote
+most of them in Giulia, and a script looked for each text of the new Julia lines in the Giulia files. `tests` has 644 tests now, `language-tests` 217 and `full-stack-tests` 24. `MadeValueTest.gl` and
+`KeptObjectTest.gl` are new files. No result of Giulia differed from the one of Julia.
+
+**The cost for the budget of the tests.** Each number is from the second run on the base 6827aca3, with 2 processes.
+
+| Test files | Before | After |
+|---|---|---|
+| the ten Julia files: `ReaderTest`, `PrinterTest`, `NamesTest`, `RequestTest`, `CheckerTest`, `CheckedProgramTest`, `QuestionTest`, `BinderTest`, `LanguageTest`, `FaultsTest` | 20.3 % | 18.5 % |
+| `TestProgramTest`, which `main` does not have | 0 | 11.7 % |
+
+So the land adds 9.9 points to the budget. Most of `TestProgramTest` is one step that no test asks for: the machine code of the compiler. The program `tests` needs 51 s of processor time. The check of the
+compiler takes 8 s of it. An edit that ran 112 tests again without new code of the compiler took 1.6 s, so all 644 tests need less than 10 s. About 33 s are left for the machine code of the compiler, or
+about 6 points. The build of the server for the tests makes machine code of the same functions. The tests in Giulia do not use it yet.
+
+**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. Before the land it takes the newest `main`, and the tests run again.
+
+**The merges before the land (2026-12-23).** This branch lands directly after `exact-types`, because the branches before it still change the shortened Julia files. So only this branch writes their new
+checks in Giulia, one time. Each merge has its own commit:
+
+| Merge | New checks in Giulia |
+|---|---|
+| `short-forms` 9aa7cf3b, which holds `main` 6bd8dff7 | operations with values of open types, operators as values, comparisons with one value, tasks and waits, the boxes of written numbers |
+| `function-restrictions` 85db3838 | the line of a function with its set, a call that selects its method, default values that break a word |
+| `print-parts` 510e8466 | none: its new checks compare the output of a program with stock Julia, so they stay in `PrintTest.jl` |
+| `struct-conditions` 73cb804b | the form, the slot and the print of a `maintains`, the errors of a condition, what a condition can read, the steps of a method that can break a condition |
+| `exact-types` 4083209c, in two merges | methods of a type in braces, the own check of a method with type parameters, two methods with the same calls, unions and types in braces, the errors of a type with type parameters, calls that wait, a call that closes a circle and that the run can not select, names for types, the pieces of text with `@async[x]` and `rand` |
+| `buffer-and-native` 6c294813 | none: it changes no part of the compiler that `exact-types` does not have |
+| `buffer-and-native` d838276b, with `exact-types` cfcf3a96 and `open-write-box` | the reader refuses a union with a type parameter as a limit, and a condition keeps nothing of the check before a call that never comes back |
+
+- **The copies of the texts had a gap.** The merge before had missed the pieces of text of a tuple with names: `LanguageText.gl` had 1,037 of the 1,372 pieces, and 38 of the 39 places. Now it has all,
+  and a test set of `PrinterTest.jl` compares the two files. The comparison with the parser of Julia had all pieces the whole time, so no check was lost.
+- **`TestProgramTest` runs only on GitHub.** The owner decided it on 2026-12-23. The budget of a run here does not count it.
+- **`TestProgramTest` is two files now.** With the second merge it needed more than 13 % of the budget, which is the most for one file. `TestProgramTest` keeps the tests of the compiler. It needed
+  10.4 % after this merge, and 11.1 % with the 32 new tests of `struct-conditions`. `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %. It runs here too, because
+  only the owner gives a file to GitHub alone.
+- **Rejected: the setting `copy limit=0` for the server of these tests.** It saves only 1.2 points, and the tests then run other code than an agent gets.
+
+#### What a branch does that changes one of these Julia files
+
+1. Keep the list of your changes: `git diff $(git merge-base origin/main HEAD) HEAD -- test/CheckerTest.jl`, and the same for each other file of the table above.
+2. Merge `main`. In a conflict of one of these files, take the version of `main`. Then look at the rest of the file: a test set that `main` does not have goes away too, unless it belongs to the table above.
+3. Write each new or changed check of the list into the file `test/<Name>Test.gl`, with the same input and the same expected answer. The testing guide says how, in "The tests in Giulia". A check stays in Julia
+   when it asks stock Julia, compiles with LLVM, runs machine code, or uses a server or a store.
+4. Give each new file of `compiler/` its line in `test/groups`, in the order of `src/CompilerInJulia.jl`.
+5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
+6. Give each new piece of text of `LanguageText.jl` also to `LanguageText.gl`. `PrinterTest` fails without it.
+7. Run `julia --project test/runtests.jl TestProgramTest LanguageProgramTest` and the Julia files that you changed.

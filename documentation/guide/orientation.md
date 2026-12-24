@@ -18,15 +18,18 @@ decision, with the way that was rejected.
 
 ## Find your place
 
+A name with `.gl` is a file of [the tests in Giulia](testing-guide.md#the-tests-in-giulia), and `julia --project test/runtests.jl TestProgramTest LanguageProgramTest` runs all of these files. Each other name is
+a test file in Julia.
+
 | You change | Folder | Document | Tests to start with |
 | --- | --- | --- | --- |
-| what the language accepts | `compiler/Parser.gl`, `Reader.gl`, `Checker.gl` | [language.md](../package/compiler/language.md) | `ReaderTest`, `CheckerTest`, `LanguageTest` |
+| what the language accepts | `compiler/Parser.gl`, `Reader.gl`, `Checker.gl` | [language.md](../package/compiler/language.md) | `ReaderTest.gl`, `CheckerTest.gl`, `LanguageTest` |
 | names, edits, a merge, a query | `compiler/Binder.gl`, `Edit.gl`, `Merge.gl`, `Query.gl` | [program.md](../package/compiler/program.md) | `BinderTest`, `MergeTest`, `QueryTest` |
-| what the compiler keeps after an edit | `compiler/Question.gl` | [questions.md](../package/compiler/questions.md) | `QuestionTest`, `KeptAnswerTest`, `ProofTest` |
-| the machine code | `compiler/Llvm*.gl`, `CodeText.gl` | [machine-code.md](../package/compiler/machine-code.md) | `CodeTest`, `LanguageTest`, `SelfCompileTest` |
+| what the compiler keeps after an edit | `compiler/Question.gl` | [questions.md](../package/compiler/questions.md) | `QuestionTest.gl`, `KeptAnswerTest`, `ProofTest` |
+| the machine code | `compiler/Llvm*.gl`, `CodeText.gl` | [machine-code.md](../package/compiler/machine-code.md) | `CodeTest`, `CodeTextTest.gl`, `LanguageTest`, `SelfCompileTest` |
 | a run, the memory, a limit | `runtime/` | [runtime.md](../package/runtime/runtime.md), [memory.md](../package/runtime/memory.md) | `TestRunTest`, `LanguageTest`, `ProgramRunTest` |
 | a command, the store, a process of the server | `server/`, and `src/` for the server in Julia | [server.md](../package/server/server.md), [store.md](../package/server/store.md) | `NewServerTest`, `ServerTest`, `StoreTest` |
-| an instance | `runtime/InstanceRun.c`, `server/Instance.gl`, `compiler/Request.gl` | [instance.md](../package/runtime/instance.md) | `InstanceTest`, `InstanceCommandTest`, `RequestTest` |
+| an instance | `runtime/InstanceRun.c`, `server/Instance.gl`, `compiler/Request.gl` | [instance.md](../package/runtime/instance.md) | `InstanceTest`, `InstanceCommandTest`, `RequestTest.gl` |
 | a function of the library | `library/` | [library.md](../package/library/library.md) | `LibraryFunctionTest` |
 | an executable, the seed | `server/Build.gl`, `server/Seed.gl`, `runtime/Executable.c` | [executable.md](../package/runtime/executable.md), [seed.md](../package/server/seed.md) | `BuildTest`, `SeedTest`, `CloneTest`, `CloneErrorTest` |
 

@@ -409,7 +409,7 @@ computation again.
 - **Why:** a chain of 10,000 calls needs no deep stack. The loop also sees a circle: the missing question waits already.
 - **Rejected:** a question that calls the next one. A long chain then needs as many calls in the compiler.
 - **Cost:** a function starts again for each callee that has no answer yet. After an edit, most answers are there.
-- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl), with a chain of 10,000 functions and with circles.
+- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl) with a chain of 10,000 functions, and [CheckerTest.gl](../../test/CheckerTest.gl) with circles.
 
 ## 28. A record holds the compiler functions that made the answer, and no others
 
@@ -1845,7 +1845,7 @@ function first_part(lists::Vector{Vector{Int}})     # summary: the result can be
     return lists[1]
 end
 function f(lists::Vector{Vector{Int}})
-    requires(add_zero!(first_part(lists)))          # error: a `requires` only reads, add_zero!(Vector{Int}) can change lists
+    requires(add_zero!(first_part(lists)))          # error: this call can change lists, and a `requires` keeps `reads_only`
     requires(add_zero!(copy(lists[1])))             # no error: the change is in a new array
     return 1
 end
@@ -2261,7 +2261,7 @@ answers: a proposal.** Two questions give the answer about a method:
 - `ASK_BODY` checks the body. Its answer has the result type, the called slots, the warnings and the parts of the code, or the errors of the check.
   It reads no fact about a method. `ASK_RESULT_TYPE` reads the type of a method without a written result type from it.
 - `ASK_FUNCTION` reads the answer of `ASK_BODY` and runs each rule that needs facts. When no rule finds an error, its answer is the answer of the
-  body. Else its answer has the errors of the body and of the rules, and no code. The one rule now is that a condition only reads
+  body. Else its answer has the errors of the body and of the rules, and no code. One of the rules is that a condition only reads
   ([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)). The code of a method, the list of the
   faults of a program and each server ask `ASK_FUNCTION`, so one answer has all errors of a method.
 
@@ -2271,7 +2271,7 @@ function a(values::Vector{Int})::Bool
     return b(values) > 0
 end
 function b(values::Vector{Int})
-    requires(a(values))          # error: a `requires` only reads, a(Vector{Int}) can change values
+    requires(a(values))          # error: this call can change values, and a `requires` keeps `reads_only`
     return 1
 end
 ```
@@ -3335,8 +3335,8 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   minutes, and 326 of them were random comparisons and runs with faults.
 - **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
   changes the budget.
-- **Nine test files run only on GitHub,** because they cost much and each one tests a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
-  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `CheckedProgramTest` and `FaultsTest`. **The owner**, on
+- **Ten test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest` and `FaultsTest`. **The owner**, on
   2026-12-23. The budget does not count them, and the check of each day also gives the share of all files.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
@@ -3824,6 +3824,7 @@ new bytes. It then changes no value, and the next one starts when the run took 2
   ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
 - **Why not less than 64 MB:** with at least 8 MB, small programs need 10 MB, and two programs of the measure are 14 to 20 % faster, because their pages stay in the cache of the processor. But three
   programs then need 3 to 13 % more instructions.
+- **A request of the server** has another limit ([decision 187](#187-a-request-of-the-server-searches-for-free-memory-late)).
 - **Rejected:** one limit of 128 MB for each program. A small program then needs two times the memory that it needs now, and the build of the compiler gets its search at the worst time.
 - **Rejected:** a second early search at 128 MB, which gives up when more than 4 MB live. The compiler has many small values, and a search follows each of them, so
   the build then needed 3.5 % more instructions.
@@ -4368,6 +4369,66 @@ x86-64 processor.
 - **Rejected:** a comparison of the names of the processors, because a newer processor has another name and runs the code. **Rejected:** both codes in one file, because each file gets larger.
 - **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
 - **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
+
+## 186. A condition and a test keep a set of the language
+
+**Built in [Restriction.gl](../../compiler/Restriction.gl) and [Cause.gl](../../compiler/Cause.gl)** by step 4 of
+[a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). **The owner** approved the step with the plan on 2026-12-22. The points below are decisions
+of the assistant in the work on the step. A condition and a test had a rule of their own, with messages of their own. Each of the two is a set of restrictions now, and one rule checks it:
+
+| Set | Its restrictions | Who keeps it without a word in the text |
+| --- | --- | --- |
+| `condition` | `reads_only`, `no_outside_effect`, `ends` | a `requires`, a `provides`, each measure, and a `maintains`, which keeps `same_result` too |
+| `test` | `no_outside_effect` | a test without `declares(outside_effect)` |
+
+```julia
+keeps(area, condition)                          # each method of `area` can stand in a condition
+const Checked = restrictions(condition, exact_types)
+```
+
+- **Both are words of the language,** as `ends` is one. So `keeps(condition)` says that a method can stand in each condition, and no set of a program can have one of the two names.
+- **The rule for an expression is the rule for a method.** An expression has no slot, so no question has its facts. The rule solves its local facts in memory, with the variables that it reads as
+  arguments, and the solution and the summary are those of a method.
+- **An error names the word, the set and the way to the cause:** "a `requires` keeps `reads_only` of `condition`, and this call can change values: in add_zero!(Vector{Int}), `push!` changes a value".
+  The old message named only the called method, and `explain --facts` had the rest.
+- **Who keeps a set without a word in the text accepts a promise.** A method that declares `reads_only` can stand in a condition, as before. A `keeps` in the text accepts no promise, also in a test.
+- **The message names what helps.** When the compiler can not say, it names the word that the called method can declare. When the call selects its method, it names the word that the function can keep.
+- **Only a sure effect breaks the set of a test.** The run of level 2 stops at an effect that the compiler can not see, as before. A condition has no such check of its own, so it needs a yes or a promise.
+- **A test can print, and `keeps(test)` can not.** The run process takes the text of a test ([decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). But a set stands for its words,
+  and a method that prints does not have `no_outside_effect`. **Rejected: a tenth fact, "no effect but a print".** Each summary would hold it for this one word.
+- **One error for each step, and one error for each word in an expression.** A step that breaks a word for sure comes before a step about which the compiler can not say. So the second of two such calls
+  in one `requires` gets its error after the first one is right.
+- **Two rules stay apart.** A `maintains` reads only what its struct holds, which is no fact of a method. And the rule of a `declares` compares a promise with what the compiler finds.
+- **Shown by:** the tests under "A condition keeps the set `condition`" and "`condition` and `test` are sets of the language" in [CheckerTest.gl](../../test/CheckerTest.gl).
+
+## 187. A request of the server searches for free memory late
+
+**Built in [Machine.c](../../runtime/Machine.c), [Server.gl](../../server/Server.gl) and [Holder.gl](../../server/Holder.gl)** by step 1 of
+[the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the late search and the limit of 8 GB with the plan on 2026-12-23. The way to
+build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB, which is a quarter of its region. The limits of
+[decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) hold for each other process, and for a request when less than 8 GB of memory are free.
+
+- **Why:** each search goes through all values that live, and they grow with the program: up to 429 MB for 9,200 functions. The check takes 17.7 GB for them, so with the usual limits it searches 58 times, which takes
+  8.5 s. With 1 GB between two searches, it searches 17 times, which takes 3.0 s. The memory of a request goes back to the system at its end in each case.
+- **What it gives:** the `set` of a whole program with 9,200 functions needs 12.4 s in place of 17.2 s, and with 18,400 functions 31.0 s in place of 39.3 s
+  ([large-check-times.jl](../../probe/large-check-times.jl)).
+- **Cost:** the largest memory of the server and its processes during the `set` of 9,200 functions is 1.5 GB in place of 0.9 GB.
+- **Cost for the edits after it:** the values that live lie among more freed ones, so the next holder keeps 147 MB in place of 129 MB for a program of 2,300 functions. An edit of one function then took about
+  2 ms more, of 50 ms. For 9,200 and 18,400 functions the measure shows no difference.
+- **When the free memory is read:** at the moment when a search is due, and not at the start of the request. So a small request pays nothing, and the number is that of the moment that matters.
+- **Many requests at the same moment:** a search waits for 256 MB more, and then the process reads the free memory again. So ten requests that all see 8 GB take at most 2.5 GB before they look again, and then
+  they search at the usual limits. **Rejected:** one look and then 1 GB. Ten requests could then take 10 GB when 8 GB are free.
+- **The limit of a control group counts,** such as that of a container or of a job. In a group of 4 GB, the `set` of 9,200 functions had the usual limits, with 0.95 GB. With a reserve of 1.5 GB, four requests with 4,600 functions
+  each took 3.2 GB of these 4 GB at the same time. With a reserve of 0, the system ended one of them. The memory of files counts as used there, so the process can search too early, and never too late.
+- **The freed pages stay for the run.** Without this, each search gave up to 750 MB back, and the run took the same pages again. The kernel then needed 21 % of the time, and the gain was 17 % in place of 28 %.
+- **Which requests keep the usual limits:** the request of `giulia run`, because it stays as long as the program runs. And the process of an edit that becomes the next holder goes back to the usual limits.
+- **Rejected:** the late search for each run. A program of a person would then need 1 GB in place of 67 MB.
+- **Rejected:** large pages of the system (`MADV_HUGEPAGE`) for a request. In one run, the `set` of 9,200 functions was slower with them than without.
+- **The read of the free memory keeps the error number of the last call of C,** because a search can come between this call and the read of its error number.
+- **An executable does not carry the code that reads the free memory,** because only `delay_searches` names it. So the small run process has the same size as before.
+- **The measures** ([run-measures.jl](../../test/run-measures.jl)) keep the usual limits, so their numbers do not depend on the free memory.
+- **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
+  [HolderTest.jl](../../test/HolderTest.jl).
 
 ## Open decisions
 

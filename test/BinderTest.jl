@@ -774,6 +774,7 @@ end
     @test get_errors(set(start, "const Algorithm = 1")) == ["Algorithm is no set of restrictions"]
     # A word of the language is no name of a set, and a variable with the name of a set gives the set its number in the text.
     @test_throws "`ends` is a restriction of the language, so it can not be the name of a set" change(start, "rename", "Algorithm", "ends")
+    @test_throws "`condition` is a set of the language, so it can not be the name of a set" change(start, "rename", "Algorithm", "condition")
     @test isempty(get_errors(first(change(start_program("const Limit = 1"), "rename", "Limit", "ends"))))
     hidden = set(start, replace(method, "whole" => "Computation"))
     hidden = first(change(hidden, "rename", "Algorithm", "Computation"))
@@ -935,27 +936,7 @@ end
         @test Giulia.compute_keys(checked.program, check_program(checked.program)) == checked.keys
     end
 end
-
-const KEY_CHARACTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
-
 @testset "the places" begin
-    @testset "between two keys there is another one" begin
-        random = MersenneTwister(51)
-        for _ in 1:200
-            keys = String[]
-            for _ in 1:40
-                place = rand(random) < 0.5 ? rand(random, 0:min(1, length(keys))) : rand(random, 0:length(keys))
-                low, high = get(keys, place, ""), get(keys, place + 1, "")
-                key = rand(random) < 0.8 || high != "" ? Compiler.make_middle_key(low, high) :
-                      Compiler.make_counted_key(Compiler.make_key_start(low, rand(random, 0:1295)), rand(random, 1:35))
-                low < key && (high == "" || key < high) && !endswith(key, '0') && all(in(KEY_CHARACTERS), key) || error("$key is not between $low and $high")
-                insert!(keys, place + 1, key)
-            end
-        end
-        @test issorted([Compiler.make_counted_key("000100", count) for count in 1:Compiler.START_COUNT]) && !any(endswith(Compiler.make_counted_key("000100", count), '0') for count in 1:Compiler.START_COUNT)
-        @test Compiler.make_key_start("zzzz", 0) > "zzzz" && Compiler.make_key_start("zzzzz7", 0) > "zzzzz7"
-    end
-
     @testset "the order of the things of a group" begin
         random = MersenneTwister(52)
         names = string.("C", 1:40)
