@@ -786,7 +786,7 @@ function measure_executables()
         write(fixed_input, read_compiler_source(FIXED_COMMIT))
         fixed_counts = last(count_command(`$compiler $fixed_input`; has_fixed_addresses = IS_EXACT))
         push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, instructions", fixed_counts["instructions"]))
-        # `SelfCompileTest` checks the code of the tests, and the program `CompilerRounds` compares the compiler as an executable with stock Julia. So an
+        # The comparison `compiler` of the folder `comparison` and the program `CompilerRounds` compare the compiler as an executable with stock Julia. So an
         # exact run leaves out this check, whose compile takes 12 s in this process and stops the other parts.
         if !IS_EXACT
             compiled_program = compile_program(CompilerInJulia.SOURCE * COMPILE_TEXT)

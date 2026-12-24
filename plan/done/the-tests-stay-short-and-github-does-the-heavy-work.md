@@ -413,7 +413,7 @@ of the owner.
   - The first form of this correction called a function for each name in a program, which cost 0.085 % of the instructions of the compiler. This broke the rule of one
     exact row, because the lands before it had used 0.44 % of its step of 0.5 %. The last form compares two names first and has no error text of its own. It costs
     less than 0.001 %.
-  - [Decision 146](../../documentation/design/architecture-decisions.md#146-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
+  - [Decision 146](../../documentation/design/architecture-decisions.md#146-github-does-the-heavy-work-of-the-tests) has
     the budget, the two counts and the night.
   - GitHub starts a workflow by hand only when its file is on `main`. So measures 7 and 8 come after the land.
   - *The land:* all test files pass, the short comparison `reader` has no difference, and each rule of the exact measures holds. The first run of all files
@@ -765,5 +765,6 @@ The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServ
 
 **What is open:**
 
-- **The way to 60 s,** or another number. The owner decides.
+- **The way to 60 s** has no work any more. On 2026-12-24, the owner decided that one file and one job have a limit in place of the sum of all files
+  ([the plan of the limits](../pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md)).
 - **Measure 7, three nights.** GitHub started no scheduled run in the first night, 2026-12-23. The counts of a night change when a job does not fit into its time.
