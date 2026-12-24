@@ -1853,6 +1853,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return add_task_steps!(facts, checker, node)
     elseif is_random_name(name)
         return add_random_steps!(facts, checker, node)
+    elseif name == NAME_CALL_SYSTEM
+        return add_system_steps!(facts, checker, node)
     elseif is_language_function(name) && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
     elseif name == NAME_AND || name == NAME_OR
@@ -3087,7 +3089,8 @@ function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Ve
     if kind == STEP_WHILE
         return facts.targets[step] == 0
     elseif kind == STEP_EFFECT
-        return facts.sources[step] == NAME_CCALL || is_waiting_name(facts.sources[step])
+        name = facts.sources[step]
+        return name == NAME_CCALL || name == NAME_CALL_SYSTEM || is_waiting_name(name)
     elseif is_call_step(kind)
         value = summaries[facts.places[step]].values[FACT_ENDS]
         return runs_step(solution, facts, summaries, step) && value != FACT_YES && value != FACT_DECLARED_YES
@@ -3229,10 +3232,10 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock and a random number do, because
+# Whether a function of the language with an effect changes the memory of the run. A C function, `call_system` and a print do not. A read of the clock and a random number do, because
 # the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
 function changes_run_memory(name::Int)
-    return name != NAME_CCALL && !is_print_name(name)
+    return name != NAME_CCALL && name != NAME_CALL_SYSTEM && !is_print_name(name)
 end
 
 # A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no

@@ -206,6 +206,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)` and `Base._wait2(seconds, waiter)`, `time()` and `time_ns()` |
 | `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
 | `draw_number`, `fill_array`, `seed_numbers` | gives a random number of a range, from which the code makes the float of `rand()`; writes random elements into a new array; for `Random.seed!(number)` |
+| `call_system` | calls a function of Linux for files, and gives its number or that of its error below 0 |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.

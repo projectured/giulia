@@ -528,11 +528,13 @@ typedef struct {
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // The entries 141 and 142 are empty.
     void *empty_entries[2];
-    // The random numbers use the last three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
+    // The random numbers use the next three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
     // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
     void (*fill_array)(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types);
     void (*seed_numbers)(char **table, int64_t seed);
+    // `call_system` uses the last one. `call` is the number of a function of Linux for files. The result is its number, or that of its error below 0.
+    int64_t (*call_system)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -684,6 +686,9 @@ void monitor_task(char **table, Task *task);
 int64_t draw_number(char **table, int64_t first, int64_t last, const int64_t *types);
 void fill_array(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types);
 void seed_numbers(char **table, int64_t seed);
+
+// The files, in `File.c`.
+int64_t call_system(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
 
 // The random numbers, in `Random.c`.
 uint64_t draw_below(RandomState *state, uint64_t count);

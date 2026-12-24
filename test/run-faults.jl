@@ -114,6 +114,7 @@ const COMPILER_PARTS = [
     "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
     "the tasks" => (["Task"], ["TaskTest", "ReaderTest"]),
     "the random numbers" => (["Random"], ["RandomTest", "TestRunTest", "CheckerTest"]),
+    "the files" => (["File"], ["FileTest", "CheckerTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "NamedTupleTest", "ReaderTest", "CheckerTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]

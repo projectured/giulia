@@ -137,11 +137,13 @@
 #                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
 #   140    is_given(table, entry, values, count, uncounted)   says whether one of `count` arguments at `values`, pairs of a type and an address, is or holds the
 #                                                        value of an entry. `count_memory` counts `uncounted` bytes less from then on
-# The random numbers use three more:
+# The random numbers use the next three:
 #   143    draw_number(table, first, last, types)        gives a number of a range, or ends the run for an empty one
 #   144    fill_array(table, array, values, first, last, types)   writes random elements into a new array: those of `values`, or when it is null, floats
 #                                                        into an array of floats, and else numbers of a range
 #   145    seed_numbers(table, seed)                     starts the numbers of the task again
+# `call_system` uses the last one:
+#   146    call_system(table, call, first, second, number, other)   calls a function of Linux for files, whose number is the place in `list_system_calls`
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -240,6 +242,8 @@ const MAKE_TASK_PLACE = 119
 const STOP_DELAYS_PLACE = 132
 # The place of the first of the three functions for the random numbers.
 const DRAW_NUMBER_PLACE = 143
+# The place of the function for `call_system`.
+const CALL_SYSTEM_PLACE = 146
 
 # How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -342,7 +346,8 @@ const HELPER_CHECK_GIVEN = 92
 const HELPER_DRAW_NUMBER = 95                # the random numbers; the numbers 93 and 94 are empty
 const HELPER_FILL_ARRAY = 96
 const HELPER_SEED_NUMBERS = 97
-const HELPER_COUNT = 97
+const HELPER_CALL_SYSTEM = 98
+const HELPER_COUNT = 98
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -358,7 +363,8 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "", "", "@draw_number", "@fill_array", "@seed_numbers"]
+             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "", "", "@draw_number", "@fill_array", "@seed_numbers",
+             "@call_system"]
     return names[helper]
 end
 
@@ -595,6 +601,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_SEED_NUMBERS
         return combine_texts(["define internal void @seed_numbers(ptr %table, i64 %seed) alwaysinline #0 {\n", read_machine(DRAW_NUMBER_PLACE + 2),
             "  call void %f(ptr %table, i64 %seed)\n  ret void\n}\n"])
+    elseif helper == HELPER_CALL_SYSTEM
+        return combine_texts(["define internal i64 @call_system(ptr %table, i64 %call, ptr %first, ptr %second, i64 %number, i64 %other) alwaysinline #0 {\n",
+            read_machine(CALL_SYSTEM_PLACE), "  %result = call i64 %f(ptr %table, i64 %call, ptr %first, ptr %second, i64 %number, i64 %other)\n  ret i64 %result\n}\n"])
     end
     return write_trace_helper(helper)
 end

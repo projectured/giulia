@@ -2642,6 +2642,7 @@ MAKE_OPEN_ENTRY(monitor_task, "");
 MAKE_OPEN_ENTRY(draw_number, "");
 MAKE_OPEN_ENTRY(fill_array, "");
 MAKE_OPEN_ENTRY(seed_numbers, "");
+MAKE_OPEN_ENTRY(call_system, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -2672,7 +2673,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .parse_number = enter_parse_number,
-                     .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
+                     .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 
