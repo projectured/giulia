@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
-      kinds: ${{ steps.plan.outputs.kinds }}
+      jobs: ${{ steps.plan.outputs.jobs }}
       seed: ${{ steps.plan.outputs.seed }}
     steps:
       - uses: actions/checkout@v7
@@ -32,20 +32,24 @@ jobs:
         with:
           version: '~1.14.0-rc1'
       # The seeds of a day are its date and four digits, so two nights never do the same work.
-      - name: The kinds and the first seed
+      - name: The jobs and the first seed
         id: plan
         shell: bash
         env:
           KIND: ${{ inputs.kind }}
           SEED: ${{ inputs.seed }}
         run: |
-          kinds=$(julia test/run-comparisons.jl kinds)
-          if [ -n "$KIND" ]; then kinds=$(jq -cn --arg kind "$KIND" '[$kind]'); else kinds=$(jq -c '. + ["faults"]' <<< "$kinds"); fi
-          { echo "kinds=$kinds"; echo "seed=${SEED:-$(date -u +%Y%m%d)0000}"; } | tee -a "$GITHUB_OUTPUT"
+          faults='{"name": "faults", "kind": "faults", "skipped": 0}'
+          if [ -n "$KIND" ]; then
+            jobs=$(jq -cn --arg kind "$KIND" '[{name: $kind, kind: $kind, skipped: 0}]')
+          else
+            jobs=$(julia test/run-comparisons.jl jobs | jq -c --argjson faults "$faults" '. + [$faults]')
+          fi
+          { echo "jobs=$jobs"; echo "seed=${SEED:-$(date -u +%Y%m%d)0000}"; } | tee -a "$GITHUB_OUTPUT"
 
   work:
     needs: plan
-    name: ${{ matrix.kind }}
+    name: ${{ matrix.name }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -57,11 +61,13 @@ jobs:
       # The account has 20 runners, and a land at night needs up to 5 of them.
       max-parallel: 12
       matrix:
-        kind: ${{ fromJSON(needs.plan.outputs.kinds) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     env:
       KIND: ${{ matrix.kind }}
       COUNT: ${{ inputs.count }}
-      SEED: ${{ needs.plan.outputs.seed }}
+      FIRST_SEED: ${{ needs.plan.outputs.seed }}
+      SKIPPED: ${{ matrix.skipped }}
+      JOB: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,6 +87,7 @@ jobs:
         shell: bash
         timeout-minutes: 50
         run: |
+          SEED=$((FIRST_SEED + SKIPPED))
           if [ "$KIND" = faults ]; then
             julia --project test/run-faults.jl report "${COUNT:-20}" --seed "$SEED" --limit 360 --memory 3500 --time 2700 2>&1 | tee output.txt
           else
@@ -97,4 +104,4 @@ jobs:
         if: ${{ !cancelled() && steps.rounds.outcome != 'success' && steps.rounds.outcome != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/report-night-fault.sh "$KIND" output.txt
+        run: .github/report-night-fault.sh "$KIND" output.txt "$JOB"

@@ -189,14 +189,14 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml), and it starts at 01:17 UTC. It has a job for each [random comparison](#the-random-comparisons), with the count of a
-night, and one for [the faults](#the-faults), with a report for each part of the compiler. The first seed of a night is its date
+night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, and one for [the faults](#the-faults), with a report for each part of the compiler. The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
   and it made at least the rounds of its short comparison. So a kind that needs more time for all its rounds opens no issue, and a kind that nearly stopped does.
   The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result.
 - **A job that finds a difference opens an issue** with the label `night`. The issue has the seeds, the command that repeats the first one, and the commits after
-  the last night in which this job passed. While the issue is open, the next night adds a comment to it.
+  the last night in which all jobs of the kind passed. While the issue is open, the next night adds a comment to it.
   [report-night-fault.sh](../../.github/report-night-fault.sh) writes the issue.
 - **An open issue of the night is a fault of `main`.** The owner gives it to a session. The session repeats the round on its machine, corrects the fault,
   adds a test that shows it, and closes the issue.

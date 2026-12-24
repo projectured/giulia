@@ -5,7 +5,7 @@
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
 #   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, where most kinds need more than the time of a job
-#   julia test/run-comparisons.jl kinds                                the kinds as a list in JSON, for the workflow of the night
+#   julia test/run-comparisons.jl jobs                                 the jobs of a night as a list in JSON, for the workflow of the night
 #
 #   kind       one round
 #   proof      60 edits: the server, an empty store and stock Julia give the same outcome of each test
@@ -76,6 +76,7 @@ include("Workers.jl")
 
 # Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
 # round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night makes at most its number of rounds in the time of the job.
+# `night_jobs` says how many jobs of a night the kind has, and it is 1 without a number. The kinds that find the most faults in an hour have two.
 # `least` names a count and its least mean for a round: a comparison whose random edits seldom lead to what it compares does not pass.
 const COMPARISONS = Dict(
     "proof" => (; helper = "SystemComparison", short = 8, night = 300, compare = random -> compare_three_systems(random, 60)),
@@ -96,18 +97,18 @@ const COMPARISONS = Dict(
     "questions" => (; helper = "QuestionComparison", short = 8, night = 500, compare = random -> compare_questions(random, 150)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
-    "loads" => (; helper = "LoadComparison", short = 200, night = 8100, compare = random -> compare_loads(random, 200)),
+    "loads" => (; helper = "LoadComparison", short = 200, night = 3500, compare = random -> compare_loads(random, 200)),
     "queries" => (; helper = "QueryComparison", short = 120, night = 5200, compare = random -> compare_queries(random, 100)),
     "texts" => (; helper = "WholeTextComparison", short = 200, night = 6000, compare = random -> compare_whole_texts(random, 60)),
     "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
-    "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
-    "forms" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
+    "store" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true)),
+    "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
-    "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 700, compare = random -> compare_git_merges(random, 60)),
+    "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
-    "exchange" => (; helper = "ExchangeComparison", short = 32, night = 1100, compare = random -> compare_exchanges(random, 60)),
+    "exchange" => (; helper = "ExchangeComparison", short = 32, night = 500, compare = random -> compare_exchanges(random, 60)),
     "git-moves" => (; helper = "GitBranchComparison", short = 16, night = 700, compare = random -> compare_followed_moves(random, 40)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
@@ -115,6 +116,19 @@ const COMPARISONS = Dict(
     "builds" => (; helper = "ExecutableComparison", short = 24, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
     "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
+
+# The seeds of the second job of a kind start so many after those of the first one, and no job of a night makes more rounds.
+const SEEDS_OF_A_JOB = 5000
+
+"""
+The jobs of a night in JSON: the name, the kind, and how many seeds the job leaves out. The second jobs come last, so the two jobs of a kind
+do not write its issue at the same time.
+"""
+function show_night_jobs()
+    kinds = sort!(collect(keys(COMPARISONS)))
+    jobs = [(kind, number) for number in 1:2 for kind in kinds if number <= get(COMPARISONS[kind], :night_jobs, 1)]
+    return "[" * join(("{\"name\": \"$kind$(number == 1 ? "" : " $number")\", \"kind\": \"$kind\", \"skipped\": $((number - 1) * SEEDS_OF_A_JOB)}" for (kind, number) in jobs), ", ") * "]"
+end
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"
@@ -197,8 +211,8 @@ end
 
 if IS_PROCESS
     foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
-elseif ARGS == ["kinds"]
-    println("[", join(repr.(sort!(collect(keys(COMPARISONS)))), ", "), "]")
+elseif ARGS == ["jobs"]
+    println(show_night_jobs())
 else
     # A test that fills the memory has 4 GB before the run process stops it.
     options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000,
