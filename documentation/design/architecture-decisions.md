@@ -4445,7 +4445,7 @@ x86-64 processor.
 
 ## 184. A check says which open uses can mean a field
 
-**Built** in parts 1 and 2 of step 5 of [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#17-the-design-of-step-5) ([Query.gl](../../compiler/Query.gl), [Thing.gl](../../compiler/Thing.gl),
+**Built** in parts 1 to 4 of step 5 of [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#17-the-design-of-step-5) ([Query.gl](../../compiler/Query.gl), [Thing.gl](../../compiler/Thing.gl),
 [LostField.gl](../../server/LostField.gl)). **The owner** decided on 2026-12-24 that `uses main Label.size` gives only the [open uses](#53-an-open-use-of-a-field-keeps-its-name) that can mean `Label`, without an option for all of them,
 and that a `rename` runs the tests when the program finds fields by their names. The other points are proposals of the assistant in the work on the step.
 
@@ -4456,7 +4456,9 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
 - **A merge looks at two programs from before:** that of the branch, and that from which the merge takes its parts. When only the second one had the name, the list has only the definitions whose content the merge changed.
   An edit in an older program follows the same rule.
-- **A `rename` runs tests only when an open use has the old or the new name.** Each other new name changes the result of no test. The changes of a `rename` have half of the room in each case, because only the stored program says
+- **The texts and the symbols that are equal to the old name** are in a list of their own, but only when the program has code that gets a field by a name that is a value. **The owner** decided this on
+  2026-12-24. Such code has a mark in `field_users`: a row with the name `getfield`. One query of the store finds the definitions whose text has `"size"` or `:size`, and their trees decide.
+- **A `rename` runs tests only when an open use has the old or the new name, or when the program has this mark.** Each other new name changes the result of no test. The changes of a `rename` have half of the room in each case, because only the stored program says
   whether the tests run.
 - **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
 - **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that

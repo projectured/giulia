@@ -2,7 +2,8 @@
 
 """
 A definition with open uses of a field that its struct does not have any more; or, with `is_text`, with texts or symbols that are equal to the old name. `field` and `slot` are as
-the answer names them, and `definition` has its long numbers. `found` is the start of the name for this field and struct in the record of a test, such as `found size(Label`.
+the answer names them, and `definition` has its long numbers. `found` has the starts of the names in the record of a test that count for it: `found size(Label`, and for a text also `found (Label`, which
+stands for all names of the struct.
 """
 struct LostUse
     is_text::Bool
@@ -10,7 +11,7 @@ struct LostUse
     slot::String
     lines::Vector{String}
     definition::String
-    found::String
+    found::Vector{String}
 end
 
 describe_lost_use(use::LostUse, count::Int = 0) = (; use.slot, use.lines, tests = count)
@@ -67,10 +68,12 @@ function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::
             field = Compiler.FieldReference(get_index(bound, owner), Compiler.get_number!(names, name))
             users = collect(Compiler.load_field_users!(bound, field.name))
             (owner, name) in source_fields && filter!(in(brought), users)
+            # Code can compare a text with each name that `fieldnames` gives.
             function add_uses!(found, is_text)
+                starts = [Compiler.FOUND_NAME_START * looked * "($owner" for looked in (is_text ? (name, "") : (name,))]
                 for use in found
                     slot, lines = Compiler.show_slot(bound, use.thing), collect(Compiler.find_node_lines(bound, use.thing, use.nodes))
-                    push!(uses, LostUse(is_text, Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], "$(Compiler.FOUND_NAME_START)$name($owner"))
+                    push!(uses, LostUse(is_text, Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], starts))
                 end
             end
             add_uses!(Compiler.find_lost_field_uses(bound, field, users), false)
@@ -83,12 +86,12 @@ function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::
     end
 end
 
-"Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct."
+"Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too."
 function count_use_tests(report::TestReport, uses::Vector{LostUse})
     counts = zeros(Int, length(uses))
     isempty(uses) && return counts
     # A struct with type parameters has its braces behind its number.
-    has_looked(result, use) = any(name -> startswith(name, use.found) && name[ncodeunits(use.found)+1] in (')', '{'), result.selections)
+    has_looked(result, use) = any(name -> any(start -> startswith(name, start) && name[ncodeunits(start)+1] in (')', '{'), use.found), result.selections)
     find_definition(names, program, slot) = (number = Compiler.find_code_definition(program, Compiler.get_number!(names, slot)); number == 0 ? "" : names.texts[number])
     for result in report.results
         result.test in report.ran || continue

@@ -270,6 +270,85 @@ find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in 
     end
 end
 
+const NAME_TEXT_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function make_name()
+        return "size"
+    end
+    function join_names(name::String)
+        return "\$(name)size"
+    end
+    function choose_name(is_first::Bool)
+        if is_first
+            return :size
+        end
+        return :sizes
+    end
+    function get_label_size(label::Label)
+        return getfield(label, :size)
+    end
+    function get_symbol_size(item::Item)
+        return getfield(item, :size)
+    end
+    function test_symbol()
+        return choose_name(true) === :size
+    end
+    """
+
+const NAME_READER = """
+    function read_value(item::Item, name::Symbol)
+        return getfield(item, name)
+    end
+    function test_read()
+        return read_value(Label(1), Symbol(make_name())) === 1
+    end
+    function test_choice()
+        return read_value(Icon(1), choose_name(true)) === 1
+    end
+    """
+
+const NAME_SEARCH = """
+    function has_name(item::Item, name::Symbol)
+        for other in fieldnames(typeof(item))
+            if other === name
+                return true
+            end
+        end
+        return false
+    end
+    function test_search()
+        return has_name(Label(1), :size)
+    end
+    """
+
+@testset "an answer lists the texts with a lost name only when code gets a field by a name that is a value" begin
+    find_texts(answer) = find_lost_uses(split(answer, "\"texts\": ")[2])
+    with_both_servers() do ask
+        ask("set"; input = NAME_TEXT_PROGRAM)
+        answer = ask("rename", "Label.size", "height")
+        @test find_lost_uses(answer) == ["get_symbol_size(Item)" => 0] && !contains(answer, "\"texts\": ")
+        ask("rename", "Label.height", "size"), ask("set"; input = NAME_READER)
+        # The test that made the name from the text comes first. A part of a text and another symbol are no names.
+        answer = ask("rename", "Label.size", "height")
+        @test find_texts(answer) == ["make_name()" => 1, "choose_name(Bool)" => 0, "test_symbol()" => 0]
+        @test contains(answer, "\"texts\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"make_name()\", \"lines\": [\"return \\\"size\\\"\"], \"tests\": 1}, ")
+        @test contains(answer, "\"open_uses\": [{\"field\": \"Label.size\", ") && contains(answer, "\"test\": \"test_read()\", \"outcome\": \"stopped\"")
+        # A name that no text has gives no list, but the tests run, because the code can make each name.
+        answer = ask("rename", "Label.height", "width")
+        @test !contains(answer, r"open_uses|texts") && contains(answer, "\"tests\": {")
+        # `fieldnames` gives names as values too, and code can compare each one with a text. So a test that read all names of the struct counts.
+        ask("rename", "Label.width", "size"), ask("delete", "test_read"), ask("delete", "test_choice"), ask("delete", "read_value")
+        ask("set"; input = NAME_SEARCH)
+        @test find_texts(ask("rename", "Label.size", "height")) == ["test_search()" => 1, "make_name()" => 0, "choose_name(Bool)" => 0, "test_symbol()" => 0]
+    end
+end
+
 """
 Call a function with the commands of each server, so that a command can name each branch. Both servers must give equal answers. They draw the same long numbers, because these
 decide the order of two definitions that two branches put at the end of the program.
@@ -314,6 +393,10 @@ end
         @test find_names(ask("set", "erin", "--from", number; input = make_use("late_size"))) == ["late_size(Item)"]
         answer = ask("set", "erin"; input = make_use("next_size"))
         @test isempty(find_names(answer))
+        # With code that gets a field by a name that is a value, the texts count too.
+        ask("set", "erin"; input = "function read_value(item::Item, name::Symbol)\n    return getfield(item, name)\nend")
+        @test find_names(ask("set", "erin", "--from", number; input = "$(make_use("other_size"))\nfunction make_name()\n    return \"size\"\nend")) == ["other_size(Item)", "make_name()"]
+        foreach(name -> ask("delete", "erin", name), ("read_value", "other_size", "make_name"))
         number = find_number(answer)
         ask("set", "erin"; input = make_use("last_size"))
         # Without `size` in both structs, each use is an error and not in the list.

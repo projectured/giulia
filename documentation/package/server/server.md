@@ -318,7 +318,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
-| [LostField.gl](../../../server/LostField.gl) | the open uses that an edit or a merge leaves behind when a struct loses the name of a field, with the number of their tests |
+| [LostField.gl](../../../server/LostField.gl) | the open uses, the texts and the symbols that an edit or a merge leaves behind when a struct loses the name of a field, with the number of their tests |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause, and the steps that can break the condition of a struct |
 | [Profile.gl](../../../server/Profile.gl) | `profile`: the methods that need the time of a function ([profile.md](../runtime/profile.md)) |

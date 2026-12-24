@@ -110,7 +110,7 @@ or removes one.
 | `slots` | the number in the program table for a slot |
 | `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and the names of the fields that it uses without a number |
 | `users` | which thing used another one, or a name, in any program |
-| `field_users` | which thing used a field by its name, without a number, in any program |
+| `field_users` | which thing used a field by its name, without a number, in any program; the name `getfield` is the mark of a thing that gets a field by a name that is a value |
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |

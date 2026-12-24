@@ -9,7 +9,7 @@ mutable struct LostUse
     nodes::Vector{Int}                       # its uses
     is_text::Bool                            # they are texts or symbols with the name
     slot::String                             # of the definition. Its text holds in the process of the tests too.
-    found::String                            # the start of the name for this field and struct in the record of a test, such as `found size(Label`
+    found::Vector{String}                    # the starts of the names in the record of a test that count for it: `found size(Label`, and for a text also `found (Label`, all names
     test_count::Int                          # the tests that this command ran, that used the definition, and that looked for the name in the struct
 end
 
@@ -127,11 +127,13 @@ function list_lost_uses(bound::BoundProgram, changed::ChangedThings, sources::Ve
         found = combine_texts([FOUND_NAME_START, get_text(names, field.reference.name), "(", type])
         users = choose_definitions(field, load_field_users!(bound, field.reference.name), brought)
         for use in find_lost_field_uses(bound, field.reference, users)
-            push!(uses, LostUse(field.shown, use.thing, use.nodes, false, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
+            push!(uses, LostUse(field.shown, use.thing, use.nodes, false, get_text(names, load_thing!(bound, use.thing).slot), [found], 0))
         end
         if length(load_name_value_users!(bound)) > 0
+            # Code can compare the text with each name that `fieldnames` gives.
+            all_names = combine_texts([FOUND_NAME_START, "(", type])
             for use in find_name_texts(bound, field.reference.name, choose_definitions(field, load_text_users!(bound, field.reference.name), brought))
-                push!(uses, LostUse(field.shown, use.thing, use.nodes, true, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
+                push!(uses, LostUse(field.shown, use.thing, use.nodes, true, get_text(names, load_thing!(bound, use.thing).slot), [found, all_names], 0))
             end
         end
     end
@@ -151,7 +153,7 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------------- the tests
 
-# Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct.
+# Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too.
 function count_use_tests(program::Program, report::TestReport, uses::Vector{LostUse})
     counts = make_zeros(length(uses))
     is_run = make_number_map()
@@ -176,7 +178,7 @@ end
 function list_looked_uses(names::TextTable, selections::Vector{Int}, uses::Vector{LostUse})
     looked = Int[]
     for place in 1:length(uses)
-        if place > 1 && uses[place].found == uses[place - 1].found
+        if place > 1 && uses[place].found[1] == uses[place - 1].found[1] && uses[place].is_text == uses[place - 1].is_text
             if length(looked) > 0 && looked[length(looked)] == place - 1
                 push!(looked, place)
             end
@@ -187,14 +189,16 @@ function list_looked_uses(names::TextTable, selections::Vector{Int}, uses::Vecto
     return looked
 end
 
-# Whether the record of a test has a name with this start. A struct with type parameters has its braces behind its number.
-function has_looked(names::TextTable, selections::Vector{Int}, found::String)
+# Whether the record of a test has a name with one of these starts. A struct with type parameters has its braces behind its number.
+function has_looked(names::TextTable, selections::Vector{Int}, found::Vector{String})
     for selection in selections
         text = get_text(names, selection)
-        if starts_with(text, found)
-            byte = peek_byte(text, ncodeunits(found) + 1)
-            if byte == 41 || byte == 123
-                return true
+        for start in found
+            if starts_with(text, start)
+                byte = peek_byte(text, ncodeunits(start) + 1)
+                if byte == 41 || byte == 123
+                    return true
+                end
             end
         end
     end
