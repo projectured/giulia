@@ -2284,11 +2284,11 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. A comparison with one value, such as `==(x)`, is always a call of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g` and `x |> f` are always calls of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    is_own = has_own_type(names, types) || length(types) == 1 && is_comparison_name(name)
+    is_own = has_own_type(names, types) || needs_program_method(name, length(types))
     if has_number(types, 0) && is_own
         return 0
     elseif has_number(types, 0)
@@ -2563,11 +2563,8 @@ function find_language_operation_type!(checker::FunctionChecker, node::Node, typ
     elseif node.name == NAME_NOT
         check_found_type!(checker, node.children[1], left, NAME_BOOL, describe_operator(checker, node))
         return NAME_BOOL
-    elseif length(types) == 1 && is_comparison_name(node.name)
-        name = get_text(checker.program.names, node.name)
-        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(checker.program.names, get_slot!(checker.program.names, node.name, types)),
-            "; the language compares two values, and `", name, "(value)` needs a method of the program, such as `function Base.:(", name, ")(value)`, or a closure `x -> x ",
-            name, " value`"]))
+    elseif needs_program_method(node.name, length(types))
+        add_missing_operator!(checker, node, types)
         return 0
     elseif length(types) == 1
         return find_negation_type!(checker, node, left)
@@ -2602,6 +2599,20 @@ function find_language_operation_type!(checker::FunctionChecker, node::Node, typ
         return find_sum_type!(checker, node, left, right)
     end
     return check_number_pair!(checker, node, left, right, true)
+end
+
+# Say what a call needs that only a method of the program can take, and which text means the same without a method.
+function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    names = checker.program.names
+    name = get_text(names, node.name)
+    other = combine_texts(["; the language compares two values, and `", name, "(value)` needs a method of the program, such as `function Base.:(", name,
+        ")(value)`, or a closure `x -> x ", name, " value`"])
+    if node.name == NAME_COMPOSE
+        other = "; `f ∘ g` needs a method of the program, such as `function Base.:(∘)(f, g)`, or a closure `x -> f(g(x))`"
+    elseif node.name == NAME_PIPE
+        other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
+    end
+    add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end
 
 # `+` and `-` of two numbers, or of an address and a whole number, which counts bytes for each type of address, as in Julia.
@@ -2863,7 +2874,10 @@ end
 # The types of the arguments select the function of a call. A call of a struct selects from its methods and its default constructor. A struct without a
 # method of its own has the checks of its fields, also for a value of an open type that its field takes.
 function find_call_type!(checker::FunctionChecker, node::Node)
-    if takes_methods(node.name)
+    if node.name == NAME_PIPE
+        # A statement such as `text |> add`.
+        return find_operation_type!(checker, node)
+    elseif takes_methods(node.name)
         return find_language_method_type!(checker, node)
     elseif is_task_name(node.name)
         return find_task_call_type!(checker, node)

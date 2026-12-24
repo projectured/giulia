@@ -150,7 +150,7 @@ place of an open type is an address also, and a number there gets a box
 | a text with more than one line | `"""…"""`, as in Julia: a new line right after the first quotes is no part of the text, and the lines after the first one lose the spaces and the tabs that all of them start with. A `"` needs no `\` there. It holds no value yet, so a `$` needs its `\`. |
 | a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, such as `'\x41'` and `'\u00e9'`, or `\'`. `'''` is the quote too, as in Julia. |
 | a symbol | `:name`, where the name is no keyword, and `Symbol(text)`. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
-| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
+| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>`; `f ∘ g` and `x \|> f`, which need a method of the program ([below](#the-signs-without-a-meaning)) |
 | the order of two values | `isless(a, b)` of two numbers, where a `Bool` counts as a number, or of two characters. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
 | a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number of the same size |
 | a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
@@ -355,13 +355,15 @@ end
 | an index | `getindex(object, parts...)` for `object[parts...]`, and `setindex!(object, value, parts...)` for `object[parts...] = value`. A program writes only the brackets. |
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>>`, with as many arguments as the operator |
 | a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=` with one argument, for a call such as `==(x)` |
+| a sign without a meaning | `∘` and `\|>` with two arguments |
 | a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify` |
 | a change of a type | the name of a type of numbers, `Bool`, `Char`, `Symbol`, `String` |
 
 - **A method needs a type of the program.** At one place or more, it takes only structs and abstract types of the program. So no edit changes what
   `1 + 2` or `values[1]` means. `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, Color})` are refused.
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
-- **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)).
+- **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘` and `|>`
+  ([the signs without a meaning](#the-signs-without-a-meaning)).
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of
@@ -426,6 +428,32 @@ end
 - **Without such a method,** a call whose values have known types is an error. The message names the method and the closure that a program can write. For an open type, the run ends as at each operation that only Julia has.
 - **The text** of a comparison with one value stands in parentheses directly behind another sign: `!(==(x))` and `-(<(x))`. Julia reads `!==(x)` as the operator `!==`, and it
   refuses `1:<(x)`, `1:>(x)` and `1:==(x)`. In the text of an agent, a space behind the `:` is enough: `1: <(x)`.
+
+### The signs without a meaning
+
+The language gives `f ∘ g` and `x |> f` no meaning. Each one is a call of a method of the program or of the library
+([decision 189](../../design/architecture-decisions.md#189-two-signs-are-operators-without-a-meaning-in-the-language)):
+
+```julia
+function Base.:(∘)(first::Turn, second::Turn)    # a method for a struct of the program
+    return Turn(first.angle + second.angle)
+end
+function Base.:(|>)(value, f)                    # the method of the library
+    return f(value)
+end
+function show_size(name::String, log::Vector{Int})
+    name |> ncodeunits |> size -> push!(log, size)
+    return
+end
+```
+
+- **The ranks are those of Julia.** `∘` binds as `*`. `|>` binds less than `:` and more than `==`. Both join from the left.
+- **A method can take each type,** because no edit can change what the language means here. A method for fewer types wins, as in each other call.
+- **`f ∘ g` with exact types is a direct call** of its method, and the compiler knows the type of the result. `x |> f` with the method of the library has the type `Any`, because only the run finds the code of `f`. `f(x)` is
+  faster, and the compiler knows its type.
+- **`x |> f` can be a statement,** also behind `&&` and `||`, because it calls `f`. `f ∘ g` alone is an error, as `a + b` is.
+- **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)` and `∘(f, g, h)` are errors. Julia has them.
+- **Without a method,** a call is an error that names the method and the text without the sign. When only the run knows that no method takes the values, the run ends as at each operation that only Julia has.
 
 ## Operations with open types
 
@@ -1001,6 +1029,7 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``the method of `Base.length` needs an argument that takes only structs and abstract types of the program, or `Function`, …`` | an own method that a call with only types of the language can reach |
 | ``a method of `Base.:(+)` has two arguments, as the operator`` | an own method of an operator with another number of arguments. A comparison and `-` have one or two. |
 | ``there is no method ==(Int); the language compares two values, and `==(value)` needs a method of the program, …`` | a comparison with one value, without a method of the program for it |
+| ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>` | one of the two signs without a method of the program for its values |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
 | ``write `object[index]` for `getindex`, …`` | a call of `getindex` or `setindex!` by its name |
@@ -1131,7 +1160,7 @@ Each of them has a plan:
 - `a <= b` of two values of one type below `Real` needs an own method, also when `<` and `==` have one. Julia then takes `(a == b) | (a < b)`.
 - An own method for a struct below a type such as `Number` takes no union. In Julia, such a method can win over the one of Julia.
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
-- `==(x)` without a second value and `!test` of a function need a method of the program, which Julia has in `Base`. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
+- `==(x)` without a second value, `!test` of a function and `f ∘ g` need a method of the program, which Julia has in `Base`. `x |> f` needs the one of the library. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
   throws an `ArgumentError` there.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.

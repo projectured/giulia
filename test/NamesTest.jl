@@ -3,7 +3,7 @@
 # The constants whose name is not the text itself.
 const SIGN_TEXTS = Dict(
     "ASSIGN" => "=", "PAIR" => "=>", "QUESTION" => "?", "OR" => "||", "AND" => "&&", "LESS" => "<", "EQUAL" => "==", "SUBTYPE" => "<:",
-    "SUPERTYPE" => ">:", "COLON" => ":", "PLUS" => "+", "MINUS" => "-", "TIMES" => "*", "AMPERSAND" => "&", "RATIONAL" => "//", "QUOTIENT_SIGN" => "÷", "REST_SIGN" => "%", "POWER" => "^",
+    "SUPERTYPE" => ">:", "COLON" => ":", "PLUS" => "+", "MINUS" => "-", "TIMES" => "*", "AMPERSAND" => "&", "RATIONAL" => "//", "QUOTIENT_SIGN" => "÷", "REST_SIGN" => "%", "COMPOSE" => "∘", "PIPE" => "|>", "POWER" => "^",
     "DECLARE" => "::", "ARROW" => "->", "DOTS" => "...", "DOT" => ".", "NOT" => "!", "QUOTE_SIGN" => "'", "DOLLAR" => "\$", "AT" => "@",
     "LEFT_PARENTHESIS" => "(", "RIGHT_PARENTHESIS" => ")", "LEFT_BRACKET" => "[", "RIGHT_BRACKET" => "]", "LEFT_BRACE" => "{", "RIGHT_BRACE" => "}",
     "COMMA" => ",", "SEMICOLON" => ";", "TILDE" => "~", "BAR" => "|", "GREATER" => ">", "GREATER_EQUAL" => ">=", "LESS_EQUAL" => "<=",

@@ -12,7 +12,7 @@ enum OpenOperation {
     OPERATION_ADD = 1, OPERATION_SUBTRACT, OPERATION_MULTIPLY, OPERATION_DIVIDE, OPERATION_POWER, OPERATION_WRITTEN_POWER, OPERATION_AND, OPERATION_OR, OPERATION_XOR,
     OPERATION_SHIFT_LEFT, OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST,
     OPERATION_NEGATE, OPERATION_NOT, OPERATION_SQRT, OPERATION_ROUND, OPERATION_ROUND_TO, OPERATION_CHANGE, OPERATION_LENGTH, OPERATION_COPY, OPERATION_POP,
-    OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_OTHER_COUNT,
+    OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
     OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS
 };
 // The code adds this to the number of an operation when no method of the program takes the values. The function then computes the operation in each case.
@@ -24,6 +24,7 @@ static const char *const operation_names[] = {
     [OPERATION_REST] = "rem", [OPERATION_NEGATE] = "-", [OPERATION_NOT] = "!", [OPERATION_SQRT] = "sqrt", [OPERATION_ROUND] = "round", [OPERATION_ROUND_TO] = "round",
     [OPERATION_CHANGE] = "convert", [OPERATION_LENGTH] = "length", [OPERATION_COPY] = "copy", [OPERATION_POP] = "pop!", [OPERATION_POP_FIRST] = "popfirst!",
     [OPERATION_BYTE] = "codeunit", [OPERATION_BYTE_COUNT] = "ncodeunits", [OPERATION_READ] = "getindex", [OPERATION_WRITE] = "setindex!", [OPERATION_PUSH] = "push!",
+    [OPERATION_COMPOSE] = "∘", [OPERATION_PIPE] = "|>",
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
     [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless"};
 
@@ -969,7 +970,9 @@ _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t
     case OPERATION_MULTIPLY: takes_value = is_julia_number(table, first, types) || is_julia_text(table, first, types); break;
     case OPERATION_READ: takes_value = kind == VALUE_ARRAY || is_number_kind(kind) || kind == VALUE_CHAR; break;
     case OPERATION_PUSH: takes_value = kind == VALUE_ARRAY || count == 1; break;
-    // `==(x)` gives a function in Julia, for each `x`.
+    case OPERATION_PIPE: takes_value = count == 2; break;
+    // `==(x)` and `f ∘ g` give a function in Julia, for values of each type.
+    case OPERATION_COMPOSE:
     case OPERATION_EQUAL: case OPERATION_NOT_EQUAL: case OPERATION_LESS: case OPERATION_LESS_EQUAL: case OPERATION_GREATER: case OPERATION_GREATER_EQUAL:
     case OPERATION_CHANGE: takes_value = true; break;
     default: takes_value = kind == VALUE_ARRAY;

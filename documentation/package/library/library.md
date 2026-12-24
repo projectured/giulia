@@ -21,6 +21,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven` | `Int` |
+| [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |

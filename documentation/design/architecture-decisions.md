@@ -440,7 +440,7 @@ name with other letters, or `in` as a name.
 - **Why:** the compiler can not use the parser of Julia when no Julia process runs. A rule for the letters of all
   languages needs large tables, and the sources of projectured use other letters nearly only for operators.
 - **Rejected:** a copy of the parser of Julia. It uses many features that the language does not have.
-- **Open:** other operators with letters outside of ASCII, such as `∘`. `÷` has [decision 185](#185-the-signs-of-div-and-rem-are-other-names-of-these-functions).
+- **Two operators are no letters of ASCII:** `÷` ([decision 185](#185-the-signs-of-div-and-rem-are-other-names-of-these-functions)) and `∘` ([decision 189](#189-two-signs-are-operators-without-a-meaning-in-the-language)).
 - **Shown by:** [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 31. Each request has a task of its own, and one lock guards the store
@@ -4183,6 +4183,23 @@ proposals of the assistant in the work on the step. [language.md](../package/com
 - **Cost:** a definition that an older version stored has the old text in the store. `show` and `save` write the new one, but `load` refuses files that an older version saved with `div(a, b)`
   ([git.md](../package/server/git.md#limits-of-today)). The names behind `%=` in the table of the fixed names have new numbers.
 - **Shown by:** [SignTest.jl](../../test/SignTest.jl) with both readers, the printer and runs against stock Julia, and the comparisons `reader`, `printer`, `language`, `operations` and `numbers`, which write both forms.
+
+## 189. Two signs are operators without a meaning in the language
+
+**Built** in step 2 of [the language gets four more signs](../../plan/pending/the-language-gets-four-more-signs.md) ([Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl),
+[OpenOperation.gl](../../compiler/OpenOperation.gl)). **The owner** approved the design on 2026-12-23, also that the language takes `|>`, and ordered the step on 2026-12-24. The other points are proposals of the assistant in the
+work on the step. [language.md](../package/compiler/language.md#the-signs-without-a-meaning) has the forms.
+
+- **`f ∘ g` and `x |> f` are calls of methods of the program,** with the rule of `==(x)` in [decision 177](#177-a-comparison-with-one-value-and-the-opposite-of-a-function-are-calls-of-methods-of-the-program): a method can take
+  each type, and no edit changes what the language means. One function, `needs_program_method`, has the rule for the three forms.
+- **The library has the method of `|>`** in the group `library/function.gl`. The method of `∘` needs a struct with the types of its two functions, so it waits for the type parameters.
+- **`x |> f` can be a statement,** because it is a call of `f`, as `f(x)` is. `f ∘ g` as a statement makes a function that nothing uses, so it is an error.
+- **At run time, a call without a method ends the run** as each operation that only Julia has, and no `catch` takes it. Julia has a method for all values, so a `MethodError` would send the program another way.
+- **Rejected:** the reader makes `f(x)` of `x |> f`. Julia computes `x` first and then `f`, and the call `f(x)` computes `f` first. Also rejected: a thing of the program with the name `∘`, because a sign is no name, and a
+  program with `Base.:∘` from Julia then needs one more rule.
+- **Cost:** `x |> f` has a result of the type `Any`, also when `f` has one type of a result. The numbers of the comparisons of open values and of the names behind `÷` moved, so the code of such comparisons has other bytes.
+- **Shown by:** [SignTest.jl](../../test/SignTest.jl) with both readers, the printer, the messages, and runs in which stock Julia uses its own `∘` and `|>`; [OperationServerTest.jl](../../test/OperationServerTest.jl) for the edit
+  of a method; and the comparisons `reader`, `printer`, `language` and `operations`, whose programs have own methods of both signs.
 
 ## Open decisions
 

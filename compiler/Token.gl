@@ -66,11 +66,14 @@ function is_operator_byte(byte::Int)
     return is_byte_in(byte, "+-*/\\^%<>=!&|~?:.\$")
 end
 
-# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183.
+# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, and `∘` has 226,
+# 136 and 152.
 function get_operator_size(lexer::Lexer, distance::Int)
     byte = peek(lexer, distance)
     if byte == 195 && peek(lexer, distance + 1) == 183
         return 2
+    elseif byte == 226 && peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152
+        return 3
     elseif is_operator_byte(byte)
         return 1
     end

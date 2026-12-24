@@ -1,7 +1,8 @@
 # The language gets four more signs
 
-> **Status (2026-12-23):** the owner approved the design with the three proposals of [section 7](#7-the-answers-of-the-owner) and ordered step 1. **Step 1, `÷` and `%`, is built** on the branch `four-signs`, and nothing is landed.
-> Step 2, `∘` and `|>`, is not ordered. One cost of step 1 came to light only in the work, and the owner did not see it before the approval: [older files do not load](#8-the-facts-of-step-1).
+> **Status (2026-12-24):** both steps are built on the branch `four-signs`, and nothing is landed. The owner approved the design on 2026-12-23 with the three proposals of [section 7](#7-the-answers-of-the-owner), and ordered
+> step 2 on 2026-12-24. [Older files do not load](#8-the-facts-of-step-1), and the owner accepts this.
+> **Open:** the merge with the branches `names-as-values` and `own-show`, one common seed, the exact measures, and the word of the owner about the land.
 
 ## 1. The goal
 
@@ -107,7 +108,7 @@ end
 ## 6. The steps
 
 1. **`÷` and `%` (built, not landed):** the reader, the printer, the 17 calls in the library, the guide for agents, `language.md`, and the sentence in the plan of the library. It needs nothing else, and it has most of the use.
-2. **`∘` and `|>`:** the reader, the checker, the call with open types, the messages, the method of `|>` in `library/function.gl`, and a decision. `ComposedFunction` stays in step 3 of
+2. **`∘` and `|>` (built, not landed):** the reader, the checker, the call with open types, the messages, the method of `|>` in `library/function.gl`, and a decision ([section 9](#9-the-facts-of-step-2)). `ComposedFunction` stays in step 3 of
    [a struct is a function](a-struct-is-a-function-and-a-list-drops-its-first-item.md), which waits for the type parameters.
 
 **What shows that a step is right:**
@@ -130,6 +131,12 @@ The owner approved the design with the three proposals on 2026-12-23:
 1. **The store shows `a ÷ b` for `div(a, b)`,** and `a % b` for `rem(a, b)`.
 2. **The language takes `|>` too.** It has one use in 394,133 lines, and `f(x)` is faster, but with `∘` it costs nearly nothing more.
 3. **`x % UInt8` does not belong to this plan.** In Julia it keeps the low 8 bits of `x` and never throws. It is a new operation and no sign, and the three sources have five of them. The message says to write `UInt8(x & 255)`.
+
+On 2026-12-24 the owner answered two more questions:
+
+4. **The new version can refuse files that an older version saved with `div(a, b)` or `rem(a, b)`.** The owner also said that backward compatibility can be ignored at this time of the development. So no part of this plan reads an
+   older form of a file.
+5. **Step 2 goes on the same local branch now,** without a land and without a push.
 
 ## 8. The facts of step 1
 
@@ -161,4 +168,24 @@ The owner approved the design with the three proposals on 2026-12-23:
   results are equal, so the new numbers of the fixed names change no code. Only the two hashes of the program text in the file `source` differ. The old seed prints `div(a, b)`, the new compiler prints `a ÷ b`, and the
   start compares these hashes too (`has_same_code` in [Seed.gl](../../server/Seed.gl)). So each change of the printer that reaches the text of the server costs one more round until a seed of the new version is in git.
   With such a seed, in a copy and not in the repository, the start has two rounds, and `CloneTest` passes with 10.3 %.
-- **Open before a land:** the one merge of `main` after `compiler-tests-cut`, the decision about a new seed, the exact measures, and the word of the owner about the older files and the land.
+
+## 9. The facts of step 2
+
+- **One rule for three forms.** `f ∘ g`, `x |> f` and `==(x)` have no meaning in the language, so only a method of the program takes them. The function `needs_program_method` of [Reader.gl](../../compiler/Reader.gl) says so, and the
+  reader, the checker and the operations of open types ask it.
+- **`x |> f` is a statement too.** The design did not say this. Julia code writes `x |> f` alone in a line to call `f`, so it is a statement as `f(x)` is, also behind `&&` and `||` and as the body of a closure. `f ∘ g` alone
+  stays an error, because nothing uses the function that it makes.
+- **`|>` takes the value of a method that gives none as `f(x)` does:** `text |> add` works when `add` gives no value, and `y = text |> add` ends the run at the place that needs a value.
+- **A type as the called value stays out,** as in `3 |> Float64`. This is the limit that the call of each type as a value has today.
+- **Two numbers are new in the run process:** `OPERATION_COMPOSE` and `OPERATION_PIPE`. It uses them only to name the sign when no method takes the values. No other branch uses the numbers 29 and 30 (checked on 2026-12-24 in
+  `names-as-values`, `own-show`, `general-codes` and `exact-types`).
+- **The library** has the group `library/function.gl` with the method of `|>`. The method of `∘` stays in [a struct is a function](a-struct-is-a-function-and-a-list-drops-its-first-item.md).
+- **A fault of the test server came to light:** it wrote `Typeof {ncodeunits}` in a message, where the real server writes `typeof(ncodeunits)`. It now writes the same text.
+- **`|>` with one value is a `MethodError`,** as in Julia, for a call such as `f(text)` with `f = |>`. `∘` with one value ends the run, because Julia gives the function itself.
+- **How it was tested:** [SignTest.jl](../../test/SignTest.jl) gives both readers the signs in each place, and runs a program with the methods of the library in Giulia. Stock Julia gets the same program without these methods, so it uses
+  its own `∘` and `|>`. The random programs of `reader`, `printer`, `language` and `operations` have own methods of both signs.
+- **The tests** on 2026-12-24: the 61 local test files without `GitBranchTest` pass, with 42,641 checks. After two small corrections, the five files that they reach pass again, and `ReaderComparisonTest` too. One random round of
+  each of `reader`, `printer`, `language` and `operations` has no difference.
+- **`CloneTest` and the exact measures** wait for the merge and for the seed, because each number now would be one of the old seed.
+
+**Open before a land:** the merge of `names-as-values` and of `own-show` after `compiler-tests-cut`, the one seed for the three branches, `CloneTest`, the exact measures, and the word of the owner about the land.

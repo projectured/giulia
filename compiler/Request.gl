@@ -370,7 +370,7 @@ function is_request_value(node::Node)
            node.kind == NODE_INDEX || node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE || node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
            node.kind == NODE_INVOKE ||
            (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
-           node.kind == NODE_CALL && node.name >= FIRST_SIGN && node.name <= LAST_SIGN
+           node.kind == NODE_CALL && is_value_operator(node.name)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the checker

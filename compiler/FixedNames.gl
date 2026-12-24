@@ -2,7 +2,7 @@
 # of `FIXED_NAMES`: the keywords, the types, the floats with a name, the functions of the language, the names
 # with a role in one place, and the operators by their rank. A test compares each constant `NAME_…` with the list.
 
-const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int UInt8 Int32 UInt32 UInt64 Int8 Int16 UInt16 Float64 Float32 Char Symbol Bool String Ptr{UInt8} Nothing DataType Any Vector Ptr Union Tuple NTuple Type Val nothing Cvoid Cint Cuint Cshort Cushort Clong Culong Clonglong Culonglong Cchar Cuchar Csize_t Cssize_t Cfloat Cdouble Number Real Integer Signed Unsigned AbstractFloat AbstractString AbstractChar Function NamedTuple WeakRef Exception ErrorException BoundsError StringIndexError DivideError InexactError DomainError ArgumentError MethodError UndefKeywordError Base.CodePointError{UInt32} Base.InvalidCharError{Char} StackOverflowError FieldError ConditionError TypeError UndefRefError OverflowError InterruptException TaskFailedException Base.Backtrace Task Base.Condition Inf NaN Inf32 NaN32 C_NULL undef length push! pop! popfirst! copy codeunit ncodeunits div rem xor typeof error fix_address! free_address! GC.gc objectid hasmethod invoke getfield reinterpret sqrt round getindex setindex! isless new ccall throw rethrow catch_backtrace with ScopedValue string unsafe_load unsafe_store! unsafe_string wait fetch notify schedule yield current_task @async disable_sigint sleep time time_ns Base.isempty Base._wait2 errormonitor print println parse tryparse mutable abstract primitive type requires provides declares noinline keeps restrictions = += -= *= /= //= \\= ^= %= ÷= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % ÷ & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; where -- **"
+const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int UInt8 Int32 UInt32 UInt64 Int8 Int16 UInt16 Float64 Float32 Char Symbol Bool String Ptr{UInt8} Nothing DataType Any Vector Ptr Union Tuple NTuple Type Val nothing Cvoid Cint Cuint Cshort Cushort Clong Culong Clonglong Culonglong Cchar Cuchar Csize_t Cssize_t Cfloat Cdouble Number Real Integer Signed Unsigned AbstractFloat AbstractString AbstractChar Function NamedTuple WeakRef Exception ErrorException BoundsError StringIndexError DivideError InexactError DomainError ArgumentError MethodError UndefKeywordError Base.CodePointError{UInt32} Base.InvalidCharError{Char} StackOverflowError FieldError ConditionError TypeError UndefRefError OverflowError InterruptException TaskFailedException Base.Backtrace Task Base.Condition Inf NaN Inf32 NaN32 C_NULL undef length push! pop! popfirst! copy codeunit ncodeunits div rem xor typeof error fix_address! free_address! GC.gc objectid hasmethod invoke getfield reinterpret sqrt round getindex setindex! isless new ccall throw rethrow catch_backtrace with ScopedValue string unsafe_load unsafe_store! unsafe_string wait fetch notify schedule yield current_task @async disable_sigint sleep time time_ns Base.isempty Base._wait2 errormonitor print println parse tryparse mutable abstract primitive type requires provides declares noinline keeps restrictions = += -= *= /= //= \\= ^= %= ÷= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % ÷ ∘ & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; where -- **"
 
 const NAME_BAREMODULE = 1
 const NAME_BEGIN = 2
@@ -205,6 +205,7 @@ const NAME_NOT_IDENTICAL = 209
 const NAME_SUBTYPE = 210
 const NAME_SUPERTYPE = 211
 const LAST_COMPARISON = 213
+const NAME_PIPE = 215
 const LAST_PIPE = 215
 const NAME_COLON = 216
 const LAST_RANGE = 217
@@ -216,31 +217,32 @@ const NAME_TIMES = 222
 const NAME_DIVIDE = 223
 const NAME_REST_SIGN = 224                  # `a % b` is `rem(a, b)`
 const NAME_QUOTIENT_SIGN = 225              # `a ÷ b` is `div(a, b)`
-const NAME_AMPERSAND = 226
-const LAST_PRODUCT = 227
-const NAME_RATIONAL = 228
-const NAME_SHIFT_LEFT = 229
-const NAME_SHIFT_RIGHT = 231
-const LAST_SHIFT = 231
-const NAME_POWER = 232
-const NAME_DECLARE = 233
-const NAME_ARROW = 234
-const NAME_DOTS = 235
-const NAME_DOT = 236
-const NAME_NOT = 237
-const NAME_QUOTE_SIGN = 238
-const NAME_DOLLAR = 239
-const NAME_AT = 240
-const NAME_LEFT_PARENTHESIS = 241
-const NAME_RIGHT_PARENTHESIS = 242
-const NAME_LEFT_BRACKET = 243
-const NAME_RIGHT_BRACKET = 244
-const NAME_LEFT_BRACE = 245
-const NAME_RIGHT_BRACE = 246
-const NAME_COMMA = 247
-const NAME_SEMICOLON = 248
-const NAME_WHERE = 249
-const LAST_SIGN = 251
+const NAME_COMPOSE = 226                   # `f ∘ g`, which only a method of the program can compute, as `x |> f`
+const NAME_AMPERSAND = 227
+const LAST_PRODUCT = 228
+const NAME_RATIONAL = 229
+const NAME_SHIFT_LEFT = 230
+const NAME_SHIFT_RIGHT = 232
+const LAST_SHIFT = 232
+const NAME_POWER = 233
+const NAME_DECLARE = 234
+const NAME_ARROW = 235
+const NAME_DOTS = 236
+const NAME_DOT = 237
+const NAME_NOT = 238
+const NAME_QUOTE_SIGN = 239
+const NAME_DOLLAR = 240
+const NAME_AT = 241
+const NAME_LEFT_PARENTHESIS = 242
+const NAME_RIGHT_PARENTHESIS = 243
+const NAME_LEFT_BRACKET = 244
+const NAME_RIGHT_BRACKET = 245
+const NAME_LEFT_BRACE = 246
+const NAME_RIGHT_BRACE = 247
+const NAME_COMMA = 248
+const NAME_SEMICOLON = 249
+const NAME_WHERE = 250
+const LAST_SIGN = 252
 
 const NAME_TILDE = 194
 const NAME_IN = 212

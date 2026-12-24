@@ -102,6 +102,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Write `function` … `end` with `return`. There is no `f(x) = …`, and the last value is no result without `return`. An `if` gives no value, and there is no `a ? b : c`.
 - Write `x = x + 1` and not `x += 1`. Compare two values at a time.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
+- `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.

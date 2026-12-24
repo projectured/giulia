@@ -236,8 +236,8 @@ at another place. With a closure, each place brings one more code of `findfirst`
   refuses the three forms, and it accepts them with a space behind the `:`. The first test of the forms had ranges behind `return`, where the language has none, so it showed nothing. A check of 4,032 texts with other pairs of signs
   found no difference.
 - **Not built, because it needs the type parameters:** `library/function.gl` with `Fix2` and `ComposedFunction`, the last two rows of [section 7](#7-what-an-edit-costs) and measure 5.
-- **The sign `∘` between two values is open.** The reader refuses each operator that the language does not have. [The library is a program](the-language-gets-the-values-of-julia.md#the-library-is-a-program) says that `a ÷ b`, `a % b`,
-  `f ∘ g` and `x |> f` are calls of functions with these names, but no step of a plan has this syntax. It needs no type parameters.
+- **The sign `∘` between two values** is in the language since step 2 of [the language gets four more signs](the-language-gets-four-more-signs.md): each `f ∘ g` calls a method of the program. The method of the library with
+  `ComposedFunction` stays in this plan. It goes into `library/function.gl`, which has the method of `|>` already.
 
 ## 6. The first item of a list
 
