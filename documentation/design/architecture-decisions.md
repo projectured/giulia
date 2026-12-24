@@ -4430,7 +4430,7 @@ x86-64 processor.
 
 ## 185. The signs of `div` and `rem` are other names of these functions
 
-**Built** in step 1 of [the language gets four more signs](../../plan/pending/the-language-gets-four-more-signs.md) ([FixedNames.gl](../../compiler/FixedNames.gl), [Reader.gl](../../compiler/Reader.gl),
+**Built** in step 1 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([FixedNames.gl](../../compiler/FixedNames.gl), [Reader.gl](../../compiler/Reader.gl),
 [Printer.gl](../../compiler/Printer.gl)). **The owner** approved the design on 2026-12-23: the store shows `a ÷ b` for `div(a, b)` and `a % b` for `rem(a, b)`, and `x % UInt8` stays out of the plan. The other points are
 proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-signs-of-div-and-rem) has the forms.
 
@@ -4478,7 +4478,7 @@ const Checked = restrictions(condition, exact_types)
 
 ## 189. Two signs are operators without a meaning in the language
 
-**Built** in step 2 of [the language gets four more signs](../../plan/pending/the-language-gets-four-more-signs.md) ([Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl),
+**Built** in step 2 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl),
 [OpenOperation.gl](../../compiler/OpenOperation.gl)). **The owner** approved the design on 2026-12-23, also that the language takes `|>`, and ordered the step on 2026-12-24. The other points are proposals of the assistant in the
 work on the step. [language.md](../package/compiler/language.md#the-signs-without-a-meaning) has the forms.
 
