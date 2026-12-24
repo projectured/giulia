@@ -859,11 +859,24 @@ function tempname₆₂₇₁(parent::String = "/tmp"; suffix::String = "")::Str
         throw(ArgumentError(string(quote_name(parent), " is not a directory")))
     end
     while true
-        folder = mktempdir(parent)
-        rm(folder)
-        name = string(folder, suffix)
+        name = string(joinpath(parent, "jl_"), draw_letters(), suffix)
         if !ispath(name)
             return name
         end
+    end
+end
+
+# Ten letters and digits from the random numbers of the system. So the numbers that `rand()` gives the program do not change.
+function draw_letters₆₂₉₀()::String
+    file = open_file("/dev/urandom", 0)
+    try
+        bytes = read_part(file, -1, 10, "read")
+        for index in 1:length(bytes)
+            bytes[index] = codeunit("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                                    rem(Int(bytes[index]), 62) + 1)
+        end
+        return String(copy(bytes))
+    finally
+        call_system(:close, file)
     end
 end
