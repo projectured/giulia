@@ -1,5 +1,5 @@
 # Checks that each small program of the measure writes the same lines in Giulia and in stock Julia, with a few small counts of rounds, and that the version in C
-# of a program writes them too. The compiler is a program of the measure too, but its build and its run in stock Julia cost 6 % of the budget of the tests, so
+# of a program writes them too. The compiler is a program of the measure too, but its build and its run in stock Julia cost half of the limit of a test file, so
 # the exact run of the measures checks its number (`measure_programs` of `run-measures.jl`).
 
 load_helpers("MeasurePrograms")
