@@ -700,6 +700,10 @@ const STOP_BODIES = [
     # The object of an `end` has no name, so the code keeps its value.
     "count = numbers[end - V]", "count = [N, 2, 3][end - V]", "text = \"abc\"[end - V]", "count = (1, 2, 3)[end - V]", "count = [1, 2][helper(end) + V]", "count = [[1, 2], [N, 2]][end][end - V]",
     "count = [[1, 2], [N, 2]][end - V][end - 1]", "[1, 2, 3][end - V] = N", "text = \"\$([1, 2, 3][end - V])\"", "step = () -> [1, 2, 3][end - V]\n count = step()",
+    # The object of an index has an error of its own, and the code computes a new element before the object and the index.
+    "item = values[1].missing[N]", "item = values[1].missing[end]", "values[1][N] = N", "values[1][end] = N", "values[1][V] = N", "[N, 2][V] = N",
+    "numbers[end] = values[N]", "[N, 2][end] = values[1]", "[N, 2][end - [N, 1][end]] = values[1]", "[[N, 2]][end][end] = values[1]",
+    "[V][end] = N", "[N, 2][end] = V", "[N, 2][end - V] = N", "[[N, 2][end], 2][end - V] = N", "[values[1], values[1]][end][end - N] = N",
     # The values of a `with` stand in pairs, and its function runs after them.
     "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
     "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
@@ -788,15 +792,18 @@ end
     @test setdiff(filter(name -> getfield(CompilerInJulia, name) in functions, list_missing("NAME_", called)), [:NAME_CCALL, :NAME_INVOKE]) == NAMES_WITHOUT_BODY
 end
 
-# In Julia the `end` itself throws when the object of the index has no last index, after what stands before it.
-@testset "an `end` in an index of a value without a last index" begin
-    bodies = ["[value][1][end]", "[value][1][note!(notes) + end]", "[value][note!(notes)][end - note!(notes)]", "(value, 1)[1][end]", "value[end]", "value[note!(notes) + end]", "\"\$(value[end])\""]
+# In Julia the `end` itself throws when the object of the index has no last index, after what stands before it. The new element of an assignment comes first.
+@testset "an index of a value without elements" begin
+    changes = ["value[note!(notes)] = note!(notes)", "value[end] = note!(notes)", "[value][1][note!(notes) + 1] = note!(notes)", "[value][note!(notes)][end] = note!(notes)"]
+    bodies = ["[value][1][end]", "[value][1][note!(notes) + end]", "[value][note!(notes)][end - note!(notes)]", "(value, 1)[1][end]", "value[end]", "value[note!(notes) + end]", "\"\$(value[end])\"", changes...]
     values = ["Label(1)", ":a", "nothing"]
     text = FORM_PROGRAM * "function note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
     calls = Pair{String,String}[]
     for (index, body) in enumerate(bodies)
-        text *= "function use_$index(value::T, notes::Vector{Int})::Any where {T}\n return $body\nend\n"
-        for (place, value) in enumerate(values)
+        statement = body in changes ? "$body\n return nothing" : "return $body"
+        text *= "function use_$index(value::T, notes::Vector{Int})::Any where {T}\n $statement\nend\n"
+        # Each value of the language has a last index or none, but only an array takes a new element.
+        for (place, value) in enumerate(body in changes ? [values; "1"; "'a'"; "\"abc\""; "(1, 2)"; "(a = 1,)"] : values)
             push!(calls, "run_$(index)_$place" => "")
             text *= """
                 function run_$(index)_$place(text::String)::String
@@ -814,6 +821,22 @@ end
         end
     end
     @test find_differences(text, calls) == []
+end
+
+# Such a part has no type, so its error stays the one of the function.
+@testset "an index of a part with an error of its own" begin
+    bodies = ["T(other)[1]", "T(other)[end]", "T(other)[1][end]", "push!(value, other)[1]", "push!(value, other)[end]"]
+    text = FORM_PROGRAM * join(["""
+        function use_$index(value::T, other::S)::Any where {T,S}
+            return $body
+        end
+        function run_$index(text::String)::String
+            use_$index(nothing, :a)
+            return "passed"
+        end
+        """ for (index, body) in enumerate(bodies)])
+    @test find_errors(ask_about(text)) == []
+    @test [result.outcome for result in run_calls(compile_program(text), ["run_$index" => "" for index in eachindex(bodies)])] == fill(Giulia.stopped, length(bodies))
 end
 
 # The node of `Vector{Int}(undef, 2)` keeps only the count, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
