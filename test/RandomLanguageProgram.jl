@@ -232,7 +232,7 @@ run tests this. Sometimes the program calls the function as a value.
 """
 function write_open(write, generator, name, type, values...)
     is_known = type == "Any" || is_exact(type) && !is_tuple(type)
-    is_known && generator.open_share > 0 && is_open_name(generator, name) && !any(contains(r"\bend\b"), values) || return write(values...)
+    is_known && generator.open_share > 0 && is_open_name(generator, name) || return write(values...)
     # The compiler refuses a written exponent below 0 for a value of an open type.
     name == "^" && startswith(last(values), '-') && return write(values...)
     if has_open_chance(generator, generator.open_share / 3) && (is_operator_name(name) || name in ("length", "copy", "div", "rem", "xor", "isless", "sqrt", "ncodeunits"))
@@ -1074,7 +1074,7 @@ function make_change(generator, variables)
         return "if length($name) > 0\n$action($(open_array(action)))\nend"
     end
     index = make_index(generator, variables, name, 1)
-    return "$(contains(index, r"\bend\b") ? name : open_array("setindex!"))[$index] = $(make_placed_value(generator, variables, get_element(type), 2))"
+    return "$(open_array("setindex!"))[$index] = $(make_placed_value(generator, variables, get_element(type), 2))"
 end
 
 """

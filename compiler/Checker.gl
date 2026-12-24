@@ -818,7 +818,7 @@ end
 # its errors name the definition. The errors of an exact code name its method, because the servers put the types before each one.
 function get_method_text(checker::FunctionChecker)
     names = checker.program.names
-    return get_text(names, get_general_slot(names, get_positional_slot(names, checker.slot)))
+    return get_text(names, get_shown_method(names, get_positional_slot(names, checker.slot)))
 end
 
 # The next method of the program in `program.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
@@ -2431,8 +2431,9 @@ function change_to_typed_array!(checker::FunctionChecker, node::Node)
     return true
 end
 
-# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part reads the object again. Only a
-# variable can give it a second time, so each other object gets a variable without a name, whose number the index then has as its name.
+# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part reads the object again. A
+# variable gives it a second time. For each other object, the index gets its own number as its name, and the `end` gets a `NODE_NONE` with this name and the
+# type of the object. The code then takes the value that the index has (`write_indexed!`).
 function find_index_types!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     object = node.children[1]
@@ -2449,10 +2450,9 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     elseif has_end
         value = object
         if object.kind != NODE_NAME || object.target == 0
-            node.name = add_variable!(checker, 0, types[1])
-            value = make_node(NODE_NAME, 0, Node[])
+            node.name = node.number
+            value = make_node(NODE_NONE, node.number, Node[])
             value.type = types[1]
-            value.target = node.name
         end
         for index in 2:length(node.children)
             set_last_index!(node.children[index], value)
@@ -4482,6 +4482,11 @@ function find_new_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif node.name != NAME_NEW
         type = make_braces_type(names, get_type_name(names, type), get_type_arguments(names, node.name))
+        fault = describe_parts_fault(program, type)
+        if fault != ""
+            add_check_error!(checker, node, fault)
+            return 0
+        end
     end
     if leaves_part_open(program, type)
         add_check_error!(checker, node, combine_texts(["`new` needs a type for each type parameter of ", get_text(names, get_type_name(names, type)), ", as in `new{T}(value)`"]))

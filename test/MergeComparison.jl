@@ -103,10 +103,9 @@ list_things(programs...) = union((keys(table) for program in programs for table 
 
 """
 Stop when a part of a merged program has a version that the rules do not allow. With `is_decided`, an agent chose one of the two versions of each conflict. With
-`is_replaced`, the version of the source always holds too, and with `is_used`, it holds for a thing that the target deleted. With `skips_left_names`, the name
-of a thing that a side deleted is no edit of this side, as the server in the language says. `things` are those that get a check.
+`is_replaced`, the version of the source always holds too, and with `is_used`, it holds for a thing that the target deleted. `things` are those that get a check.
 """
-function check_merged_parts(bases, source, target, merged; is_decided = false, is_replaced = false, is_used = false, skips_left_names = false,
+function check_merged_parts(bases, source, target, merged; is_decided = false, is_replaced = false, is_used = false,
                             things = list_things(source, target, merged))
     for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
         old = [get_part(base, thing, part) for base in bases]
@@ -116,7 +115,9 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         # The name of a thing that nothing uses is nowhere. A name or a place that a side does not have is no edit of it.
         part in (PART_NAME, PART_PLACE) && (new === nothing || !haskey(merged.contents, thing)) && continue
         # A side without the thing did not change its conditions. No conditions are a version too.
-        is_changed(program, version) = is_side_part(part) || skips_left_names && part == PART_NAME ? haskey(program.contents, thing) : part == PART_CONTENT || version !== nothing
+        # Also the name of a thing that a side only uses is no edit, when no program before it has a name for the thing.
+        has_left_name(program) = part == PART_NAME && all(isnothing, old) && !Giulia.has_thing(program, thing)
+        is_changed(program, version) = is_side_part(part) ? haskey(program.contents, thing) : part == PART_CONTENT || version !== nothing && !has_left_name(program)
         has_edit(program, version) = is_changed(program, version) && any(base -> !is_version(program, version, base), old)
         has_source_edit, has_target_edit = has_edit(source, from), has_edit(target, into)
         # Two methods with the same types. The number of the one of the target stays.
@@ -304,8 +305,11 @@ function compare_merges(random, step_count)
                 counts[:decisions] += 1
                 after = make_checked_program(merged.program, target)
                 hide_form(text) = replace(text, r"[₀-₉]+|\s" => "")
-                shown = Set(hide_form(Giulia.show_text(after, thing)) for thing in keys(merged.program.contents))
-                all(text -> hide_form(text) in shown, texts) || error("the program does not have the texts of the decision: $texts")
+                shown = Dict(thing => hide_form(Giulia.show_text(after, thing)) for thing in keys(merged.program.contents))
+                # A side can have a method in another group than its struct. The text of the struct then does not have the method.
+                bare = copy(shown)
+                foreach(((method, owner),) -> bare[owner] = replace(bare[owner], shown[method] => ""; count = 1), find_inner_methods(merged.program))
+                all(text -> hide_form(text) in values(shown) || hide_form(text) in values(bare), texts) || error("the program does not have the texts of the decision: $texts")
             end
             check_merged_parts(bases, source, target.program, merged.program; is_decided = !isempty(conflicts))
             add_program!(branch, merged, number, source_number)

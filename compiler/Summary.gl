@@ -1356,9 +1356,6 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_box!(facts, checker, target.type, NAME_ANY, source)
     end
     if target.kind == NODE_INDEX
-        if target.name != 0 && object != 0
-            add_step!(facts, STEP_COPY, target.name, object, target)
-        end
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
     end
@@ -1823,10 +1820,6 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
-            if node.name != 0 && object != 0
-                # The array gets a variable, which each `end` of the index reads.
-                add_step!(facts, STEP_COPY, node.name, object, node)
-            end
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
             add_undefined_throws!(facts, checker, node.children[1].type, node)
@@ -1848,7 +1841,16 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         add_step!(facts, STEP_LOAD, value, object, node)
         return value
     elseif kind == NODE_LAST_INDEX
-        add_value_steps!(facts, checker, node.children[1])
+        # A `NODE_NONE` stands for the object of the index, whose steps come before those of the index.
+        if node.children[1].kind != NODE_NONE
+            add_value_steps!(facts, checker, node.children[1])
+        end
+        type = node.children[1].type
+        if type != 0 && type != NAME_STRING && !is_vector_type(program.names, type)
+            # The run process finds the last index of a value of an open type, and gives it in a box.
+            add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+            add_make!(facts, checker, NAME_INT, node)
+        end
         return 0
     elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         return add_part_steps!(facts, checker, node)

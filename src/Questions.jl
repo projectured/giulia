@@ -266,7 +266,8 @@ end
 """
 The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
 default constructor whose answer is not valid is blocked by the definition that the compiler makes it from, which has the errors, or by the struct of a
-field with an error, and a method of the language by the definition that its body needs. An exact code has the errors and the warnings that its types bring.
+field with an error, and a method of the language by the definition that its body needs. An exact code has the errors and the warnings that its types bring,
+and a method of default values the error of the call at its end.
 """
 function make_made_check(questions::Questions, slot::String)
     (; program) = questions
@@ -280,9 +281,11 @@ function make_made_check(questions::Questions, slot::String)
         called_slots = program.names.texts[answer.called_slots]
         append!(value_slots, (program.names.texts[name] for name in answer.value_slots))
         # The other slots have the errors and the warnings of their definitions.
-        if is_exact_slot(slot) && code_definition != 0
-            append!(errors, map(CodeError, Compiler.find_lines(program, code_definition, answer.error_nodes), answer.error_messages))
-            append!(warnings, map(CodeError, Compiler.find_lines(program, code_definition, answer.warning_nodes), answer.warning_messages))
+        if Compiler.has_own_errors(program, number)
+            message_definition = Compiler.find_message_definition(program, number)
+            find_lines(nodes) = Compiler.find_lines(program, message_definition, Compiler.find_message_nodes(program, number, nodes))
+            append!(errors, map(CodeError, find_lines(answer.error_nodes), answer.error_messages))
+            is_exact_slot(slot) && append!(warnings, map(CodeError, find_lines(answer.warning_nodes), answer.warning_messages))
         end
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))

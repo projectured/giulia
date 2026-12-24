@@ -483,7 +483,7 @@ describe_warnings(checked::CheckedProgram, slot::String) =
 
 function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
     isempty(messages) && return []
-    is_exact_slot(slot) && return describe_exact_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_exact_errors : Compiler.list_exact_warnings)
+    is_made_slot(slot) && return describe_made_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_made_errors : Compiler.list_exact_warnings)
     lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
@@ -494,8 +494,8 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
     return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
 end
 
-"The messages about an exact code of a method with type parameters. They stand at definitions, because an exact code has no text."
-function describe_exact_messages(checked::CheckedProgram, slot::String, list_messages)
+"The messages about a slot that the compiler makes. They stand at definitions, because its code has no text."
+function describe_made_messages(checked::CheckedProgram, slot::String, list_messages)
     messages = @lock COMPILER_LOCK begin
         (; bound, program) = use_questions!(checked)
         [(; slot = program.names.texts[message.slot], message.line, message.message) for message in list_messages(bound, Compiler.get_number!(program.names, slot))]
@@ -549,10 +549,10 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     line = is_function_line ? (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])) : (; slot, group, text)
     haskey(checks, definition_slot) || return show_names(checked, line)
     check = checks[definition_slot]
-    # The own check of a method with type parameters does not find the errors of its exact codes.
-    exact_slots = filter(other -> is_exact_slot(other) && checks[other].definition == definition_slot, keys(checks))
-    exact_errors = sort!([error for other in exact_slots for error in describe_errors(checked, other)]; by = Tuple)
-    errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); exact_errors]]
+    # The own check of a method does not find the errors of the slots that the compiler makes from it.
+    made_slots = filter(other -> is_made_slot(other) && checks[other].definition == definition_slot, keys(checks))
+    made_errors = sort!([error for other in made_slots for error in describe_errors(checked, other)]; by = Tuple)
+    errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); made_errors]]
     check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
