@@ -672,7 +672,7 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
         collect_named_types!(found, names, get_limit_type(names, type))
     elseif has_braces(names, type)
         family = get_type_family(names, type)
-        if !is_language_name(family) && !has_number(found, family)
+        if !is_language_name(family) && !is_repeated_part(names, type) && !has_number(found, family)
             push!(found, family)
         end
         for part in get_type_arguments(names, type)

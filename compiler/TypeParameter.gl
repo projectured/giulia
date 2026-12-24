@@ -328,12 +328,15 @@ function count_uses(names::TextTable, type::Int, name::Int, place::Int)::Int
             count = count + count_uses(names, part, name, place)
         end
     end
+    if is_repeated_part(names, type)
+        return 2 * count                     # it stands for two parts or more
+    end
     return count
 end
 
 # Whether a type accepts more values when a part in its braces does: `Tuple{Any}` and `Union{Any}` do, and `Vector{Any}` is no wider type than `Vector{Int}`.
 function grows_with_parts(names::TextTable, type::Int)
-    return is_union_type(names, type) || is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+    return is_union_type(names, type) || holds_tuples(names, type) && !is_named_tuple_type(names, type) || is_repeated_part(names, type)
 end
 
 # Put the limit of a type parameter into its places when the types then accept the same calls. Return whether this is so. No type names it then.

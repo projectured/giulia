@@ -163,8 +163,8 @@ function has_type(program::Program, type::Int)::Bool
             end
         end
         return true
-    elseif is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    elseif holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             if !has_type(program, part)
                 return false
             end
@@ -908,9 +908,9 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
             end
         end
         return type
-    elseif is_tuple_type(names, type)
+    elseif holds_tuples(names, type)
         is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
-        for part in get_part_types(names, type)
+        for part in list_tuple_types(names, type)
             if find_type!(checker, part, node) == 0 || is_written && !check_inner_union!(checker, part, node)
                 return 0
             end
@@ -996,8 +996,8 @@ function can_have_values(checker::FunctionChecker, type::Int)::Bool
             end
         end
         return true
-    elseif is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    elseif holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             if !can_have_values(checker, part)
                 return false
             end

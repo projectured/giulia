@@ -147,7 +147,7 @@ function join_named_tuple_types(program::Program, type::Int, other::Int)::Int
     names = program.names
     if has_same_names(names, type, other) && has_types_of_values(program, type) && has_types_of_values(program, other)
         joined = join_tuple_types(program, get_parts_tuple(names, type), get_parts_tuple(names, other))
-        if joined != 0
+        if is_tuple_type(names, joined)
             return make_type_of_values(program, get_part_names(names, type), get_part_types(names, joined))
         end
     end

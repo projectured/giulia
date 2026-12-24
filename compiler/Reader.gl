@@ -10,7 +10,7 @@ mutable struct Definition
     notes::Vector{Note}                      # its comments, and the spelling of its numbers
 end
 
-const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
+const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `Tuple{Vararg{T}}`, `Tuple`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
 const NEW_ARRAY_FORM = "write `Vector{T}(undef, count)` for an array with `count` elements, and `T[]` for an empty array"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
@@ -433,6 +433,7 @@ function check_definition!(reading::Reading, node::Node)
     end
     outer = reading.type_parameters
     reading.type_parameters = Int[]
+    remove_count_parameters!(reading.names, node)
     check_type_parameters!(reading, node)
     check_definition_parts!(reading, node)
     reading.type_parameters = outer
@@ -892,7 +893,7 @@ end
 
 # Whether a name without braces can be a type.
 function can_be_type_name(name::Int)
-    return name < NAME_VECTOR || name > LAST_TYPE || is_family_name(name)
+    return name < NAME_VECTOR || name > LAST_TYPE || is_family_name(name) || name == NAME_TUPLE
 end
 
 # The message about a node that is no type, no argument and no field: the one of the parser when it is about a type parameter, or else `message`.
@@ -906,25 +907,110 @@ function get_form_message(reading::Reading, node::Node, message::String)
     return message
 end
 
-const COUNT_FORM = "write the number of the parts as a number from 0 to 100, as in `NTuple{4,Int}`"
+const COUNT_FORM = "write the number of the parts as a number from 0 to 100, as in `NTuple{4,Int}`, or write `Tuple{Vararg{Int}}` for each number of parts"
+const REPEATED_PART_FORM = "a part that repeats is the last one in the braces of a `Tuple`, as in `Tuple{String,Vararg{Int}}`"
 
 # The name of a tuple type: `Tuple{Int,String}`, and `NTuple{4,Int}`, which is `Tuple{Int,Int,Int,Int}`.
 function read_tuple_type!(reading::Reading, node::Node)
     parts = Int[]
     if node.name == NAME_TUPLE
-        for part in node.children
-            check_type!(reading, part)
-            push!(parts, part.name)
+        for index in 1:length(node.children)
+            part = node.children[index]
+            if get_text(reading.names, part.name) == REPEATED_PART_NAME && (part.kind == NODE_NAME || part.kind == NODE_PARAMETERS)
+                if index < length(node.children)
+                    add_code_error!(reading, part, REPEATED_PART_FORM)
+                end
+                add_repeated_part!(reading, parts, part)
+            else
+                check_type!(reading, part)
+                push!(parts, part.name)
+            end
         end
-    elseif length(node.children) != 2 || node.children[1].kind != NODE_INTEGER || node.children[1].name < 0 || node.children[1].name > 100
-        add_code_error!(reading, node, COUNT_FORM)
+    elseif length(node.children) == 2
+        add_equal_parts!(reading, parts, node.children[2], node.children[1])
     else
-        check_type!(reading, node.children[2])
-        for index in 1:node.children[1].name
-            push!(parts, node.children[2].name)
-        end
+        add_code_error!(reading, node, COUNT_FORM)
     end
     return make_tuple_type(reading.names, parts)
+end
+
+# Add the part `Vararg{Int}`, or two parts for `Vararg{Int,2}`. `Vararg` is `Vararg{Any}`.
+function add_repeated_part!(reading::Reading, parts::Vector{Int}, node::Node)
+    if node.kind == NODE_NAME
+        push!(parts, make_repeated_part(reading.names, NAME_ANY))
+    elseif length(node.children) == 1
+        check_type!(reading, node.children[1])
+        push!(parts, make_repeated_part(reading.names, node.children[1].name))
+    elseif length(node.children) == 2
+        add_equal_parts!(reading, parts, node.children[1], node.children[2])
+    else
+        add_code_error!(reading, node, REPEATED_PART_FORM)
+    end
+end
+
+function add_equal_parts!(reading::Reading, parts::Vector{Int}, type::Node, count::Node)
+    if count.kind != NODE_INTEGER || count.name < 0 || count.name > 100
+        add_code_error!(reading, count, COUNT_FORM)
+        return
+    end
+    check_type!(reading, type)
+    for index in 1:count.name
+        push!(parts, type.name)
+    end
+end
+
+# Write `Tuple{Vararg{Int}}` in the place of `NTuple{N,Int}` when nothing else of a method names its type parameter `N`, which then leaves the method. Both
+# methods accept the same calls.
+function remove_count_parameters!(names::TextTable, node::Node)
+    place = find_type_parameters(node)
+    if node.kind != NODE_FUNCTION || place == 0
+        return
+    end
+    parameters = node.children[place].children
+    left_parameters = Node[]
+    for parameter in parameters
+        is_count = parameter.kind == NODE_TYPED_NAME && parameter.children[1].name == NAME_ANY && count_named_nodes(node, parameter.name) == 2
+        if !is_count || !write_count_as_repeated!(names, node, parameter.name)
+            push!(left_parameters, parameter)
+        end
+    end
+    node.children[place].children = left_parameters
+    if length(left_parameters) == 0
+        children = Node[]
+        for index in 1:length(node.children)
+            if index != place
+                push!(children, node.children[index])
+            end
+        end
+        node.children = children
+    end
+end
+
+# How many nodes of a tree have a name.
+function count_named_nodes(node::Node, name::Int)::Int
+    count = 0
+    if node.name == name && !is_literal(node)
+        count = 1
+    end
+    for child in node.children
+        count = count + count_named_nodes(child, name)
+    end
+    return count
+end
+
+function write_count_as_repeated!(names::TextTable, node::Node, count::Int)::Bool
+    if node.kind == NODE_PARAMETERS && node.name == NAME_NTUPLE && length(node.children) == 2 && node.children[1].kind == NODE_NAME && node.children[1].name == count
+        type = node.children[2]
+        node.name = NAME_TUPLE
+        node.children = [Node(NODE_PARAMETERS, get_number!(names, REPEATED_PART_NAME), [type], type.first, type.last, type.line, 0, 0, 0)]
+        return true
+    end
+    for child in node.children
+        if write_count_as_repeated!(names, child, count)
+            return true
+        end
+    end
+    return false
 end
 
 const ADDRESSES_ARE = "`Ptr{T}` is the address of a value of C: `T` is a type of numbers, `Cvoid`, another address, or a struct that can not change and has only fields of these types"
@@ -939,7 +1025,7 @@ function check_address_target!(reading::Reading, node::Node)
     names = reading.names
     type = node.name
     if is_plain_type(type) && !is_number_type(type) && type != NAME_NOTHING_TYPE && type != NAME_POINTER || is_vector_type(names, type) || is_union_type(names, type) ||
-       is_tuple_type(names, type)
+       holds_tuples(names, type)
         add_code_error!(reading, node, ADDRESSES_ARE)
         node.name = NAME_NOTHING_TYPE
     end

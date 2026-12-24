@@ -508,8 +508,8 @@ function can_meet(program::Program, type::Int, other::Int)::Bool
             end
         end
         return false
-    elseif (is_tuple_type(names, type) || is_tuple_type(names, other)) && !is_unknown_type(names, type) && !is_unknown_type(names, other)
-        return is_tuple_type(names, type) && is_tuple_type(names, other) && can_tuples_meet(program, type, other)
+    elseif (holds_tuples(names, type) || holds_tuples(names, other)) && !is_unknown_type(names, type) && !is_unknown_type(names, other)
+        return holds_tuples(names, type) && holds_tuples(names, other) && can_tuples_meet(program, type, other)
     end
     return find_shared_type(program, type, other) != 0
 end
