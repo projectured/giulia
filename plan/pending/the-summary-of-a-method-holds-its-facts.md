@@ -42,6 +42,7 @@ step, with the order by value and cost. Ask me before you add a fact that is not
 | A fact is data in the store, and the text form comes last | the owner, also for the conditions |
 | A fresh result is computed or proved, never only declared, and level 0 does not skip it | the owner |
 | Each fact has its own step, in the order of value and cost | the owner |
+| Fact 7 gives a bound for the depth of the calls and for the memory, and no bound for the time ([section 24](#24-step-10-the-design)) | the owner, 2026-12-24 |
 | The cycles of calls are data of their own, and the facts of a cycle come from the local facts of its methods and from the facts of the cycles that it calls ([section 14](#14-the-results-of-step-1)). This replaces the rule "a summary never comes from another summary" of [decision 105](../../documentation/design/architecture-decisions.md#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change), which the owner gave on 2026-12-19 for step 4 | the owner, 2026-12-20, after the measure of step 1 |
 | **P1.** One solution gives all facts of a method, and one small question for each fact gives its part (section 4) | proposal |
 | **P2.** A fact is yes, no or unknown. A no and an unknown name their cause: the method and its step (section 4) | proposal |
@@ -199,6 +200,7 @@ then corrupts memory as a wrong fact 11 does. So for these uses, fact 6 is compu
 the machine code. A bound of time or memory needs a bound for each loop, so most methods are `unknown`. *Declaration:* bounds of time, memory and depth.
 *Level 2:* a clock, the memory of the region and a count of calls, checked at the end of the call. *Proof:* a bound for each loop and each cycle.
 *Use:* `explain` shows the bounds; a limit for a request of an instance and for the stack of an executable get plans of their own.
+**Changed on 2026-12-24:** there is no bound of time ([section 24](#24-step-10-the-design)).
 
 **Fact 8: no shared state.** Giulia has no global value that can change, so a method shares state only through its arguments and through C. A method
 has no shared state when fact 2 says that it changes no argument, and no C function with state is in its reach. The tasks of
@@ -259,7 +261,7 @@ plan comes last.
   many methods are `unknown` because their made values are one object.
 - [x] **Step 9: fact 9, an invariant of a struct.** *Done 2026-12-23, on `main`, in [section 23](#23-step-9-the-design-in-the-work).* Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
-- [ ] **Step 10: fact 7, bounds.** Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
+- [ ] **Step 10: fact 7, bounds.** The design is in [section 24](#24-step-10-the-design), and it waits for the word of the owner. Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
 - [ ] **Step 11: fact 8, no shared state.** It needs the tasks of plan E, so it comes last.
   *Done when* the start of a background task with a method that has shared state gives a warning.
@@ -2117,3 +2119,112 @@ programs against the model.
 - **The seed in git is 4.4 % larger,** with 3,851 functions in place of 3,728. This has the share of the other changes since the last seed too, and nobody measured the shares apart.
 - **Trials with wrong code:** 17 faults, one after another, each make `StructCheckTest` fail. Two of them are new: a check before an operation of the language, and a call that selects its method and does not take `reads_only`
   from the set of its function.
+
+## 24. Step 10: the design
+
+Fact 7 gives two numbers for a method: how many calls can wait inside a call of it, and how many bytes such a call can make. **That there is no bound of time is the decision of the owner (2026-12-24).**
+Everything else below is **a proposal** of the assistant, inside section 8. *Nothing of it is built, and no measure ran for it.*
+
+```julia
+function get_sum(node::Node)::Int
+    declares(ends, depth = 50)                       # new: at most 50 calls of `get_sum` wait inside each other
+    sum = node.value
+    for child in node.children
+        sum = sum + get_sum(child)
+    end
+    return sum
+end
+
+function get_double(node::Node)::Int                 # `explain`: at most 51 calls deep, this one and those of `get_sum`
+    return 2 * get_sum(node)
+end
+
+function copy_items(items::Vector{Int})::Vector{Int}
+    declares(makes, bytes = 8 * length(items) + 48)  # new: a call makes at most so many bytes
+    return copy(items)
+end
+```
+
+**Why there is no bound of time.** The decision of the owner, with the reasons that the assistant gave:
+
+- **A time depends on the machine and on its load.** The same program then keeps its declaration on one machine and breaks it on another one. A result of a test must hold on each machine, and
+  [decision 138](../../documentation/design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end) rejected a limit of the time for this reason.
+- **The run has a limit already:** a test has 1 s of processor time, and a request gives its own limit.
+- **The two other bounds hold on each machine,** because they count calls and bytes.
+
+### The depth of the calls
+
+**What the number says.** It is the largest number of calls of methods that can wait on one stack inside a call of the method, with this call. A method that calls no other one has the depth 1.
+
+- A call in a condition counts, at each safety level, because a fact is data of the program. A call of a closure counts too. An operation of the language that needs no method, such as `+`, does not count.
+- A C function counts as one call. The compiler does not see what it calls.
+- The function of a new task does not count, because a task has a stack of its own.
+
+**How the compiler finds it.** Without a cycle, the depth is 1 more than the largest depth of the called methods. It is unknown behind a call that selects its method when the program runs, and in a cycle of
+calls that no limit cuts. The answer names the cause, as for each other fact.
+
+**The declaration says how deep a method runs inside itself, and not the whole depth.** `declares(ends, depth = 50)` stands in a method of the cycle, in the place where `measure` stands today.
+
+- **The compiler adds the rest itself.** When the methods with a limit cut each cycle of calls among the methods of the cycle, the depth of the cycle is known. With `n` as the sum of the limits, and `p` as the longest way through the
+  other methods of the cycle, it is at most `n + (n + 1) * p`, and then the depth of the methods outside of the cycle.
+- **It is a second way to say that a method ends.** A method that runs at most 50 times inside itself ends, when its loops end and each other call ends. So a tree without a number for its height needs no measure.
+- **A method has a `measure` or a `depth`, and not both.** A measure depends on the arguments, so it gives no number to a caller. The limit is a number, or a constant of the program.
+- **Level 2 checks it with the record of the measure.** The first call keeps the limit in its record, each call inside it keeps 1 less, and the run ends before the call number 51. So the 64 groups, the exceptions, the tasks and
+  the check in stock Julia stay as they are, and only the text of the reason is new. The check also holds for a call that selects its method.
+- **Rejected: a declaration of the whole depth,** which section 8 names with "a count of calls". Each method below the call must then count its calls, so a declaration changes the code of methods that declare nothing. Today
+  the code of a method comes from its own text. And a new helper function, far below, would break the declaration.
+- **Rejected: a limit for the bytes of the stack.** The size of a frame depends on the machine code and on the safety level. It can come later, from the depth and the frames.
+
+### The memory
+
+**What the number says.** It is the largest number of bytes that a call takes for new values until it comes back, also of those that a search gave back in the meantime. So it speaks about the bytes that a
+call *makes*, and not about those that it *holds*.
+
+- **`makes_nothing` is the same fact with 0 bytes.** So the word is `makes`, as `throws` stands beside `throws_nothing`, and the machine counts the bytes already.
+- **An arena needs this number.** Nothing in an arena becomes free before its end, so the bytes that a block makes are the room that it needs
+  ([memory without a search](../../documentation/design/memory-without-a-search.md#an-arena)).
+- **Rejected: the largest number of bytes that live at one time.** The run knows it only after a search at each new value. It also depends on when a search starts.
+- **The limit of this choice:** it does not show what stays after a call. The comparison `questions` showed on 2026-12-24 that a program keeps 25 to 32 MB for each edit, and no bound of this step finds such a fault. A bound for what
+  stays is a fact that is not in the list of the owner, so this plan does not add it.
+
+**How the compiler finds it.** It adds the bytes of each step that makes a value, and the bounds of the called methods. It adds both sides of an `if`, so the number can be too large and never too small. It is unknown when a step in a loop
+makes a value, for `copy`, `push!`, a text and an array with a computed length, in a cycle of calls that makes a value, and behind a call that selects its method.
+
+**The declaration:** `declares(makes, bytes = ...)` with an expression of the arguments, which follows the rule of a measure.
+
+- **The run computes it at the start of the call,** and compares it with the bytes at each end of the method, as for `makes_nothing`. An exception that leaves the method skips the check.
+- **A caller gets a number only when the expression is a number or a constant.** Else the bound of the caller is unknown, and the cause names the declaration. A proof of stage 4 can use the expression.
+- **A declared number that is smaller than the computed one is no error,** because the computed one can be too large. When the declared number is larger, the declaration is not needed and gets a warning.
+- **The bytes of other tasks count while the method waits,** because they run inside the call. So a wait makes the computed bound unknown, as it makes `makes_nothing` a no today.
+- **The count must not depend on the place of an array.** Today `push!` takes less memory when the array is the last value in its page, and a traced run always moves the array. So the same call can count two different numbers. The machine
+  must count an array that grows in its place as one that moves.
+- **Rejected: only a number in the declaration.** `copy_items` has no such number.
+
+### Where the numbers are
+
+**The two numbers are no part of `ASK_SUMMARY`,** which changes P1 for this fact. Two new questions give them, and only `explain` and a rule ask them. The depth comes from the calls, the cycles and the limits, and the memory from the local facts.
+
+- **The reason:** a yes or a no changes seldom, and a number changes with almost each edit. One new helper function would give a new summary to each method that reaches it, and each of these summaries would be solved again.
+- **Rejected: two more fields in the summary.** Then the way of an edit does not stop at the first equal summary any more.
+
+### What the step can not give
+
+Most methods with a computed depth or memory are small ones. On 2026-12-23, 424 of the 1,450 functions of the compiler were known to end, and each of them without a measure in its reach has a known depth. Of the others, 556 had a call that selects its method as the first cause,
+and 311 a cycle of calls. So the first count of part 1 says how much the compiler finds itself.
+
+### The parts
+
+- [ ] **Part 1: the depth without a declaration.** The question, `explain --facts`, and the count for the methods of the compiler.
+- [ ] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia.
+- [ ] **Part 3: the memory.** The question, `declares(makes, bytes = ...)`, the check, and the count of an array that grows.
+- [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.
+
+**The proof.**
+
+- **The depth:** the random programs of `language` count their waiting calls in stock Julia. The largest count is never above the computed depth. `questions` compares each kept answer with a new one, and small programs with a search through all
+  ways of the calls.
+- **The memory:** each method of a random program with a computed bound declares it, so a run ends when the compiler was wrong. The bound is 0 exactly when `makes_nothing` is a yes.
+- **The fault of 2026-12-24 shows why the proof needs the machine code too.** `makes_nothing` was a wrong yes for a tuple whose part gets a box in a field that only the run finds (repair 09a681f8). A forgotten step also makes a bound too
+  small. So the check that compares the fact with the steps of the machine code compares the bytes of the steps with a known size too. Part 3 starts after this repair is on `main`.
+
+**Not in this step:** a bound of time, the bytes of the stack, the bytes that stay after a call, a limit for a request and for an executable, and `depth` and `bytes` as words of a `keeps`.
