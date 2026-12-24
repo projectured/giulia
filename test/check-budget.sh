@@ -26,11 +26,11 @@ if [ -d "$folder/main" ]; then git -C "$folder/main" checkout -q --detach origin
 cd "$folder/main"
 
 # Each file has a line such as `StoreTest   16,918 checks   3.2 s   0.9 %`, and the last line of the results ends with `89.2 % of the budget`. The share
-# with the files of GitHub has a line of its own.
+# with the files of GitHub has a line of its own. With 4 processes, the files need more than 8 GB, and a test whose own process the system ends does not pass.
 total="" shares=""
 for number in 1 2 3 4; do
   before=$total
-  julia --project test/runtests.jl --part 1/1 --processes 4 > "$folder/run.txt" 2>&1 || true
+  julia --project test/runtests.jl --part 1/1 --processes 3 > "$folder/run.txt" 2>&1 || true
   total=$(sed -nE 's/^.* checks, .* s, ([0-9.]+) % of the budget$/\1/p' "$folder/run.txt")
   shares="$shares${shares:+, }${total:-no share}"
   if [ $number -ge 2 ] && awk -v now="$total" -v before="$before" -v limit=$limit 'BEGIN {change = now - before; exit !(now <= limit || (change < 1 && change > -1))}'; then break; fi
