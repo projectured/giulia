@@ -901,9 +901,12 @@ Julia with many random arguments.
   keywords as each other one. [Decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) gives the calls that select when the program runs.
 - **A made slot is blocked by its definition.** An agent reads and edits only definitions, so the obstacle of a function and the walk to an
   error name the definition of the method in place of a slot with keywords or of `default f(Int)` (`find_made_method`). The check of the
-  definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
+  definition covers each default value and the body, so the definition is not valid when a slot with keywords is not valid. Both servers take such a
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
+  The code of `default f(Shape)` ends with a call that selects its method, and this can be another method than the definition. So when the code has no
+  error of its own, the slot is blocked by the definition that the code needs (`find_blocking_method`), as a method of the language is. An example is a
+  valid `f(Shape, Int)` beside an `f(Box, Int)` with an error: `f(Box, Int)` blocks each caller of `f(shape)`.
   A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
   struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
   function calls the constructor, so the answer of the edit stopped with a fault.

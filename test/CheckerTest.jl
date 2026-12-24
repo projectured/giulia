@@ -551,6 +551,28 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("g()" => [(2, "there is no f(); f exists as f(Int, Int)")])
     end
 
+    @testset "a call without a default value is blocked by the method that its values can select" begin
+        types = "abstract type Shape end\nstruct Box <: Shape size::Int end\nstruct Ring <: Shape size::Int end\n"
+        label = "function label(shape::Ring)\n return measure(shape)\nend\n"
+        errors = [(2, "there is no function or struct no_such_function")]
+        for default in ("", " = 1"), (keywords, call) in (("", label), ("; mark::Int = 1", label), ("; mark::Int = 1", replace(label, "(shape)\nend" => "(shape; mark = 2)\nend")))
+            methods = "function measure(shape::Box, scale::Int$default$keywords)\n return no_such_function(shape, scale)\nend\n" *
+                      "function measure(shape::Shape, scale::Int = 1$keywords)\n return shape\nend\n"
+            checks = check_program(make_program(types * methods * call))
+            @test find_check_errors(types * methods * call)["measure(Box, Int)"] == errors
+            @test (default, keywords, checks["label(Ring)"].blocked_by) == (default, keywords, "measure(Box, Int)")
+            @test isempty(checks["measure(Shape, Int)"].errors) && checks["measure(Shape, Int)"].blocked_by === nothing
+            @test Giulia.find_obstacles(checks)["label(Ring)"] == "measure(Box, Int)"
+        end
+        # A method with a written result type can call itself without the default value. The search for the obstacle does not wait for the method itself.
+        again = "function measure(shape::Box, scale::Int = 1)\n return no_such_function(shape, scale)\nend\n" *
+                "function measure(shape::Shape, scale::Int = 1)::Shape\n return measure(shape)\nend\n"
+        @test find_check_errors(types * again) == Dict("measure(Box, Int)" => errors, "measure(Shape, Int)" => "measure(Box, Int)")
+        # An error in the default value itself is an error of the definition.
+        value = "function measure(shape::Shape, scale::Int = no_such_value())\n return shape\nend\n"
+        @test check_program(make_program(types * value * label))["label(Ring)"].blocked_by == "measure(Shape, Int)"
+    end
+
     @testset "a call with keywords calls the slot of the keywords that it gives" begin
         program = make_program("""
             function draw(text::String; color::Int = 0, size::Int = color + 12)

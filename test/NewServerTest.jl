@@ -1877,6 +1877,38 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a valid method with a default value beside a method with an error gives the error, and no fault of the server" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Ring <: Shape
+                size::Int
+            end
+            function measure(shape::Box, scale::Int = 1)
+                return no_such_function(shape, scale)
+            end
+            function measure(shape::Shape, scale::Int = 1)
+                return shape
+            end
+            function label(shape::Ring)
+                return measure(shape)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for text in (program, "function other()\n    return 1\nend\n")
+                    code, answer = send("set", "main"; input = text)
+                    @test code == 0 && contains(answer, "{\"slot\": \"measure(Box, Int)\", \"line\": 2, \"message\": \"there is no function or struct no_such_function\"}")
+                    @test contains(answer, "\"blocked_count\": 1, ")
+                end
+                @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": \"measure(Box, Int)\"}\n")
+                @test endswith(last(send("show", "main", "measure(Shape, Int)")), "\"errors\": [], \"blocked_by\": null}\n")
+            end
+        end
+    end
+
     @testset "a broken condition gives the reason of the server in Julia" begin
         program = """
             function get_share(part::Int, whole::Int)
