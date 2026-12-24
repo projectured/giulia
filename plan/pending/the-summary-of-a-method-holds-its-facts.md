@@ -2224,8 +2224,10 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **Each of the 1,186 others reaches a cycle of calls that nothing cuts,** and none has another reason. The program has 85 such cycles with 947 methods. The largest one has 707 methods, and 64 have one method, which calls itself.
     So one declared depth in a method gives a number to a few callers only: 117 of the 1,186 reach one cycle, and 1,001 reach more than three.
   - The numbers of all 2,406 methods take 0.013 s in stock Julia, when the store has the local facts.
-- [ ] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia. *Written on 2026-12-24.* The tests of the changed files pass, and
-  16 rounds of `language` have no difference: 138,296 calls went as deep as the computed depth, none went deeper, and 91 calls ended their run because they were one too many. The rounds of `questions` are open.
+- [x] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia. *Done on 2026-12-24.* The tests of the changed files pass, and
+  16 rounds of `language` have no difference: 138,296 calls went as deep as the computed depth, none went deeper, and 91 calls ended their run because they were one too many.
+  25 rounds of `questions` have no difference: 22 rounds with 40 edits, and 3 with 25 edits, because a process had only 3.8 GB. The second search gave the same depth for each method, 270 of them with a declared depth.
+  The rounds with 75 edits run at the entry of the land.
   - The reason of a run is "`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other". It has the text of the depth, as the reason of a loop has the text of its measure.
   - A depth that rests on a declared one says so: `"from": "the declarations of the cycle of calls"`, and for a caller `"from": "a promise in what the method calls"`. The fact `ends` had "the measures of the cycle of calls",
     and it has the same new words, because a cycle can have both.
