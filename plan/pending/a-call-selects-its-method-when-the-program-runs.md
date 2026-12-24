@@ -2374,6 +2374,16 @@ forms of such a call only by the written name. The checker now refuses each such
 - **A gap of `main`: a holder did not see an answer that another branch stored,** and computed it again. A holder now reads the records of a question again in a later turn. The cost is inside the noise of the
   measures: 0.53 % for the largest row, which varies by 3 % in one run.
 - **A fault of the helper of the random merges:** it took two methods of a type in braces for the same one.
+- **After a call that never comes back, the check of a function used a number of the check before.** The checker puts a stop after such a call and checks the tree again. A name in a `provides` could then have
+  the number of a variable that the second check does not know, and the compiler stopped with "the index 3 is outside". Each check of a value now starts without this number (`find_value_type!`).
+- **A test of a value that the own check does not know gave the value the tested type.** With `pair = (b = value, c = 3)` and `value::T`, the branch of `pair isa Tuple{NamedTuple,Int}` never runs, and a call
+  in it that fits no method was an error. A hidden type now stays hidden behind a test (`set_tested_type!`), so the own check reports no error there that is not sure. The check of an exact code finds each real one.
+- **A gap of `main`: `show` left out a caller,** when each caller of a method has an error before its call and the call goes to a slot that the compiler makes, as `default add_size(Int)` or
+  `count_items(Vector) where {Int}`. No question leads from the method to such a slot, so the answers about the callers name it now (`list_code_slots`).
+- **A fault of the merge on `main`,** which the random programs of this branch reached first: one side deleted a struct, the other side wrote a method of it, and an open name in the struct got its thing. The merge
+  deleted the struct and kept the method. The branch `small-merge-proof` has the repair and its test.
+- **Three faults of the helpers of the tests:** the random signatures of the slots made a limit that the reader refuses, the check of the objects did not read a tuple type that Julia writes with `Vararg{Int, 5}`,
+  and the comparison of the executables did not order the types of a union with braces.
 
 **A union with a type parameter can not be a limit,** as `S<:Union{Nothing,T}` or `Vector{<:Union{Nothing,T}}`. The round 8011 of `type-parameters` found that stock Julia 1.14.0-beta2.37 contradicts itself there
 for a type that leaves its braces open, such as `Vector`:
