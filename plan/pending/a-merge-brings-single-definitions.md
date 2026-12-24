@@ -5,7 +5,8 @@
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
 > step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5,
-> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). Step 6 waits for it, and also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). An older fault that step 5 found is repaired in
+> [section 14](#14-a-field-of-two-structs). Step 6 waits for step 5, and also for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -925,3 +926,31 @@ What could occur in such a program:
 - *The random edits did not reach the fault.* They now give the field of a deleted struct to another struct by its number, and each program of a comparison gets the check that no field has two structs.
 - *The tests are red without the repair:* the new tests of `MergeTest`, `BinderTest`, `SmallMergeTest` and `NewServerTest`, 6 of 30 rounds of `merges` (seeds 1 to 30), and 3 of 26 rounds of
   `program-merges` (seeds 41000 to 41025). With the repair, 32 rounds of `program-merges` (seeds 41000 to 41031) have no fault.
+
+**The cost of the check,** from two exact runs on 2026-12-24, one after the other: `f0e3f6fa` without the repair, and `c75ec337`, which is the same program with it.
+
+| Measure | Without | With | Difference |
+|---|---:|---:|---:|
+| the compiler as a file compiles its source of 2bb1785, a source that never changes, million instructions | 3,803.6 | 3,803.9 | +0.01 % |
+| from the edit to its results, the example, million instructions | 56.27 | 56.36 | +0.16 % |
+| from the edit to its results, 10,000 functions, no other reaches `wrap`, million instructions | 77.65 | 77.74 | +0.11 % |
+| a build after an edit of one function, million instructions | 1,392.0 | 1,390.3 | −0.12 % |
+| the first build of the compiler, `set` and `build`, million instructions | 157,825 | 158,411 | +0.37 % |
+| the compiler as a file compiles its own source, million instructions | 11,312 | 11,374 | +0.55 % |
+| the program `CompilerRounds`, a round, million instructions | 11,730 | 11,866 | +1.16 % |
+| the compiler as a file compiles its own source, largest memory, kB | 437,456 | 447,956 | +2.40 % |
+
+So the check costs nearly nothing: an answer of `ASK_SHARED_FIELDS` is an empty text for each struct of a normal program. The last four rows grow with the source of the compiler, which has 231 lines more
+(0.53 % of its bytes). The largest memory grows in steps of about 10 MB: the exact runs of 2026-12-24 have values near 436, 447 and 456 MB. This change passes one step. This row is above the limit of 2 %, so it
+needs the word of the owner. The three rows about the memory of 16 programs also differ by more than 2 %, such as 304 against 364 kB that a program has alone. This is not from this change: these values change
+between the runs of one commit too, such as 304, 340 and 368 kB at `74375d18`.
+
+**The checks at `c75ec337`** on 2026-12-24:
+
+- *Test files:* 41 files pass, also `KeptAnswerTest`. `CloneTest` needs a new seed, as the next paragraph says.
+- *Short comparisons without a difference:* `merges` (31 field conflicts), `program-merges` (5 field conflicts), `small-merges`, `git-merges`, `exchange`, `binder`, `queries`, `servers`, `store`, `forms`, `proof` and `questions`.
+- *Short comparisons with one red round of 200:* `loads` (seed 1107) and `texts` (seed 1189). Both rounds are red in the same way with the compiler of `f0e3f6fa`, so this change does not make them.
+
+**The land needs a new seed.** `CloneTest` is red at `c75ec337` with the seed in git, and also at `f0e3f6fa` without the repair, because this seed is older than the source: a clone then compiles more than the limit
+of a test file permits. With a new seed, `CloneTest` passes at `c75ec337` with 11.6 % of the budget, and the limit is 13 %. This seed has 4,181 functions in 3,907,830 bytes, against 3,887,868 bytes in git, and the
+second seed of the chain is equal to the first one. The seed was made in a temporary copy. The last merge of the branch makes the one for the land.
