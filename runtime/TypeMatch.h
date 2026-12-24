@@ -4,16 +4,16 @@
 // The block of `methods` has the types of such a method as forms, which `compiler/SelectionCode.gl` writes. A form is a list of words of 8 bytes: the kind of the form,
 // and then for each kind:
 //
-// - FORM_TYPE: the number of a type without a type parameter
-// - FORM_PARAMETER: the place of the type parameter, from 0 on
-// - FORM_LIMIT: a form. It stands only in braces, as `<:T` in `Vector{<:T}`.
-// - FORM_BRACES: the type number of the name before the braces, or 0 for `Vector`; the number of the forms in the braces; and these forms
-// - FORM_UNION: the number of the members, and their forms
-// - FORM_TUPLE: the number of the parts, and their forms
-// - FORM_NAMED_TUPLE: the number of a type of a tuple with the same names, the number of the parts, and their forms
-// - FORM_ADDRESS: nothing more. The description of an address for C does not say the type of its target.
+// - TYPE_FORM_KNOWN: the number of a type without a type parameter
+// - TYPE_FORM_PARAMETER: the place of the type parameter, from 0 on
+// - TYPE_FORM_LIMIT: a form. It stands only in braces, as `<:T` in `Vector{<:T}`.
+// - TYPE_FORM_BRACES: the type number of the name before the braces, or 0 for `Vector`; the number of the forms in the braces; and these forms
+// - TYPE_FORM_UNION: the number of the members, and their forms
+// - TYPE_FORM_TUPLE: the number of the parts, and their forms
+// - TYPE_FORM_NAMED_TUPLE: the number of a type of a tuple with the same names, the number of the parts, and their forms
+// - TYPE_FORM_ADDRESS: nothing more. The description of an address for C does not say the type of its target.
 
-enum { FORM_TYPE, FORM_PARAMETER, FORM_LIMIT, FORM_BRACES, FORM_UNION, FORM_TUPLE, FORM_NAMED_TUPLE, FORM_ADDRESS };
+enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, TYPE_FORM_UNION, TYPE_FORM_TUPLE, TYPE_FORM_NAMED_TUPLE, TYPE_FORM_ADDRESS };
 
 // A match keeps its data in one struct, so a copy of it is one assignment. A call that needs more ends the run.
 enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
@@ -104,10 +104,10 @@ static bool is_same_set(TypeMatch *match, const TypeSet *set, const TypeSet *oth
 // The word after a form.
 static const int64_t *skip_form(const int64_t *form) {
     switch (*form++) {
-    case FORM_TYPE: case FORM_PARAMETER: return form + 1;
-    case FORM_LIMIT: return skip_form(form);
-    case FORM_ADDRESS: return form;
-    case FORM_BRACES: case FORM_NAMED_TUPLE: form++;
+    case TYPE_FORM_KNOWN: case TYPE_FORM_PARAMETER: return form + 1;
+    case TYPE_FORM_LIMIT: return skip_form(form);
+    case TYPE_FORM_ADDRESS: return form;
+    case TYPE_FORM_BRACES: case TYPE_FORM_NAMED_TUPLE: form++;
     }
     int64_t count = *form++;
     for (int64_t index = 0; index < count; index++) form = skip_form(form);
@@ -167,7 +167,7 @@ static bool is_address(TypeMatch *match, int64_t type) {
 // The types of the parts of a tuple in braces, when it has the form of the method.
 static const JuliaPart *find_tuple_part(TypeMatch *match, int64_t type, const int64_t *form) {
     const JuliaPart *part = find_julia_part(read_type(match->table, type, match->reads));
-    if (*form == FORM_TUPLE) return part->kind == VALUE_TUPLE && part->count == form[1] ? part : NULL;
+    if (*form == TYPE_FORM_TUPLE) return part->kind == VALUE_TUPLE && part->count == form[1] ? part : NULL;
     if (part->kind != VALUE_NAMED_TUPLE || part->count != form[2]) return NULL;
     const Text *names = get_part_names(part), *form_names = get_part_names(find_julia_part(read_type(match->table, form[1], match->reads)));
     return names->count == form_names->count && memcmp(names->bytes, form_names->bytes, names->count) == 0 ? part : NULL;
@@ -207,9 +207,9 @@ static bool fit_member(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
     const int64_t *members[MEMBER_LIMIT], *parameter = NULL, *member = form + 2;
     int64_t count = 0;
     for (int64_t index = 0; index < form[1]; index++, member = skip_form(member)) {
-        if (*member == FORM_TYPE) {
+        if (*member == TYPE_FORM_KNOWN) {
             if (is_member_below(match, type->types[0], member[1])) return true;
-        } else if (*member == FORM_PARAMETER) {
+        } else if (*member == TYPE_FORM_PARAMETER) {
             parameter = member;
         } else {
             if (count == MEMBER_LIMIT - 1) stop_match(match->table, "a union with more than 16 types with type parameters");
@@ -224,25 +224,25 @@ static bool fit_member(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
 // not the limit of another type.
 static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form, bool is_value) {
     check_stack();
-    if (*form == FORM_PARAMETER) {
+    if (*form == TYPE_FORM_PARAMETER) {
         add_lower_type(match, form[1], type);
         if (is_value) match->value_counts[form[1]]++;
         return true;
     }
-    if (*form == FORM_TYPE) {
+    if (*form == TYPE_FORM_KNOWN) {
         for (int64_t index = 0; index < type->count; index++)
             if (!is_member_below(match, type->types[index], form[1])) return false;
         return true;
     }
     if (type->count != 1) return fit_each_member(match, choices, type, form, is_value);
-    if (*form == FORM_ADDRESS) return is_address(match, type->types[0]);
-    if (*form == FORM_UNION) return fit_member(match, choices, type, form, is_value);
-    if (*form == FORM_TUPLE || *form == FORM_NAMED_TUPLE) {
+    if (*form == TYPE_FORM_ADDRESS) return is_address(match, type->types[0]);
+    if (*form == TYPE_FORM_UNION) return fit_member(match, choices, type, form, is_value);
+    if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) {
         const TypeDescription *description = read_type(match->table, type->types[0], match->reads);
         if (description->kind == DESCRIPTION_TUPLE) stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
         const JuliaPart *part = find_tuple_part(match, type->types[0], form);
         if (!part) return false;
-        form += *form == FORM_TUPLE ? 2 : 3;
+        form += *form == TYPE_FORM_TUPLE ? 2 : 3;
         for (int64_t index = 0; index < part->count; index++, form = skip_form(form)) {
             TypeSet inner = make_type_set(match, part->fields[2 * index + 1]);
             if (!fit_type(match, choices, &inner, form, is_value)) return false;
@@ -255,7 +255,7 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     form += 3;
     for (int64_t index = 0; index < count; index++, form = skip_form(form)) {
         TypeSet inner = make_type_set(match, parts.parts[index].type);
-        if (*form == FORM_LIMIT) {
+        if (*form == TYPE_FORM_LIMIT) {
             if (!fit_type(match, choices, &inner, form + 1, false)) return false;
         } else if (parts.parts[index].is_limit || !equal_type(match, choices, &inner, form)) {
             return false;
@@ -269,7 +269,7 @@ static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *t
     TypeSet left = *type;
     const int64_t *parameter = NULL, *member = form + 2;
     for (int64_t index = 0; index < form[1]; index++, member = skip_form(member)) {
-        if (*member != FORM_TYPE) continue;
+        if (*member != TYPE_FORM_KNOWN) continue;
         TypeSet written = make_type_set(match, member[1]);
         if (!is_set_below(match, &written, type)) return false;
         int64_t kept = 0;
@@ -279,8 +279,8 @@ static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *t
     }
     member = form + 2;
     for (int64_t index = 0; index < form[1]; index++, member = skip_form(member)) {
-        if (*member == FORM_TYPE) continue;
-        if (*member == FORM_PARAMETER) {
+        if (*member == TYPE_FORM_KNOWN) continue;
+        if (*member == TYPE_FORM_PARAMETER) {
             parameter = member;
             continue;
         }
@@ -302,23 +302,23 @@ static bool equal_union(TypeMatch *match, TypeChoices *choices, const TypeSet *t
 // Whether a type in braces is the one of the method at this place, and keep what this says about the type parameters.
 static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
     check_stack();
-    if (*form == FORM_PARAMETER) {
+    if (*form == TYPE_FORM_PARAMETER) {
         if (match->has_equal[form[1]]) return is_same_set(match, &match->equal[form[1]], type);
         match->has_equal[form[1]] = true;
         match->equal[form[1]] = *type;
         return true;
     }
-    if (*form == FORM_TYPE) {
+    if (*form == TYPE_FORM_KNOWN) {
         TypeSet written = make_type_set(match, form[1]);
         return is_same_set(match, type, &written);
     }
-    if (*form == FORM_UNION) return equal_union(match, choices, type, form);
+    if (*form == TYPE_FORM_UNION) return equal_union(match, choices, type, form);
     if (type->count != 1) return false;
-    if (*form == FORM_ADDRESS) return is_address(match, type->types[0]);
-    if (*form == FORM_TUPLE || *form == FORM_NAMED_TUPLE) {
+    if (*form == TYPE_FORM_ADDRESS) return is_address(match, type->types[0]);
+    if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) {
         const JuliaPart *part = find_tuple_part(match, type->types[0], form);
         if (!part) return false;
-        form += *form == FORM_TUPLE ? 2 : 3;
+        form += *form == TYPE_FORM_TUPLE ? 2 : 3;
         for (int64_t index = 0; index < part->count; index++, form = skip_form(form)) {
             TypeSet inner = make_type_set(match, part->fields[2 * index + 1]);
             if (!equal_type(match, choices, &inner, form)) return false;
@@ -331,8 +331,8 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
     form += 3;
     for (int64_t index = 0; index < count; index++, form = skip_form(form)) {
         TypeSet inner = make_type_set(match, parts.parts[index].type);
-        if ((*form == FORM_LIMIT) != parts.parts[index].is_limit) return false;
-        if (*form == FORM_LIMIT) {
+        if ((*form == TYPE_FORM_LIMIT) != parts.parts[index].is_limit) return false;
+        if (*form == TYPE_FORM_LIMIT) {
             // A limit in two braces gives a type parameter no type, as in Julia.
             TypeMatch inner_match = *match;
             TypeChoices inner_choices = {0};

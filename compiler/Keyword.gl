@@ -148,8 +148,8 @@ function find_keyword_method(program::Program, slot::Int)
 end
 
 # The definition whose text a slot with keywords, an exact code, a method of default values or the code of a closure is made from, or 0 for each other slot. The check
-# of the definition covers each default value and the body, so the definition is not valid when such a slot is not valid. A slot behind a call with
-# open values has made code and belongs to no single method, also when it has keywords.
+# of the definition covers each default value and the body, but not the call at the end of a method of default values, which can select another method. A slot
+# behind a call with open values has made code and belongs to no single method, also when it has keywords.
 function find_made_method(program::Program, slot::Int)::Int
     names = program.names
     if is_closure_slot(names, slot)
@@ -417,6 +417,7 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
             push!(values, make_node(NODE_NAME, name, Node[]))
         end
     end
+    positional_count = length(values)
     has_unknown = false
     for index in 1:length(given)
         name = given[index]
@@ -448,7 +449,7 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
     end
     if has_unknown
-        push!(statements, make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, get_general_slot(names, slot)), Node[])))
+        push!(statements, make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, get_general_slot(names, slot)), copy_nodes(values, 1, positional_count))))
         return make_function_tree(tree.name, arguments, statements)
     end
     return make_made_function(tree, arguments, statements, make_node(NODE_CALL, get_body_slot(names, get_positional_slot(names, slot), keywords), values))

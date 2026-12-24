@@ -87,7 +87,7 @@ function compute_cycles(program::Program)
         return ""
     end
     blocks = String[]
-    for members in find_cycles(graph)
+    for members in find_call_sets(graph, false)
         texts = String[]
         for member in members
             push!(texts, get_text(names, graph.slots[member]))
@@ -190,9 +190,10 @@ function get_slot_place(places::Vector{Int}, name::Int)
     return places[name]
 end
 
-# The sets of slots that reach each other, each as the places of its slots, and each slot that calls itself. The search of Tarjan finds them in
-# one walk. It keeps its own list of the slots that it is in, and does not call itself, so a long chain of calls needs no deep stack.
-function find_cycles(graph::CallGraph)
+# The sets of slots that reach each other, each as the places of its slots. A set comes after the sets that it calls. A slot in no cycle of calls is a set of
+# its own, and only a search with `has_single_slots` gives it. The search of Tarjan finds the sets in one walk. It keeps its own list of the slots that it is in,
+# and does not call itself, so a long chain of calls needs no deep stack.
+function find_call_sets(graph::CallGraph, has_single_slots::Bool)
     count = length(graph.slots)
     orders = Int[]                           # when the walk came to a slot: 1 for the first one, and 0 before
     lows = Int[]                             # the smallest order that a slot reaches among the slots that wait
@@ -202,7 +203,7 @@ function find_cycles(graph::CallGraph)
         push!(lows, 0)
         push!(is_waiting, false)
     end
-    cycles = Vector{Int}[]
+    sets = Vector{Int}[]
     waiting = Int[]
     walk_slots = Int[]                       # the slots that the walk is in, the newest one last
     walk_edges = Int[]                       # for each of them, the place of its next call in `graph.targets`
@@ -241,14 +242,19 @@ function find_cycles(graph::CallGraph)
                         is_waiting[member] = false
                         push!(members, member)
                     end
-                    if length(members) > 1 || has_own_call(graph, slot)
-                        push!(cycles, members)
+                    if has_single_slots || length(members) > 1 || has_own_call(graph, slot)
+                        push!(sets, members)
                     end
                 end
             end
         end
     end
-    return cycles
+    return sets
+end
+
+# Whether a set of slots that reach each other is a cycle of calls: a set of one slot is a cycle only when the slot calls itself.
+function is_call_cycle(graph::CallGraph, members::Vector{Int})
+    return length(members) > 1 || has_own_call(graph, members[1])
 end
 
 function enter_slot!(graph::CallGraph, slot::Int, order::Int, orders::Vector{Int}, lows::Vector{Int}, is_waiting::Vector{Bool}, waiting::Vector{Int},
@@ -392,15 +398,15 @@ function compute_cycle_facts(program::Program, slot::Int)
     for facts in all_facts
         push!(solutions, make_fact_solution(facts))
     end
-    # When the measures cut each cycle of calls, the methods start as methods that end, and each one stays so until a step of its own or a
+    # When the measures and the depths cut each cycle of calls, the methods start as methods that end, and each one stays so until a step of its own or a
     # call says another thing.
     # A method that only starts a task of a method of the cycle returns at once, so such a cycle needs no measure.
-    has_measures = find_method_without_measure(all_facts) == 0
-    needs_measures = false
+    is_cut = find_uncut_method(all_facts) == 0
+    has_declaration = false
     for facts in all_facts
-        needs_measures = needs_measures || facts.declared[FACT_ENDS] == FACT_YES
+        has_declaration = has_declaration || facts.declared[FACT_ENDS] == FACT_YES
     end
-    if has_measures
+    if is_cut
         for index in 1:length(members)
             if all_facts[index].is_known
                 own_summaries[index].values[FACT_ENDS] = FACT_YES
@@ -432,8 +438,8 @@ function compute_cycle_facts(program::Program, slot::Int)
     bytes = UInt8[]
     for index in 1:length(members)
         summary = own_summaries[index]
-        if has_measures && needs_measures && summary.values[FACT_ENDS] == FACT_YES
-            # The yes holds because of the measures. The cause is the first call of a method of the cycle.
+        if is_cut && has_declaration && summary.values[FACT_ENDS] == FACT_YES
+            # The yes holds because of the declarations. The cause is the first call of a method of the cycle.
             summary.values[FACT_ENDS] = FACT_DECLARED_YES
             summary.causes[FACT_ENDS] = find_member_call(all_facts[index], length(members))
         end
@@ -495,11 +501,11 @@ function find_member_call(facts::LocalFacts, count::Int)
     return 0
 end
 
-# The place of a method of a cycle of calls that is in a cycle without a measure, or 0 when the methods that declare a measure cut each cycle.
-# The list has the local facts of the methods of the cycle, and the place of a call of one of them is its place in the list. A method without
-# a measure goes away when it calls no method that is left, until none goes away. Each method that is left then calls one that is left. So a
-# walk from one of them, each time to the first such call, comes to a method two times, and this method is in a cycle without a measure.
-function find_method_without_measure(all_facts::Vector{LocalFacts})::Int
+# The place of a method of a cycle of calls that is in a cycle without a measure and without a depth, or 0 when the methods that declare one cut each cycle.
+# The list has the local facts of the methods of the cycle, and the place of a call of one of them is its place in the list. A method that declares none
+# goes away when it calls no method that is left, until none goes away. Each method that is left then calls one that is left. So a walk from one of
+# them, each time to the first such call, comes to a method two times, and this method is in a cycle that nothing cuts.
+function find_uncut_method(all_facts::Vector{LocalFacts})::Int
     is_left = Bool[]
     for facts in all_facts
         push!(is_left, facts.declared[FACT_ENDS] != FACT_YES)

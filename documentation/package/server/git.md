@@ -20,7 +20,7 @@ A program goes into git as a few kinds of files. `giulia save` writes them, and 
 ```julia
 # motion.gl
 function wrap₄₁₂(position::Int)
-    return rem(position, LIMIT)
+    return position % LIMIT
 end
 ```
 
@@ -212,4 +212,6 @@ The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../t
   branch wait for the end of the list. A merge into a branch that did not move since the start of the other one takes this time too, because the server then reads the program of the other branch.
 - A hook of git that does not end stops the moves of the branch.
 - When somebody kills git in the middle, git can leave a file `fast_import_crash_<number>` in the repository. Nobody deletes it.
+- **`load` takes only files with the text that this version of Giulia writes.** An older version can write a definition in another way, such as `div(a, b)` for `a ÷ b`. The new version then says that another program
+  would come from the file. To change such files, load them with the older version, and save the branch with the new one from the same store.
 - The files `numbers` and `hash` change in many commits, so a person who reads a commit sees them beside the definitions.

@@ -170,10 +170,10 @@ end
 
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
-stop the run, and it blocks nothing. `value_slots` holds the slots that the
-closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value. `definition` is the slot of the function
-itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says that the code has
-the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body.
+stop the run, and it blocks nothing. `value_slots` holds the slots that the closures of the function call, the slot `type Typeof {f}` of each function
+`f` that it has as a value, and the tree of a comparison `f`, such as `language >=(Any, Any)`, which calls the methods of `<`. `definition` is the slot
+of the function itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says
+that the code has the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
@@ -222,11 +222,20 @@ end
 "The slot of the type of the function that a slot calls."
 make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compiler.NAMED_FUNCTION_TYPE_START, first(split(slot, '('; limit = 2)), '}')
 
+"""
+The definition whose error stops a function that is not valid. The call with the default values at the end of `default f(Int)` can have an error that no
+definition on the way has. The walk then ends at the method with these default values, where the error stands: the slot has the error, the way has no other
+slot, or it comes back to a slot.
+"""
 function find_error_slot(checks::Dict{String,Check}, slot::String)
-    while isempty(checks[slot].errors)
-        slot = checks[slot].blocked_by::String
+    visited = Set{String}()
+    while isempty(checks[slot].errors) && !(slot in visited)
+        push!(visited, slot)
+        check = checks[slot]
+        check.blocked_by === nothing && return check isa FunctionCheck ? something(check.definition, slot) : slot
+        slot = check.blocked_by
     end
-    return slot
+    return startswith(slot, Compiler.DEFAULT_SLOT_START) && !is_exact_slot(slot) ? checks[slot].definition : slot
 end
 
 """

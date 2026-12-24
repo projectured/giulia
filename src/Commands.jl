@@ -104,9 +104,10 @@ const USAGE = """
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
                                                 for each x86-64 processor, as the seed of a clone into a folder
-      giulia build <branch> <function> <file> [--small]
+      giulia build <branch> <function> <file> [--processor x86-64] [--small]
                                                 write a file that runs a function, such as `count_words(Vector{String})`,
-                                                with the arguments of its command line, on each x86-64 processor; with
+                                                with the arguments of its command line, on the processor of this
+                                                machine; with --processor x86-64, on each x86-64 processor; with
                                                 --small, it is smaller and has no names for a debugger
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
@@ -192,7 +193,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language writes a seed"))
     elseif command == "profile" && length(parameters) >= 2
         throw(RequestException("only the server in the language makes a profile"))
-    elseif command == "build" && length(filter(!=("--small"), parameters)) == 3
+    elseif command == "build" && length(parameters) >= 3
         throw(RequestException("only the server in the language builds an executable"))
     elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
@@ -222,7 +223,7 @@ end
 function answer_collect!(server::Server)
     @lock server.store.lock begin
         checked_programs = [get_branch_state!(server, branch).checked for branch in get_branches(server.store)]
-        return make_answer(true, collect_garbage!(server.store, checked_programs, server.runtime_version))
+        return make_answer(true, collect_garbage!(server, checked_programs))
     end
 end
 
@@ -482,7 +483,7 @@ describe_warnings(checked::CheckedProgram, slot::String) =
 
 function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
     isempty(messages) && return []
-    is_exact_slot(slot) && return describe_exact_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_exact_errors : Compiler.list_exact_warnings)
+    is_made_slot(slot) && return describe_made_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_made_errors : Compiler.list_exact_warnings)
     lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
@@ -493,8 +494,8 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
     return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
 end
 
-"The messages about an exact code of a method with type parameters. They stand at definitions, because an exact code has no text."
-function describe_exact_messages(checked::CheckedProgram, slot::String, list_messages)
+"The messages about a slot that the compiler makes. They stand at definitions, because its code has no text."
+function describe_made_messages(checked::CheckedProgram, slot::String, list_messages)
     messages = @lock COMPILER_LOCK begin
         (; bound, program) = use_questions!(checked)
         [(; slot = program.names.texts[message.slot], message.line, message.message) for message in list_messages(bound, Compiler.get_number!(program.names, slot))]
@@ -503,7 +504,7 @@ function describe_exact_messages(checked::CheckedProgram, slot::String, list_mes
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps", "struct")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)
@@ -548,10 +549,10 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     line = is_function_line ? (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])) : (; slot, group, text)
     haskey(checks, definition_slot) || return show_names(checked, line)
     check = checks[definition_slot]
-    # The own check of a method with type parameters does not find the errors of its exact codes.
-    exact_slots = filter(other -> is_exact_slot(other) && checks[other].definition == definition_slot, keys(checks))
-    exact_errors = sort!([error for other in exact_slots for error in describe_errors(checked, other)]; by = Tuple)
-    errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); exact_errors]]
+    # The own check of a method does not find the errors of the slots that the compiler makes from it.
+    made_slots = filter(other -> is_made_slot(other) && checks[other].definition == definition_slot, keys(checks))
+    made_errors = sort!([error for other in made_slots for error in describe_errors(checked, other)]; by = Tuple)
+    errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); made_errors]]
     check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))

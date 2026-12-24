@@ -1,7 +1,7 @@
 # Makes random programs that use each part of the language. The programs are correct, and most of their runs end without an error.
 # Each function calls only functions before it, and each loop counts its passes, so each run ends.
 
-load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter")
+load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple")
 
 const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"]
 const FLOAT_TYPES = ["Float64", "Float32"]
@@ -66,13 +66,13 @@ const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "s
 write_own_head(name, arguments) = write_method_head(name, first.(OWN_FUNCTIONS), arguments)
 
 is_array(type) = startswith(type, "Vector{")
-# An open type: `Any`, an abstract type, `NamedTuple`, or a union. A value of such a type is one pointer, and a call with it selects its method when the program runs.
+# An open type: `Any`, an abstract type, `NamedTuple`, a tuple type such as `Tuple{Vararg{Int}}`, or a union. A value of such a type is one pointer, and a call with it selects its method when the program runs.
 is_abstract(type) = occursin(r"^A\d+$", type)
 is_union(type) = startswith(type, "Union{")
-is_open(type) = type == "Any" || type == "NamedTuple" || is_abstract(type) || is_union(type)
+is_open(type) = type == "Any" || type == "NamedTuple" || is_abstract(type) || is_union(type) || is_open_tuple(type)
 # A tuple type can have names of its parts, as `@NamedTuple{a::Int,b}`, where `b` has the type `Any`.
 is_named_tuple(type) = startswith(type, "@NamedTuple{")
-is_plain_tuple(type) = startswith(type, "Tuple{")
+is_plain_tuple(type) = startswith(type, "Tuple{") && !is_open_tuple(type)
 is_tuple(type) = is_plain_tuple(type) || is_named_tuple(type)
 get_parts(type) = is_named_tuple(type) ? [contains(part, "::") ? last(split(part, "::"; limit = 2)) : "Any" for part in split_top_level(type[13:end-1])] : split_top_level(type[7:end-1])
 get_part_names(type) = [first(split(part, "::"; limit = 2)) for part in split_top_level(type[13:end-1])]
@@ -91,6 +91,27 @@ choose(generator, values) = rand(generator.random, values)
 
 "Whether Julia makes a value of a struct below some types from one number or one character by a method of its own."
 has_own_maker(generator, supertypes) = !isempty(supertypes) && !(get(generator.language_types, first(supertypes), "AbstractString") == "AbstractString")
+
+# Functions that find a field with a name that only the run knows. The last one describes a struct by all its fields.
+const FIELD_NAME_FUNCTIONS = """
+    function take_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+
+    function change_field!(value, name::Symbol, new_value)
+        return setfield!(value, name, new_value)
+    end
+
+    function describe_fields(value, depth::Int)::String
+        texts = String[]
+        for name in fieldnames(typeof(value))
+            push!(texts, string(name, hasfield(typeof(value), name), isdefined(value, name)))
+            push!(texts, describe(getfield(value, name), depth))
+        end
+        push!(texts, string(fieldcount(typeof(value))))
+        return join_texts(texts, ", ")
+    end
+    """
 
 """
 A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
@@ -119,6 +140,10 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
         tuples = ["Tuple{$(rand(own_random, filter(is_named_tuple, types))),Int}", "Tuple{NamedTuple,Int}"]
         append!(types, ["NamedTuple"; tuples])
     end
+    # The tuples whose count of parts only the run knows have random numbers of their own, so each other program is the same with this choice and without it.
+    tuple_random = MersenneTwister(hash(rand(copy(own_random), UInt32)) % UInt32)
+    has_open_tuples = rand(tuple_random) < 0.35
+    has_open_tuples && foreach(_ -> add_open_tuple_type!(tuple_random, generator), 1:rand(tuple_random, 1:3))
     for index in 1:struct_count
         name, is_mutable = "S$index", rand(random) < 0.5
         field_types = [choose(generator, types) for _ in 1:rand(random, 0:4)]
@@ -136,6 +161,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
         add_open_types!(generator, name)
         has_tuples && has_chance(generator, 0.5) && add_tuple_type!(generator, name)
         has_names && rand(own_random) < 0.5 && add_named_tuple_type!(own_random, generator, name)
+        has_open_tuples && rand(tuple_random) < 0.4 && add_open_tuple_type!(tuple_random, generator, name)
         head = isempty(supertypes) ? name : "$name <: $(first(supertypes))"
         fields = join("    $(write_typed_name(generator, "x$place", type))\n" for (place, type) in enumerate(field_types))
         push!(parts, "$(is_mutable ? "mutable " : "")struct $head\n$(fields)end\n")
@@ -150,6 +176,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     named_types = unique(filter(has_open_part, types))
     append!(parts, (make_named_helpers(type) for type in named_types))
     any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
+    any(owner -> !isempty(owner.field_types), generator.structs) && push!(parts, FIELD_NAME_FUNCTIONS)
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
     # A call with a value of an open type selects no method by the types in a tuple, and each method must give a value.
@@ -175,7 +202,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     end
     generator.closed_names = closed_names
     runs = ["run_$index" for index in 1:3]
-    append!(parts, [make_run(generator, name) for name in runs])
+    append!(parts, [make_run(generator, name, has_open_tuples && rand(tuple_random) < 0.6) for name in runs])
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     append!(parts, (make_named_helpers(type) for type in setdiff(filter(has_open_part, types), named_types)))
@@ -206,9 +233,9 @@ open_value(generator, value) = has_open_chance(generator) ? "as_Any0($value)" : 
 
 """
 An operation of the language with some values, of which some have an open type. `write` gives the text for the texts of the values. The result has the type `type`, and the
-run tests this. Sometimes the program calls the function as a value.
+run tests this. Sometimes the program calls the function as a value. A statement is a call whose result nobody uses.
 """
-function write_open(write, generator, name, type, values...)
+function write_open(write, generator, name, type, values...; is_statement = false)
     is_known = type == "Any" || is_exact(type) && !is_tuple(type)
     is_known && generator.open_share > 0 && is_open_name(generator, name) || return write(values...)
     # The compiler refuses a written exponent below 0 for a value of an open type.
@@ -218,7 +245,7 @@ function write_open(write, generator, name, type, values...)
     else
         opened = [open_value(generator, value) for value in values]
         # `push!` of an array gives no value, so a result of an own `push!` needs a first value that is no array.
-        name == "push!" && type != "Any" && (opened[1] = values[1])
+        name == "push!" && !is_statement && (opened[1] = values[1])
         opened == collect(values) && return write(values...)
         text = write(opened...)
     end
@@ -250,9 +277,11 @@ make_field_description(place) = "function describe_x$place(value, depth::Int)::S
 """
 The descriptions of the values without one of their own. A value of an open type has the description of its type, which the call selects when the
 program runs, and `nothing` has one too. No call selects a method by the types in a tuple, so tests with `isa` find the description of a tuple.
+A tuple of another type has the descriptions of its parts, when the program has tuples of each length.
 """
 function make_open_descriptions(generator)
     tests = join("    if value isa $type\n        return $(write_description(type, "value", "depth"))\n    end\n" for type in unique(filter(is_tuple, generator.types)))
+    any(is_open_tuple, generator.types) && (tests *= OPEN_TUPLE_DESCRIPTION)
     return "function describe(value::Nothing, depth::Int)::String\n    return \"nothing\"\nend\n" *
            "function describe(value, depth::Int)::String\n$(tests)    return \"other\"\nend\n"
 end
@@ -265,6 +294,28 @@ function write_part(tuple, type, place)
     form == 2 && return "(getfield($tuple, Symbol(\"$name\"))::$part_type)"
     form == 3 && return "(take_part($tuple, :$name)::$part_type)"
     return "$tuple.$name"
+end
+
+# The form in which a program reads or changes a field comes from the text of the use, such as `v1.x2`, so it takes no random number.
+choose_field_form(generator, use) = mod(sum(codeunits(use)) + generator.count, 6)
+
+"The read of a field: `v1.x2`, `getfield` with a symbol, or a name that only the run knows. Then the text says the type of the field."
+function write_field_read(generator, use, type)
+    owner, field = rsplit(use, '.'; limit = 2)
+    form = choose_field_form(generator, use)
+    form == 1 && return "getfield($owner, :$field)"
+    form in (2, 3) && is_exact(type) && !is_tuple(type) || return use
+    return "($(form == 2 ? "getfield($owner, Symbol(\"$field\"))" : "take_field($owner, :$field)")::$type)"
+end
+
+"The change of a field with a value of its type: `v1.x2 = value`, `setfield!` with a symbol, or a name that only the run knows."
+function write_field_change(generator, use, value)
+    owner, field = rsplit(use, '.'; limit = 2)
+    form = choose_field_form(generator, use)
+    form == 1 && return "setfield!($owner, :$field, $value)"
+    form == 2 && return "setfield!($owner, Symbol(\"$field\"), $value)"
+    form == 3 && return "change_field!($owner, :$field, $value)"
+    return "$use = $value"
 end
 
 "The call that describes a value of a type."
@@ -286,7 +337,7 @@ Add a type of a tuple whose parts have names, one of them a type with a name whe
 another order. A part has no tuple type whose values have other types, because the language refuses it.
 """
 function add_named_tuple_type!(random, generator, name = nothing)
-    pool = filter(type -> length(type) < 40 && type != "NamedTuple" && (is_open(type) || is_exact(type)), generator.types)
+    pool = filter(type -> length(type) < 40 && type != "NamedTuple" && !is_open_tuple(type) && (is_open(type) || is_exact(type)), generator.types)
     parts = String[rand(random, pool) for _ in 1:rand(random, (0, 1, 2, 2, 2, 3, 3, 4))]
     name === nothing || insert!(parts, rand(random, 1:length(parts)+1), name)
     names = shuffle(random, ["a", "b", "c", "d", "x1"])
@@ -358,6 +409,7 @@ function list_types_below(generator, type)
     type == "Any" && return ["Nothing"; unique(filter(!is_open, generator.types))]
     is_union(type) && return get_members(type)
     type == "NamedTuple" && return unique(filter(is_named_tuple, generator.types))
+    is_open_tuple(type) && return unique(filter(other -> is_plain_tuple(other) && is_below(generator, other, type), generator.types))
     return [owner.name for owner in generator.structs if type in owner.supertypes]
 end
 
@@ -367,6 +419,8 @@ function is_below(generator, type, open)
     is_union(type) && return all(member -> is_below(generator, member, open), get_members(type))
     is_union(open) && return type in get_members(open)
     open == "NamedTuple" && return is_named_tuple(type)
+    is_open_tuple(open) && return is_below_open_tuple(generator, type, open)
+    is_open_tuple(type) && return false
     is_abstract(open) || return false
     is_abstract(type) && return open in generator.abstracts[type]
     owner = find_struct_of(generator, type)
@@ -496,6 +550,7 @@ function has_float(generator, type, seen = Set{String}())
     type in seen && return false
     push!(seen, type)
     type in FLOAT_TYPES && return true
+    is_open_tuple(type) && return ((first_types, repeated) = read_open_tuple(type); any(part -> has_float(generator, part, seen), [first_types; repeated]))
     is_open(type) && return any(other -> has_float(generator, other, seen), list_types_below(generator, type))
     is_tuple(type) && return any(part -> has_float(generator, part, seen), get_parts(type))
     owner = find_struct_of(generator, type)
@@ -510,10 +565,10 @@ function list_type_questions(generator, make_value_part)
     # A test of a variable tells the compiler the type of the variable in the branch, so the tested value is the result of a call.
     part(type) = "as_$(make_tag(type))($(make_value_part(type)))"
     tested = sort!(unique([[owner.name for owner in generator.structs]; collect(keys(generator.abstracts)); "Int"; "String"; "Nothing";
-                           filter(type -> is_tuple(type) || type == "NamedTuple", generator.types)]))
+                           filter(type -> is_tuple(type) || is_open_tuple(type) || type == "NamedTuple", generator.types)]))
     push!(questions, () -> "($(part(choose(generator, open_types))) isa $(choose(generator, tested)))")
     # The type of a tuple in the place of an open type is not in the language yet.
-    known = filter(type -> !any(other -> is_tuple(other) || other == "NamedTuple", list_types_below(generator, type)), open_types)
+    known = filter(type -> !is_open_tuple(type) && !any(other -> is_tuple(other) || is_open_tuple(other) || other == "NamedTuple", list_types_below(generator, type)), open_types)
     isempty(known) || push!(questions, () -> (type = choose(generator, known); below = filter(other -> other != "Nothing" && !is_array(other), list_types_below(generator, type));
                                               isempty(below) ? "true" : "(typeof($(part(type))) === $(choose(generator, below)))"))
     with_nothing = filter(type -> "Nothing" in list_types_below(generator, type), open_types)
@@ -538,7 +593,7 @@ value of a struct in a part of an open type, and then the compiler knows its typ
 function has_identity(generator, type, seen = Set{String}())
     type in seen && return true
     push!(seen, type)
-    parts = is_tuple(type) ? get_parts(type) : is_open(type) ? list_types_below(generator, type) : return !has_open_field(generator, type)
+    parts = is_tuple(type) ? get_parts(type) : is_open_tuple(type) ? vcat(read_open_tuple(type)...) : is_open(type) ? list_types_below(generator, type) : return !has_open_field(generator, type)
     return all(part -> has_identity(generator, part, seen), parts)
 end
 
@@ -550,6 +605,11 @@ function list_tuple_questions(generator, make_value_part)
     ask((_, part) -> "($(part()) $(choose(generator, ("==", "!="))) $(part()))", filter(type -> !holds_open_values(type) && can_compare((one, other) -> can_be_same(generator, one, other), generator, "==", type, type), types))
     ask((_, part) -> "($(part()) $(choose(generator, ("===", "!=="))) $(part()))", filter(type -> !has_parameter(type) && !has_float(generator, type) && has_identity(generator, type), types))
     ask((type, part) -> "($(part()) isa $(choose(generator, types)))", types)
+    # The language compares two tuples of each length with `==` when all parts have one exact type. This is a call with values of open types.
+    signs = generator.open_share > 0 ? filter(sign -> is_open_name(generator, sign), ["==", "!="]) : String[]
+    isempty(signs) || ask((type, part) -> "(as_$(make_tag(type))($(part())) $(choose(generator, signs)) as_$(make_tag(type))($(part())))",
+        filter(type -> (part = find_only_part(type)) !== nothing && !holds_open_values(part) && can_compare((one, other) -> can_be_same(generator, one, other), generator, "==", part, part),
+               unique(filter(is_open_tuple, generator.types))))
     ask((type, part) -> "(typeof($(part())) === $(choose(generator, filter(is_exact, types))))", filter(is_exact, types))
     return questions
 end
@@ -619,7 +679,8 @@ function make_type_condition(generator, name, type)
     others = filter(!=("Nothing"), below)
     isempty(others) && return "", ""
     length(below) == 2 && "Nothing" in below && has_chance(generator, 0.5) && return "$name !== nothing", only(others)
-    narrow = choose(generator, others)
+    wide_tuples = type == "Any" ? filter(is_open_tuple, generator.types) : String[]
+    narrow = !isempty(wide_tuples) && has_chance(generator, 0.4) ? choose(generator, wide_tuples) : choose(generator, others)
     return "$name isa $narrow", narrow
 end
 
@@ -734,10 +795,16 @@ function make_new_text(generator, index)
     return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")$(write_parameters(callee))\n$(body)end\n"
 end
 
-"A function that calls another one and describes its result, and also its arguments, because the call can change them."
-function make_run(generator, name)
+"The texts of new bodies of some functions of the program."
+function make_new_texts(generator, count)
+    indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
+    return [make_new_text(generator, index) for index in indexes]
+end
+
+"A function that calls another one and describes its result, and also its arguments, because the call can change them. With `takes_faults`, it also describes an exception."
+function make_run(generator, name, takes_faults = false)
     callee = choose_exact_callee(generator, Dict(), choose(generator, generator.functions))
-    callee === nothing && return make_run(generator, name)
+    callee === nothing && return make_run(generator, name, takes_faults)
     foreach(type -> add_type!(generator, type), [callee.argument_types; filter(!=(""), [callee.result_type]); [keyword.type for keyword in callee.keywords]])
     lines, parts, variables = String[], String[], Dict{String,String}("text" => "String")
     generator.call_count = 3
@@ -759,7 +826,8 @@ function make_run(generator, name)
     call = has_general_call(generator, callee, values) ? write_general_call(generator, callee, values, given) : write_call(callee.name, values, given)
     push!(lines, callee.result_type == "" ? call : "result = $call")
     callee.result_type == "" || pushfirst!(parts, write_description(callee.result_type, "result", 4))
-    return "function $name(text::String)\n    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\nend\n"
+    body = "    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\n"
+    return "function $name(text::String)\n$(takes_faults ? "    try\n$body$FAULT_DESCRIPTION" : body)end\n"
 end
 
 "A function that gives a text for a value of a type. The depth ends the way through a struct that holds itself."
@@ -807,7 +875,12 @@ function make_description(generator, type)
         # Some parts of a struct have a description that finds the field by its name.
         describe_part(place, field) = !is_tuple(type) && has_chance(generator, 0.3) ? "describe_x$place(value, depth - 1)" : write_description(field, get_field(place), "depth - 1")
         parts = [describe_part(place, field) for (place, field) in enumerate(fields)]
+        # The description of each third struct finds its fields itself, and the one of another struct asks for its first field.
+        finds_names = !is_tuple(type) && !isempty(fields) && mod(sum(codeunits(name)) + length(fields), 3) == 0
+        finds_names || is_tuple(type) || isempty(fields) || !is_exact(first(fields)) || is_tuple(first(fields)) ||
+            push!(parts, "string(hasfield($name, :x1), fieldtype($name, :x1) === $(first(fields)), fieldcount($name))")
         isempty(fields) ? "return \"$name()\"\n" :
+            finds_names ? "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", describe_fields(value, depth - 1), \")\"])\n" :
             "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", join_texts([$(join(parts, ", "))], \", \"), \")\"])\n"
     end
     return start * body * "end\n"
@@ -848,7 +921,7 @@ function make_statements(generator, variables, result_type, depth, must_return, 
         elseif kind == 16 && generator.call_count > 0 && any(method -> startswith(method.name, 'h'), generator.functions)
             method = choose(generator, filter(method -> startswith(method.name, 'h'), generator.functions))
             push!(lines, "$indent$(make_selecting_call(generator, variables, method, 2))\n")
-        elseif kind == 17 && any(is_tuple, generator.types)
+        elseif kind == 17 && any(type -> is_tuple(type) || is_open_tuple(type), generator.types)
             push!(lines, make_taken_apart!(generator, variables, depth))
         elseif kind == 18 && has_chance(generator, 0.5)
             push!(lines, "$indent$(make_print(generator, variables))\n")
@@ -912,12 +985,13 @@ A value that is taken apart into variables, elements and fields: `v1_Int0, a1[1]
 variable and no object of its type gets the name `_`.
 """
 function make_taken_apart!(generator, variables, depth)
-    types = filter(type -> is_tuple(type) && !isempty(get_parts(type)), generator.types)
+    types = filter(type -> is_open_tuple(type) || is_tuple(type) && !isempty(get_parts(type)), generator.types)
     isempty(types) && return ""
     type = choose(generator, types)
-    parts = get_parts(type)
+    # A tuple of each length can have too few parts, and the run then throws a `BoundsError`.
+    parts = is_open_tuple(type) ? [get_open_part(type, place) for place in 1:2] : get_parts(type)
     parts = parts[1:choose(generator, 1:length(parts))]
-    if has_chance(generator, 0.5)
+    if !is_open_tuple(type) && has_chance(generator, 0.5)
         values = [make_variable_value(generator, variables, part, 2) for part in parts]
         value = is_named_tuple(type) ? write_named_parts(get_part_names(type)[1:length(parts)], values) : write_tuple(values)
     else
@@ -959,10 +1033,10 @@ function make_loop(generator, variables, result_type, depth)
             type = "Char"
             head = "for $name in $(make_value(generator, variables, "String", 2))"
         else
-            array_type = choose(generator, filter(is_array, generator.types))
-            type = get_element(array_type)
+            array_type = choose(generator, filter(type -> is_array(type) || is_open_tuple(type) && find_only_part(type) !== nothing, generator.types))
+            type = is_open_tuple(array_type) ? find_only_part(array_type) : get_element(array_type)
             names = is_tuple(type) && has_chance(generator, 0.7) ? ["i$(generator.count)_$place" for place in eachindex(get_parts(type))] : String[]
-            head = "for $(isempty(names) ? name : write_tuple(names)) in $(make_value(generator, variables, array_type, 2))"
+            head = "for $(isempty(names) ? name : write_tuple(names)) in $(is_open_tuple(array_type) ? make_variable_value(generator, variables, array_type, 2) : make_value(generator, variables, array_type, 2))"
             if !isempty(names)
                 merge!(loop_variables, Dict(zip(names, get_parts(type))))
                 name = ""
@@ -1009,11 +1083,13 @@ function make_change(generator, variables)
     append!(places, list_open_fields(generator, variables; is_write = true))
     isempty(places) && return ""
     name, type = choose(generator, places)
-    contains(name, '.') && return "$name = $(make_value(generator, variables, type, 2))"
+    contains(name, '.') && return write_field_change(generator, name, make_value(generator, variables, type, 2))
     if !is_array(type)
         field_types = find_struct_of(generator, type).field_types
         place = choose(generator, eachindex(field_types))
-        return "$name.x$place = $(make_placed_value(generator, variables, field_types[place], 2))"
+        # A number changes into the type of the field only in an assignment.
+        field_types[place] in REAL_TYPES && return "$name.x$place = $(make_placed_value(generator, variables, field_types[place], 2))"
+        return write_field_change(generator, "$name.x$place", make_placed_value(generator, variables, field_types[place], 2))
     end
     kind = choose(generator, 1:6)
     open_array(action) = is_open_name(generator, action) ? open_value(generator, name) : name
@@ -1083,7 +1159,7 @@ function make_call(generator, variables, callee, depth; is_statement = false)
     end
     if isempty(given) && (is_operator_name(callee.name) || any(==(callee.name) ∘ first, OWN_FUNCTIONS)) && callee.result_type != ""
         # A statement can be a call and no value, so it has no test of the type of its result.
-        return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...)
+        return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...; is_statement)
     end
     isempty(given) && return write_call(callee.name, values)
     separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
@@ -1178,6 +1254,11 @@ function make_value(generator, variables, type, depth)
     open(write, name, values...) = write_open(write, generator, name, type, values...)
     operate(left, operator, right) = open((left, right) -> "($left $operator $right)", operator, left, right)
     apply(name, values...) = open((values...) -> "$name($(join(values, ", ")))", name, values...)
+    # The rest or the quotient, with the name of the function or with its sign.
+    function divide(left, right)
+        name, sign = choose(generator, (("div", "÷"), ("rem", "%")))
+        return open(has_chance(generator, 0.5) ? (left, right) -> "$name($left, $right)" : (left, right) -> "($left $sign $right)", name, left, right)
+    end
     # Two numbers whose sum has the type: one of them has the type itself.
     function write_mixed(operators)
         left, right = shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])
@@ -1191,11 +1272,12 @@ function make_value(generator, variables, type, depth)
     fields = sort!(["$name.x$place" for (name, other) in variables for owner in (find_struct_of(generator, other),) if owner !== nothing
                     for (place, field_type) in enumerate(owner.field_types) if field_type == type])
     append!(fields, (use for (use, field_type) in list_open_fields(generator, variables) if field_type == type))
-    isempty(fields) || append!(choices, fill(() -> choose(generator, fields), 2))
+    isempty(fields) || append!(choices, fill(() -> write_field_read(generator, choose(generator, fields), type), 2))
     taken = sort!([write_part(name, other, place) for (name, other) in variables if is_tuple(other) for (place, part_type) in enumerate(get_parts(other)) if part_type == type])
     isempty(taken) || append!(choices, fill(() -> choose(generator, taken), 2))
     tuples = sort!([name for (name, other) in variables if is_tuple(other) && !isempty(get_parts(other)) && all(==(type), get_parts(other))])
     isempty(tuples) || depth == 0 || push!(choices, () -> (tuple = choose(generator, tuples); write_index(tuple, make_tuple_index(generator, variables, tuple, depth - 1))))
+    append!(choices, list_open_tuple_reads(generator, variables, type, write_index, depth))
     arrays = sort!([name for (name, other) in variables if other == "Vector{$type}"])
     isempty(arrays) || depth == 0 || append!(choices, fill(() -> (array = choose(generator, arrays); write_index(array, make_index(generator, variables, array, depth - 1))), 2))
     (depth == 0 || isempty(choices) && has_chance(generator, 0.1)) && return isempty(choices) ? make_smallest_value(generator, variables, type) : choose(generator, choices)()
@@ -1208,15 +1290,15 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "&", "|")), part(type)), 3))
         push!(choices, () -> apply("xor", part(type), part(type)),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
-              () -> apply(choose(generator, ("div", "rem")), part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
+              () -> divide(part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
               () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))",
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, "($(part("Int")) & 7)", "($(part("UInt16")) & 7)")))),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), part(choose(generator, NUMBER_TYPES))))
         isempty(SMALLER_TYPES[type]) || append!(choices, fill(() -> write_mixed(("+", "-", "*", "&", "|")), 2))
         # The rest and the quotient have the size of the larger type and the sign of the first one.
         others = filter(other -> sizeof(getglobal(Base, Symbol(other))) <= sizeof(getglobal(Base, Symbol(type))), NUMBER_TYPES)
-        push!(choices, () -> (other = choose(generator, others); apply(choose(generator, ("div", "rem")), part(type), "$other($(choose(generator, (2, 3, 10))))")))
-        has_chance(generator, 0.05) && push!(choices, () -> apply(choose(generator, ("div", "rem")), part(type), part(type)))
+        push!(choices, () -> (other = choose(generator, others); divide(part(type), "$other($(choose(generator, (2, 3, 10))))")))
+        has_chance(generator, 0.05) && push!(choices, () -> divide(part(type), part(type)))
     elseif type in FLOAT_TYPES
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "/")), part(type)), 3))
         # An exponent from -63 to 63, because Julia computes a power with another exponent with `log` and `exp`.
@@ -1225,7 +1307,7 @@ function make_value(generator, variables, type, depth)
               () -> apply("sqrt", has_chance(generator, 0.9) ? (value = part(type); "$value * $value") : part(type)),
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, -1, -2, 5, -3, "rem($(part("Int")), 64)", "($(part("UInt8")) & 63)")))),
               () -> "reinterpret($type, $(part(type == "Float64" ? "UInt64" : "UInt32")))",
-              () -> apply(choose(generator, ("div", "rem")), shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])...))
+              () -> divide(shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])...))
         append!(choices, fill(() -> write_mixed(("+", "-", "*", "/")), 3))
         type == "Float64" && push!(choices, () -> operate(part(choose(generator, NUMBER_TYPES)), "/", part(choose(generator, NUMBER_TYPES))),
                                    () -> apply("sqrt", part(choose(generator, ("UInt8", "UInt32", "Bool")))))
@@ -1242,7 +1324,8 @@ function make_value(generator, variables, type, depth)
     end
     if type == "Int"
         array = choose(generator, filter(is_array, generator.types))
-        any(is_tuple, generator.types) && push!(choices, () -> "length($(part(choose(generator, filter(is_tuple, generator.types)))))")
+        tuple_types = filter(type -> is_tuple(type) || is_open_tuple(type), generator.types)
+        isempty(tuple_types) || push!(choices, () -> "length($(part(choose(generator, tuple_types))))")
         push!(choices, () -> make_literal(generator, type), () -> apply("length", part(array)), () -> apply("ncodeunits", part("String")),
               () -> apply("Int", part("Char")), () -> "Int($(part(choose(generator, ADDRESS_TYPES))))", () -> operate(part("Char"), "-", part("Char")),
               () -> operate(part("Bool"), "+", part("Bool")))
@@ -1270,7 +1353,7 @@ function make_value(generator, variables, type, depth)
         (element in NUMBER_TYPES || element in FLOAT_TYPES || element == "Bool") &&
             push!(choices, () -> "$element[$(choose(generator, (0, 1))), $(choose(generator, ("true", "1.0", "UInt8(1)", part("Bool"), part(choose(generator, NUMBER_TYPES)))))]")
         # An element without a value ends the run at its first read. Another element has any bits in Julia.
-        (element in ("String", "Any") || is_array(element) || is_abstract(element) || startswith(element, "Union{Nothing,")) &&
+        (element in ("String", "Any") || is_array(element) || is_abstract(element) || is_open_tuple(element) || startswith(element, "Union{Nothing,")) &&
             push!(choices, () -> "Vector{$element}(undef, $(choose(generator, (0, 0, 0, 1, 2))))")
         # The language takes the type of an array literal from its values, so an array of an open type needs the type before its values.
         is_exact(element) && !has_parameter(element) && append!(choices, fill(() -> "[$(join((part(element) for _ in 1:choose(generator, 1:3)), ", "))]", 3))
@@ -1284,6 +1367,7 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> write_typed_tuple(type, map(part, get_parts(type))), 3))
     elseif is_open(type)
         append!(choices, fill(() -> make_open_value(generator, variables, type, depth), 3))
+        is_open_tuple(type) && append!(choices, fill(() -> make_list_tuple(generator, type, part), 4))
     elseif !(type in NUMBER_TYPES || type in FLOAT_TYPES || type in ADDRESS_TYPES || type == "Char" || type == "Symbol")
         (; field_types, supertypes) = find_struct_of(generator, type)
         make_field_value = length(field_types) == 1 && has_own_maker(generator, supertypes) ? part : placed

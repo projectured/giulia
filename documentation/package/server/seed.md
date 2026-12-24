@@ -24,6 +24,9 @@ The first start of a clone goes in rounds ([decision 82](../../design/architectu
 3. The server starts again with this code. When the compiler that made the code has another hash than the new compiler, the new one compiles the branch again.
 4. When the result has the bytes of the code before it, the server is ready. Else it starts one more time, and the third result must have the bytes of the second one.
 
+The second round finds the blocks of the first one in the store, so it compiles only the functions whose text for LLVM changed. The key of a block holds the hash of `Llvm.gl`, `CodeBlock.gl` and
+`CallTable.gl` of `server/`. After an edit of one of them, the second round compiles the whole server again until git has a new seed.
+
 A store that has its own server starts in 0.11 s. A clone of this commit is ready after two rounds: in 4.2 to 4.7 s on 2 cores, and in 22.9 s on 1 core of
 a full machine. An error in the source stops the start, and the answer names the error.
 
@@ -48,8 +51,8 @@ has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has the code of 4,137 functions in 3,888,113 bytes: `code` has 3,549,947 bytes, `table` 73,146 with the names of the types and of the methods, and `source`
-265,020. The numbers are those of the seed of 2026-12-24, and they change with each new seed.
+The seed in git has the code of 4,322 functions in 4,124,321 bytes: `code` has 3,766,459 bytes, `table` 76,131 with the names of the types and of the methods, and `source`
+281,731. The numbers are those of the seed of 2026-12-24, and they change with each new seed.
 
 ## The seed of the tests
 

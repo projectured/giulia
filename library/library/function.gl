@@ -1,0 +1,6 @@
+# Functions that take functions, with the names and the results of Julia.
+
+# `value |> f` is the call `f(value)`, whose value is computed before the function.
+function Base.:(|>)(value, f)
+    return f(value)
+end

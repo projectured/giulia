@@ -8,15 +8,15 @@
 //
 // A form for a type that the run can make has two more kinds:
 //
-// - FORM_MADE: the type number of the name before the braces, or 0 for `Vector`; the slot of the block `forms Box`, or 0 for `Vector`; the number of the forms in the
+// - TYPE_FORM_MADE: the type number of the name before the braces, or 0 for `Vector`; the slot of the block `forms Box`, or 0 for `Vector`; the number of the forms in the
 //   braces; and these forms
-// - FORM_MADE_TUPLE: the type number of `Tuple`; the number of the parts, and their forms
+// - TYPE_FORM_MADE_TUPLE: the type number of `Tuple`; the number of the parts, and their forms
 //
 // The block `forms Box` says how a type with the name `Box` looks. It is a list of words of 8 bytes: the kind of a value of such a type as an `enum ValueKind`, where
 // `VALUE_OPEN` is an abstract type; whether the program can call such a value; the number of the type parameters, and the form of the limit of each one; the number of the
 // types above the type, and their forms; and the number of the fields, and the form of the type of each one. `compiler/MadeType.gl` writes it.
 
-enum { FORM_MADE = 8, FORM_MADE_TUPLE };
+enum { TYPE_FORM_MADE = 8, TYPE_FORM_MADE_TUPLE };
 
 // The type of a type parameter whose value is a tuple in the place of an open type. The value has the types of its parts, and the selection only finds `Tuple`.
 enum { TUPLE_IN_RUN = -1 };
@@ -270,7 +270,7 @@ static void read_type_parts(char **table, MadeType *made, int64_t type);
 
 // A part in braces. `Vector{Vector{T}}` with an open `T` is `Vector{<:Vector{<:Item}}`, because a type in braces is no wider with a wider part.
 static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, const FormType *types) {
-    bool is_limit = **form == FORM_LIMIT;
+    bool is_limit = **form == TYPE_FORM_LIMIT;
     if (is_limit) ++*form;
     FormType part = read_form(table, form, types);
     add_form_type(parts, is_limit || part.is_open, part.type);
@@ -351,25 +351,25 @@ static void read_type_parts(char **table, MadeType *made, int64_t type) {
 static FormType read_form(char **table, const int64_t **form, const FormType *types) {
     check_stack();
     int64_t kind = *(*form)++;
-    if (kind == FORM_TYPE) {
+    if (kind == TYPE_FORM_KNOWN) {
         mark_type(table, **form);
         return (FormType){false, *(*form)++};
     }
-    if (kind == FORM_PARAMETER) {
+    if (kind == TYPE_FORM_PARAMETER) {
         FormType type = types[*(*form)++];
         if (!type.type) stop_match(table, "a type parameter that the call leaves without a type");
         if (type.type == TUPLE_IN_RUN) stop_match(table, "a type parameter as a type, when its value is a tuple in the place of an open type,");
         return type;
     }
-    if (kind == FORM_ADDRESS) stop_match(table, "the type of an address with a type that only the run knows");
+    if (kind == TYPE_FORM_ADDRESS) stop_match(table, "the type of an address with a type that only the run knows");
     FormTypes parts = {0};
     bool is_open = false, is_new;
-    if (kind == FORM_MADE) {
+    if (kind == TYPE_FORM_MADE) {
         int64_t family = *(*form)++, forms_slot = *(*form)++;
         for (int64_t count = *(*form)++; count > 0; count--) is_open |= add_form_part(table, &parts, form, types);
         return find_braces_type(table, family, forms_slot, &parts, is_open);
     }
-    if (kind == FORM_UNION) {
+    if (kind == TYPE_FORM_UNION) {
         int64_t any_type = 0;
         for (int64_t count = *(*form)++; count > 0; count--) {
             FormType member = read_form(table, form, types);
@@ -380,9 +380,9 @@ static FormType read_form(char **table, const int64_t **form, const FormType *ty
         free(parts.items);
         return (FormType){false, any_type};
     }
-    MadeType tuple = {.kind = kind == FORM_NAMED_TUPLE ? VALUE_NAMED_TUPLE : VALUE_TUPLE};
+    MadeType tuple = {.kind = kind == TYPE_FORM_NAMED_TUPLE ? VALUE_NAMED_TUPLE : VALUE_TUPLE};
     int64_t first = *(*form)++;
-    if (kind == FORM_NAMED_TUPLE) {
+    if (kind == TYPE_FORM_NAMED_TUPLE) {
         tuple.names = find_julia_part((const TypeDescription *)table[first]);
         first = tuple.names->seed;
         add_form_type(&tuple.above, false, first);
@@ -399,10 +399,10 @@ static FormType read_form(char **table, const int64_t **form, const FormType *ty
 
 // The word after a form, also after one of the two kinds that the run can make.
 static const int64_t *skip_made_form(const int64_t *form) {
-    if (*form == FORM_LIMIT) return skip_made_form(form + 1);
-    if (*form == FORM_TYPE || *form == FORM_PARAMETER || *form == FORM_ADDRESS) return skip_form(form);
+    if (*form == TYPE_FORM_LIMIT) return skip_made_form(form + 1);
+    if (*form == TYPE_FORM_KNOWN || *form == TYPE_FORM_PARAMETER || *form == TYPE_FORM_ADDRESS) return skip_form(form);
     int64_t kind = *form;
-    form += kind == FORM_MADE ? 3 : kind == FORM_UNION ? 1 : 2;
+    form += kind == TYPE_FORM_MADE ? 3 : kind == TYPE_FORM_UNION ? 1 : 2;
     for (int64_t count = *form++; count > 0; count--) form = skip_made_form(form);
     return form;
 }
@@ -913,6 +913,3 @@ static Array *collect_values(char **table, int64_t type, char *const *values, in
     for (int64_t index = 0; index < count; index++) write_open_value(table, element, array->elements + index * description->size, converted[index]);
     return array;
 }
-
-// Whether a value is one of a type that only the run knows.
-static bool holds_value(char **table, int64_t type, const char *value) { return can_hold_value(table, type, value); }

@@ -287,6 +287,10 @@ end
         @test [found[1] for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\"", get_facts("get_largest"))] == ["get_largest(Vector) where {Int}", "get_largest(Vector) where {Label}"]
         @test contains(get_facts("find_number"), "{\"method\": \"find_number()\", \"line\": 2, \"step\": \"calls get_largest(Vector) where {Int}\"}")
         @test contains(get_facts("get_other"), "{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, and no call gives them types\"}")
+        # Each exact code has its own depth of the calls.
+        @test count("\"call_depth\": {\"value\": 1}", get_facts("get_largest")) == 2
+        @test contains(get_facts("find_number"), "\"call_depth\": {\"value\": 3, ") &&
+              contains(get_facts("get_other"), "\"call_depth\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, ")
     end
 end
 
@@ -375,6 +379,70 @@ end
         @test contains(large, "\"call\": \"grow(Box{Box{Int}}(Box{Int}(1)), 7)\", \"expression\": \"grow(Box(value), count - 1)\"")
         ask("set"; input = "function take(box::Box{Box{Int}})\n    return box.value.value\nend\nfunction test_take()\n    return take(Box(Box(1))) == 2\nend")
         @test contains(ask("explain", "test_take()"), "{\"call\": \"take(Box{Box{Int}}(Box{Int}(1)))\", \"result\": \"1\"}")
+    end
+end
+
+# A method can call itself with a known type, as `again(nothing)`. Then its check needs the result type of its own exact code, and the exact code has the error.
+@testset "a method in a circle with its exact code names the missing result type in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            function again(value::T) where {T}
+                return again(nothing)
+            end
+            function test_again()
+                return again(1) == 1
+            end
+            """)
+        message = "with T = Nothing: again(Any) calls itself and has no written result type"
+        @test contains(answer, "\"errors\": [{\"slot\": \"again(Any)\", \"line\": 2, \"message\": \"$message\"}]")
+        @test contains(ask("show", "again"), "\"errors\": [{\"line\": 2, \"message\": \"$message\"}]")
+        @test contains(ask("explain", "test_again()"), "can not run, because again(Any) where {Nothing} has an error")
+        # The same through a second method.
+        answer = ask("set"; input = """
+            function go(value::T) where {T}
+                return back(nothing)
+            end
+            function back(value::T) where {T}
+                return go(nothing)
+            end
+            """)
+        for (name, other) in ("go" => "back", "back" => "go")
+            message = "with T = Nothing: $name(Any) calls itself through $other(Any), and none of them has a written result type"
+            @test (name, contains(answer, "{\"slot\": \"$name(Any)\", \"line\": 2, \"message\": \"$message\"}")) == (name, true)
+        end
+        # A path without the call gives the result type. An error of another function in the exact code is no circle.
+        answer = ask("set"; input = """
+            function again(value::T) where {T}
+                if value isa Nothing
+                    return 1
+                end
+                return again(nothing)
+            end
+            function make_broken()
+                return find_nothing()
+            end
+            function go(value::T) where {T}
+                if !(value isa Nothing)
+                    return back(nothing)
+                end
+                return make_broken()
+            end
+            function back(value::T) where {T}
+                return go(nothing)
+            end
+            function stay(value::T)::Int where {T}
+                return stay(nothing)
+            end
+            function test_back()
+                return back(1) == 1
+            end
+            """)
+        @test count("\"message\":", answer) == 1 && contains(answer, "{\"slot\": \"make_broken()\", \"line\": 2")
+        for name in ("go", "back")
+            @test (name, contains(ask("show", name), "\"errors\": [], \"blocked_by\": \"make_broken()\"")) == (name, true)
+        end
+        @test contains(ask("explain", "test_back()"), "test_back() can not run, because make_broken() has an error")
+        @test contains(ask("show", "stay"), "\"errors\": [], \"blocked_by\": null") && contains(ask("test"), "\"passed\": 1")
     end
 end
 
@@ -520,5 +588,44 @@ end
                 @test contains(last(send("set", "main"; input = "const NUMBER = $number")), warning)
             end
         end
+    end
+end
+
+# The small code that computes a default value has no text, so an error or a warning about it stands at the first line of the method.
+@testset "an error in the code of a default value stands in the method with type parameters, in both servers" begin
+    label = "struct Box\n    size::Int\nend\nfunction label(shape::Box)\n    return measure(shape)\nend\n"
+    with_both_servers() do ask
+        answer = ask("set"; input = label * "function measure(shape::T, scale::Int = 1) where {T}\n    return measure(shape)\nend")
+        message = "\"line\": 1, \"message\": \"with T = Box: measure(Any) calls itself through measure(Any, Int), and none of them has a written result type\"}]"
+        @test contains(answer, "\"errors\": [{\"slot\": \"measure(Any, Int)\", $message, \"blocked_count\": 1, ")
+        @test contains(ask("show", "measure"), "\"errors\": [{$message")
+        @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"blocked_count\": 1, ")
+    end
+    # A default value that does not fit for one type stops each run with this type. This is a warning at the call.
+    with_both_servers() do ask
+        answer = ask("set"; input = label * "function measure(shape::T, scale::Int = shape) where {T}\n    return scale\nend")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ")
+        @test contains(answer, "{\"slot\": \"label(Box)\", \"line\": 2, \"message\": \"measure(T) with T = Box, line 1: there is no measure(Box, Box); measure exists as measure(Any, Int), so the run stops there\"}]")
+        @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"slot\": \"label(Box)\", \"line\": 2")
+    end
+end
+
+@testset "a call that fits two methods with its default value gives an error in the method with this value, in both servers" begin
+    methods = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nfunction measure(shape::Box, count::Int = 2, scale::Any = 1; mark::Int = 3)\n    return mark\nend\n" *
+              "function measure(shape::Shape, count::Int, scale::Int; mark::Int = 3)\n    return mark\nend\n"
+    error(names) = "\"line\": 1, \"message\": \"without $names: the call measure(Box, Int, Int) fits measure("
+    with_both_servers() do ask
+        # Without a call that leaves out the scale, both methods are good.
+        @test contains(ask("set"; input = methods), "\"errors\": [], \"blocked_count\": 0, ")
+        for (call, names) in (("measure(shape)", "count and scale"), ("measure(shape, 1)", "scale"), ("measure(shape, 1; mark = 4)", "scale"))
+            answer = ask("set"; input = "function label(shape::Box)\n    return $call\nend")
+            @test contains(answer, "\"errors\": [{\"slot\": \"measure(Box, Int, Any)\", $(error(names))")
+            @test contains(answer, "\"}], \"blocked_count\": 1, ")
+            @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": [{$(error(names))")
+            @test contains(ask("show", "measure(Shape, Int, Int)"), "\"errors\": []")
+            @test contains(ask("show", "label"), "\"errors\": [], \"blocked_by\": \"measure(Box, Int, Any)\"")
+        end
+        @test contains(ask("set"; input = "function label(shape::Box)\n    return measure(shape, 1, true)\nend"), "\"errors\": [], \"blocked_count\": 0, ")
+        @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": []")
     end
 end

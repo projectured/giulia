@@ -26,6 +26,14 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     if length(slots) == 0 && length(structs) == 0
         refuse_request(store, combine_texts(["the branch ", branch, " has no method ", reference]))
     end
+    code_slots = Int[]
+    for slot in slots
+        for code_slot in list_fact_slots(bound, slot)
+            push!(code_slots, code_slot)
+        end
+    end
+    depths = find_call_depths!(bound.program, code_slots)
+    bytes = find_call_bytes!(bound.program, code_slots)
     writer = make_json_writer()
     open_object!(writer)
     if length(structs) > 0
@@ -40,10 +48,8 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     end
     write_key!(writer, "methods")
     open_list!(writer)
-    for slot in slots
-        for code_slot in list_fact_slots(bound, slot)
-            write_method_facts!(writer, bound, code_slot)
-        end
+    for slot in code_slots
+        write_method_facts!(writer, bound, depths, bytes, slot)
     end
     close_list!(writer)
     close_object!(writer)
@@ -65,7 +71,7 @@ function find_summary!(program::Program, slot::Int)
     return read_summary(ask(program, ASK_SUMMARY, slot))
 end
 
-function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
+function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::CallDepths, bytes::CallBytes, slot::Int)
     program = bound.program
     summary = find_summary!(program, slot)
     start_value!(writer)
@@ -81,7 +87,7 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         if is_declared_value(value) && fact == FACT_ENDS && find_cause_step(program, slot, summary.causes[fact]).kind == STEP_WHILE
             write_text_field!(writer, "from", "the measure of a loop")
         elseif is_declared_value(value) && fact == FACT_ENDS
-            write_text_field!(writer, "from", "the measures of the cycle of calls")
+            write_text_field!(writer, "from", "the declarations of the cycle of calls")
         elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
@@ -105,10 +111,12 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
             write_text_field!(writer, "from", "a promise in what the method calls")
         end
         if value != FACT_YES || summary.promises[fact] != 0
-            write_cause!(writer, bound, slot, fact)
+            write_parts!(writer, bound, "cause", find_cause_parts!(program, slot, fact))
         end
         close_object!(writer)
     end
+    write_call_depth!(writer, bound, depths, slot)
+    write_made_bytes!(writer, bound, bytes, slot)
     close_object!(writer)
     parts = find_break_parts!(program, slot)
     if length(parts) > 0
@@ -204,7 +212,7 @@ end
 function get_fact_value_name(value::Int)
     if value == FACT_YES || value == FACT_DECLARED_YES
         return "yes"
-    elseif value == FACT_NO || value == FACT_DECLARED_NO || value == FACT_ONLY_PRINTS
+    elseif is_no(value)
         return "no"
     end
     return "unknown"
@@ -274,11 +282,77 @@ function list_changed_arguments(program::Program, slot::Int, objects::Int)
     return texts
 end
 
-# Write the way from a method to the cause of a value of a fact, each part with its method, its line and what its step does.
-function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int)
-    write_key!(writer, "cause")
+# Write the most calls that can wait inside a call of the method in a slot, or that the compiler can not say it, with the way to the reason.
+function write_call_depth!(writer::JsonWriter, bound::BoundProgram, depths::CallDepths, slot::Int)
+    write_key!(writer, "call_depth")
+    open_object!(writer)
+    if get_call_depth(depths, slot) == 0
+        write_text_field!(writer, "value", get_fact_value_name(FACT_UNKNOWN))
+    else
+        write_number_field!(writer, "value", get_call_depth(depths, slot))
+    end
+    promise = describe_depth_promise(depths, slot)
+    if promise != ""
+        write_text_field!(writer, "from", promise)
+    end
+    parts = find_depth_parts!(bound.program, depths, slot)
+    if length(parts) > 0
+        write_parts!(writer, bound, "cause", parts)
+    end
+    close_object!(writer)
+end
+
+# The way to the reason of the depth, with the answer to each question that it needs.
+function find_depth_parts!(program::Program, depths::CallDepths, slot::Int)
+    while true
+        parts = list_depth_parts(program, depths, slot)
+        if program.needed == 0
+            return parts
+        end
+        needed = program.needed
+        program.needed = 0
+        find_answer!(program, needed)
+    end
+end
+
+# Write the most bytes that a call of the method in a slot can make, or that the compiler can not say it, with the way to the reason.
+function write_made_bytes!(writer::JsonWriter, bound::BoundProgram, bytes::CallBytes, slot::Int)
+    write_key!(writer, "made_bytes")
+    open_object!(writer)
+    if get_call_bytes(bytes, slot) == UNKNOWN_BYTES
+        write_text_field!(writer, "value", get_fact_value_name(FACT_UNKNOWN))
+    else
+        write_number_field!(writer, "value", get_call_bytes(bytes, slot))
+    end
+    promise = describe_bytes_promise(bytes, slot)
+    if promise != ""
+        write_text_field!(writer, "from", promise)
+    end
+    parts = find_byte_parts!(bound.program, bytes, slot)
+    if length(parts) > 0
+        write_parts!(writer, bound, "cause", parts)
+    end
+    close_object!(writer)
+end
+
+# The way to the reason of the bytes, with the answer to each question that it needs.
+function find_byte_parts!(program::Program, bytes::CallBytes, slot::Int)
+    while true
+        parts = list_byte_parts(program, bytes, slot)
+        if program.needed == 0
+            return parts
+        end
+        needed = program.needed
+        program.needed = 0
+        find_answer!(program, needed)
+    end
+end
+
+# Write a way under a key, each part with its method, its line and what its step does.
+function write_parts!(writer::JsonWriter, bound::BoundProgram, key::String, parts::Vector{CausePart})
+    write_key!(writer, key)
     open_list!(writer)
-    for part in find_cause_parts!(bound.program, slot, fact)
+    for part in parts
         write_part!(writer, bound, "method", part)
     end
     close_list!(writer)

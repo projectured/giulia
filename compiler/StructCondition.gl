@@ -88,7 +88,8 @@ function check_maintained_reads!(checker::FunctionChecker)
         return
     end
     returned = checker.tree.children[3].children[1]
-    check_condition_reads!(checker, returned, returned.children[1], MAINTAINS_TEXT, list_argument_names(checker), checker.argument_types)
+    kept = find_word_facts(CONDITION_SET) | get_fact_bit(FACT_SAME_RESULT)
+    check_expression_facts!(checker, returned, returned.children[1], "a `maintains`", kept, list_argument_names(checker), checker.argument_types)
     if checker.program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
         check_held_reads!(checker, returned.children[1])
     end

@@ -93,7 +93,8 @@ function answer_explanation!(server::Server, branch::String, reference::String)
     end
     passed_number, passed_checked, passed_result = found
     report = compare_runs(server, test, result, new_program, make_traced_program(passed_checked, passed_result.used_slots))
-    answer = (; test, describe_outcome(checked, result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...)
+    new_names = list_new_names(passed_checked, checked, passed_result)
+    answer = (; test, describe_outcome(checked, result)..., passed_in = passed_number, describe_difference(report, new_program, new_names)..., describe_run(report)...)
     return make_answer(true, add_output(show_names(checked, answer, passed_checked.program), report))
 end
 
@@ -106,10 +107,10 @@ end
 
 "The kept result of a test, or that of a new run."
 function find_test_result(server::Server, checked::CheckedProgram, test::String)
-    result = @lock server.store.lock find_result(server.store, checked, server.runtime_version, test)
+    result = @lock server.store.lock find_result(server, checked, test)
     result === nothing || return result
     results, _ = run_checked_tests(server, checked, [test])
-    @lock server.store.lock add_results!(server.store, checked, server.runtime_version, results)
+    @lock server.store.lock add_results!(server, checked, results)
     return only(results)
 end
 
@@ -180,12 +181,16 @@ is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) |
 "Whether a type is that of the box of a variable that closures share, such as `Shared {Int}`."
 is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 
+"Whether a type is that of tuples whose count of parts only the run knows, such as `Tuple` and `Tuple{Vararg{Int}}`."
+is_open_tuple_type(type::String) = type == "Tuple" || startswith(type, Compiler.TUPLE_TYPE_START) && Compiler.ends_with_repeated_part(type)
+
 "The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     has_parts = definition isa StructDefinition && '{' in type
     definition isa StructDefinition && !has_parts && return definition.fields
     is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
+    is_open_tuple_type(type) && return TypedName[]
     (startswith(type, Compiler.TUPLE_TYPE_START) || startswith(type, Compiler.NAMED_TUPLE_TYPE_START)) && return list_tuple_parts(checked, type)
     has_parts || startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
@@ -204,26 +209,27 @@ list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK be
     [TypedName(names.texts[name], names.texts[part], 0) for (name, part) in zip(Compiler.list_layout_names(names, number), Compiler.get_part_types(names, number))]
 end
 
-"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types, but each value of `NamedTuple` is a tuple."
+"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types, but each value of `NamedTuple` and of `Tuple` is a tuple."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
     is_shared_type(type) && return KIND_MUTABLE_STRUCT
     type == "NamedTuple" && return KIND_OPEN_NAMED_TUPLE
+    is_open_tuple_type(type) && return KIND_OPEN_TUPLE
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
     startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
     startswith(type, Compiler.NAMED_TUPLE_TYPE_START) && return KIND_NAMED_TUPLE
-    type == "Tuple" && return KIND_OPEN_TUPLE
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)` or `forms Box`, or the name of a field."
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)` or `forms Box`, the name of a field, or the names of calls."
 is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) ||
-                              startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.FORMS_SLOT_START)
+                              startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.FORMS_SLOT_START) || startswith(slot, Compiler.ENDED_SLOT_START) ||
+                              slot == Compiler.CALL_NAMES_SLOT
 
 "The slot `methods f(T)` of the block that the slot `select f(T)` reads."
 get_methods_slot(slot::String) = Compiler.METHODS_SLOT_START * chopprefix(slot, Compiler.SELECT_SLOT_START)
@@ -356,15 +362,17 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     foreach(program -> add_traced_keys!(program, other_slots), programs)
     changed_slots = setdiff(other_slots, filter_same_work(programs, other_slots, Compiler.ASK_TRACED_CODE, changed_data))
     # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal code
-    # is another one. One that only one program has keeps its normal code there.
-    own_slots = [filter(is_select_slot, setdiff(program.slots, common_slots)) for program in programs]
+    # is another one.
     traced_slots = [filter(slot -> !is_select_slot(slot) || slot in other_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
+    # Each other function that only one program ran keeps its normal code there. Such a function can run without a call of a changed one: a changed value in the
+    # memory can lead to it.
+    own_slots = [setdiff(program.slots, common_slots, slots) for (program, slots) in zip(programs, traced_slots)]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]
     run_names = map(programs, data_slots) do program, slots
-        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in slots)
+        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in [slots; program.slots])
         find_run_names(program.checked, slot_numbers)
     end
     uses = CodeUse[]
@@ -391,7 +399,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             write(header, take!(inputs))
             take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
         end
-        answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path)`, request))
+        answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path) $(get_agent_folder())`, request))
         state, kind, first_number, _ = (read(answer, Int) for _ in 1:4)
         fault = read_run_fault(names, kind, first_number, read_text(answer))
         texts = [read_text(answer) for _ in 1:3]
@@ -535,7 +543,18 @@ function find_common_call(report::RunReport)
     return all(((call, other),) -> (call.slot, call.node) == (other.slot, other.node), same_calls) ? place : nothing
 end
 
-function describe_difference(report::RunReport, program::TracedProgram)
+"What changed in the names that a test wrote into a text, such as `Point is now Label`. The compiler holds one program at a time."
+function list_new_names(old_checked::CheckedProgram, new_checked::CheckedProgram, result::TestResult)
+    things = [String(chopprefix(row, Compiler.SHOWN_NAME_START)) for row in result.selections if startswith(row, Compiler.SHOWN_NAME_START)]
+    find_names(checked) = @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        [Compiler.ask_shown_name(program, Compiler.get_number!(program.names, thing)) for thing in things]
+    end
+    return sort!(["$old_name is now $new_name" for (old_name, new_name) in zip(find_names(old_checked), find_names(new_checked)) if !(new_name in (old_name, ""))])
+end
+
+"`new_names` are those of `list_new_names`."
+function describe_difference(report::RunReport, program::TracedProgram, new_names::Vector{String})
     if report.state == 1
         call = first(report.difference_calls.calls)
         return (; first_difference = (; call = describe_call(program, call), (isempty(report.place) ? (;) : (; report.place))...,
@@ -544,7 +563,9 @@ function describe_difference(report::RunReport, program::TracedProgram)
     c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
     reason = isempty(c_slots) ? "" : "; these functions of C can give something else each time: $(join(c_slots, ", "))"
     note = report.state == 0 ? "the test gave the same in both programs when it ran again" : "the two runs differ, and no changed function did it"
-    return (; first_difference = nothing, note = note * reason)
+    named = isempty(new_names) ? "" : "; a name in a text of the run changed: $(join(new_names, ", "))"
+    listed = Compiler.SHOW_CALLS_SLOT in program.slots ? "; a run for an explanation has an empty list of calls" : ""
+    return (; first_difference = nothing, note = note * named * listed * reason)
 end
 
 "What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."

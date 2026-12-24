@@ -10,8 +10,8 @@
 const FORMS_SLOT_START = "forms "
 
 # The kinds of a form of a type that the run can make, after those of `SelectionCode.gl`: a type in braces with the slot of its block, and a tuple with the number of `type Tuple`.
-const FORM_MADE = 8
-const FORM_MADE_TUPLE = 9
+const TYPE_FORM_MADE = 8
+const TYPE_FORM_MADE_TUPLE = 9
 
 function compute_forms_block(program::Program, slot::Int)
     names = program.names

@@ -372,6 +372,23 @@ end
         end
     end
 
+    @testset "a struct with a field that another struct of the target has" begin
+        with_commands() do ask, show, _
+            make_struct(name) = "struct $name\n    size::Int\nend"
+            make_reader(name, field = "size") = "function read(value::$name)\n    return value.$field\nend"
+            ask("set", "main"; input = make_struct("Box") * "\n" * make_reader("Box")), ask("branch", "alice", "main"), ask("delete", "alice", "Box")
+            field = match(r"size[₀-₉]+", show("alice")).match
+            ask("set", "alice"; input = replace(make_struct("Bag"), "size" => field) * "\n" * make_reader("Bag", field))
+            foreach(name -> ask("branch", name, "main"), ("bob", "carol"))
+            answer = ask("merge", "alice", "bob", "--only", "Bag", "read")
+            @test contains(answer, "\"conflicts\": [{\"slot\": \"Bag.size\", \"part\": \"struct\", \"from\": \"struct Bag\\n    size::Int\\nend\", \"into\": \"struct Box\\n    size::Int\\nend\"}]")
+            @test is_good(ask("merge", "alice", "bob", "--only", "Bag", "read", "-"; input = make_struct("Bag") * "\n" * make_reader("Bag")))
+            @test all(name -> contains(show("bob"), make_struct(name)) && contains(show("bob"), make_reader(name)), ("Bag", "Box"))
+            # The merge of the method alone brings no struct, so it has no question.
+            @test contains(ask("merge", "alice", "carol", "--only", "read"), r"\"message\": \"Bag[₀-₉]+ was deleted\"")
+        end
+    end
+
     @testset "a name that means two things" begin
         with_commands() do ask, show, _
             make_call(name) = make_function("f", "$name()")
