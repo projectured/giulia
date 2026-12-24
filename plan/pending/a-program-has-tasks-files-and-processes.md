@@ -4,8 +4,8 @@
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
 > its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
-> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is in work: the owner approved its design on 2026-12-23
-> ([section 21](#21-the-deterministic-tests-step-3)). It is the last of five language plans for the port of the projectured editor.
+> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is built: the owner approved its design on 2026-12-23,
+> and all its parts but the second half of part 2 are on `main` since 2026-12-24 ([section 21](#21-the-deterministic-tests-step-3)). This half, the files that stay open, is on the branch `open-files`. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -356,7 +356,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     has the design. **Done on 2026-12-20**, with a new seed in a commit of its own. The owner accepted the rule for the start of a function and the land on the
     same day.
   - [x] **Part 2:** `@async`, locks, channels, timers and the stop of a task. [Section 20](#20-the-tasks-on-one-thread-part-2-of-step-2) has the design and its six parts. **Done on 2026-12-23.**
-- [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder, and the word for a function of the library that is an input.
+- [x] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder, and the word for a function of the library that is an input.
   [Section 21](#21-the-deterministic-tests-step-3) has the design and its six parts.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
@@ -1174,7 +1174,8 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 
 - [x] **Part 1: the clock of a test.** The clock, the jump, the facts of `time`, `time_ns` and `sleep`, the rule that a test with `declares(outside_effect)` runs each time, and the list of the tasks that wait.
   *Done when* 1,000 tests that each call `sleep(10)` need at most 1 s in all.
-- [ ] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
+- [x] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
+  **Built on 2026-12-24:** the first half on the branch `files`, which is on `main`, and the second half on the branch `open-files`.
 - [x] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above. **Built on 2026-12-24** on the branch `test-folder`, on top of the
   first half of part 2.
 - [x] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server. **Built on 2026-12-24** on the
@@ -1238,6 +1239,29 @@ end
   `/dev/urandom`, so the numbers of `rand()` do not change, as in Julia. And `mv` with `force` gave the error of the rename and not that of the copy, when its start went away with the old target, as in `mv("a/../b", "a"; force = true)`.
 - **An older fault of `giulia explain`** is repaired with it, which the comparison `tasks` found in the night. A changed value led the new run to a function that no changed function calls, such as that of a new task. The request had no code
   for it, the run ended there, and both servers then failed at an empty list of calls.
+
+**The second half of part 2 is built (2026-12-24), with the decisions of the assistant:**
+
+```julia
+open(path, "a") do file                                      # an `IOStream <: IO` of the library, in library/stream.gl
+    println(file, "one ", 1)
+end
+```
+
+- **It is only library code.** `:open`, `:pread`, `:pwrite`, `:ftruncate`, `:fstat` and `:close` were there, so the compiler, the run process and the seed did not change. A program and a test use the same code, and a file that a test opens only
+  for reads is an input of the test.
+- **What a program can do:** `open` with each mode and each keyword of Julia but `lock`, also for the time of a call, all reads and writes of the table of section "Files", and in addition `peek`, `skip`, `seekstart`, `seekend`, `mark`, `reset`, `unmark`, `ismarked`,
+  `isopen`, `isreadable`, `iswritable` and `filesize`. The tests of the cells of the editor need `peek`, with methods of the program.
+- **What it can not do yet:** `read(file, UInt8)` and `read(file, Char)`, because a method can not take `Type{T}` yet. `println(stderr, …)` and `stdin` come with step 4.
+- **A write goes to the file at once** ([decision 212](../../documentation/design/architecture-decisions.md#212-a-write-to-an-open-file-goes-to-the-file-at-once)), because Giulia runs no code at the end of a run, and bytes in a value of the program
+  would be lost. This is a proposal of the assistant.
+- **A test can have 1,000 open files,** and the next `open` throws the `SystemError` with the number 24. This limit was there, and `StreamTest` now shows it.
+- **Proof:** 3,000 rounds of 60 random actions on two files, in four ways: stock Julia, stock Julia with the code of the library, Giulia, and a test of Giulia. No round had a difference.
+- **The random actions found four faults of stock Julia.** After a read, `truncate` to a size before the position leaves a wrong size of the buffer (`ios_trunc` subtracts without a check), so later reads give other bytes, and some end Julia with
+  the signal 11. A `truncate` with a number below 0 throws and keeps the lock of the file. `readuntil(file, byte)` keeps a byte from 128 on (`jl_readuntil` compares a `char` with a `uint8_t`). And a file that is open only for writes gives bytes of its
+  buffer to a read after a `skip` back. The comparison leaves out these four, and `StreamTest` has the first and the third with fixed values.
+- **One difference stays:** after the end of a file, `readline`, `readuntil` and `peek` of Julia find no bytes that come later, up to an `eof` or a `seek`. In Giulia, each read asks the file again.
+- **Measured** with `giulia profile`, for 300,000 lines of 21 bytes, against stock Julia: `readline` in a loop 16 ms (10 ms), `println` 53 ms (16 ms), `read(file, String)` 8 ms (1.2 ms).
 
 **How part 3 is built, the design of the assistant (2026-12-24):**
 
