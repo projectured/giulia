@@ -970,6 +970,13 @@ the branch of the type parameters, as its session says.
   - [x] **The comparisons `instances`, `questions` and `executables`,** which need about 4.3 GB: one round of each with the seed 4100 gave no difference.
   - [x] **The lists of types:** after 100 lists, 10,000 others let the memory of the process grow by 60 kB. The test is in `OpenTupleTest`, with a limit of 200 kB. Its new calls found a third fault:
     `way.steps[end]`, an `end` in the index of a field, read a wrong number.
+  - [x] **The trial of the last merge,** 2026-12-24, on the branch `tuples-of-each-length-trial`, with the texts of `showerror`, the depth of the calls, `Ref`, and the files of a test. Its decisions:
+    - A `MethodError` keeps its values first and its function second, because a print and the search of a field by its name read the first fields.
+    - The text of `showerror` for a refused call comes from the values of the call. So the code gives the types of the values no more.
+    - The `showerror` of a `MethodError` that an exact code throws was empty, or it had the text of an earlier exception. Its code now gives the slot of the block `methods f(T)` of the call, for the name of
+      the function, and the types come from the values. The test `ShowErrorTest` has 18 such calls.
+    - A print of an array with elements such as `Tuple{Vararg{Bool}}` gives each part its known type, so `true` is a `1` there, as in Julia.
+    - A stop inside `Any[a, b]` takes the place of the whole array, as a stop inside each other form does.
   - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
