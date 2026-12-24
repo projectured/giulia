@@ -3578,8 +3578,8 @@ out of an array, so each other element had to move, and a queue with 10,000 elem
 - **Rejected: a fourth number in each array.** It costs 8 bytes and one more write for each array of each program.
 - **Elements whose size is no multiple of 8 bytes move.** A dropped `UInt8` has one byte, and the number needs 8. A move of 8,000 bytes needs 33 ns.
 - **A full array that dropped as many elements as it has uses their places again.** Else it gets a block with twice the room. So each element of a queue moves about once.
-- **A report that compares two runs** counts each element as changed, because each one has another index then. A traced run does not use the places of the dropped elements
-  again: the two runs can drop at different calls, and they must ask for the same memory.
+- **A report that compares two runs** counts each element as changed, because each one has another index then. The two runs must ask for the same memory, and one of them can drop elements where the other one moves them.
+  So after a changed call, the comparison gives both arrays the smaller room and the smaller number of dropped elements, and a traced run moves each array that grows.
 - **Shown by:** [QueueTest.jl](../../test/QueueTest.jl) and the comparison `queues`, with 21 types of elements of 0 to 40 bytes, against stock Julia, also with a search at each value and at each check that moves each page
   it can; and "an array that dropped its first elements" in [ExplanationTest.jl](../../test/ExplanationTest.jl). [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) measures the time.
 

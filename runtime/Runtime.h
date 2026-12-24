@@ -158,6 +158,13 @@ typedef struct {
     int64_t count, room;                // `room` is the number of elements that fit into the block from `elements` on
 } Array;
 
+// The number of the elements that `popfirst!` dropped before the first element of an array. The 8 bytes before this element hold it as a
+// negative number, or the room of the block when the array starts at the start of its block.
+static inline int64_t get_dropped(const Array *array) {
+    int64_t word = ((const int64_t *)array->elements)[-1];
+    return word < 0 ? -word : 0;
+}
+
 // The expression of a call of `select f(T)` in traced code. It has none of its own, because it is the same call of the program as the call of
 // the method that it selects.
 enum { SELECTION_NODE = -1 };
