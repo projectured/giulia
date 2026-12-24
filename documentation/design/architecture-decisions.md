@@ -901,6 +901,9 @@ Julia with many random arguments.
 - **A default value of an argument before the `;`** gives the made slot `default f(Int)` for each count of values that a call can give. Its code
   computes the default values and calls the function with all values, so the call selects its method as in Julia. It is never copied into a
   caller. [Selection.gl](../../compiler/Selection.gl) makes its tree, and `list_call_methods` adds it to the methods of a call.
+  A keyword that the call gives keeps the type of its value in this slot, so a wrong type is an error of the edit, and a number needs no memory. Only a closure has the type `Function` there,
+  and a value that holds one the type `Any` (`hide_closure_type`). **Rejected:** the type of the closure, because the check of this slot then waits for the method of the closure, which waits for this
+  slot. **Rejected:** the written type of the keyword for each value. When a more special method takes the call with all values, a number then goes into memory of its own: 188 instructions in place of 33.
 - **The keywords** go to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the order of the call, so
   a small code calls the body with a call of the same form. The definition stays in `draw(String)`, whose code is the small code for a call
   without keywords. The body is the slot with all keywords in the order of the definition and their declared types. Its check finds the

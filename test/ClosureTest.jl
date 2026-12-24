@@ -843,6 +843,72 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             return "other"
         end
     end
+    # Each call leaves out a default value and gives a keyword a closure, or a value that holds one.
+    struct Holder{T}
+        value::T
+    end
+    struct Route
+        start::Int
+        change
+        function Route(start::Int, step::Int = 1; change = 2)
+            return new(start + step, change)
+        end
+    end
+    function tell_change(count::Int, step::Int = 1; change = 2)
+        return string(step, " ", change(count))
+    end
+    function tell_written(count::Int, step::Int = 1; change::Function)::String
+        return string(step, " ", change(count))
+    end
+    function tell_each(value::T, step::Int = 1; other::T = value, change = 2) where {T}
+        return string(step, " ", other, " ", change(value))
+    end
+    function tell_held(count::Int, step::Int = 1; held = 2)
+        return string(step, " ", held.value(count))
+    end
+    function tell_first(count::Int, step::Int = 1; parts = 2)
+        return string(step, " ", parts[1](count))
+    end
+    # The method with all arguments is another one. The method with the default value does not have its keyword, or has another type for it.
+    function tell_other(count::Int, step = 1; size = 2)
+        return "the first method"
+    end
+    function tell_other(count::Int, step::Int; change = 3)
+        return string(step, " ", change(count))
+    end
+    function tell_wider(count::Int, step = 1; change::Int = 2)
+        return "the first method"
+    end
+    function tell_wider(count::Int, step::Int; change = 3)
+        return string(step, " ", change(count))
+    end
+    function run_left_out(text::String)
+        count = ncodeunits(text)
+        return tell_change(count; change = value -> value + 9)
+    end
+    function run_left_out_written(text::String)::String
+        count = ncodeunits(text)
+        change = value -> value + count
+        return tell_written(4; change)
+    end
+    function run_left_out_forms(text::String)
+        count = ncodeunits(text)
+        texts = [tell_change(count, 1; change = value -> value + 9), tell_change(4; change = value -> (other -> other + value)(count))]
+        push!(texts, tell_each(count; change = value -> value - 5))
+        push!(texts, tell_each(count; other = 7, change = value -> value * count))
+        push!(texts, tell_held(count; held = Holder(value -> value + 6)))
+        push!(texts, tell_first(count; parts = (value -> value + 2, 3)))
+        push!(texts, tell_other(count; change = value -> value + 3))
+        push!(texts, tell_wider(count; change = value -> value + 4))
+        values = Any[count]
+        push!(texts, tell_change(values[1]; change = value -> value + count))
+        return join_texts(texts, ", ")
+    end
+    function run_left_out_struct(text::String)
+        count = ncodeunits(text)
+        route = Route(count; change = value -> value + count)
+        return string(route.start, " ", route.change(5))
+    end
     """
 
 const PLACES_OF_FUNCTIONS = ["a"^count for count in 0:10]
@@ -958,6 +1024,27 @@ const OPERATION_TEXT = TEXT_FUNCTIONS * """
     """
 
 const OPERATION_CALLS = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
+
+# The method of default values keeps the exact type of each value that holds no closure, so a wrong type is an error of the edit, and a number needs no memory.
+@testset "a call that leaves out a default value hides only the types of closures" begin
+    methods = """
+        function f(a::Int, b = 1; c = 2)
+            return 0
+        end
+        function f(a::Int, b::Int; c::Int = 3)
+            return a + b + c
+        end
+        function g(a::Int, b::Int = 1; c::Int = 2)
+            return a + b + c
+        end
+        """
+    program = ask_about(methods * "function use(a::Int)\n    return f(a; c = a)\nend\n")
+    @test find_errors(program) == [] && read_made_bytes(program, ["use(Int)"]) == [0]
+    for (call, message) in ("f(a; c = \"b\")" => "the keyword c of f(Int, Int) needs Int, the call gives String", "g(a; c = \"b\")" => "the keyword c of g(Int) needs Int, the call gives String",
+                            "g(a; c = x -> x + a)" => "the keyword c of g(Int) needs Int, the call gives Function")
+        @test find_errors(ask_about(methods * "function use(a::Int)\n    return $call\nend\n")) == [("use(Int)", 2, message)]
+    end
+end
 
 @testset "closures with the own methods of an operation" begin
     for copy_limit in (Compiler.COPY_LIMIT, 0)
