@@ -1,6 +1,6 @@
 # Puts random faults into the compiler, as a program of the store with tests of its own, and asks for the report of each one.
 
-using Giulia: CompilerInJulia, find_callers, get_branch_state!, get_program, get_slot
+using Giulia: CompilerInJulia, find_callers, get_branch_state!, get_program, get_slot, restart!
 
 load_helpers("Example", "LanguageText", "NamedProgram", "ServerUse")
 
@@ -89,19 +89,41 @@ struct FaultReport
     time::Float64
 end
 
+"""
+Call a function while a new check does not list for each answer which functions of the compiler ran. These lists take a third of the memory of the check of the
+whole compiler, and only a program that gets another compiler reads them.
+"""
+function without_part_lists(action)
+    versions = copy(Compiler.PART_VERSIONS)
+    empty!(Compiler.PART_VERSIONS)
+    try
+        return action()
+    finally
+        append!(Compiler.PART_VERSIONS, versions)
+    end
+end
+
+# The store gets so many files of the compiler in one edit.
+const GROUPS_OF_AN_EDIT = 8
+
 "Start a server whose branch `main` has the compiler with its tests, and call the function with the server and with `ask`."
-function with_tested_compiler(action)
+with_tested_compiler(action) = without_part_lists() do
     with_server() do server
         ask(arguments...; input = "") = ask_server(server, arguments...; input)
-        # Each file of the compiler is a group. A file can use what a later one defines.
-        files = ["$file.gl" => read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in CompilerInJulia.FILES]
-        for (group, text) in [files; "tests.gl" => write_compiler_tests()]
-            answer = ask("set", "main", group; input = text)
-            answer.is_good || error("the store does not take $group: $(answer.text)")
+        # Each file of the compiler is a group. A file can use what a later one defines. The server checks the program again for each edit, and a large edit needs much memory.
+        groups = [["$file.gl" => read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in CompilerInJulia.FILES]; "tests.gl" => write_compiler_tests()]
+        for some_groups in Iterators.partition(groups, GROUPS_OF_AN_EDIT)
+            answer = ask("set", "main"; input = join(("# group $group\n$text" for (group, text) in some_groups), "\n"))
+            answer.is_good || error("the store does not take $(join(first.(some_groups), ", ")): $(answer.text)")
         end
         answer = ask("test", "main")
         answer.is_good || error("the tests of the compiler do not pass: $(answer.text)")
-        return action(server, ask)
+        try
+            return action(server, ask)
+        finally
+            # The memory of the questions, up to 4.3 GB, goes back to the system before the next round, and not when Julia finds the server unused.
+            restart!(get_branch_state!(server, "main").checked.questions)
+        end
     end
 end
 

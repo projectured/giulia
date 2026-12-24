@@ -201,10 +201,12 @@ function give_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}, variab
     return length(held[variable]) > count
 end
 
-# Add the steps of a tree that can break a condition. A side statement of the method and a closure have none: the first only reads, and the second has its
-# own code.
+# Add the steps of a tree that can break a condition. A condition of the method and a measure only read and make values. A closure has its own code.
 function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node)
-    if is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS || node.kind == NODE_CLOSURE
+    if is_condition(node) || node.kind == NODE_DECLARES
+        add_make_steps!(checker, node)
+        return
+    elseif node.kind == NODE_KEEPS || node.kind == NODE_CLOSURE
         return
     end
     if node.kind == NODE_ASSIGNMENT
@@ -228,8 +230,8 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         for type in list_field_conditions(checker, use)
             push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
         end
-    elseif makes_struct(checker.program, node) && has_struct_condition(checker, node.type)
-        push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
+    elseif makes_struct(checker.program, node)
+        add_make_step!(checker, node)
     elseif node.kind == NODE_C_CALL
         for index in 4:length(node.children)
             add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[index]), 0)
@@ -237,6 +239,21 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
     end
     for child in node.children
         add_struct_steps!(checker, held, child)
+    end
+end
+
+function add_make_steps!(checker::FunctionChecker, node::Node)
+    if makes_struct(checker.program, node)
+        add_make_step!(checker, node)
+    end
+    for child in node.children
+        add_make_steps!(checker, child)
+    end
+end
+
+function add_make_step!(checker::FunctionChecker, node::Node)
+    if has_struct_condition(checker, node.type)
+        push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
     end
 end
 

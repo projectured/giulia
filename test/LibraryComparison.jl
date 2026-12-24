@@ -6,9 +6,9 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
-# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` has that of the files, `LibraryFunctionTest` has `Ref`,
+# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
 # `SignTest` has `|>`, `ArrayLibraryTest` has the functions for arrays, and `ShowErrorTest` has the output.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/output.gl")
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/output.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -340,18 +340,18 @@ struct ThrownException
     index::Int
 end
 
-read_text(io) = String(read(io, ntoh(read(io, Int))))
+read_counted_text(io) = String(read(io, ntoh(read(io, Int))))
 
 function read_result(io)
     kind = read(io, UInt8)
     kind == 1 && return read(io, UInt8) == 1
     kind == 2 && return ntoh(read(io, Int))
     kind == 3 && return reinterpret(Float64, ntoh(read(io, UInt64)))
-    kind == 4 && return read_text(io)
+    kind == 4 && return read_counted_text(io)
     kind == 6 && return Char(ntoh(read(io, Int)))
-    kind == 7 && return [read_text(io) for _ in 1:ntoh(read(io, Int))]
-    kind == 8 && return (read_text(io), read_text(io))
-    name = read_text(io)
+    kind == 7 && return [read_counted_text(io) for _ in 1:ntoh(read(io, Int))]
+    kind == 8 && return (read_counted_text(io), read_counted_text(io))
+    name = read_counted_text(io)
     return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
 end
 
@@ -401,7 +401,8 @@ number of the characters where one of them changes, and whether there is a diffe
 function compare_characters()
     answer = only(run_calls(get_library_program(), ["describe_characters" => ""]))
     answer.outcome == Giulia.passed || error("the look at each character ends with $(answer.text)")
-    expected = Base.invokelatest(() -> get_base_module().describe_characters(""))
+    base_module = get_base_module()
+    expected = Base.invokelatest(() -> base_module.describe_characters(""))
     return (; changes = div(ncodeunits(expected), 37), is_different = answer.text != expected)
 end
 

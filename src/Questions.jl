@@ -281,8 +281,12 @@ function get_made_slots(checks::Dict{String,Check}, slots)
     return found
 end
 
-"The slots without a definition that a function calls, and the trees of the comparisons that it has as values."
-get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots)]
+"""
+The slots without a definition that a function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. This code can be
+behind another exact code whose method has an error, and then no called slot names it.
+"""
+get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots);
+                                               filter(is_exact_slot, [something(check.blocked_by, "")])]
 
 """
 The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
@@ -321,7 +325,7 @@ names the slot, because it does not ask for the error of the call yet, and nothi
 """
 function find_made_obstacle(questions::Questions, slot::String)
     (; program) = questions
-    definition = Compiler.find_blocking_method(program, Compiler.get_number!(program.names, slot))
+    definition = Compiler.find_answered_obstacle(program, Compiler.get_number!(program.names, slot))
     (definition == 0 || isempty(get_answer_text(questions, slot)) || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
     return program.names.texts[definition]
 end
