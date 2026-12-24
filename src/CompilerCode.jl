@@ -51,14 +51,14 @@ function ask_compiler(compiler::Module, program, kind::Int, name::Int)
 end
 
 """
-The text for LLVM of a function, with the numbers of the slots that it calls. The types have the number 0, because the compiler reads none. A function that the compiler makes, such as
+The text for LLVM of a function, with the numbers of the slots that it calls. A type and a slot such as `ended String` have the number 0, because the compiler reads none. A function that the compiler makes, such as
 the comparison of two arrays with `==`, has no number, so the source of the compiler can not call one.
 """
 function compute_llvm_text(compiler::Module, program, slot::Int, numbers::Dict{String,Int})
     code = compiler.read_code(program, ask_compiler(compiler, program, compiler.ASK_CODE, slot))
     called = program.names.texts[code.slots]
     get_number(name) = get(numbers, name) do
-        startswith(name, "type ") ? 0 : error("the function $(program.names.texts[slot]) of the compiler calls $name, which is no definition of its source")
+        startswith(name, r"type |ended ") ? 0 : error("the function $(program.names.texts[slot]) of the compiler calls $name, which is no definition of its source")
     end
     return compiler.fill_slot_numbers(code.text, map(get_number, called))
 end
