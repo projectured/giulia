@@ -1384,7 +1384,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
-- [ ] **Part 4.4: print.** *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
+- [x] **Part 4.4: print.** *(done, on `main` since 37738e65, 2026-12-24)* *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
   [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
   2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
@@ -1845,7 +1845,7 @@ Five planted faults in `Collect.jl` are found, two of them only by this check: t
 
 **The same commands need 2.0 and 2.6 % more instructions than on `main`,** for two recorded rounds of `collect` without a print. That is the size of the rows "from the edit to its results" above. The answers are the same, apart from the line breaks of the printer.
 
-**Fault 25, on the branch `print-with-more-values`, which goes behind this one:** `print` as a value of an open type threw a `MethodError` for 0, 1, 3 or more values, and for two values without an `IO`. So did `show` for one value. A `catch` took it, and the
+**Fault 25, which lands with the next small entry:** `print` as a value of an open type threw a `MethodError` for 0, 1, 3 or more values, and for two values without an `IO`. So did `show` for one value. A `catch` took it, and the
 program went on, where Julia prints. Now the run ends with "Giulia has no call of typeof(print) with 3 values yet, and Julia has one", as for `+`, and no `catch` takes this end ([Machine.c](../../runtime/Machine.c)). `OwnPrintTest` compares 27 calls
 with stock Julia. **Rejected for now:** the call itself. The entry of a value has a fixed count of values, so each count needs an entry of its own. It changes only the run process in C, so the seed stays.
 On the base of `tuples-of-each-length`, the condition for two values without an `IO` is `!fits_count` in place of a `count` below 0, because the types of the refused values are in `refused_call` there.
@@ -1861,6 +1861,8 @@ On the base of `tuples-of-each-length`, the condition for two values without an 
 - [x] The repair of the three faults, with a new seed, the near test files, the comparisons and the exact measures.
 - [x] The word of the owner for the new values, and then their records. **The owner, 2026-12-24:** "Yes", to the question about the values of 1dfbeea0 against `main`, their records, the land of `own-show` and the push. The question
   named each worse row that the tables above have, with a build without an edit at +26.3 % and one after an edit at +23.1 %.
+
+**The third entry at GitHub landed on 2026-12-24 at 16:57** as 37738e65: 25 jobs with all 39 kinds of random comparisons, each one green, in 19 minutes. The owner approved the new seconds of `tests.yml` that it needed: "Yes, land and push the new table of times together with own-show."
 
 **For stores of trials:** a store that a build of this branch before 0893b60d used can hold wrong kept results. `giulia test --again` corrects them. `main` never had such a build.
 
