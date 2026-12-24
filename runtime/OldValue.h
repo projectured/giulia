@@ -28,14 +28,21 @@ typedef struct {
     int64_t number;
 } WayRoot;
 
-typedef struct OldSearch {
+// What a walk calls for each value that lies in another one, for each pointer, and for each value of `DataType`. The last one can be NULL. Each set is a constant of
+// its own, because the linker must drop the check from an executable, which has no update. When the code sets two of these fields side by side, the C compiler
+// makes one constant of them in the data that all functions of the file share, and then each executable has the check in it.
+typedef struct OldSearch OldSearch;
+typedef struct {
+    void (*see_value)(OldSearch *search, const PartStep *step, int64_t type);
+    void (*see_pointer)(OldSearch *search, const PartStep *step, int64_t place_type, const char *place);
+    void (*see_type)(char **table, char *place);
+} WalkActions;
+
+struct OldSearch {
+    const WalkActions *actions;
     char **table;
     const OldTypes *old;
     OldReport *report;
-    // A walk calls these for each value that lies in another one, for each pointer, and for each value of `DataType`. The last one can be NULL.
-    void (*see_value)(struct OldSearch *search, const PartStep *step, int64_t type);
-    void (*see_pointer)(struct OldSearch *search, const PartStep *step, int64_t place_type, const char *place);
-    void (*see_type)(char **table, char *place);
     bool looks_at_pointers;             // in the count: an old value can be a constant, or a place can have a value that it can not hold any more
     bool ends_early, is_found;          // a walk through an array ends after the first element with `is_found`
     uint64_t pattern;                   // of the way to the value whose parts the walk sees
@@ -48,7 +55,7 @@ typedef struct OldSearch {
     uint64_t *used_blocks;              // the same for each block that a marked array has
     const char *sought;                 // in `find_part_steps`: the place whose steps the walk seeks
     Way *way;                           // and the way that gets them
-} OldSearch;
+};
 
 static const JuliaPart *find_type_part(char **table, int64_t type) { return find_julia_part((const TypeDescription *)table[type]); }
 
@@ -74,7 +81,7 @@ static void walk_fields(OldSearch *search, const PartStep *outer, int64_t type, 
     for (int64_t index = 0; index < description->place_count; index++) {
         if (description->places[index] < end) continue;
         PartStep step = make_step(search, outer, type, ++hidden, false);
-        search->see_pointer(search, &step, 0, data + description->places[index]);
+        search->actions->see_pointer(search, &step, 0, data + description->places[index]);
     }
 }
 
@@ -85,11 +92,11 @@ static bool lies_in_place(int64_t kind) { return kind == VALUE_STRUCT || kind ==
 static void walk_place(OldSearch *search, const PartStep *step, int64_t type, const char *place) {
     const JuliaPart *part = find_type_part(search->table, type);
     if (holds_address(part)) {
-        if (part->kind != VALUE_TEXT) search->see_pointer(search, step, type, place);
+        if (part->kind != VALUE_TEXT) search->actions->see_pointer(search, step, type, place);
     } else if (lies_in_place(part->kind)) {
-        if (search->old->kinds[type] == OLD_TYPE) search->see_value(search, step, type);
+        if (search->old->kinds[type] == OLD_TYPE) search->actions->see_value(search, step, type);
         walk_fields(search, step, type, place);
-    } else if (part->kind == VALUE_DATA_TYPE && search->see_type) search->see_type(search->table, (char *)place);
+    } else if (part->kind == VALUE_DATA_TYPE && search->actions->see_type) search->actions->see_type(search->table, (char *)place);
 }
 
 // Whether a value of a type has a value of `DataType` in its own memory.
@@ -103,7 +110,7 @@ static bool has_type_value(char **table, int64_t type) {
 
 static void walk_elements(OldSearch *search, int64_t type, const TypeDescription *description, const Array *array) {
     int64_t element_type = find_julia_part(description)->count;
-    if (!description->place_count && !search->old->kinds[element_type] && !(search->see_type && has_type_value(search->table, element_type))) return;
+    if (!description->place_count && !search->old->kinds[element_type] && !(search->actions->see_type && has_type_value(search->table, element_type))) return;
     for (int64_t index = 0; index < array->count && !(search->ends_early && search->is_found); index++) {
         PartStep step = make_step(search, NULL, type, index + 1, true);
         walk_place(search, &step, element_type, array->elements + index * description->size);
@@ -127,7 +134,7 @@ static void walk_block(OldSearch *search, int64_t type, const char *block) {
     for (int64_t index = 0; index < *(const int64_t *)block; index++) {
         PartStep step = make_step(search, NULL, type, index + 1, true);
         for (int64_t place = 0; place < description->place_count; place++)
-            search->see_pointer(search, &step, 0, block + 8 + index * description->size + description->places[place]);
+            search->actions->see_pointer(search, &step, 0, block + 8 + index * description->size + description->places[place]);
     }
 }
 
@@ -249,9 +256,11 @@ static void note_old_pointer(OldSearch *search, const PartStep *step, int64_t pl
     if (value && search->old->kinds[get_type(value)] == OLD_TYPE) search->is_found = true;
 }
 
+static const WalkActions NOTE_ACTIONS = {.see_value = note_part, .see_pointer = note_old_pointer};
+
 // Whether a value has an old value in its own memory, or an address of one. An array without an element has none.
 static bool has_old_part(const OldSearch *search, const char *value) {
-    OldSearch walk = {.table = search->table, .old = search->old, .see_value = note_part, .see_pointer = note_old_pointer, .ends_early = true};
+    OldSearch walk = {.actions = &NOTE_ACTIONS, .table = search->table, .old = search->old, .ends_early = true};
     walk_value(&walk, value);
     return walk.is_found;
 }
@@ -311,11 +320,12 @@ static void see_all_scoped_values(OldSearch *search, void (*see)(OldSearch *sear
 
 static void count_scoped_value(OldSearch *search, const ScopedChange *change) { count_pointer(search, NULL, 0, (const char *)&change->value); }
 
+static const WalkActions COUNT_ACTIONS = {.see_value = count_part, .see_pointer = count_pointer};
+
 // Counts the values among the marked ones that can not stay. The marks are those of a search right before it.
 static void count_old_values(OldSearch *search) {
     const OldTypes *old = search->old;
-    search->see_value = count_part;
-    search->see_pointer = count_pointer;
+    search->actions = &COUNT_ACTIONS;
     search->looks_at_pointers = old->pair_count > 0;
     for (int64_t type = 1; type <= old->slot_count && !search->looks_at_pointers; type++)
         search->looks_at_pointers = old->kinds[type] == OLD_TYPE && search->table[type] && has_one_value(search->table, type);
@@ -345,9 +355,11 @@ static void add_sought_steps(OldSearch *search, const PartStep *step, int64_t pl
     for (; step; step = step->outer) add_way_part(search->way, step);
 }
 
+static const WalkActions SEEK_ACTIONS = {.see_value = skip_part, .see_pointer = add_sought_steps};
+
 // Adds the steps from a value, or from a variable, to a place in it. The last step comes first.
 static void find_part_steps(const OldSearch *search, int64_t node, const char *place, Way *way) {
-    OldSearch walk = {.table = search->table, .old = search->old, .see_value = skip_part, .see_pointer = add_sought_steps, .ends_early = true, .sought = place, .way = way};
+    OldSearch walk = {.actions = &SEEK_ACTIONS, .table = search->table, .old = search->old, .ends_early = true, .sought = place, .way = way};
     if (node >= 0) walk_value(&walk, search->nodes[node].value);
     else if (search->roots[-1 - node].start == START_VARIABLE) {
         const HeldVariable *variable = &search->old->variables[search->roots[-1 - node].number];
@@ -430,7 +442,7 @@ static void follow_variable(OldSearch *search, int64_t index) {
     if (!variable->type) return;
     add_root(search, START_VARIABLE, index);
     walk_place(search, NULL, variable->type, variable->bytes);
-    OldSearch walk = {.table = search->table, .old = search->old, .see_value = note_part, .see_pointer = note_old_pointer};
+    OldSearch walk = {.actions = &NOTE_ACTIONS, .table = search->table, .old = search->old};
     walk_place(&walk, NULL, variable->type, variable->bytes);
     if (is_empty_holder(search, variable, walk.is_found)) add_way(search, NULL, variable->type);
 }
@@ -479,11 +491,12 @@ static void follow_held_values(OldSearch *search, int64_t function, int64_t firs
         if (function || !is_in_variable(search, memory.held[index])) follow_value(search, NULL, 0, memory.held[index], NULL);
 }
 
+static const WalkActions WAY_ACTIONS = {.see_value = add_way, .see_pointer = follow_pointer};
+
 // Finds the ways to the first old values of each type in the report. A start with a name comes before the others: a value that a variable reaches gets its way from there.
 static void find_ways(OldSearch *search) {
     const TaskLine *tasks = get_machine(search->table)->tasks;
-    search->see_value = add_way;
-    search->see_pointer = follow_pointer;
+    search->actions = &WAY_ACTIONS;
     search->node_room = 1 << 16;
     search->nodes = map_memory(search->node_room * sizeof *search->nodes, PROT_READ | PROT_WRITE, MAP_PRIVATE);
     for (int64_t index = 0; index < search->old->variable_count; index++) follow_variable(search, index);
@@ -544,9 +557,11 @@ static void walk_marked_value(OldSearch *search, const char *value) {
     if (get_type(value) > 0) walk_value(search, value);
 }
 
+static const WalkActions CORRECT_ACTIONS = {.see_value = skip_part, .see_pointer = skip_pointer, .see_type = correct_type_value};
+
 // Gives each value of `DataType` in the marked values and in the variables the description that its type has now. The marks are those of `find_old_values`.
 void correct_type_values(char **table, const OldTypes *types) {
-    OldSearch search = {.table = table, .old = types, .see_value = skip_part, .see_pointer = skip_pointer, .see_type = correct_type_value};
+    OldSearch search = {.actions = &CORRECT_ACTIONS, .table = table, .old = types};
     see_marked_values(&search, walk_marked_value);
     for (int64_t index = 0; index < types->variable_count; index++)
         if (types->variables[index].type) walk_place(&search, NULL, types->variables[index].type, types->variables[index].bytes);
