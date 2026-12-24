@@ -1534,7 +1534,7 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 `builds` 24 (259 files) have no difference. `servers` had one, and it is no fault of this step:
 
 - **The server in Julia kept too much code at a `collect`.** A function with an error has no code, and the server in Julia still kept the blocks for the calls in it, such as those of `value < limit` with a value of an open type. The server in the language deletes them. The
-  fault is on `main` too, since the operations have values of open types. The session of the server faults found the same fault at the same time, and its repair 8e089da7 is the one that lands. The branch has it as a copy until then. With an equal repair, 24 rounds of `servers` had no difference.
+  fault is on `main` too, since the operations have values of open types. The session of the server faults found the same fault at the same time, and its repair 8e089da7 is the one that lands. The branch has it as a copy until then. With this copy, 24 rounds of `servers` from the seed 9800 have no difference, and `CollectTest` passes with 54 checks.
 - **`CloneTest` passes, but it uses 15.7 % of the budget** with the old seed in git, and one file can use 13 %. GitHub does not count this. A new seed comes with the merge.
 
 **For the merge with the type parameters** ([the plan](a-call-selects-its-method-when-the-program-runs.md)): a method that a slot of its own calls, as `f(M)`, gets its code with `find_run_code(program, method)`. A type that only the run makes has a number above
