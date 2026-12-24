@@ -1683,6 +1683,16 @@ one with 12.0 % of the budget. The old seed needed 14.3 %, more than its limit, 
 alone went from 148 to 152 kB. That is the spread of the runs, because one commit gave 156 to 200 kB. So the two tables above hold for the last code, with these last digits: a build without an edit has 874 M instructions, +26.3 %, and
 one after an edit 970 M, +23.1 %.
 
+**The first entry at GitHub, 2026-12-24, was red only for the time of `collect`:** 17 of 18 jobs passed, and `collect` reached the limit of 15 minutes. It had no difference. A round read the definitions of a branch about 450 times, and each read checked the whole
+program from nothing, 60 to 70 % of the round. A random program with a print also checks the print of the language, so each read got slower. Now the comparison takes the definitions from the command `show`, because the server keeps the checked program.
+A round needs about a quarter of the time, with the same counts for each seed. Two checks are new, so the comparison does not get weaker: the texts of each branch in the store before and after a delete, and a cold check of each branch at the end. Three planted
+faults in [Collect.jl](../../src/Collect.jl) are found by the old and by the new form.
+
+**A gap of `collect` for a later small entry:** the comparison counts `kept_work`, the number of times when a delete left all code and all results that the branches need, and compares it with nothing. So it does not find a delete that takes the machine code of one
+branch: with `checked_programs[2:end]` in `collect_code!`, the old and the new form show no difference. The next command only compiles the code again.
+
+**The same commands need 2.0 and 2.6 % more instructions than on `main`,** for two recorded rounds of `collect` without a print. That is the size of the rows "from the edit to its results" above. The answers are the same, apart from the line breaks of the printer.
+
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.

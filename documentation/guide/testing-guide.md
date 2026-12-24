@@ -396,7 +396,7 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `proof` | 60 edits: the server, an empty store and stock Julia give the same outcome of each test | what the server keeps |
 | `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
 | `agents` | 16 agents at the same time get the answers that each one gets alone. An agent takes back an edit that gives more than two tests no end, because each later test would wait for them | the locks, the store |
-| `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
+| `collect` | 300 commands: a server that deletes gives the answers of one that keeps all, and each delete leaves the texts of each branch in the store. At the end, a compiler without an answer checks each branch | `collect`, the store |
 | `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `store` | 300 commands as `servers`, and then 15 small merges in the server in the language alone: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
 | `forms` | 300 commands as `store`, and the server starts about 15 times on computed tables of another version: it makes them again, and they are equal to those before and to a slow reading of all programs | the tables of the store, what a content says about a definition, the start of a server |
