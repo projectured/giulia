@@ -296,8 +296,10 @@ function compare_merges(random, step_count)
                     # One slot can have two conflicts, when the source has another method under the number of the one of the target.
                     has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
                     # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct.
+                    # A decision can delete a group and keep a definition that the source has in it.
+                    is_full_group = exception isa EditException && any(name -> exception.message == "the group $name is not empty", resolutions.removed)
                     exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method|, and the text has a") ||
-                        is_name_unclear(exception, texts) || has_two_texts || rethrow()
+                        is_name_unclear(exception, texts) || has_two_texts || is_full_group || rethrow()
                     counts[:unclear] += 1
                     continue
                 end
