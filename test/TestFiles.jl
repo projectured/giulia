@@ -19,6 +19,10 @@ const FILES_ONLY_ON_GITHUB = ["CloneTest", "ProofTest", "KeptAnswerTest", "Colle
                               "CheckedProgramTest", "FaultsTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
+# The files that can use more memory than the others, in MB. `KeptAnswerTest` edits the compiler, so it holds the program of the compiler, which needs about
+# 1,900 MB with 2,748 functions and grows with each new one. Each round needs up to 1,100 MB more, and Julia the rest. The peak is about 4,000 MB.
+const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 4500)
+
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
 
 # The instructions in user mode that all `LOCAL_FILES` can use: 60 s with 8 free cores, as decision 2 of the plan of the short tests says. Only
@@ -115,5 +119,6 @@ is the path of the server of this project, or `nothing` when the file builds it.
 function make_test_job(name, arguments...; project = dirname(@__DIR__), server = nothing)
     folder = joinpath(project, "test")
     command = `$(make_julia_command(project)) $(joinpath(folder, "run-test-file.jl")) $(get_test_path(name, folder)) $arguments`
-    return Job(name, addenv(command, "GIULIA_SETTINGS" => name in FILES_WITHOUT_COPIES ? "copy limit=0" : nothing, "GIULIA_TEST_SERVER" => server))
+    return Job(name, addenv(command, "GIULIA_SETTINGS" => name in FILES_WITHOUT_COPIES ? "copy limit=0" : nothing, "GIULIA_TEST_SERVER" => server);
+               own_memory = get(MEMORY_OF_FILES, name, 0) * 2^20)
 end
