@@ -4084,6 +4084,10 @@ end
 # `Ptr{T}(address)` is the same address with another type. No other value becomes an address, so each address of a program comes from C.
 function find_address_conversion_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
+    if length(node.children) == 0
+        add_check_error!(checker, node, combine_texts(["`", get_text(names, node.name), "` needs 1 value"]))
+        return 0
+    end
     value = node.children[1]
     type = find_value_type!(checker, value)
     if type != 0 && is_open_type(checker.program, type)

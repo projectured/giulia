@@ -326,6 +326,8 @@ function has_no_method(checker::FunctionChecker, node::Node)::Bool
         return values.type != 0 && lacks_methods(names, values.type)
     elseif node.kind == NODE_TYPED_ARRAY
         return node.type != 0 && has_lost_value(program, node.children, get_element_type(names, node.type))
+    elseif node.kind == NODE_VALUE_CALL && node.name != 0 && is_vector_type(names, node.name)
+        return lacks_array_method(names, list_value_types(node.children[2].children))
     elseif node.kind == NODE_VALUE_CALL && node.name != 0
         return has_no_method(checker, node.children[2])
     elseif node.kind == NODE_VALUE_CALL
@@ -349,8 +351,10 @@ function has_no_method(checker::FunctionChecker, node::Node)::Bool
         return lacks_operation(checker, node.name, types)
     elseif node.name == NAME_PUSH && length(types) == 2 && is_vector_type(names, types[1])
         return has_no_conversion(program, types[2], get_element_type(names, types[1]))
+    elseif node.name <= LAST_TYPE && takes_methods(node.name) && length(types) != 1
+        return node.name != NAME_SYMBOL
     elseif takes_methods(node.name)
-        return node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && lacks_methods(names, types[1])
+        return length(types) > 0 && node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && lacks_methods(names, types[1])
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return false
     elseif has_layout(program, node.name) && length(ask_methods(program, node.name)) == 0
@@ -380,6 +384,16 @@ function has_lost_value(program::Program, values::Vector{Node}, place_type::Int)
     return false
 end
 
+# Whether Julia has no method for a call of an array type, such as `T(1)`. It makes an empty array of no value, a copy of an array, and an array with `nothing` in each
+# place of `nothing` and a count.
+function lacks_array_method(names::TextTable, types::Vector{Int})
+    if length(types) == 0 || length(types) > 1 && types[1] == NAME_NOTHING_TYPE
+        return false
+    end
+    group = get_conversion_group(names, types[1])
+    return group != 0 && group != ARRAY_GROUP
+end
+
 function has_keyword_argument(node::Node)
     return length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
 end
@@ -394,7 +408,7 @@ end
 function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    if name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA
+    if length(types) == 0 || name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA
         return false
     elseif has_open_type(program, types) || has_own_type(names, types) && length(find_possible_methods(program, get_slot!(names, name, types))) > 0
         return false
