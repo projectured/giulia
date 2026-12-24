@@ -107,10 +107,10 @@ end
 
 "The kept result of a test, or that of a new run."
 function find_test_result(server::Server, checked::CheckedProgram, test::String)
-    result = @lock server.store.lock find_result(server.store, checked, server.runtime_version, test)
+    result = @lock server.store.lock find_result(server, checked, test)
     result === nothing || return result
     results, _ = run_checked_tests(server, checked, [test])
-    @lock server.store.lock add_results!(server.store, checked, server.runtime_version, results)
+    @lock server.store.lock add_results!(server, checked, results)
     return only(results)
 end
 
@@ -181,12 +181,16 @@ is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) |
 "Whether a type is that of the box of a variable that closures share, such as `Shared {Int}`."
 is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 
+"Whether a type is that of tuples whose count of parts only the run knows, such as `Tuple` and `Tuple{Vararg{Int}}`."
+is_open_tuple_type(type::String) = type == "Tuple" || startswith(type, Compiler.TUPLE_TYPE_START) && Compiler.ends_with_repeated_part(type)
+
 "The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     has_parts = definition isa StructDefinition && '{' in type
     definition isa StructDefinition && !has_parts && return definition.fields
     is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
+    is_open_tuple_type(type) && return TypedName[]
     (startswith(type, Compiler.TUPLE_TYPE_START) || startswith(type, Compiler.NAMED_TUPLE_TYPE_START)) && return list_tuple_parts(checked, type)
     has_parts || startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
@@ -205,18 +209,18 @@ list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK be
     [TypedName(names.texts[name], names.texts[part], 0) for (name, part) in zip(Compiler.list_layout_names(names, number), Compiler.get_part_types(names, number))]
 end
 
-"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types, but each value of `NamedTuple` is a tuple."
+"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types, but each value of `NamedTuple` and of `Tuple` is a tuple."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
     is_shared_type(type) && return KIND_MUTABLE_STRUCT
     type == "NamedTuple" && return KIND_OPEN_NAMED_TUPLE
+    is_open_tuple_type(type) && return KIND_OPEN_TUPLE
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
     startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
     startswith(type, Compiler.NAMED_TUPLE_TYPE_START) && return KIND_NAMED_TUPLE
-    type == "Tuple" && return KIND_OPEN_TUPLE
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 
@@ -357,10 +361,12 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     foreach(program -> add_traced_keys!(program, other_slots), programs)
     changed_slots = setdiff(other_slots, filter_same_work(programs, other_slots, Compiler.ASK_TRACED_CODE, changed_data))
     # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal code
-    # is another one. One that only one program has keeps its normal code there.
-    own_slots = [filter(is_select_slot, setdiff(program.slots, common_slots)) for program in programs]
+    # is another one.
     traced_slots = [filter(slot -> !is_select_slot(slot) || slot in other_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
+    # Each other function that only one program ran keeps its normal code there. Such a function can run without a call of a changed one: a changed value in the
+    # memory can lead to it.
+    own_slots = [setdiff(program.slots, common_slots, slots) for (program, slots) in zip(programs, traced_slots)]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]
@@ -392,7 +398,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             write(header, take!(inputs))
             take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
         end
-        answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path)`, request))
+        answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path) $(get_agent_folder())`, request))
         state, kind, first_number, _ = (read(answer, Int) for _ in 1:4)
         fault = read_run_fault(names, kind, first_number, read_text(answer))
         texts = [read_text(answer) for _ in 1:3]

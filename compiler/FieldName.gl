@@ -240,7 +240,7 @@ function check_field_owner!(checker::FunctionChecker, node::Node, type::Int)
         if type == NAME_TASK
             fault = combine_texts([fault, "; write the field as `value.name`"])
         end
-    elseif is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+    elseif holds_tuples(names, type) && !is_named_tuple_type(names, type)
         fault = combine_texts(["`", get_text(names, node.name), "` needs a value whose fields have names, ", describe_value(checker, node.children[1]), " gives ", get_text(names, type),
             "; write a part as `pair[1]`"])
     end

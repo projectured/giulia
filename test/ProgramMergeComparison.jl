@@ -45,6 +45,7 @@ function read_new_programs!(programs, folder)
         program = apply_changes(change -> make_content(change.version), known.program, changes)
         origins = [(origin, name === nothing ? :all : Symbol(name)) for (origin, name) in
                    run_store_query(folder, "SELECT origin, (SELECT text FROM texts WHERE number = definition) FROM origins WHERE program = ?", number)]
+        check_field_structs(program)
         programs[number] = StoredProgram(make_checked_program(program, known), origins)
     end
 end
@@ -68,7 +69,7 @@ end
 Make random edits, small merges, full merges and collects in three branches of a server, and check each merge. Return how many steps of each kind there were.
 """
 function compare_program_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :decisions, :unclear, :same_types, :rules, :collects))
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects))
     mktempdir() do folder
         with_new_server(folder; seed = rand(random, 1:1_000_000)) do send
             programs, branches = Dict{Int,StoredProgram}(), Dict{String,Int}()
@@ -146,6 +147,7 @@ function merge_and_check!(counts, random, programs, branches, folder, send, sour
     is_decided = false
     if contains(answer, "\"conflicts\": ")
         counts[:conflicts] += 1
+        counts[:field_conflicts] += contains(answer, "\"part\": \"struct\"")
         can_decide && rand(random) < 0.7 || return false
         conflicts = [(; slot = found["slot"], part = found["part"], source = found["from"], target = found["into"]) for found in first(read_json_value(answer))["conflicts"]]
         resolutions, _ = choose_resolutions(random, conflicts)
@@ -251,7 +253,7 @@ function check_order!(counts, random, programs, branches, folder, send, source, 
         branch = first(results) ? "y" : "x"
         conflicts = first(read_json_value(last(send("merge", source, branch))))["conflicts"]
         sides = [programs[branches[name]].checked for name in (source, branch)]
-        find_part(conflict) = findfirst(==(conflict["part"]), ("name", "place", "content", "number", "requires", "provides", "declares", "keeps"))
+        find_part(conflict) = findfirst(==(conflict["part"]), ("name", "place", "content", "number", "requires", "provides", "declares", "keeps", "struct"))
         # An open name can get a thing of the source with a small merge, and another one in the source. Then only a later merge asks which one the use means.
         is_about_names(conflict) = conflict["from"] !== nothing && conflict["into"] !== nothing && hide_names(conflict["from"]) == hide_names(conflict["into"]) ||
                                    has_only_open_edits(programs, branches[source], branches[branch], conflict["slot"], find_part(conflict))

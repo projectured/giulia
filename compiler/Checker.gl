@@ -163,8 +163,8 @@ function has_type(program::Program, type::Int)::Bool
             end
         end
         return true
-    elseif is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    elseif holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             if !has_type(program, part)
                 return false
             end
@@ -914,9 +914,9 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
             end
         end
         return type
-    elseif is_tuple_type(names, type)
+    elseif holds_tuples(names, type)
         is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
-        for part in get_part_types(names, type)
+        for part in list_tuple_types(names, type)
             if find_type!(checker, part, node) == 0 || is_written && !check_inner_union!(checker, part, node)
                 return 0
             end
@@ -1002,8 +1002,8 @@ function can_have_values(checker::FunctionChecker, type::Int)::Bool
             end
         end
         return true
-    elseif is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    elseif holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             if !can_have_values(checker, part)
                 return false
             end
@@ -1209,15 +1209,17 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
 end
 
 # Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. `writes` takes
-# what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value with
-# the name `measure`, which gives an `Int`. Each other word takes no value. Each other value is an expression that reads the arguments, and it
-# has its own errors.
+# what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value: one with
+# the name `measure`, which gives an `Int`, or one with the name `depth`, which is a number. `makes` takes one value with the name `bytes`, which gives an `Int`.
+# Each other word takes no value. Each other value is an expression that reads the arguments, and it has its own errors.
 function check_declaration!(checker::FunctionChecker, statement::Node)
-    word = get_text(checker.program.names, statement.name)
+    names = checker.program.names
+    word = get_text(names, statement.name)
     fact = find_declared_fact(word)
     is_writes = word == WRITES_WORD
     is_ends = word == ENDS_WORD
     is_throws = word == THROWS_WORD
+    is_makes = word == MAKES_WORD
     if word == FRESH_RESULT_WORD
         add_check_error!(checker, statement, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")
     elseif fact == 0
@@ -1226,9 +1228,11 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
         add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
     elseif is_throws && length(statement.children) == 0
         add_check_error!(checker, statement, "`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`")
-    elseif is_ends && !has_only_measure(checker, statement)
-        add_check_error!(checker, statement, "`ends` takes a measure, as in `declares(ends, measure = count)`")
-    elseif !is_writes && !is_ends && !is_throws && length(statement.children) > 0
+    elseif is_ends && !has_only_value(names, statement, MEASURE_WORD) && !has_only_value(names, statement, DEPTH_WORD)
+        add_check_error!(checker, statement, "`ends` takes a measure or a depth, as in `declares(ends, measure = count)` and `declares(ends, depth = 50)`")
+    elseif is_makes && !has_only_value(names, statement, BYTES_WORD)
+        add_check_error!(checker, statement, "`makes` takes the most bytes that a call can make, as in `declares(makes, bytes = 8 * length(items) + 48)`")
+    elseif !is_writes && !is_ends && !is_throws && !is_makes && length(statement.children) > 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
     elseif has_earlier_declaration(checker, statement, fact)
         add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
@@ -1241,8 +1245,12 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
             check_written_place!(checker, value)
         elseif is_throws && value.kind == NODE_NAME
             find_type!(checker, value.name, value)
-        elseif is_ends && is_measure(checker, value)
+        elseif is_ends && is_named_value(names, value, MEASURE_WORD)
             check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
+        elseif is_ends && is_named_value(names, value, DEPTH_WORD)
+            check_depth!(checker, get_argument(value))
+        elseif is_makes && is_named_value(names, value, BYTES_WORD)
+            check_bytes!(checker, get_argument(value))
         else
             if is_writes || is_throws
                 add_check_error!(checker, value, combine_texts(["a value of `", word, "` has no name"]))
@@ -1252,13 +1260,32 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
     end
 end
 
-# Whether a value of a `declares` is the measure: a value with the name `measure`.
-function is_measure(checker::FunctionChecker, value::Node)
-    return value.kind == NODE_KEYWORD && get_text(checker.program.names, value.name) == MEASURE_WORD
+# Whether a value of a `declares` has a name, as the measure in `declares(ends, measure = count)`.
+function is_named_value(names::TextTable, value::Node, word::String)
+    return value.kind == NODE_KEYWORD && get_text(names, value.name) == word
 end
 
-function has_only_measure(checker::FunctionChecker, statement::Node)
-    return length(statement.children) == 1 && is_measure(checker, statement.children[1])
+# Whether a `declares` has one value, which has a name.
+function has_only_value(names::TextTable, statement::Node, word::String)
+    return length(statement.children) == 1 && is_named_value(names, statement.children[1], word)
+end
+
+# Check the depth that a method declares. The check of a name of a constant makes the node of its value of it.
+function check_depth!(checker::FunctionChecker, value::Node)
+    type = find_value_type!(checker, value)
+    check_found_type!(checker, value, type, NAME_INT, "the depth")
+    if type == NAME_INT && (value.kind != NODE_INTEGER || value.name < 1 || value.name > LARGEST_DEPTH)
+        add_check_error!(checker, value, combine_texts(["the depth is a number from 1 to ", make_number_text(LARGEST_DEPTH), ", or a constant with such a number"]))
+    end
+end
+
+# Check the bytes that a method declares. A number, also one of a constant, is above 0, because `makes_nothing` says the 0.
+function check_bytes!(checker::FunctionChecker, value::Node)
+    type = find_value_type!(checker, value)
+    check_found_type!(checker, value, type, NAME_INT, "the number of bytes")
+    if type == NAME_INT && value.kind == NODE_INTEGER && value.name < 1
+        add_check_error!(checker, value, combine_texts(["the number of bytes is above 0; a method that makes no value declares `", MAKES_NOTHING_WORD, "`"]))
+    end
 end
 
 # Check a value of `writes`: an argument that holds a value that can change, or a field of a struct that can change, as `Counter.total`.
@@ -1641,11 +1668,12 @@ end
 
 # Check the `declares` of a `while`: it names only `ends`, with the measure of the loop.
 function check_loop_declaration!(checker::FunctionChecker, statement::Node)
-    if get_text(checker.program.names, statement.name) != ENDS_WORD || !has_only_measure(checker, statement)
+    names = checker.program.names
+    if get_text(names, statement.name) != ENDS_WORD || !has_only_value(names, statement, MEASURE_WORD)
         add_check_error!(checker, statement, "a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)`")
     end
     for value in statement.children
-        if is_measure(checker, value)
+        if is_named_value(names, value, MEASURE_WORD)
             check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
         else
             find_value_type!(checker, get_argument(value))
@@ -2071,7 +2099,7 @@ function check_index_value!(checker::FunctionChecker, node::Node, place::Node, t
     place.type = find_element_index_type!(checker, place, index_types)
     if owner == NAME_STRING
         add_check_error!(checker, node, "the characters of a text can not change; make a new text")
-    elseif owner == 0 || !is_tuple_type(checker.program.names, owner)
+    elseif owner == 0 || !holds_tuples(checker.program.names, owner)
         check_new_value!(checker, node, "the element", place.type, value_type, part)
     elseif place.type != 0
         add_check_error!(checker, node, "the parts of a tuple can not change; make a new tuple")
@@ -2284,6 +2312,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         end
     elseif node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE
         type = find_tuple_type!(checker, node)
+    elseif node.kind == NODE_SPLAT_TUPLE
+        type = find_splat_tuple_type!(checker, node)
     elseif node.kind == NODE_ARRAY
         type = find_array_type!(checker, node)
     elseif node.kind == NODE_EMPTY_ARRAY
@@ -2701,7 +2731,7 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     if is_wait_name(name)
         return find_open_wait_type!(checker, node, slot, types)
     end
-    is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types)
+    is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types) || reads_open_tuple(program, name, types)
     if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
        length(find_possible_methods(program, slot)) == 0
         return NO_METHOD
@@ -2714,6 +2744,14 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
         return find_missing_open_type!(checker, node, slot, types)
     end
     return find_select_type!(checker, node, slot)
+end
+
+# Whether a call is `length` or an index of a tuple whose count of parts only the run knows. The code reads them itself.
+function reads_open_tuple(program::Program, name::Int, types::Vector{Int})
+    if name != NAME_LENGTH && name != NAME_GETINDEX || !is_open_tuple_type(program.names, types[1])
+        return false
+    end
+    return length(types) == 1 || length(types) == 2 && is_whole_type(types[2])
 end
 
 # The language waits only for a task or a condition that the compiler knows. So a call that a method of the program can take needs exact types.
@@ -2808,7 +2846,7 @@ end
 # The type of the element of an array or of a text at an index. `types` are those of the parts of the node.
 function find_element_index_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     types[1] = get_checked_type(checker, node.children[1], types[1])
-    if types[1] != 0 && is_tuple_type(checker.program.names, types[1])
+    if types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return find_part_type!(checker, node, types)
     end
     type = find_element_of_type!(checker, node.children[1], types[1], "an index", true)
@@ -3249,6 +3287,8 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_task_call_type!(checker, node)
     elseif is_random_name(node.name)
         return find_random_type!(checker, node)
+    elseif node.name == NAME_CALL_SYSTEM
+        return find_system_type!(checker, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return find_language_call_type!(checker, node)
     elseif is_print_helper(checker.program.names, node.name)
@@ -3282,13 +3322,12 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
     end
     has_error = has_error || names_unknown_type(program.names, node.name) && !uses_default_constructor(program, node.name, types)
     message = describe_unchecked_type(program.names, node.name)
-    missing = get_missing_field(node.name)
+    missing = describe_missing_constructor(node.name)
     if message != ""
         add_check_error!(checker, node, message)
         return 0
     elseif missing != ""
-        add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " takes no values yet: the field ", missing, " ",
-            describe_missing_field(node.name, missing)]))
+        add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " ", missing]))
         return 0
     end
     is_open = !has_error && has_open_type(program, types)
@@ -3634,7 +3673,7 @@ function find_array_call_type!(checker::FunctionChecker, node::Node, types::Vect
         check_found_type!(checker, first, types[1], NAME_STRING, user)
         return NAME_INT
     end
-    if node.name == NAME_LENGTH && types[1] != 0 && is_tuple_type(checker.program.names, types[1])
+    if node.name == NAME_LENGTH && types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return NAME_INT
     end
     type = find_element_of_type!(checker, first, types[1], user, false)
@@ -3702,8 +3741,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         find_value_type!(checker, first)
         return NAME_UINT64
     elseif node.name == NAME_TYPEOF
-        if check_known_type!(checker, first, user) == NAME_NAMED_TUPLE
-            add_unknown_type_error!(checker, first, user, NAME_NAMED_TUPLE)
+        type = check_known_type!(checker, first, user)
+        if type != 0 && (type == NAME_NAMED_TUPLE || is_open_tuple_type(checker.program.names, type))
+            add_unknown_type_error!(checker, first, user, type)
         end
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET

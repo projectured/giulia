@@ -120,19 +120,22 @@ function run_state_tests!(server::Server, state::BranchState)
     obstacles = filter(((slot, _),) -> haskey(checked.program.definitions, slot) && is_test(checked.program, slot), find_obstacles(checked))
     filter!(test -> !haskey(obstacles, test), tests)
     known_results = @lock store.lock begin
+        known = copy(results)
         for test in tests
             haskey(results, test) && continue
-            result = find_result(store, checked, server.runtime_version, test)
-            result === nothing || (results[test] = result)
+            result = find_result(server, checked, test)
+            result === nothing || (known[test] = result)
+            # The next request looks at the files of the machine again.
+            result === nothing || !isempty(result.inputs) || (results[test] = result)
         end
-        copy(results)
+        known
     end
     waiting = filter(test -> !haskey(known_results, test), tests)
     isempty(waiting) && return TestReport(checked, [known_results[test] for test in tests], obstacles, [], [])
     new_results, compiled = run_checked_tests(server, checked, waiting)
     @lock store.lock begin
-        add_results!(store, checked, server.runtime_version, new_results)
-        foreach(result -> is_kept(checked, result) && (results[result.test] = result), new_results)
+        add_results!(server, checked, new_results)
+        foreach(result -> is_kept(checked, result) && isempty(result.inputs) && (results[result.test] = result), new_results)
     end
     foreach(result -> known_results[result.test] = result, new_results)
     return TestReport(checked, [known_results[test] for test in tests], obstacles, compiled, waiting)
@@ -213,15 +216,23 @@ function answer_requests!(server::Server, listener::PipeServer)
     end
 end
 
-# A request is its size, the number of its arguments, each argument with a zero byte after it, and
-# the input. An answer is one byte, `0` when the request was good, and then the text. The answer to `run` is
+const OLD_CLIENT_REFUSAL = "this giulia is older than its server: start the server again, and it writes the right giulia into the folder of the store"
+
+# A request is its size, the number of its texts, each text with a zero byte after it, and the input. The texts are the arguments and then the working folder of the agent.
+# Their number is negative. A client that sends no folder gives a positive one, and gets a refusal: its last argument is no folder.
+# An answer is one byte, `0` when the request was good, and then the text. The answer to `run` is
 # the byte `r`, and then the messages of the run until its process ends.
 function answer_connection!(server::Server, connection::IO)
-    size, argument_count = read(connection, Int), read(connection, Int)
+    size, text_count = read(connection, Int), -read(connection, Int)
     request = IOBuffer(read(connection, size))
-    arguments = [String(readuntil(request, 0x00)) for _ in 1:argument_count]
+    if text_count < 1
+        write(connection, '1', make_answer(false, (; error = OLD_CLIENT_REFUSAL)).text)
+        return
+    end
+    arguments = [String(readuntil(request, 0x00)) for _ in 1:text_count]
+    folder = pop!(arguments)
     input = read(request, String)
-    answer = fetch(Threads.@spawn answer_request!(server, arguments, input))
+    answer = with(() -> fetch(Threads.@spawn answer_request!(server, arguments, input)), AGENT_FOLDER => folder)
     if answer isa ProgramRun
         (; store) = server
         try

@@ -7,8 +7,7 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CP [label="The check on all processors\n0 of 5 steps\n(in work)"];
-  R [label="Restrictions of a function\n2 of 4 steps\n(in work)"];
+  R [label="Restrictions of a function\n3 of 4 steps"];
   D [label="D · fields by name\n2 of 6 steps\n(in work)"];
   E [label="E · tasks and files\n2 of 7 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n4 of 6 steps\n(in work)"];
@@ -20,12 +19,14 @@ digraph plan_map {
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
+  JT [label="The tests of Julia\nmeasure the language\n0 of 4 steps\n(in work)"];
+  F [label="Facts of a method\n9 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  F [label="Facts of a method\n9 of 12 steps\n(step 10 can start now)"];
+  CP [label="The check on all processors\n1 of 5 steps\n(step 2 can start now)"];
   WH [label="Memory without a search\n1 of 7 steps\n(step 2 can start now)"];
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 can start now)"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 can start now)"];
@@ -82,4 +83,5 @@ digraph plan_map {
   F -> G [style=invis];
   G -> PF [style=invis];
   PF -> CP [style=invis];
+  CP -> JT [style=invis];
 }

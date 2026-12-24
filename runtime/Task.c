@@ -33,7 +33,7 @@ static bool has_test_clock;
 void use_test_clock(bool is_test) { has_test_clock = is_test; }
 
 // The nanoseconds of the clock that the waits use: since 1970 in a test, and of a clock that nobody sets in each other run.
-static int64_t read_run_clock(TaskLine *tasks) {
+int64_t read_run_clock(TaskLine *tasks) {
     if (!tasks->test_time) return read_steady_time();
     int64_t now = tasks->test_time;
     if (now < INT64_MAX - TEST_STEP) tasks->test_time = now + TEST_STEP;
@@ -251,6 +251,7 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     tasks->first = tasks->last = NULL;
     tasks->sleeping = (TaskList){0};
     tasks->test_time = has_test_clock ? TEST_START : 0;
+    tasks->folder = NULL;
     if (has_test_clock) seed_random_state(&tasks->random, 0);
     else if (!has_run_before()) tasks->random = (RandomState){0};
     tasks->first_record = (TaskRecord){.stack = *stack};

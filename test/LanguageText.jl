@@ -4,6 +4,9 @@ const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)
 const DESCRIPTION_FUNCTIONS = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "Descriptions.gl"), String)
 const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
 
+"The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
+read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
+
 # Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 const CLOSURE_PROGRAM = """
     # How deep the walk is.

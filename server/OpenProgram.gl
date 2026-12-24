@@ -239,7 +239,7 @@ function answer_all_made_slots!(program::Program)
 end
 
 # Give the compiler each input about the program, from its things: their names and definitions, the constants with a name, the names for types, the groups of the
-# methods, and the structs of each open use of a field. The old check can lack them, because another compiler had other inputs.
+# methods, the structs of each open use of a field, and the fields of more than one struct. The old check can lack them, because another compiler had other inputs.
 function give_all_inputs!(bound::BoundProgram, count::Int)
     program = bound.program
     slots = Int[]
@@ -252,6 +252,10 @@ function give_all_inputs!(bound::BoundProgram, count::Int)
                 push!(slots, thing.slot)
             elseif thing.kind == NODE_CONSTANT
                 give_constants!(bound, thing.name)
+            elseif is_struct_thing(thing)
+                for field in list_struct_fields(bound, index)
+                    add_field_owner!(bound, field, index)
+                end
             end
         end
     end

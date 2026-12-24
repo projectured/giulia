@@ -228,8 +228,8 @@ function is_always_found(names::TextTable, signature::MethodSignature, index::In
     return false
 end
 
-# Whether each value of a type gives a type parameter a type. A union does it when each member does. In braces, `Union{Nothing,T}` is `Nothing` for no `T`, but
-# `Union{Nothing,Vector{T}}` always holds a `T`.
+# Whether each value of a type gives a type parameter a type. A union does it when each member does, and a part that repeats does not, because a tuple can end
+# before it. In braces, `Union{Nothing,T}` is `Nothing` for no `T`, but `Union{Nothing,Vector{T}}` always holds a `T`.
 function always_names(names::TextTable, type::Int, name::Int, is_in_braces::Bool)::Bool
     if type == name
         return true
@@ -247,6 +247,8 @@ function always_names(names::TextTable, type::Int, name::Int, is_in_braces::Bool
             end
         end
         return !is_in_braces
+    elseif is_repeated_part(names, type) && !is_in_braces
+        return false
     end
     for part in get_type_arguments(names, type)
         if always_names(names, part, name, is_in_braces || !grows_with_parts(names, type) && !is_limit(names, part))
@@ -345,11 +347,12 @@ function has_open_value(checker::FunctionChecker, types::Vector{Int})
 end
 
 # The type of the values of two types, as `join_types` gives it, for two values of the check. Two unknown types can be one type, so they have no error, and two tuples
-# with names can have one type too.
+# can have one type too.
 function join_value_types(checker::FunctionChecker, type::Int, other::Int)
     names = checker.program.names
     joined = join_types(checker.program, type, other)
-    is_wider = joined != 0 && joined != type && joined != other && holds_only(checker.program, joined, NAME_NAMED_TUPLE)
+    is_wider = joined != 0 && joined != type && joined != other &&
+               (holds_only(checker.program, joined, NAME_NAMED_TUPLE) || holds_only(checker.program, joined, NAME_TUPLE))
     if (joined == 0 || is_wider) && checker.has_unknown_types && (names_unknown_type(names, type) || names_unknown_type(names, other))
         return get_hidden_type(names)
     end
@@ -470,11 +473,11 @@ function can_be_same_part(program::Program, part::Int, other::Int)::Bool
         return false
     elseif is_union_type(names, part) || is_union_type(names, other)
         return true
-    elseif !has_braces(names, part) || !has_braces(names, other) || get_type_family(names, part) != get_type_family(names, other)
+    elseif get_type_name(names, part) != get_type_name(names, other)
         return false
     end
-    parts = get_type_arguments(names, part)
-    other_parts = get_type_arguments(names, other)
+    parts = list_compared_parts(names, part)
+    other_parts = list_compared_parts(names, other)
     if length(parts) != length(other_parts)
         return false
     end
