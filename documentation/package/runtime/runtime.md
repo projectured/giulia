@@ -158,7 +158,9 @@ with the name `Box` looks: the calls of its values, the limits of the type param
 
 - **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
 - **A type parameter outside of its limit** stops the run with "not in the language yet", where Julia throws a `TypeError`.
-- **A made type stays** until the process ends. Only a run whose program never changes can make one, as that of a test or of a call.
+- **A made type stays** until the process ends. Only a run whose program never changes can make one: that of a test, of a call, of a profile and of an executable. The run of a program with `giulia run`
+  and a request of an instance end there with "not in the language yet", and the request changes no variable.
+- **The run for an explanation** makes no such type, because it holds two programs, and a type can have another layout in each one. The report of `explain` then has a `note` that says this.
 - **A row in the record of a test** never has a made type, because the next process gives the number to another type. The next run makes this selection again.
 
 A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type of the program that it finds in the table, and stops when a word or the name is not that of the compiler. The random rounds

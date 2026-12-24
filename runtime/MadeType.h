@@ -53,8 +53,10 @@ static int64_t made_count, ready_count, made_room;      // the types from `ready
 // The table of the known types, by what stands in their braces. A place has a type number, or 0.
 static int64_t *known_types, known_room, known_count;
 
-static bool can_make_types;
-void allow_made_types(void) { can_make_types = true; }
+// Why the run makes no type, or NULL for a run whose program never changes.
+static const char *made_type_refusal = "a type that no text of the program names, in a run whose program can change,";
+void allow_made_types(void) { made_type_refusal = NULL; }
+void refuse_made_types(const char *reason) { made_type_refusal = reason; }
 bool has_made_types(void) { return made_count > 0; }
 
 // What makes a type the same type: words that `write_type_key` gives. The kind is one of these.
@@ -253,7 +255,7 @@ static int64_t find_or_add_type(char **table, MadeType *type, bool *is_new) {
         check_program_type(table, type, found);
         return found;
     }
-    if (!can_make_types) stop_match(table, "a type that no text of the program names, in a run whose program can change,");
+    if (made_type_refusal) stop_match(table, made_type_refusal);
     if (made_count == MADE_TYPE_LIMIT) {
         snprintf(fault_text, sizeof fault_text, "the run made more than %d types", MADE_TYPE_LIMIT);
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);

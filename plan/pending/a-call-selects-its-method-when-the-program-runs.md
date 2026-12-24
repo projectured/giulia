@@ -2866,8 +2866,19 @@ What the language has for open values then does the work: a field by its name, a
   The session of the coordinator asked for one more form on 2026-12-24, because about 400 structs of the editor wait for it: a constructor that calls `Held{T}(value)` with a value of the type `Any`. "A constructor calls a type in
   braces with a value whose type only the run knows" of `GeneralCodeTest` compares 456 such calls with stock Julia, for the `T` of the constructor, the `T` of the method around the call, and an exact type.
 
-**What part 3 does not do:** the record of a test with a type that only the run made, an instance and its update, and an executable are part 5. Until then, a test that makes
+**What part 3 does not do:** the record of a test with a type that only the run made, and an instance and its update, are part 5. Until then, a test that makes
 a type is not kept, and it runs again at each request.
+
+**Each kind of run says what it can not do,** checked on 2026-12-24. The points are decisions of the assistant:
+
+| The run | A type that no text of the program names |
+|---|---|
+| a test, a call, a profile, an executable | the run makes it, because the program never changes in this process |
+| a request of an instance, a program of `giulia run` | the run ends with "not in the language yet"; a request changes no variable, and a program keeps its last state |
+| the run for `explain` | it ends there too, and the `note` of the report says that the run stopped before the end of the test. This run holds two programs, and a type can have another layout in each one. Part 5 has the full report |
+
+- *An executable was planned for part 5.* Only one line of the run process refused the types, so it comes now. *Rejected:* a message at the build, because the values of the command line decide which types the run makes.
+- *The reason of the end of an executable named an exact code with its slot,* such as `put!(Queue{#1}, #1) where {Int}`. It has the text of the servers now: `put!(Queue{T}, T) with T = Int`.
 
 ### Not in step 4
 

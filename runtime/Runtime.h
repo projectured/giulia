@@ -769,6 +769,7 @@ const char *get_code(Program *program, int64_t offset);
 void prepare_calls(size_t memory_size);
 // Lets each run of the process make types (`MadeType.h`), and says whether a run made one.
 void allow_made_types(void);
+void refuse_made_types(const char *reason);
 bool has_made_types(void);
 void take_interrupts(void);
 void end_at_interrupt(void);

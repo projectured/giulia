@@ -99,6 +99,7 @@ void run_profile(const char *code_path, const char *agent_folder) {
     int answer_file = take_answer_file();
     if (header.slot < 1 || header.slot > program.slot_count || !program.table[header.slot]) fail("the function has no code");
     prepare_calls(MEMORY_LIMIT);
+    allow_made_types();
     Samples *samples = map_memory(sizeof *samples, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_NORESERVE);
     SharedFault *fault = map_memory(sizeof *fault, PROT_READ | PROT_WRITE, MAP_SHARED);
     void *result = map_memory(RESULT_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);

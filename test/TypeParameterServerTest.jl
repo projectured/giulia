@@ -339,6 +339,53 @@ end
     end
 end
 
+# The type `Box{Float64}` stands in no text of the program. The run of a test and that of a profile make it.
+@testset "a run that can not make a type says so, and changes nothing" begin
+    text = """
+        struct Box{T}
+            value::T
+        end
+        mutable struct Counter
+            count::Int
+        end
+        function wrap(value::T) where {T}
+            return Box{T}(value)
+        end
+        function count_wraps(value, counter::Counter)
+            counter.count = counter.count + 1
+            wrap(value)
+            return counter.count
+        end
+        function get_limit()
+            return 1
+        end
+        function find_value()::Any
+            return 2.5
+        end
+        function test_count()
+            return count_wraps(find_value(), Counter(0)) == get_limit()
+        end
+        """
+    with_new_server(mktempdir()) do send
+        ask(arguments...; options...) = last(send(first(arguments), "main", Base.tail(arguments)...; options...))
+        ask("set"; input = text)
+        @test contains(ask("test", "--again"), "\"passed\": 1,")
+        @test contains(ask("profile", "test_count", "--time", "1"), "\"function\": \"test_count()\"")
+        ask("set"; input = "function get_limit()\n    return 2\nend")
+        @test contains(ask("test", "--again"), "\"outcome\": \"failed\"")
+        answer = ask("explain", "test_count")
+        @test contains(answer, "\"note\": \"the run for the explanation stopped before the end of the test, because the test makes a type that no text of the program names\"")
+        @test contains(answer, "\"reason\": \"a type that no text of the program names, in a run for an explanation, is not in the language yet\"")
+        ask("start", "worker")
+        evaluate(code) = last(send("evaluate", "worker", code))
+        evaluate("counter = Counter(0)")
+        @test contains(evaluate("count_wraps(find_value(), counter)"), "\"reason\": \"a type that no text of the program names, in a run whose program can change, is not in the language yet\"")
+        @test contains(evaluate("counter.count"), "\"value\": \"0\"")
+        # The text of this request names the type.
+        @test contains(evaluate("wrap(2.5)"), "\"value\": \"Box{Float64}(2.5)\"")
+    end
+end
+
 @testset "a method with type parameters that calls itself in both servers" begin
     with_both_servers() do ask
         answer = ask("set"; input = """
