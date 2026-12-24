@@ -1036,13 +1036,6 @@ static char *make_elements(char **table, int32_t array_type, int64_t room, int64
     return (char *)(block + 2);
 }
 
-// The number of the elements that `popfirst!` dropped before the first element of an array. The 8 bytes before this element hold it as a
-// negative number, or the room of the block when the array starts at the start of its block.
-static int64_t get_dropped(const Array *array) {
-    int64_t word = ((const int64_t *)array->elements)[-1];
-    return word < 0 ? -word : 0;
-}
-
 // The block of an array, as a value: it starts with the room of the block, and the elements follow. Almost no array drops an element, so its way
 // has no multiplication.
 static char *get_block(const Array *array, int64_t size) {

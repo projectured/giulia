@@ -303,16 +303,24 @@ static bool compare_element(const Type *type, const Type *other_type, const Arra
     return true;
 }
 
+// Gives an array that dropped some elements a smaller number of them. Only the growth of the array reads the number in a traced run, and it moves the array.
+static void set_dropped(Array *array, int64_t dropped) {
+    ((int64_t *)array->elements)[-1] = dropped > 0 ? -dropped : array->room;
+}
+
 static bool compare_lengths(int64_t type, Array *array, Array *other) {
     if (array->count != other->count) {
         set_difference(type, type, NULL, NULL);
         difference.is_length = true;
         return false;
     }
-    // The room can differ when a changed function added elements and removed them again. The rest of the program must ask for more room at
-    // the same time in both runs, so that its memory has the same places.
+    // The room can differ when a changed function added elements and removed them again, and the number of the dropped elements when it took the first elements
+    // away in another way. The rest of the program must ask for the same room at the same time in both runs, so that its memory has the same places.
     if (array->room > other->room) array->room = other->room;
     other->room = array->room;
+    const int64_t dropped = get_dropped(array), other_dropped = get_dropped(other);
+    if (dropped > other_dropped) set_dropped(array, other_dropped);
+    if (other_dropped > dropped) set_dropped(other, dropped);
     return true;
 }
 
