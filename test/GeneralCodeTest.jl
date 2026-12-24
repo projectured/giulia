@@ -233,11 +233,9 @@ end
         @test (definition, before.text) == (definition, "before")
         @test (definition, after.outcome, after.text) == (definition, Giulia.stopped, "the type T in a call that selects its method in the run$NOT_IN_RUN")
     end
-    # In an exact code, a default value that does not have the declared type of its keyword is an error of the method.
+    # A default value of a keyword that does not have the declared type ends the run as in stock Julia, after each other default value is computed.
     text, runs = make_call_program(program * "function keep(value::T; other::T = hide(1))::String where {T}\n return \"kept\"\nend\n", ["keep(hide(1))", "keep(hide(\"x\"))"])
-    kept, stopped = run_calls(compile_program(text), runs)
-    @test kept.text == "kept"
-    @test (stopped.outcome, stopped.text) == (Giulia.stopped, "the keyword other needs T, and its default value has another type")
+    @test [call.text for call in run_calls(compile_program(text), runs)] == ["kept", "no method"]
 end
 
 # In a general code, `values::Vector{T}` is an array whose element type only the run knows, and each element is a value of an open type.
@@ -771,6 +769,25 @@ const OTHER_WAYS = SHOWN_TYPES * """
     function keep_type(value::T; type = T) where {T}
         return string(type === T)
     end
+    # Each default value fits only for some types.
+    function keep_count(value::T; count::Int = value) where {T}
+        return string("count ", count)
+    end
+    function keep_same(value::T; same::T = 1)::String where {T}
+        return show_value(same)
+    end
+    function keep_ones(value::T; count::Int = 1, others::Vector{T} = [1]) where {T}
+        return string(count, show_value(others))
+    end
+    function use_count(value, other)
+        return string(keep_count(value; count = 2), keep_count(value))
+    end
+    function use_same(value, other)
+        return string(keep_same(value; same = value), keep_same(value))
+    end
+    function use_ones(value, other)
+        return keep_ones(value; count = 2)
+    end
     function use_keywords(value::T, other) where {T}
         return string(keep(value), keep(value; count = 3), keep(value; other = value), keep_array(value), keep_array(value; others = [value]), keep_type(value),
                       keep_type(value; type = Int))
@@ -869,7 +886,7 @@ const OTHER_WAYS = SHOWN_TYPES * """
     end
     """
 const OTHER_FUNCTIONS = ("use_keywords", "use_other_keyword", "use_kept_result", "use_defaults", "use_other_default", "use_constructors", "use_item_constructor", "use_braces", "use_other_braces",
-                         "use_own_constructor", "close", "close_later", "call_values", "call_other_value", "use_functions", "has_methods", "use_type")
+                         "use_own_constructor", "close", "close_later", "call_values", "call_other_value", "use_functions", "has_methods", "use_type", "use_count", "use_same", "use_ones")
 const OTHER_CALLS = ["$name(hide($value), hide($other))" for (index, name) in enumerate(OTHER_FUNCTIONS)
                      for (value, other) in [collect(zip(MADE_VALUES, MADE_VALUES)); shuffle(Xoshiro(100 + index), MADE_PAIRS)[1:40]]]
 
