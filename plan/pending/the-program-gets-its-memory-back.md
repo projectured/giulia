@@ -1285,7 +1285,9 @@ end
 | `IdDict{K,V}` | a `KeyTable{K}`, and a `Vector{V}` with the values in the same order | `objectid` and `===` |
 | `Dict{K,V}` | the same | `hash` and `isequal` |
 
-So part 4 adds a second function that finds a key, the remove with its gaps, the values and the loop. It changes no line of the table that exists.
+- **No key has the hash 0,** because 0 marks a removed key. The hash has 31 bits of the number of the key, and the highest of its 32 bits is always 1. This holds for `objectid` and for an own `hash`.
+- **Part 4.2 adds to the table:** a second function that finds a key, the remove, the function that closes the gaps, and the loop. A growth in part 4.1 moves no key. When the table closes its gaps, `IdDict` and `Dict` must move their values in the
+  same way, so this function must say where each key goes. The session of part 4.2 decides how.
 
 **The points:**
 
@@ -1329,7 +1331,8 @@ After 2^31 objects, the numbers start again. This does no harm, because the set 
 **Limits:**
 
 - **A method that uses a set of objects can not declare `same_result`,** because `objectid` of an object can give another number each time. The result of the set does not depend on the number, but the compiler does not know this.
-- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key would stay alive in `keys` until the table closes its gaps. This is a question for part 4.
+- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key, and a removed value of a `Dict`, would stay alive until the table closes its gaps. This is a question for part 4.2.
+- **The probe has no two keys with the same hash.** The numbers of objects count up from 1, so their hashes differ. The test of part 4.1 looks for such keys: among 200,000 whole numbers, it can expect about 9 pairs.
 
 ### The parts of step 4
 
@@ -1423,7 +1426,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Proposed on 2026-12-24, and not approved: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
   - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
-    the memory at each place; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most two times the time of Julia; and a program without a set has the
+    the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most two times the time of Julia; and a program without a set has the
     same machine code as before. *Needs* part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and the own methods of `in` on `main`. It does not need `Pair`, `hash` or `iterate`.
   - *Part 4.2, and the whole part, are done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
