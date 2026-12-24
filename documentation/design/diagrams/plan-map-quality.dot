@@ -27,11 +27,11 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
+  CP1 [label="All processors 1 ·\nthe later search\n(done on a branch)", group=CP];
   R4 [label="Restrictions 4 · the sets of\na condition and a test\n(done on a branch)", group=R];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CP1 [label="All processors 1 ·\nthe later search\n(in work)", group=CP];
   Y5 [label="Land on GitHub 5 · three\ndays of use (in work)", group=Y];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
 

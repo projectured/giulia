@@ -447,11 +447,11 @@
 </g>
 <!-- CP&#45;&gt;Y -->
 <!-- CP1 -->
-<g id="node102" class="node">
+<g id="node100" class="node">
 <title>CP1</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M255.6,-95.2C255.6,-95.2 175.2,-95.2 175.2,-95.2 169.2,-95.2 163.2,-89.2 163.2,-83.2 163.2,-83.2 163.2,-64 163.2,-64 163.2,-58 169.2,-52 175.2,-52 175.2,-52 255.6,-52 255.6,-52 261.6,-52 267.6,-58 267.6,-64 267.6,-64 267.6,-83.2 267.6,-83.2 267.6,-89.2 261.6,-95.2 255.6,-95.2"/>
+<path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M255.6,-95.2C255.6,-95.2 175.2,-95.2 175.2,-95.2 169.2,-95.2 163.2,-89.2 163.2,-83.2 163.2,-83.2 163.2,-64 163.2,-64 163.2,-58 169.2,-52 175.2,-52 175.2,-52 255.6,-52 255.6,-52 261.6,-52 267.6,-58 267.6,-64 267.6,-64 267.6,-83.2 267.6,-83.2 267.6,-89.2 261.6,-95.2 255.6,-95.2"/>
 <text xml:space="preserve" text-anchor="middle" x="215.4" y="-76.85" font-family="Helvetica,sans-Serif" font-size="10.00">1 · later search</text>
-<text xml:space="preserve" text-anchor="middle" x="215.4" y="-64.1" font-family="Helvetica,sans-Serif" font-size="10.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="215.4" y="-64.1" font-family="Helvetica,sans-Serif" font-size="10.00">(done on a branch)</text>
 </g>
 <!-- CP&#45;&gt;CP1 -->
 <!-- Y1 -->
@@ -548,7 +548,7 @@
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M488.4,-1239.2C488.4,-1239.2 408,-1239.2 408,-1239.2 402,-1239.2 396,-1233.2 396,-1227.2 396,-1227.2 396,-1208 396,-1208 396,-1202 402,-1196 408,-1196 408,-1196 488.4,-1196 488.4,-1196 494.4,-1196 500.4,-1202 500.4,-1208 500.4,-1208 500.4,-1227.2 500.4,-1227.2 500.4,-1233.2 494.4,-1239.2 488.4,-1239.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1227.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · tests that</text>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1214.47" font-family="Helvetica,sans-Serif" font-size="10.00">repeat exactly</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1201.72" font-family="Helvetica,sans-Serif" font-size="10.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1201.72" font-family="Helvetica,sans-Serif" font-size="10.00">(2 of 6 parts done)</text>
 </g>
 <!-- E2&#45;&gt;E3 -->
 <g id="edge62" class="edge">
@@ -690,7 +690,7 @@
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1318.47" font-family="Helvetica,sans-Serif" font-size="10.00">2 · open uses</text>
 </g>
 <!-- D3 -->
-<g id="node101" class="node">
+<g id="node102" class="node">
 <title>D3</title>
 <path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M488.4,-1343.2C488.4,-1343.2 408,-1343.2 408,-1343.2 402,-1343.2 396,-1337.2 396,-1331.2 396,-1331.2 396,-1312 396,-1312 396,-1306 402,-1300 408,-1300 408,-1300 488.4,-1300 488.4,-1300 494.4,-1300 500.4,-1306 500.4,-1312 500.4,-1312 500.4,-1331.2 500.4,-1331.2 500.4,-1337.2 494.4,-1343.2 488.4,-1343.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1331.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · names</text>
@@ -1354,8 +1354,21 @@
 <path fill="none" stroke="#999999" d="M617.11,-177.6C618.72,-177.6 620.33,-177.6 621.95,-177.6"/>
 <polygon fill="#999999" stroke="#999999" points="621.66,-179.35 626.66,-177.6 621.66,-175.85 621.66,-179.35"/>
 </g>
+<!-- CP2 -->
+<g id="node124" class="node">
+<title>CP2</title>
+<path fill="#eeeeee" stroke="#777777" d="M372,-95.2C372,-95.2 291.6,-95.2 291.6,-95.2 285.6,-95.2 279.6,-89.2 279.6,-83.2 279.6,-83.2 279.6,-64 279.6,-64 279.6,-58 285.6,-52 291.6,-52 291.6,-52 372,-52 372,-52 378,-52 384,-58 384,-64 384,-64 384,-83.2 384,-83.2 384,-89.2 378,-95.2 372,-95.2"/>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-76.85" font-family="Helvetica,sans-Serif" font-size="10.00">2 · probe of the</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-64.1" font-family="Helvetica,sans-Serif" font-size="10.00">divided check</text>
+</g>
+<!-- CP1&#45;&gt;CP2 -->
+<g id="edge184" class="edge">
+<title>CP1&#45;&gt;CP2</title>
+<path fill="none" stroke="#999999" d="M267.91,-73.6C269.57,-73.6 271.24,-73.6 272.91,-73.6"/>
+<polygon fill="#999999" stroke="#999999" points="272.82,-75.35 277.82,-73.6 272.82,-71.85 272.82,-75.35"/>
+</g>
 <!-- R4 -->
-<g id="node100" class="node">
+<g id="node101" class="node">
 <title>R4</title>
 <path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M604.8,-355.2C604.8,-355.2 524.4,-355.2 524.4,-355.2 518.4,-355.2 512.4,-349.2 512.4,-343.2 512.4,-343.2 512.4,-324 512.4,-324 512.4,-318 518.4,-312 524.4,-312 524.4,-312 604.8,-312 604.8,-312 610.8,-312 616.8,-318 616.8,-324 616.8,-324 616.8,-343.2 616.8,-343.2 616.8,-349.2 610.8,-355.2 604.8,-355.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-343.23" font-family="Helvetica,sans-Serif" font-size="10.00">4 · sets of</text>
@@ -1374,19 +1387,6 @@
 <title>D3&#45;&gt;D4</title>
 <path fill="none" stroke="#999999" d="M500.71,-1321.6C502.37,-1321.6 504.04,-1321.6 505.71,-1321.6"/>
 <polygon fill="#999999" stroke="#999999" points="505.62,-1323.35 510.62,-1321.6 505.62,-1319.85 505.62,-1323.35"/>
-</g>
-<!-- CP2 -->
-<g id="node124" class="node">
-<title>CP2</title>
-<path fill="#eeeeee" stroke="#777777" d="M372,-95.2C372,-95.2 291.6,-95.2 291.6,-95.2 285.6,-95.2 279.6,-89.2 279.6,-83.2 279.6,-83.2 279.6,-64 279.6,-64 279.6,-58 285.6,-52 291.6,-52 291.6,-52 372,-52 372,-52 378,-52 384,-58 384,-64 384,-64 384,-83.2 384,-83.2 384,-89.2 378,-95.2 372,-95.2"/>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-76.85" font-family="Helvetica,sans-Serif" font-size="10.00">2 · probe of the</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-64.1" font-family="Helvetica,sans-Serif" font-size="10.00">divided check</text>
-</g>
-<!-- CP1&#45;&gt;CP2 -->
-<g id="edge184" class="edge">
-<title>CP1&#45;&gt;CP2</title>
-<path fill="none" stroke="#999999" d="M268.24,-73.6C269.85,-73.6 271.46,-73.6 273.07,-73.6"/>
-<polygon fill="#999999" stroke="#999999" points="272.75,-75.35 277.75,-73.6 272.75,-71.85 272.75,-75.35"/>
 </g>
 <!-- E4 -->
 <g id="node139" class="node">
@@ -1472,7 +1472,7 @@
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M604.8,-1395.2C604.8,-1395.2 524.4,-1395.2 524.4,-1395.2 518.4,-1395.2 512.4,-1389.2 512.4,-1383.2 512.4,-1383.2 512.4,-1364 512.4,-1364 512.4,-1358 518.4,-1352 524.4,-1352 524.4,-1352 604.8,-1352 604.8,-1352 610.8,-1352 616.8,-1358 616.8,-1364 616.8,-1364 616.8,-1383.2 616.8,-1383.2 616.8,-1389.2 610.8,-1395.2 604.8,-1395.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1383.22" font-family="Helvetica,sans-Serif" font-size="10.00">4 · texts, print</text>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1370.47" font-family="Helvetica,sans-Serif" font-size="10.00">1 of 5 parts done</text>
-<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1357.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 4 in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1357.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 4 on a branch)</text>
 </g>
 <!-- A4&#45;&gt;A5 -->
 <g id="edge45" class="edge">
