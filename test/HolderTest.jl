@@ -272,6 +272,31 @@ end
         end
     end
 
+    @testset "a holder does not grow with each edit when the holder before it ends late" begin
+        # The agent makes one edit after the other, so no holder searches in a pause. Each edit takes about 21 MB, and the next holder searches after 128 MB.
+        with_holders() do send, server, folder
+            make_function(index, limit) = "function work_$index(x::Int)\n    return x + $(index + limit)\nend\n"
+            send("set", "main"; input = join(make_function(index, 0) for index in 1:200) *
+                                        "function test_works()\n    return $(join(("work_$index(0)" for index in 1:200), " + ")) > 0\nend\n")
+            send("start", "main", "work")
+            @test wait_until(() -> has_one_holder(server))
+            holder = only(list_holders(server))
+            memories = map(1:12) do limit
+                edit = @async send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100))
+                # The holder stops after it made the copy for the edit, and goes on 50 ms after the answer.
+                @test wait_until(() -> any(process -> process.name == "request", list_process_tree(getpid(server))))
+                ccall(:kill, Cint, (Cint, Cint), holder, 19)                     # `SIGSTOP`
+                @test contains(last(fetch(edit)), "\"edit\": {\"program\": ")
+                sleep(0.05)
+                ccall(:kill, Cint, (Cint, Cint), holder, 18)                     # `SIGCONT`
+                @test wait_until(() -> length(setdiff(list_holders(server), holder)) == 1)
+                holder = only(setdiff(list_holders(server), holder))
+                return read_own_memory(holder)
+            end
+            @test maximum(memories) < 240
+        end
+    end
+
     @testset "1,000 reads take no more memory of a holder than its next search" begin
         with_holders(; searches_seldom = true) do send, server, folder
             # The reads take about 290 MB. The machine searches by itself after 64 to 256 MB, and it keeps the free pages for the run. The holder must give them back.

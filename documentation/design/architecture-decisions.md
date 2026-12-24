@@ -1522,7 +1522,9 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Memory:** a holder of 10,000 functions has 57 MB when no request ran in it yet, 158 MB after the edit that made its program, and about 60 MB after a search for free memory. A
   copy for an edit shares it. A holder searches when no request came for 100 ms and no copy of it runs, because a search moves no value out of a shared page
   ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). The next holder of an edit searches before its first
-  request when it has 128 MB more than after the last search, because an agent that makes one edit after the other leaves no pause. Before a search the
+  request when it has 128 MB more than after the last search, because an agent that makes one edit after the other leaves no pause. It
+  waits up to 1 s for the end of the holder before it and of the process of the edit. With a wait of 10 ms, a busy machine often left no search, and the
+  memory grew by 21 MB with each edit of 100 functions, up to 468 MB after 20 edits. Before a search the
   holder drops the texts of the answers that no question names: 210 edits, half of them by code, left 562 MB without this, and 65 MB with it.
 - **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
