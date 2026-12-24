@@ -451,3 +451,46 @@ end
         @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": []")
     end
 end
+
+# The check of `use_size` and of `use_items` stops at the call of `find_size`, so it does not ask for the result types of the calls after it, and none of the two has code.
+@testset "the errors and the warnings of an exact code do not wait for the repair of another definition that blocks its caller, in both servers" begin
+    program = """
+        struct Box
+            size::Int
+        end
+        function find_size()
+            return find_nothing()
+        end
+        function read_size(box::T) where {T}
+            return box.width
+        end
+        function measure(box::T, scale::Int = 1) where {T}
+            return measure(box)
+        end
+        function use_size()
+            size = find_size()
+            return read_size(Box(1))
+        end
+        function use_items()
+            size = find_size()
+            return measure(Box(1))
+        end
+        """
+    warning(field) = "{\"slot\": \"use_size()\", \"line\": 3, \"message\": \"read_size(T) with T = Box, line 2: Box has no field $field, so the run stops there\"}"
+    error = "\"message\": \"with T = Box: measure(Any) calls itself"
+    with_both_servers() do ask
+        answer = ask("set"; input = program)
+        @test contains(answer, warning("width")) && contains(answer, error) && contains(answer, "there is no function or struct find_nothing")
+        # An edit of the method gives its exact code another warning, while the caller keeps its answer.
+        answer = ask("set"; input = "function read_size(box::T) where {T}\n    return box.height\nend")
+        @test contains(answer, warning("height")) && !contains(answer, "no field width") && contains(answer, error)
+        # Without the calls, the exact codes have no errors and no warnings.
+        answer = ask("set"; input = "function use_size()\n    size = find_size()\n    return 1\nend\nfunction use_items()\n    size = find_size()\n    return 1\nend")
+        @test !contains(answer, "\"warnings\"") && !contains(answer, error)
+        # The repair of the definition that blocks the callers brings nothing new.
+        answer = ask("set"; input = program)
+        @test contains(answer, warning("width")) && contains(answer, error)
+        answer = ask("set"; input = "function find_size()\n    return 1\nend")
+        @test contains(answer, warning("width")) && contains(answer, error) && !contains(answer, "find_nothing")
+    end
+end
