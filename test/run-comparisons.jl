@@ -4,7 +4,7 @@
 #   julia --project test/run-comparisons.jl questions                  the short comparison before a land, at most 30 s with 8 free cores
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
-#   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, about 30 minutes there
+#   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, where most kinds need more than the time of a job
 #   julia test/run-comparisons.jl kinds                                the kinds as a list in JSON, for the workflow of the night
 #
 #   kind       one round
@@ -31,7 +31,7 @@
 #              and at each check of the code, and with the normal start
 #   queues     2,100 series of changes of an array, 100 for each of 21 types of an element, in the settings of `memory`: each array holds what it holds in
 #              stock Julia
-#   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
+#   questions  75 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
 #              rule of a set agrees with the facts, and the code of a method with exact types selects no method and makes no box
 #   binder     1,500 edits: each name keeps its thing
@@ -69,12 +69,13 @@
 #   again      50 edits as `conditions`: a new run of each test with `test --again` gives the kept outcome, and finds each wrong one in the store
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
-# `--memory <number>` how many MB of memory a process can use. The exit code is 1 when a round found a difference, or did not end.
+# `--memory <number>` how many MB of memory a process can use. `--time <number>` says after how many seconds the comparison ends, also when it did not make
+# all its rounds. The exit code is 1 when a round found a difference or did not end, and when this time ended before the rounds of the short comparison.
 
 include("Workers.jl")
 
 # Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
-# round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night takes about 30 minutes on 4 cores of GitHub.
+# round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night makes at most its number of rounds in the time of the job.
 const COMPARISONS = Dict(
     "proof" => (; helper = "SystemComparison", short = 8, night = 300, compare = random -> compare_three_systems(random, 60)),
     "programs" => (; helper = "SystemComparison", short = 24, night = 1100, compare = random -> compare_runs(random, 1, 50)),
@@ -92,7 +93,7 @@ const COMPARISONS = Dict(
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
-    "questions" => (; helper = "QuestionComparison", short = 8, night = 500, compare = random -> compare_questions(random, 150)),
+    "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
     "loads" => (; helper = "LoadComparison", short = 200, night = 8100, compare = random -> compare_loads(random, 200)),
@@ -121,9 +122,10 @@ const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
-# the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, and the memory of the program that a round
-# edits grows with each edit, up to 6.0 GB. With this number, a runner of GitHub, which has 16 GB, has two processes.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5)
+# the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
+# its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
+# does not show here. A process of `harmless` with four rounds needed 6,275 MB. With these numbers, a runner of GitHub, which has 16 GB, has two processes.
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 6.5, "questions" => 6.5)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."
@@ -142,15 +144,16 @@ count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault 
 
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
-and for each other one the file with what it printed. Return whether there is none.
+and for each other one the file with what it printed. Return whether there is none, and whether at least `least_round_count` rounds ended.
 """
-function run_comparison(kind, seeds; process_count, limits...)
-    counts, different_seeds = Dict{String,Int}(), String[]
+function run_comparison(kind, seeds; least_round_count, process_count, limits...)
+    counts, different_seeds, ended_count = Dict{String,Int}(), String[], 0
     make_command(some_seeds) = `$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`
     piece_count = min(ROUNDS_OF_A_PROCESS, cld(length(seeds), process_count))
     least_free_memory = Sys.free_memory()
     timer = Timer(_ -> least_free_memory = min(least_free_memory, Sys.free_memory()), 0; interval = 0.1)
     time = @elapsed process_results = run_pieces(make_command, seeds; piece_count, process_count, limits...) do (; name, text, fault, places, output)
+        ended_count += 1
         round_counts = Dict(name => parse(Int, count) for (name, count) in split.(split(text), '='))
         mergewith!(+, counts, round_counts)
         isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
@@ -165,12 +168,15 @@ function run_comparison(kind, seeds; process_count, limits...)
         push!(different_seeds, name)
     end
     close(timer)
-    println(kind, ": ", length(seeds), " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",
+    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",
             round(time; digits = 1), " s")
+    ended_count < length(seeds) && println("  the time ended before the other ", length(seeds) - ended_count, " of the ", length(seeds), " rounds")
+    has_enough = ended_count >= least_round_count
+    has_enough || println("  these are fewer than the ", least_round_count, " rounds of the short comparison, so this comparison did not pass")
     println("  ", join(("$name $(counts[name])" for name in sort!(collect(keys(counts)))), ", "))
     println("  memory: up to ", maximum(result -> result.memory, process_results) ÷ 2^20, " MB in a process, ", min(process_count, cld(length(seeds), piece_count)),
             " processes at the same time, at least ", least_free_memory ÷ 2^20, " MB free, the system ended ", count_ended_processes(process_results), " processes")
-    return isempty(different_seeds)
+    return isempty(different_seeds) && has_enough
 end
 
 if IS_PROCESS
@@ -185,7 +191,7 @@ elseif ARGS == ["kinds"]
     println("[", join(repr.(sort!(collect(keys(COMPARISONS)))), ", "), "]")
 else
     # A test that fills the memory has 4 GB before the run process stops it.
-    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000))
+    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000, time = typemax(Int)))
     comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
     round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
                   length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short
@@ -195,7 +201,8 @@ else
         exit(2)
     end
     build_package()
-    is_equal = run_comparison(arguments[1], range(options.seed; length = round_count); process_count = options.processes, time_limit = options.limit,
-                              memory_limit = options.memory * 2^20)
-    exit(is_equal ? 0 : 1)
+    has_passed = run_comparison(arguments[1], range(options.seed; length = round_count); least_round_count = min(round_count, comparison.short),
+                                process_count = options.processes, time_limit = options.limit, memory_limit = options.memory * 2^20,
+                                end_time = time() + options.time)
+    exit(has_passed ? 0 : 1)
 end

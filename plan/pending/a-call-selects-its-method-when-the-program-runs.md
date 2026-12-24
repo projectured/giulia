@@ -2278,7 +2278,8 @@ kinds gives 280 G instructions. So the branch `struct-conditions`, which lands b
 
 **The order of the last lands,** from the session "Giulia coordinator" on 2026-12-23: open-operations, tests-cost, function-restrictions, struct-conditions with the seed, and then this branch. The last merge is the
 commit of struct-conditions; the one of function-restrictions can come before it. At the last merge, `CheckedProgramTest` and `FaultsTest` go into `FILES_ONLY_ON_GITHUB` of `test/TestFiles.jl`, each one with a row
-in the testing guide, "The files that only GitHub runs". The coordinator gave this as a word of the owner; the request for the land names it, so that the owner can confirm it.
+in the testing guide, "The files that only GitHub runs". The owner decided it for this branch in [the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md). They need about 6 % of
+the budget.
 
 **The seeds of `KeptAnswerTest`** are 3041 and 3053. With the random methods of this branch, the two rounds of the base (3031 and 3036) had only 6 functions that keep their set. Both compilers give the same count for
 the same 96 programs, so this is chance: the 50 programs of one round are nearly the same. After the last merge the counts are others again, and another pair of seeds can be necessary.
@@ -2363,6 +2364,53 @@ takes the tuple. This is a decision of the assistant.
 **A fault that the random values of part 3 found,** on 2026-12-23: a call by a name for a type of the language, such as `Numbers()` for `const Numbers = Vector{Int}`, stopped the compiler, because the reader knows the
 forms of such a call only by the written name. The checker now refuses each such call with a message. *Decisions of the assistant:* `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`, as in Julia, and
 `Low{Int}` for `const Low = Slot{<:Item}` is an error, because the language then needs a rule for the limit.
+
+**The faults that the random rounds before the land found,** in the night to 2026-12-24. Each one is corrected, and each repair of the compiler or the server has a test that failed before it:
+
+- **A wrong set of a function did not block its methods with type parameters.** With an error in the line `keeps(f, SET)`, an exact code of `f` counted as right, and the servers disagreed about it.
+  `write_general_function` gives such a method the error of the line as its obstacle.
+- **After a load, a field in a method of a type in braces did not find its struct,** as in `Box{Int}(place::Place)`. So a rename of the field left the use in the method with the old name.
+- **The place of the error "calls itself" depended on the questions asked before,** when the run can not select the method of the call that closes the circle. The place is now always this call.
+- **A gap of `main`: a holder did not see an answer that another branch stored,** and computed it again. A holder now reads the records of a question again in a later turn. The cost is inside the noise of the
+  measures: 0.53 % for the largest row, which varies by 3 % in one run.
+- **A fault of the helper of the random merges:** it took two methods of a type in braces for the same one.
+- **After a call that never comes back, the check of a function used a number of the check before.** The checker puts a stop after such a call and checks the tree again. A name in a `provides` could then have
+  the number of a variable that the second check does not know, and the compiler stopped with "the index 3 is outside". Each check of a value now starts without this number (`find_value_type!`).
+- **A test of a value that the own check does not know gave the value the tested type.** With `pair = (b = value, c = 3)` and `value::T`, the branch of `pair isa Tuple{NamedTuple,Int}` never runs, and a call
+  in it that fits no method was an error. A hidden type now stays hidden behind a test (`set_tested_type!`), so the own check reports no error there that is not sure. The check of an exact code finds each real one.
+- **A gap of `main`: `show` left out a caller,** when each caller of a method has an error before its call and the call goes to a slot that the compiler makes, as `default add_size(Int)` or
+  `count_items(Vector) where {Int}`. No question leads from the method to such a slot, so the answers about the callers name it now (`list_code_slots`).
+- **A gap of `main`: a new check lost the answers about some slots that the compiler makes.** With another compiler or other settings, the server checks a program again. It listed the questions for the store before
+  it asked for the answers about the made slots, so an answer that the store confirmed there got no row. A warning about an exact code that only a function with an error calls was then missing. The list comes now
+  after these answers (`answer_all_made_slots!`).
+- **A gap of `main`: `collect` deleted code that the server in Julia keeps:** that of the default values, the exact codes and the selections that only a function with an error calls. Such a function has no code, so
+  its slots come now from the answer about it (`add_made_slots!`). The code stays for the edit that repairs the function.
+- **A fault of the merge on `main`,** which the random programs of this branch reached first: one side deleted a struct, the other side wrote a method of it, and an open name in the struct got its thing. The merge
+  deleted the struct and kept the method. The branch `small-merge-proof` has the repair and its test.
+- **Five faults of the helpers of the tests:** the random signatures of the slots made a limit that the reader refuses, the check of the objects did not read a tuple type that Julia writes with `Vararg{Int, 5}`,
+  the comparison of the executables did not order the types of a union with braces, and the comparison of the selections wrote `Tuple{}` as `Tuple` and knew no winner for a call with an open `NamedTuple`.
+- **The helpers of two more comparisons did not know a struct or a code with type parameters:** `binder` did not find the definition of an exact code, and the model of `instances` had no print for a struct with
+  type parameters below `AbstractString`.
+
+**The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
+checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
+in place of 4.3 %. The new test files cost about 7 %.
+
+**The memory of the kinds:** `harmless` needs 6,275 MB in a process with four rounds from the seed 1000, and 5,672 MB with `main`. So its number in `MEMORY_OF_KINDS` is 6.5 now. `questions` needs up to 4,541 MB with 75
+edits for each round, which is not more than with `main` (5,307 MB with other seeds). `reports` needs 5,677 MB, `instances` 4,281 MB, `builds` 3,837 MB and `executables` 3,770 MB.
+
+**A union with a type parameter can not be a limit,** as `S<:Union{Nothing,T}` or `Vector{<:Union{Nothing,T}}`. The round 8011 of `type-parameters` found that stock Julia 1.14.0-beta2.37 contradicts itself there
+for a type that leaves its braces open, such as `Vector`:
+
+| A call of a method with `S<:Union{Nothing,T}` for a type `Vector{Vector}` | Julia | The compiler before |
+|---|---|---|
+| `f(::Vector{S}) where {T, S<:Union{Nothing,T}}`: no argument says what `T` is | no method | the method |
+| `f(::Vector{T}, ::Vector{S})`, where `T` is `Any` | the method | no method |
+| `f(::Vector{T}, ::Vector{S})`, where `T` is `Vector` | no method | no method |
+
+An accepted program must give the result of Julia, so the reader refuses such a limit, and its message names the form to write. `Vector{Union{Nothing,T}}`, `S<:T` and `S<:Union{Nothing,Vector{T}}` stay, and about 1,000
+calls of 15 forms have no other difference. The source of the editor has no limit of the refused form. This is a decision of the assistant. *The other way,* which only the owner can choose: accept the difference by name.
+*Rejected:* the exact rule of Julia. The slot of such a method then needs a form of its own, and the general code of part 3 the same rule again.
 
 **The form of `KeptAnswerTest`** is that of `struct-conditions`: eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
 

@@ -1916,6 +1916,15 @@ function test_checker_takes_a_call_of_open_values_without_a_value_only_as_a_stat
                                                        "visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value")]) == ""
 end
 
+# After a call that never comes back, the function has another check, and a condition whose name lost its type there keeps nothing of the first check.
+function test_checker_keeps_nothing_of_a_check_before_a_call_that_never_comes_back()
+    text = combine_texts(["struct Shape\n size::Int\nend\nfunction Base.:(==)(shape::Shape, size::Int)\n return shape.size == size\nend\n",
+                          "function never(value::T) where {T}\n return -value\nend\n",
+                          "function f()\n requires(missing_name == 0)\n provides(shape -> shape == 2)\n value = never(nothing)\n return Shape(1)\nend"])
+    errors = get_slot_check(check_text(text), "f()").errors
+    return length(errors) == 1 && errors[1].line == 2 && errors[1].message == "there is no variable or constant missing_name"
+end
+
 function make_area_text(ending::String)::String
     return combine_texts([make_two_shapes_text(), "function area(shape::Box)\n return shape.size\nend\nfunction area(shape)\n ", ending,
                           "\nend\nfunction f(shape::Shape)\n return area(shape)\nend"])

@@ -50,7 +50,16 @@ const COMPILE_TEXT = """
     end
     """
 
-# Both tests that need the answers about the whole compiler use this program, because its questions are most of their work.
+# An update answers one layer of questions after the other.
+"Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
+function check_layers(program)
+    get_kind(number) = program.questions[number].kind
+    kinds = Set((question.kind, get_kind(read)) for question in program.questions for read in question.reads[1:2:end])
+    @test all(((kind, read),) -> Compiler.get_layer(read) <= Compiler.get_layer(kind), kinds)
+    return kinds
+end
+
+# The program with the machine code of the whole compiler. The first test frees its memory.
 const COMPILER_PROGRAM, SERVER_COUNT = compile_with_server_blocks(CompilerInJulia.SOURCE * COMPILE_TEXT)
 
 @testset "the compiler compiles itself" begin
@@ -63,19 +72,13 @@ const COMPILER_PROGRAM, SERVER_COUNT = compile_with_server_blocks(CompilerInJuli
     results = run_calls(COMPILER_PROGRAM, ["compile_text" => text for text in texts]; memory_limit = 2^32)
     @test [result.outcome for result in results] == fill(Giulia.passed, 3)
     @test [result.text for result in results] == [Base.invokelatest(julia_module, text) for text in texts]
-end
-
-# An update answers one layer of questions after the other.
-"Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
-function check_layers(program)
-    get_kind(number) = program.questions[number].kind
-    kinds = Set((question.kind, get_kind(read)) for question in program.questions for read in question.reads[1:2:end])
-    @test all(((kind, read),) -> Compiler.get_layer(read) <= Compiler.get_layer(kind), kinds)
-    return kinds
+    check_layers(COMPILER_PROGRAM.questions)
+    # The next test makes a program of its own, because the summaries and the edits need another gigabyte, and one program for all of this goes over the limit of a test file.
+    free_program!(COMPILER_PROGRAM.questions)
 end
 
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
-    program = COMPILER_PROGRAM.questions
+    program = ask_about(CompilerInJulia.SOURCE)
     methods = list_all_methods(program)
     ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
     ask_summaries()

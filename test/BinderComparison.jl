@@ -181,7 +181,12 @@ use that has no number, and to `ASK_FIELD`, which finds a field by its name. Eac
 function find_name_readers(checked)
     (; program) = Giulia.use_questions!(checked)
     is_reader(question) = !(question.kind in (Compiler.ASK_NAME_ROLE, Compiler.ASK_FIELD)) && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
-    has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
+    # The code of a slot that the compiler makes, such as an exact code, has the text of its definition.
+    function has_open_field(slot)
+        definition = Compiler.find_code_definition(program, Compiler.get_number!(program.names, slot))
+        definition == 0 && return false
+        return any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[program.names.texts[definition]]))
+    end
     return [(question.kind, slot) for question in program.questions if is_reader(question)
             for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
 end

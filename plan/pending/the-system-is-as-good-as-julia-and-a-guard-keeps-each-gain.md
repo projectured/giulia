@@ -1455,6 +1455,25 @@ of a round fall much more: `GrownArray` 29 %, `MatrixProduct` 22 %, `Quicksort` 
 | the size of `giulia`, on the merge with `steady-random` a604cfa3 | 570,480 bytes | 583,672 | +2.3 % | the buffer and the table of the instruction sets, also in the small run process inside |
 | a build after an edit of one function | 1.130 G instructions | 1.144 G | +1.2 % | LLVM, as in the first row |
 
+**The common entry of 2026-12-24.** `CloneTest` needed 13.8 % of the budget on a merge with `exact-types`, and its limit is 13 %. A new clone compiles each function of the server that the seed does not have: 314 G
+instructions in the first start in place of 269 G. So this branch lands together with `exact-types` (cfcf3a96) and `open-write-box` (09a681f8), with one new seed (ffad9769), and `CloneTest` needs 11.5 %.
+
+- **The tests:** `CloneTest` and the 74 other test files pass, 44,076 checks. The comparisons `executables` (3 rounds), `builds`, `servers`, `questions`, `proof` and `language` (2 rounds each) find no difference.
+- **The cost of the local test files** is 136.6 % of their budget. It is over the budget because of `exact-types`, which alone needs 145.3 % in a run of all files.
+- **The exact run** against that of cfcf3a96: the rounds of `GrownArray` need 29 % fewer instructions, `MatrixProduct` 22 %, `Quicksort` 14 %, `Mandelbrot` 14 % and `Bodies` 12 %. The compiler needs 0.6 % fewer. The three
+  rows that the owner accepted get worse by 6.1 % (the first build), 4.3 % (the start of a file) and 2.3 % (the size of `giulia`).
+- **Three more rows are above 2 %,** and they wait for the word of the owner:
+
+| Row that gets worse | cfcf3a96 | ffad9769 | Change |
+|---|---|---|---|
+| the file of `Shapes` | 240,673 bytes | 248,865 | +3.4 % |
+| the file of `MatrixProduct` | 239,201 bytes | 244,065 | +2.03 % |
+| the small run process that `giulia` carries | 231,448 bytes | 236,536 | +2.2 % |
+
+The other files of the measure get 1.6 to 1.9 % larger. The buffer and the table of the instruction sets add 5,088 bytes to the small run process. Its constant data now ends 1,632 bytes after the end of a page, so each
+file gets one page of 4,096 bytes more. The code of `Shapes` for this processor needs one page more too. A table without the names would save 1,344 bytes, which is not enough, and an error could then not name what the
+processor does not have.
+
 ### 23.5 The probe of the read of a page
 
 Three copies of the compiler wrote another check into each `while` loop, and each copy built the same programs. A `for` loop and the start of a function kept their check. The least time of 15 to 41 runs in turns on
