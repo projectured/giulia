@@ -230,7 +230,7 @@ LLVM makes the machine code, and a program is as fast as the same program in Jul
 its code needs 0.6 to 0.7 times the time of Julia; see
 [architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
 The programs of the measure ([decision 127](../design/architecture-decisions.md#127-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
-compare Giulia with stock Julia for eleven kinds of work, and the run of the times of
+compare Giulia with stock Julia for twelve kinds of work, and with C for the print of lines. The run of the times of
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
 In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
 need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
