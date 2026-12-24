@@ -514,7 +514,8 @@ Section 17 is the design of step 5, the lists, which is on a branch of its own.
 
 Written on 2026-12-24 by the assistant, before any code. **The owner chose the way on this day:** the language allows a field without a value, as Julia does. The other way was a mark in the cell of the editor.
 The words of the owner to it: "Cells are read a lot. Also, this would break many Julia code, no?" Then the owner ordered this design. **The owner approved it on 2026-12-24,** with its differences from Julia: a number is 0, an empty field of `Union{Int,Float64}` throws, and a `struct` that can not change
-must fill each field that holds an address. The points below are proposals of the assistant, approved with the design. The land of the code needs a new word of the owner.
+must fill each field that holds an address. The points below are proposals of the assistant, approved with the design. **The owner approved the land and the push of the code on 2026-12-24,** when all checks pass after the last merge, the read is not slower than in Julia,
+and the coordinator of the lands gives the sign.
 The rules of Julia come from a run of stock Julia 1.12.7 on the same day.
 
 ### The problem
@@ -685,8 +686,8 @@ Written on 2026-12-24, with parts 1 to 3.
 - **A test of the proof has no symbol of a field alone.** `isdefined(holder, :x2)` is an error when an edit deletes the field, because the symbol keeps its number, and a store that reads only the text gives `false`. This rule is older than
   this step.
 - **Not run in part 4:** `instances` and `executables` need more than 4 GB and more than 2 cores, with this step and without it. They run together with `questions` and `builds` after the merge.
-- **Open point: a `mutable struct` that holds itself.** `mutable struct Node; next::Node; Node() = (node = new(); node.next = node); end` is possible in Julia, because `new()` leaves `next` empty. The language still gives the error
-  `Node holds itself`. The approved design does not speak of it. `Union{Nothing,Node}` works, and the editor has no such struct with an empty field that this step must accept.
+- **A `mutable struct` that holds itself stays an error.** `mutable struct Node; next::Node; Node() = (node = new(); node.next = node); end` is possible in Julia, because `new()` leaves `next` empty. The language still gives the error
+  `Node holds itself`. The design did not speak of it. The owner approved on 2026-12-24 that it stays an error in this step: `Union{Nothing,Node}` works, and the editor has no such struct with an empty field that this step must accept.
 
 - **Measure 1:** both compilers got one source, that of the compiler in the commit `b22aff8c`, from which the branch starts. The hash of the LLVM text of each method and of each description of a type is the same, 3,017 of 3,017. A control
   program shows that the hash changes when a struct gets a `new()`.
