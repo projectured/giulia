@@ -24,6 +24,10 @@ const TYPES = """
         value::Any
     end
 
+    function find_items(value)::Union{Nothing,Vector{Any}}
+        return Any[value]
+    end
+
     function call_one(action, value)
         return action(value)
     end
@@ -48,16 +52,18 @@ const FORMS = [
     :equal => ["equal" => "value == other", "different" => "value != other", "array" => "Any[value] == Any[other]", "array_different" => "Any[value] != Any[other]",
                "tuple" => "(value, 1) == (other, 1)", "nested" => "Any[Any[value]] == Any[Any[other]]", "deep" => "[Any[value]] == [Any[other]]",
                "field" => "Holder(value).value == Holder(other).value", "value" => "call_two(==, value, other)::Bool", "value_different" => "call_two(!=, value, other)::Bool",
-               "value_array" => "call_two(==, Any[value], Any[other])::Bool", "closure" => "((a, b) -> a == b)(value, other)::Bool"],
+               "value_array" => "call_two(==, Any[value], Any[other])::Bool", "closure" => "((a, b) -> a == b)(value, other)::Bool",
+               "union" => "find_items(value) == find_items(other)", "union_different" => "find_items(value) != find_items(other)"],
     :same => ["same" => "isequal(value, other)", "array_same" => "isequal(Any[value], Any[other])", "tuple_same" => "isequal((value, 1), (other, 1))",
               "nested_same" => "isequal(Any[(value, 1)], Any[(other, 1)])", "deep_same" => "isequal([Any[value]], [Any[other]])", "value_same" => "call_two(isequal, value, other)::Bool",
               "list_same" => "Any[isequal][1](value, other)::Bool", "closure_same" => "((a, b) -> isequal(a, b))(value, other)::Bool", "weak" => "WeakRef(value) == WeakRef(other)",
-              "weak_same" => "isequal(WeakRef(value), WeakRef(other))", "item" => "has_item(value, Any[other])"],
+              "weak_same" => "isequal(WeakRef(value), WeakRef(other))", "item" => "has_item(value, Any[other])", "union_same" => "isequal(find_items(value), find_items(other))"],
     :hash => ["hash" => "hash(value) == hash(other)", "seed" => "hash(value, UInt64(1)) == hash(other, UInt64(1))", "array_hash" => "hash(Any[value]) == hash(Any[other])",
               "tuple_hash" => "hash((value, 1)) == hash((other, 1))", "nested_hash" => "hash(Any[(value, 1)]) == hash(Any[(other, 1)])", "deep_hash" => "hash([Any[value]]) == hash([Any[other]])",
               "deep_tuple" => "hash((Any[value], 2)) == hash((Any[other], 2))", "value_hash" => "call_one(hash, value)::UInt64 == call_one(hash, other)::UInt64",
               "list_hash" => "Any[hash][1](value)::UInt64 == Any[hash][1](other)::UInt64", "value_array_hash" => "call_one(hash, Any[value])::UInt64 == call_one(hash, Any[other])::UInt64",
-              "closure_hash" => "(a -> hash(a))(value)::UInt64 == hash(other)", "weak_hash" => "hash(WeakRef(value)) == hash(WeakRef(other))"],
+              "closure_hash" => "(a -> hash(a))(value)::UInt64 == hash(other)", "weak_hash" => "hash(WeakRef(value)) == hash(WeakRef(other))",
+              "union_hash" => "hash(find_items(value)) == hash(find_items(other))"],
     :half => ["half" => "value == Label(\"A\")"], :half_same => ["half_same" => "isequal(Label(\"a\"), other)"],
     :known => ["known" => "Label(\"a\") == Label(\"A\")", "known_array" => "[Label(\"a\")] == [Label(\"A\")]", "known_tuple" => "(Label(\"a\"), 1) == (Label(\"A\"), 1)"],
     :known_same => ["known_same" => "isequal(Label(\"a\"), Label(\"A\"))", "known_array_same" => "isequal([Label(\"a\")], [Label(\"A\")])"],
@@ -70,15 +76,17 @@ const TABLE = FormTable(reduce(vcat, last.(FORMS)), "value, other", "Label(\"a\"
 list_names(kinds) = [name for (kind, forms) in FORMS if kind in kinds for (name, _) in forms]
 list_blocked(outcomes) = [test[6:end-2] for (test, outcome) in outcomes if outcome == "blocked"]
 
-make_equality(name, type, body, parameters = "") = "function Base.:($name)(a::$type, b::$type)$parameters\n    return $body\nend\n"
-make_hash(type, body, parameters = "") = "function Base.hash(a::$type, seed::UInt64)$parameters\n    return $body\nend\n"
+# `ending` stands after the parameters of the method: a written result type, or a type parameter.
+make_equality(name, type, body, ending = "") = "function Base.:($name)(a::$type, b::$type)$ending\n    return $body\nend\n"
+make_hash(type, body, ending = "") = "function Base.hash(a::$type, seed::UInt64)$ending\n    return $body\nend\n"
 
 # For each function: the forms that reach the own method of `Label`, and those that reach a method with a type parameter, which the run process can not select for an open value.
 const OWN_FUNCTIONS = [("==", [:equal, :same, :half, :half_same, :known, :known_same], [:equal, :same, :hash, :box_hash]),
                        ("isequal", [:same, :half_same, :known_same], [:same, :hash, :box_hash]), ("hash", [:hash, :known_hash], [:hash])]
 
 @testset "each form that reaches an own `$name` through the language" for (name, own_kinds, open_kinds) in OWN_FUNCTIONS
-    make_own(type, field, parameters = "") = name == "hash" ? make_hash(type, "hash(a.$field, seed)", parameters) : make_equality(name, type, "a.$field == b.$field", parameters)
+    make_own(type, field, ending = "") = name == "hash" ? make_hash(type, "hash(a.$field, seed)", ending) : make_equality(name, type, "a.$field == b.$field", ending)
+    result = name == "hash" ? "::UInt64" : "::Bool"
     base = TYPES * make_own("Other", "size") * (name == "hash" ? "" : LABEL_HASH * make_hash("Other", "hash(a.size, seed)"))
     first_values = run_forms_in_julia(TABLE, base)
     with_new_server(mktempdir()) do send
@@ -89,10 +97,13 @@ const OWN_FUNCTIONS = [("==", [:equal, :same, :half, :half_same, :known, :known_
         outcomes, errors = check_program(added)
         @test isempty(errors) && count(==("failed"), values(outcomes)) >= 14
         @test isempty(last(check_program(base * make_own("Label", "name"))))
-        # An error in the own method stands only there. It blocks the tests that can reach the method.
-        outcomes, errors = check_program(base * make_own("Label", "nme"))
-        @test unique(error["slot"] for error in errors) == [name == "hash" ? "hash(Label, UInt64)" : "$name(Label, Label)"]
-        @test issetequal(list_blocked(outcomes), list_names(own_kinds))
+        # An error in the own method stands only there. It blocks the tests that can reach the method. A written result type hides the error from the types of the callers.
+        for ending in ("", result), field in ("nme", "name.size")
+            outcomes, errors = check_program(base * make_own("Label", field, ending))
+            @test unique(error["slot"] for error in errors) == [name == "hash" ? "hash(Label, UInt64)" : "$name(Label, Label)"]
+            @test issetequal(list_blocked(outcomes), list_names(own_kinds))
+            @test isempty(last(check_program(base * make_own("Label", "name", ending))))
+        end
         @test check_program(added)[1]["test_$(name == "hash" ? "hash" : "same")()"] == "failed"
         @test first(check_program(base)) == first_outcomes
         # The run process can not select a method with a type parameter for an open value, so the error stands at each form with such a value.
@@ -106,6 +117,24 @@ const OWN_FUNCTIONS = [("==", [:equal, :same, :half, :half_same, :known, :known_
             end
         end
         @test first(check_program(base)) == first_outcomes
+    end
+end
+
+# The values of functions that reach an own method for two values of open types. `a <= b` asks for `a < b` and for `a == b`.
+const VALUES = ["==", "!=", "isequal", "hash", "<", ">", "<=", ">=", "isless"]
+const REACHING_VALUES = ["==" => ["==", "!=", "isequal", "<=", ">="], "isequal" => ["isequal"], "hash" => ["hash"], "isless" => ["<", ">", "<=", ">=", "isless"]]
+
+@testset "a request with a function as a value beside an own `$name$result` with an error" for (name, reaching) in REACHING_VALUES, result in ("", name == "hash" ? "::UInt64" : "::Bool")
+    own = name == "hash" ? make_hash("Label", "hash(a.nme, seed)", result) : make_equality(name, "Label", "a.nme == b.nme", result)
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = TYPES * own * "function main()\n    return nothing\nend\n")
+        @test first(send("start", "main", "work")) == 0
+        for value in VALUES, request in ("action = $value", "Holder($value)")
+            code, answer = send("evaluate", "work", request)
+            @test value in reaching ? code == 1 && contains(answer, "the request can not run, because $name(Label, $(name == "hash" ? "UInt64" : "Label")) has an error") : code == 0
+            # Each request has an instance without the values of the others.
+            code == 0 && request == "action = $value" && send("evaluate", "work", "action = 1")
+        end
     end
 end
 
@@ -187,8 +216,8 @@ const LOOP_FORMS = ["open" => "add_open(value)", "pairs" => "add_pairs(value)", 
 const LOOP_TABLE = FormTable(LOOP_FORMS, "value::Walk", "Steps(3)")
 
 "The first method of `iterate` for a type, whose first element is `first`, and the second one, which gives each next number times `factor`."
-make_start(type, first, field = "size") = "function Base.iterate(walk::$type)\n    if walk.$field == 0\n        return nothing\n    end\n    return ($first, 1)\nend\n"
-make_step(type, factor, field = "size") = "function Base.iterate(walk::$type, state::Int)\n    if state >= walk.$field\n        return nothing\n    end\n    return ((state + 1) * $factor, state + 1)\nend\n"
+make_start(type, first, field = "size", result = "") = "function Base.iterate(walk::$type)$result\n    if walk.$field == 0\n        return nothing\n    end\n    return ($first, 1)\nend\n"
+make_step(type, factor, field = "size", result = "") = "function Base.iterate(walk::$type, state::Int)$result\n    if state >= walk.$field\n        return nothing\n    end\n    return ((state + 1) * $factor, state + 1)\nend\n"
 const BAG_METHODS = """
     function Base.iterate(bag::Bag{T}) where {T}
         if length(bag.items) == 0
@@ -217,10 +246,13 @@ const BAG_METHODS = """
         outcomes, errors = check_program(base * make_start("Steps", 5) * make_step("Steps", 2))
         @test isempty(errors) && issetequal([test for (test, outcome) in outcomes if outcome == "passed"], ["test_turns()", "test_number()"])
         # An error in one of the two methods blocks each loop that can reach it.
-        outcomes, errors = check_program(base * make_start("Steps", 1, "sze") * make_step("Steps", 1))
-        @test [error["slot"] for error in errors] == ["iterate(Steps)"] && issetequal(list_blocked(outcomes), [open_forms; "call"; "known"; "known_call"])
-        outcomes, errors = check_program(base * make_start("Steps", 1) * make_step("Steps", 1, "sze"))
-        @test [error["slot"] for error in errors] == ["iterate(Steps, Int)"] && issetequal(list_blocked(outcomes), [open_forms; "next"; "known"])
+        for result in ("", "::Union{Nothing,Tuple{Int,Int}}")
+            @test first(check_program(base * make_start("Steps", 1, "size", result) * make_step("Steps", 1, "size", result))) == first_outcomes
+            outcomes, errors = check_program(base * make_start("Steps", 1, "sze", result) * make_step("Steps", 1, "size", result))
+            @test [error["slot"] for error in errors] == ["iterate(Steps)"] && issetequal(list_blocked(outcomes), [open_forms; "call"; "known"; "known_call"])
+            outcomes, errors = check_program(base * make_start("Steps", 1, "size", result) * make_step("Steps", 1, "sze", result))
+            @test [error["slot"] for error in errors] == ["iterate(Steps, Int)"] && issetequal(list_blocked(outcomes), [open_forms; "next"; "known"])
+        end
         @test first(check_program(base * own)) == first_outcomes
         # Without the second method, a loop over the known type has an error. A loop over an open value has another method that can fit.
         outcomes, errors = check_program(base * make_start("Steps", 1))

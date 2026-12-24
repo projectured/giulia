@@ -4588,6 +4588,8 @@ language and no code of the library: the owner, 2026-12-24. The other points: pr
 - **A call that the run can not select is an error of the callers too.** `isequal(a, b)` calls `a == b` with the same types, and `hash(a)` asks for the methods of `==(a, a)` and `isequal(a, a)`. When `a == b` has an error at a place, such as for an
   own `==` with a type parameter and a value of an open type, `isequal` and `hash` have this error there. The three functions share the list of these calls, so no edit gets to the machine code without it. The caller gets the error with the result type of the call, as for each other
   function that a run selects. So these functions need no walk behind each call, as a print does ([LanguageError.gl](../../compiler/LanguageError.gl)).
+  An own `==` with `::Bool` and an error in its body does not hide the type of the call. The method has the error, and the search for the functions that can not run ([ShowAnswer.gl](../../server/ShowAnswer.gl)) goes from it to the callers. This search has the
+  call of `==` in `isequal`, so only the tests that can reach the method are blocked.
   An own method of them does not wait for itself on this way: the type of `isequal` and of `hash` is known before the body, and an own `==` that can reach itself needs a written result type.
 - **An own `hash` has two arguments,** and the seed has the type `UInt64`. In Julia, `hash(x)` calls `hash(x, seed)`. An own `hash(name::Name)` gives a value two hashes there, one alone and one in an array, and `hash(name::Name, seed)` is ambiguous with the method of Julia for each value.
 - **The type of the result is a part of the function:** `UInt64` for `hash`, and `Bool` for `isequal` with two values. So a call has its type before the check of the method, and methods for a tree of objects make no circle. A result of another type is an error at the method.
@@ -4598,8 +4600,8 @@ language and no code of the library: the owner, 2026-12-24. The other points: pr
 - **Rejected: the hash of `objectid` for a struct with its own `==`,** as in Julia. Two equal keys then have two hashes, and a dictionary loses an entry without a message. **Rejected: the numbers of Julia.** They need its code for the bytes of a text, and no program can use them.
 - **Limit:** only an equality of two values of one struct counts. A struct with an own `==(a::Name, b::String)` keeps the hash of `objectid`, so `Name("a")` and `"a"` are equal and have two hashes, as in Julia.
 - **Shown by:** [HashTest.jl](../../test/HashTest.jl). Each pair of 93 values agrees with stock Julia, with exact and with open types, and 10,000 random pairs of nested values keep the rule. "a new equality of a struct runs the tests that hash its values" in
-  [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits, for both servers. [OwnComparisonTest.jl](../../test/OwnComparisonTest.jl) has 52 forms that reach an own `==`, `isequal` or `hash`, each with an added, a changed, a broken and
-  a deleted own method, against stock Julia and against `test --again`. The random comparisons `language`, `operations`, `questions` and `binder` have `isequal` too.
+  [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits, for both servers. [OwnComparisonTest.jl](../../test/OwnComparisonTest.jl) has 56 forms that reach an own `==`, `isequal` or `hash`, each with an added, a changed, a broken and
+  a deleted own method, with and without a written result type, against stock Julia and against `test --again`. The random comparisons `language`, `operations`, `questions` and `binder` have `isequal` too.
 
 ## 191. A method declares how deep its calls go, and how many bytes a call makes
 

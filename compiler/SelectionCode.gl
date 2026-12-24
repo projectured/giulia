@@ -683,7 +683,18 @@ function compute_called_operation_code(program::Program, slot::Int, call::Int, i
         write_count_refusal!(writer, find_function_name(program, call), length(types))
         return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
     elseif result == 0
-        write_wrong_methods!(writer, find_possible_methods(program, call))
+        methods = copy(find_possible_methods(program, call))
+        # The tree of `a != b` and the code of `isequal(a, b)` call `==`, whose method can hide the type too.
+        obstacle = find_select_obstacle(program, call, select)
+        blocking = find_blocking_method(program, obstacle)
+        if program.needed != 0
+            return ""
+        elseif blocking != 0
+            add_number!(methods, blocking)
+        elseif obstacle != select
+            add_number!(methods, obstacle)
+        end
+        write_wrong_methods!(writer, methods)
         return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
     end
     target = make_number_text(add_slot!(checker, select))

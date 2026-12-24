@@ -1312,6 +1312,10 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       or it has the error at its place. The table is [OwnComparisonTest.jl](../../test/OwnComparisonTest.jl), and it finds the fault of the point above. It has 12 forms for an own `iterate` too.
     - **A fault that the table found:** a test with `==` as a value was blocked by an error in an own `isequal`, when the program compared two weak references, or when it did so before an edit. The value `==` gets values of open types, and the
       run compares no weak reference of an open type. So the search for the blocked functions ([ShowAnswer.gl](../../server/ShowAnswer.gl)) does not go this way now.
+    - **A fault that the search of another session found:** an own `==` with `::Bool` and an error in its body stopped all tests of the branch when one test called `isequal` with open values. The table had no written result types. The type of the call was then
+      known, so no error came with it, and the search for the blocked functions did not know that `isequal` calls `==`. The table has each own method with and without a written result type now, and an own `iterate`, `show`, `print` and `showerror` too.
+    - **A fault of before that this work found:** beside an own `==` or `isless` with an error, a request with a value such as `!=` or `>=` got "a fault in the server" as its answer. The code of the call of this value named only the methods of its own
+      function, and not the `==` that hides its type ([SelectionCode.gl](../../compiler/SelectionCode.gl)). The value `isequal` had the same fault. The answer names the method with the error now.
     - **A type that does not exist in an own `==`** blocks each test that calls `hash` with a value of an open type, because the code of `hash` asks for this method, as a `hasmethod` does. A patch of the session of the type parameters, with a test for
       both servers.
     - **The edit shows an error and not a warning** when the compiler knows the type of the key, as at each other call without a method.

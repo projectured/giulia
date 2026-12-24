@@ -48,7 +48,8 @@ const FORMS = ["text" => "string(value)", "joined" => "\"a \$value\"", "repr" =>
                "known_array" => "string([Label(\"a\")])", "known_box" => "string(Box(1))", "own_function" => "call_action(count_parts, value)", "number" => "string(1)"]
 const TABLE = FormTable(FORMS, "value", "Label(\"a\")")
 
-make_method(name, type, body, parameters = "") = "function Base.$name(io::IO, value::$type)$parameters\n    print(io, $body)\nend\n"
+# `ending` stands after the parameters of the method: a written result type, or a type parameter.
+make_method(name, type, body, ending = "") = "function Base.$name(io::IO, value::$type)$ending\n    print(io, $body)\nend\n"
 
 @testset "each form that reaches an own `$name` through the language" for name in ("show", "print", "showerror")
     base = TYPES * make_method(name, "Other", "\"other\"")
@@ -63,8 +64,11 @@ make_method(name, type, body, parameters = "") = "function Base.$name(io::IO, va
         @test isempty(errors) && outcomes["test_$name()"] == outcomes["test_own_function()"] == "failed"
         @test isempty(last(check_program(base * make_method(name, "Label", "\"[\", value.name, Any[1]"))))
         # An error in the own method stands only there. It blocks the tests that can reach the method.
-        outcomes, errors = check_program(base * make_method(name, "Label", "value.nme"))
-        @test [error["slot"] for error in errors] == ["$name(IO, Label)"] && outcomes["test_$name()"] == "blocked"
+        blocked_outcomes, errors = check_program(base * make_method(name, "Label", "value.nme"))
+        @test [error["slot"] for error in errors] == ["$name(IO, Label)"] && blocked_outcomes["test_$name()"] == "blocked"
+        with_result = replace(make_method(name, "Label", "value.nme", "::Nothing"), "\nend" => "\n    return nothing\nend")
+        outcomes, errors = check_program(base * with_result)
+        @test [error["slot"] for error in errors] == ["$name(IO, Label)"] && outcomes == blocked_outcomes
         @test check_program(added)[1]["test_$name()"] == "failed"
         @test first(check_program(base)) == first_outcomes
         # The run process can not select a method with a type parameter for an open value, so the error stands at each form with such a value.
