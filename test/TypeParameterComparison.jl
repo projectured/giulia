@@ -225,7 +225,8 @@ const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:
                              "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
                              "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}", "@NamedTuple{a::T}", "@NamedTuple{a::T,b::Int}",
                              "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}", "Tuple{Vararg{T}}", "Tuple{Int,Vararg{T}}", "Vector{Tuple{Int,Vararg{T}}}",
-                             "Vector{<:Tuple{Vararg{T}}}", "Box{Tuple{T,Vararg{T}}}"]
+                             "Box{Tuple{T,Vararg{T}}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T}}", "Box{<:Tuple{T,Vector{<:T}}}",
+                             "Vector{<:Vector{<:Tuple{T,T}}}", "Box{<:Union{Nothing,Tuple{T,T}}}", "Vector{<:Tuple{Vararg{T}}}", "Tuple{T,Vector{<:Tuple{T,T}}}"]
 const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}", "@NamedTuple{a::T,b::S}", "@NamedTuple{b::S,a::T}"]
 
 "The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`."
@@ -238,7 +239,7 @@ function make_random_method(random, name, count)
         parameters = ["T" * rand(random, LIMIT_TYPES)]
         types = [rand(random, 1:4) == 1 ? rand(random, PLAIN_ARGUMENT_TYPES) : rand(random, OPEN_ARGUMENT_TYPES) for _ in 1:count]
     else
-        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,Vector{T}}"])]
+        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,Vector{T}}", "<:Tuple{T,T}", "<:Tuple{T}"])]
         types = [(open = rand(random, OPEN_ARGUMENT_TYPES); part = rand(random, 1:4);
                   part == 1 ? rand(random, TWO_NAME_TYPES) : part == 2 ? replace(open, "T}" => "S}", r"^T$" => "S") : open) for _ in 1:count]
     end
@@ -264,6 +265,8 @@ end
 
 "The text of the type of a value that can fit an argument with the type `text`. `names` are types for `T` and `S`."
 function make_fitting_type(random, text, names)
+    # Two parts of one tuple have two types at some times.
+    rand(random, 1:3) == 1 && (text = replace(text, "Tuple{T,T}" => "Tuple{T,S}"))
     text = replace(text, r"\b[TS]\b" => name -> names[name])
     if startswith(text, "Union{")
         text = String(rand(random, split_parts(text[7:(end - 1)])))
@@ -457,7 +460,8 @@ function compare_run_selections(random, count)
 end
 
 const CLOSE_TYPES = ["T", "T", "T", "Int", "Label", "Item", "Any", "Union{T,Int}", "Union{T,Item}", "Union{Label,Item}", "Union{T,Label}", "Box{T}", "Box{Int}", "Box{<:Item}", "Box{<:T}",
-                     "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}", "@NamedTuple{a::T}", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}"]
+                     "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}", "@NamedTuple{a::T}", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}",
+                     "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{Int,Int}}", "Vector{<:Tuple{Item,Item}}", "Vector{<:Tuple{Any,Any}}", "Vector{<:Tuple{T}}", "Vector{<:Tuple{Any}}"]
 const CLOSE_LIMITS = ["<:Int", "<:Int", "<:Label", "<:Item", ""]
 
 """
@@ -471,8 +475,10 @@ function compare_equal_methods(random, count)
     equal_count = 0
     for index in 1:count
         slots, signatures = String[], Any[]
+        # A round uses few types, so many pairs of its methods accept the same calls.
+        close_types = rand(random, CLOSE_TYPES, 5)
         for _ in 1:5
-            types = rand(random, CLOSE_TYPES, 2)
+            types = rand(random, close_types, 2)
             parameters = any(type -> occursin(r"\bT\b", type), types) ? string(" where {T", rand(random, CLOSE_LIMITS), "}") : ""
             reading = Compiler.read_definitions("function f$index(a::$(types[1]), b::$(types[2]))$parameters\nend\n", program.names)
             isempty(reading.error_messages) || error(reading.error_messages[1])

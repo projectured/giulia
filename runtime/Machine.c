@@ -2008,6 +2008,8 @@ static const int64_t LANGUAGE_MARK = (int64_t)1 << 32;
 static const int64_t FORMS_MARK = (int64_t)1 << 33;
 // The bit for the call of a struct, whose first value is this struct and no argument.
 static const int64_t CALLED_MARK = (int64_t)1 << 34;
+// The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
+static const int64_t MADE_MARK = (int64_t)1 << 35;
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -2266,10 +2268,13 @@ static const char *find_selection_name(const char *names, int64_t number, int *s
 }
 
 // Writes the text of Julia for a call that no method fits, or that is ambiguous. The first type of the call of a struct is that of the struct.
-static RARE void write_selection_text(int64_t methods_slot, const char *call, const int64_t *types, int64_t count, bool is_ambiguous) {
+static RARE void write_selection_text(char **table, int64_t methods_slot, const int64_t *types, int64_t count, bool is_ambiguous) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    const char *call = (const char *)methods + methods[2];
     start_method_text(is_ambiguous ? "" : "no method matching ");
     if (types) {
-        add_name_mark(-methods_slot, NAME_FUNCTION);
+        if (methods[0] & MADE_MARK) add_name_mark(find_julia_part((const TypeDescription *)table[types[--count]])->count, NAME_WHOLE);
+        else add_name_mark(-methods_slot, NAME_FUNCTION);
         add_method_text(&method_text, "(");
         for (int64_t index = strncmp(call, "::(", 3) == 0; index < count; index++) add_argument_type(types[index]);
         add_name_mark(-methods_slot, NAME_KEYWORDS);
@@ -2287,7 +2292,7 @@ static RARE void write_selection_text(int64_t methods_slot, const char *call, co
 // `types` has the types of the values at the open places of the call, or it is NULL when the names of the call have each type.
 static RARE void write_selection_reason(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t first, int64_t second) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    write_selection_text(methods_slot, (const char *)methods + methods[2], types, count, first >= 0);
+    write_selection_text(table, methods_slot, types, count, first >= 0);
     Text *const *kept = get_machine(table)->names;
     const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
     int call_size, first_size, second_size;
@@ -2327,7 +2332,7 @@ static RARE char *take_refused_call(char **table, int64_t count, bool has_called
     return (char *)enter_throw_refused_call;
 }
 
-// The same for a call that selects its method. `count` is the count of the values that select it.
+// The same for a call that selects its method. `count` is the count of the values that select it, with the called struct.
 static char *take_refused_selection(char **table, int64_t methods_slot, int64_t count) {
     bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
     return take_refused_call(table, count - has_called, has_called);
@@ -2629,9 +2634,10 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
         get_machine(table)->selected_types = row->selected;
         return table[row->entry];
     }
-    if (row && ((const int64_t *)table[methods_slot])[0] & LANGUAGE_MARK) return NULL;
+    int64_t marks = ((const int64_t *)table[methods_slot])[0];
+    if (row && marks & LANGUAGE_MARK) return NULL;
     if (row) write_selection_reason(table, methods_slot, types, count, -1, -1);
-    return take_refused_selection(table, methods_slot, count);
+    return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
 }
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
@@ -2828,11 +2834,10 @@ static bool can_hold_part(char **table, int64_t type, const TuplePart *part) {
 
 // Whether a tuple has the parts of a type such as `Tuple{Int,Vararg{String}}`.
 static bool has_repeated_parts(char **table, const TypeDescription *description, const char *value) {
-    const int64_t *types = description->places + description->place_count + 1, count = types[-1];
     TuplePart part = {.tuple = (const Tuple *)value};
-    if (part.tuple->count < count - 1) return false;
+    if (part.tuple->count < description->places[description->place_count] - 1) return false;
     while (find_next_part(table, &part))
-        if (!can_hold_part(table, types[(part.index < count ? part.index : count) - 1], &part)) return false;
+        if (!can_hold_part(table, get_repeated_type(description, part.index), &part)) return false;
     return true;
 }
 

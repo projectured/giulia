@@ -6,14 +6,14 @@
 # `called f(Any)` and `called Closure {1, f(Int)}(Any)` get the called value and then each argument as a pointer to a value of an open type, and give the
 # result in the same form, or a null address when the function gives none. They test the types of the arguments, or select the method.
 #
-# The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute and with
-# `CALLED_MARK` for a call whose first value is the called struct, the number of the places of the call, and the place in bytes of the names from the start of
-# the block. Then for each method: the slot of its entry, or in the block `has f(T)` the place of the method in the block, counted from 1, and for each place
-# the number of the types that the method accepts there, 0 when it accepts each value that the call can have there, and their type numbers. When a method has
-# type parameters, the first number also has `FORMS_MARK`, and each method has other numbers after its entry: how many type parameters it has, for each one
-# whether it stands in braces and the form of its limit, and the form of the type at each place. Then for each method a row of bits, one number for each 64
-# methods: the bit of another method says that this method accepts fewer types than that one. The names are those of the call and of each method, with a line
-# end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
+# The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
+# `CALLED_MARK` for a call whose first value is the called struct, and with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
+# values; the number of the places of the call; and the place in bytes of the names from the start of the block. Then for each method: the slot of its entry, or in
+# the block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
+# accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
+# has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
+# each place. Then for each method a row of bits, one number for each 64 methods: the bit of another method says that this method accepts fewer types than that one.
+# The names are those of the call and of each method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
 # `field X` is the slot of a name of a field that the run process looks for. No code reads its entry: the run process keeps the name for its number. No code reads
 # the entry of `ended T` either.
@@ -25,6 +25,8 @@
 const LANGUAGE_MARK = 4294967296
 # The bit there, when the first value of the call is the called struct. Julia does not count it among the values of a `MethodError`.
 const CALLED_MARK = 17179869184
+# The bit there, when the last type of the call is the called type in braces, and no type of a value.
+const MADE_MARK = 34359738368
 
 # The bit there when the block has the types of its methods as forms.
 const FORMS_MARK = 8589934592
@@ -906,6 +908,9 @@ function compute_methods_block(program::Program, slot::Int)
     if count_called_values(names, call) > 0
         count = count + CALLED_MARK
     end
+    if has_type_key(program, call)
+        count = count + MADE_MARK
+    end
     words = [make_number_text(count), make_number_text(place_count), ""]
     for index in 1:length(methods)
         method = methods[index]
@@ -921,8 +926,9 @@ function compute_methods_block(program::Program, slot::Int)
         method_types = get_method_types(program, get_positional_slot(names, method))
         for place in 1:place_count
             accepted = method_types[place]
-            # All tuples have one type number here. The checker refuses a call that would select by the types in a tuple.
-            if accepted == NAME_ANY || names_tuple(names, accepted) && is_subtype(program, types[place], accepted)
+            # The types of the call decide each place where all its values fit. A type number does not say it for a type with an open part, such as `Vector` and
+            # `Box{<:Real}`, or for a tuple. The checker refuses a call that needs the number of a value for such a place.
+            if is_subtype(program, types[place], accepted)
                 push!(words, "0")
             else
                 members = get_member_types(names, accepted)
@@ -983,7 +989,7 @@ function add_method_forms!(checker::FunctionChecker, words::Vector{String}, meth
     end
     for place in 1:length(types)
         accepted = signature.types[place]
-        if !names_parameter(match, accepted) && can_hold_tuple(names, accepted) && is_subtype(program, types[place], accepted)
+        if !names_parameter(match, accepted) && is_subtype(program, types[place], accepted)
             # As in a block without forms, each value of the call fits there.
             accepted = NAME_ANY
         end

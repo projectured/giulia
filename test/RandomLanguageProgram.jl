@@ -203,6 +203,14 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     generator.closed_names = closed_names
     runs = ["run_$index" for index in 1:3]
     append!(parts, [make_run(generator, name, has_open_tuples && rand(tuple_random) < 0.6) for name in runs])
+    if has_open_tuples
+        push!(runs, "run_mixed_calls")
+        push!(parts, make_mixed_calls(tuple_random, last(runs)))
+    end
+    if has_parameters
+        push!(runs, "run_known_calls")
+        push!(parts, make_known_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(1)) % UInt32), last(runs)))
+    end
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     append!(parts, (make_named_helpers(type) for type in setdiff(filter(has_open_part, types), named_types)))

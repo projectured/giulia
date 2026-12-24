@@ -977,6 +977,17 @@ the branch of the type parameters, as its session says.
       the function, and the types come from the values. The test `ShowErrorTest` has 18 such calls.
     - A print of an array with elements such as `Tuple{Vararg{Bool}}` gives each part its known type, so `true` is a `1` there, as in Julia.
     - A stop inside `Any[a, b]` takes the place of the whole array, as a stop inside each other form does.
+  - [x] **The faults that the checks of the common land found,** 2026-12-24. Each repair has a test that is red without it:
+    - The comparison `reader`: a wrong part in the braces of a tuple type, such as `Tuple{false}`, stopped the compiler, and `NTuple{1,Vararg{Int}}` had no error. The test is in `ReaderComparisonTest`.
+    - A call with a value of an open type beside a tuple whose parts the compiler knows found no method, because the block of the selection compared the type of the known tuple with the slot
+      `type Tuple`. The block now makes no test for an argument whose type fits already. The random programs have a family of such calls. Without the repair, 136 of 200 such families differ from Julia.
+    - Two methods with a type parameter, one with an argument of the type `Tuple`, ended the edit with a fault of the server. The comparison of two methods read the braces of `Tuple`, which has none.
+      A table in `OpenTupleTest` puts `Tuple` beside ten other types in each form where the compiler compares two types: the order of the methods, a union, the braces, the limit, the result and `isa`.
+    - The answer of `evaluate` showed `Tuple[(true, false)]` as `(1, 0)`. A part of a tuple is now known by the type of its place, as in `show` of Julia.
+  - The same table found two rules that differ from Julia, and that differ without the types of this part too. They are not repaired here:
+    - A type parameter that stands two times in the limit of another one takes one exact type in Julia: `pick(x::T) where {S, T<:Tuple{S,S}}` does not take `(1, "a")`. Giulia takes it. The rule is in
+      `put_limit!` of `TypeParameter.gl`, and in `fit_tuple!` and `make_general_call` of `TypeMatch.gl`.
+    - With `struct Box{T<:Union{Int,String}}`, `take(::Box{<:Union{Int,Float64}})` is not narrower than `take(::Box)` in Julia, because Julia does not use the limit of the struct there. Giulia uses it.
   - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it. The owner approved on
     2026-12-24 one common land of this part with the bounds of the calls and `Ref`, when all checks pass and no measure is more than 2 % worse.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.

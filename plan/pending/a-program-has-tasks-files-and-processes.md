@@ -1350,6 +1350,9 @@ The record of this test has the functions that ran, and two more names:
 - **The stock Julia of the comparison `files`** has the two methods of `write` as functions of its own module, because a method of `Base.write` for two texts would replace the one of Julia in the whole process.
 - **The last merge** has the shared entry at 83ff6dfb, without a conflict, and a new seed. The first clone and the second clone wrote the same seed: 4,322 functions in
   4,124,321 bytes, 17 functions and 22,707 bytes more than the seed of the shared entry.
+- **Deep folders (2026-12-24).** The session "Giulia adversarial" found that the deletion never ended for a test with more folders inside each other than a process can open files. It had one open folder and 100 rounds for each level.
+  Now each folder that is not empty moves up into the real folder, so two folders are open at a time. The comparison of `explain` had the same form: with 256 open files it missed a difference 600 folders deep. It also ended with a
+  fault at a folder with the mode 0600, whose names can be read but not opened. Now it opens each place by its path. A path of 4,096 bytes or more is no place for it, as for a call of the test.
 
 **Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
 

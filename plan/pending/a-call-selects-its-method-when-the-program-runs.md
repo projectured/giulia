@@ -2449,6 +2449,31 @@ in it, so each new form gets its test.
 - **An argument whose type is not in the language, such as `x::Type{Int}`,** blocked no caller any more, because an exact code with an error answers for itself. But this error is one of the definition in each of its
   codes, so `find_blocking_method` gives the definition for it (`names_unchecked_argument`).
 
+**A known value beside an open one,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. For `f(rows::Vector, other::Int)`, the call `f([1, 2], other)` threw a `MethodError` when only the run knows
+the type of `other`. A place of a method accepts a list of type numbers in the run, and this list has no number for a type that leaves a part open, such as `Vector` or `Box{<:Real}`. But the compiler knows the type of
+the known value, so the types of the call now decide each place where all the values fit (`compute_methods_block`). The run compares numbers only for the other places. One rule replaces the one for tuples alone. A table of
+about 900 calls with 27 types of a parameter compares it with stock Julia, and the random programs with type parameters have such calls too (`make_known_calls`).
+
+**A type parameter with two places in one limit,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. `f(rows::Vector{<:Tuple{T,T}}) where {T}` accepted a `Vector{Tuple{Int,String}}`, and stock
+Julia has no method for this call. The slot of the method already lost the fact: it was `f(Vector{<:Tuple{Any,Any}})`. A table with 29 heads and about 80 calls shows the rule of Julia:
+
+- The places of `T` as the type of a value, a part of a tuple or a member of a union form groups. The arguments are one group. Each limit is a group of its own: a limit in braces, and that of another type parameter.
+- `T` must be one exact type when one group has two places of it or more, and `T` stands nowhere in braces. `Vararg{T}` counts as two, and a union counts as its member with the most places.
+- Two groups do not add up. `f(a::T, b::Vector{<:Tuple{T}})` takes `f(1, [("a",)])`, with a union for `T`.
+
+The slot of the method, the match of a call and the comparison of two methods now use this one rule (`count_group_uses`, `fit_limit!`). The random methods and the random pairs of equal methods have such types too. The
+general code of part 3 needs the same rule in the run.
+
+**Open: the limit of a struct in the order of two methods,** found on 2026-12-24 by the session of the tuples. The fault is on `main`, and it is rare. For `struct Box{T<:Union{Int,String}}`, stock Julia compares two methods
+without the limit of the struct, and the compiler puts this limit into `Box{<:Real}` first:
+
+| Methods | The call `take(Box(1))` in Julia | The compiler |
+|---|---|---|
+| `take(::Box{<:Union{Int,Float64}})` and `take(::Box)` | a `MethodError`, because no method wins | the first method |
+| `take(::Box{<:Real})` and `take(::Box)` | the second method | the first method |
+
+A limit below that of the struct, as `Item{<:Integer}` for `struct Item{T<:Real}`, has the right order. The repair comes after the land of `exact-codes-land`.
+
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
 number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
 
@@ -2711,9 +2736,13 @@ What the language has for open values then does the work: a field by its name, a
     tuple, a tuple with names and an array, but no text and no number, so its caller looks at the kind of the value first.
   - *A part of a tuple type that repeats* has a form of its own, `TYPE_FORM_REPEATED`. It stands only as the last part of `TYPE_FORM_TUPLE` and of `TYPE_FORM_MADE_TUPLE`. The match in the run has the rule of the compiler: such a
     part counts as two parts, so `T` in `Vector{<:Tuple{Vararg{T}}}` takes only one exact type. The run process can make a type such as `Tuple{Int,Vararg{Label}}`, and `Tuple{Vararg{Any}}` is `Tuple`. The description of `Tuple` has
-    the type number of `Any` at its end, because the run compares it with other tuple types. The code is written on 2026-12-24, and no test ran on it yet.
+    the type number of `Any` at its end, because the run compares it with other tuple types.
   - *The number of `Tuple` has two meanings in the match of the run:* the type `Tuple` in braces, as in `Vector{Tuple}`, and a tuple in the place of an open type, whose types only its value has. The match uses a negative number for
     the second one. So `Vector{Tuple}` gets an answer, and only a tuple that is a value of the call can be a stop.
+  - *The match in the run counts the places of a type parameter as the compiler does:* each limit is a group of its own (`fit_limit`), so `Vector{<:Tuple{T,T}}` takes no `Vector{Tuple{Int,String}}`. About 60 calls with hidden
+    values in the table of `TypeParameterFormTest` give the results of stock Julia. `Tuple{Any}` is no exact type there, because no value has it.
+  - *A refused call of a type in braces,* such as `Held{T}(other)`, ended the run with signal 11: the run process counted the type `Held{T}` as one more value. The block has `MADE_MARK` for such a call now, and the text of the
+    `MethodError` names the type of the run, such as `Held{Int64}`.
 - [x] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
   Done on 2026-12-24: 945 calls of 15 functions, with 23 kinds of values, give the results of stock Julia. `invoke` stays a stop.
   The decisions below are those of the assistant.
@@ -2732,6 +2761,22 @@ What the language has for open values then does the work: a field by its name, a
   - *A method of a type in braces,* such as `Held{T}(value, 1)`, selects with one more type behind those of the values: `Vector{Held{T}}`, as the signature of such a method has it. When only the run knows this type, the
     caller gives its number to `select Held{T}(Any, Int)` in the word of the machine. A call that both a method and the default constructor can take stays a stop.
   - *`hasmethod(f, Tuple{T})`* gives the number of the type to the question of the run process. *`invoke(f, Tuple{T}, value)`* stays a stop.
+- [ ] **Step 3.5b: the calls that the language makes by itself.** No text of the program shows such a call, so each one needs its own look: an own method with type parameters must win there for a value of an open type, or the
+  check must refuse it with "not in the language yet". The session of the lands asked for this list on 2026-12-24, after an own `show` with a type parameter stopped each test of a branch. The list comes from the source of
+  the compiler. A row without a branch has no test of its own yet.
+
+  | The function | What calls it | Where it stands |
+  |---|---|---|
+  | `==` | `a != b`, `==` of two arrays and of two tuples for their parts, and the tree of an order | in this branch; the trees of an open call are in `find_open_tree` |
+  | `isless` | `a < b`, and by it `a > b`, `a <= b` and `a >= b` | in this branch, `can_compute_open_call` |
+  | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | the branch `equal-and-hash` refuses an open value until this step |
+  | `show` | `print`, `string`, a text with a value in it, `repr`, and the parts of a shown value | the branch `own-show` refuses an open value until this step |
+  | `print` | `string`, `println` and a text with a value in it | the same |
+  | `showerror` | the report of an exception that ends the run | the same |
+  | `iterate` | `for value in values`, `first, second = values` and `f(values...)` | the language has no own `iterate` yet |
+  | `convert` | a place with a type, a field and a result | the language has no own `convert` yet |
+  | the default constructor and `maintains` | `Box(value)`, `Box{T}(value)` and `new(value)` | steps 3.4 and 3.5 |
+  | the call of a value | `f(x)` for a function or a struct value, `f ∘ g` and `x \|> f` | step 3.5 |
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
   measures and the documents follow.
   - *The random programs of `language` call general codes:* a call of a function with type parameters gets a value of an open type at some places, so the run selects the method, and the run tests the type of the

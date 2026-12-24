@@ -125,9 +125,9 @@ function is_run_struct(checker::FunctionChecker, name::Int)
     return is_run_type(checker, name) && is_struct_name(checker.program.names, name)
 end
 
-# Whether a checked call makes a struct whose type only the run knows. Each other call that makes a struct has its exact type.
+# Whether a checked node is a call that makes a struct whose type only the run knows. Each other call that makes a struct has its exact type.
 function makes_run_struct(checker::FunctionChecker, node::Node)
-    return node.target == 0 && node.type != 0 && !checker.has_unknown_types && is_open_type(checker.program, node.type) && is_run_type(checker, find_new_name(checker, node))
+    return node.kind == NODE_CALL && node.target == 0 && node.type != 0 && is_open_type(checker.program, node.type) && is_run_type(checker, find_new_name(checker, node))
 end
 
 # Whether only methods of the program can take the call of a type in braces with a count of values, and not the default constructor.

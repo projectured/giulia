@@ -88,6 +88,12 @@ static inline const BracesPart *find_braces_part(const TypeDescription *descript
     return description->braces_place ? (const BracesPart *)((const char *)description + description->braces_place) : NULL;
 }
 
+// The type number of the part at a place of a tuple, from 1 on, in a description of the kind `DESCRIPTION_REPEATED`.
+static inline int64_t get_repeated_type(const TypeDescription *description, int64_t index) {
+    const int64_t *types = description->places + description->place_count + 1, count = types[-1];
+    return types[(index < count ? index : count) - 1];
+}
+
 // The part for Julia of a description, which the print and `objectid` read. It follows the parts of `===`, and `compiler/Description.gl` writes it.
 // It holds no name: the print reads the name of a type in the names of the program, by the type number.
 enum ValueKind {

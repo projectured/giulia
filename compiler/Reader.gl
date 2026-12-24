@@ -946,7 +946,7 @@ function read_tuple_type!(reading::Reading, node::Node)
     if node.name == NAME_TUPLE
         for index in 1:length(node.children)
             part = node.children[index]
-            if get_text(reading.names, part.name) == REPEATED_PART_NAME && (part.kind == NODE_NAME || part.kind == NODE_PARAMETERS)
+            if is_repeated_form(reading.names, part)
                 if index < length(node.children)
                     add_code_error!(reading, part, REPEATED_PART_FORM)
                 end
@@ -962,6 +962,11 @@ function read_tuple_type!(reading::Reading, node::Node)
         add_code_error!(reading, node, COUNT_FORM)
     end
     return make_tuple_type(reading.names, parts)
+end
+
+# Whether a part in braces is written as `Vararg` or `Vararg{Int}`. A wrong part can be a value without a name, such as `false`.
+function is_repeated_form(names::TextTable, node::Node)::Bool
+    return (node.kind == NODE_NAME || node.kind == NODE_PARAMETERS) && get_text(names, node.name) == REPEATED_PART_NAME
 end
 
 # Add the part `Vararg{Int}`, or two parts for `Vararg{Int,2}`. `Vararg` is `Vararg{Any}`.
@@ -981,6 +986,9 @@ end
 function add_equal_parts!(reading::Reading, parts::Vector{Int}, type::Node, count::Node)
     if count.kind != NODE_INTEGER || count.name < 0 || count.name > 100
         add_code_error!(reading, count, COUNT_FORM)
+        return
+    elseif is_repeated_form(reading.names, type)
+        add_code_error!(reading, type, REPEATED_PART_FORM)
         return
     end
     check_type!(reading, type)

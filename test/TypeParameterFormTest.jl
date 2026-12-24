@@ -712,6 +712,127 @@ end
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
 
+# A call with one value whose type the compiler knows and one whose type only the run knows. The types of the call say whether the known value fits, also for a type that leaves a
+# part open.
+const KNOWN_TYPES = ["Vector", "Vector{<:Real}", "Vector{<:Vector}", "Vector{Kept}", "Kept", "Kept{<:Real}", "Kept{<:Vector}", "Kept{Vector}", "Couple", "Couple{Int}", "Couple{<:Any,Int}", "Figure", "Figure{Int}",
+                     "Figure{<:Real}", "Union{Nothing,Vector}", "Union{Nothing,Kept{<:Real}}", "Union{Couple{Int},Vector{<:Real}}", "Tuple", "Tuple{Vararg{Int}}", "Tuple{Kept{<:Real},Vararg{Vector}}",
+                     "Tuple{Vector,Int}", "Union{Nothing,Tuple}", "NamedTuple", "@NamedTuple{a::Int}", "Vector{Int}", "Function", "Real"]
+const KNOWN_VALUES = ["[1, 2]", "[\"a\"]", "[2.5]", "Any[1]", "[[1]]", "Kept[Kept{Int}(1)]", "[Kept{Int}(1)]", "Kept{Int}(1)", "Kept{String}(\"a\")", "Kept{Any}(1)", "Kept{Vector{Int}}([1])", "Kept{Vector}([1])",
+                      "Couple{Int,String}(1, \"a\")", "Couple{String,Int}(\"a\", 1)", "Round{Int}(1)", "Round{Any}(1)", "nothing", "(1, 2)", "()", "(Kept{Int}(1), [1], [\"a\"])", "([\"a\"], 1)", "(a = 1,)", "(b = 1,)",
+                      "hide", "1"]
+const KNOWN_FORMS = """
+    struct Kept{T}
+        value::T
+    end
+    struct Couple{K,V}
+        key::K
+        value::V
+    end
+    abstract type Figure{T} end
+    struct Round{T} <: Figure{T}
+        size::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    """ * join("""
+    function take_$index(value::$type, other::Int)
+        return "first"
+    end
+    function take_$index(value::$type, other::String)
+        return "second"
+    end
+    function take_$index(value, other)
+        return "another"
+    end
+    function turn_$index(other::Int, value::$type)
+        return "first"
+    end
+    function turn_$index(other, value)
+        return "another"
+    end
+    function test_$index(value::$type, other::Int)
+        return 1
+    end
+    function has_method_$index(other)::String
+        return string(hasmethod(test_$index, Tuple{Vector{Int},typeof(other)}), hasmethod(test_$index, Tuple{Kept{Int},typeof(other)}), hasmethod(test_$index, Tuple{Tuple{Int,Int},typeof(other)}))
+    end
+    """ for (index, type) in enumerate(KNOWN_TYPES))
+const KNOWN_CALLS = [["take_$index($value, hide($(isodd(index + place) ? "1" : "\"b\"")))" for index in eachindex(KNOWN_TYPES) for (place, value) in enumerate(KNOWN_VALUES)];
+                     ["turn_$index(hide(1), $value)" for index in eachindex(KNOWN_TYPES) for value in KNOWN_VALUES[(1 + index % 3):3:end]];
+                     ["has_method_$index(hide(1))" for index in eachindex(KNOWN_TYPES)]]
+
+@testset "a call with a known value and an open one selects the method that the known value fits" begin
+    text, runs = make_form_program(KNOWN_FORMS, KNOWN_CALLS)
+    @test find_errors(ask_about(text)) == []
+    @test [(KNOWN_CALLS[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
+# A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.
+const REPEATED_HEADS = [
+    "(a::Vector{<:Tuple{T,T}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]", "Tuple{Any,Int}[]", "Tuple{Vector,Vector}[]", "Tuple{Vector{Any},Vector{Any}}[]", "Tuple{Tuple{Any},Tuple{Any}}[]",
+                                               "Tuple{@NamedTuple{a::Any},@NamedTuple{a::Any}}[]", "Tuple[]", "[(1,)]"],
+    "(a::S) where {T,S<:Tuple{T,T}}" => ["(1, 2)", "(1, \"a\")"],
+    "(a::S) where {T,S<:Union{Int,Tuple{T,T}}}" => ["(1, 2)", "(1, \"a\")", "1"],
+    "(a::S) where {T,S<:Tuple{Vararg{T}}}" => ["(1, 2)", "(1, \"a\")", "()"],
+    "(a::S, b::U) where {T,S<:Tuple{T},U<:Tuple{T}}" => ["(1,), (2,)", "(1,), (\"a\",)"],
+    "(a::Vector{<:Couple{<:T,<:T}}) where {T}" => ["[Couple{Int,Int}(1, 2)]", "[Couple{Int,String}(1, \"a\")]"],
+    "(a::Vector{S}) where {T,S<:Tuple{T,T}}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]"],
+    "(a::Vector{<:T}, b::Vector{<:T}) where {T}" => ["[1], [2]", "[1], [\"a\"]", "[1], Any[]"],
+    "(a::Vector{<:Tuple{T}}, b::Vector{<:Tuple{T}}) where {T}" => ["[(1,)], [(2,)]", "[(1,)], [(\"a\",)]"],
+    "(a::T, b::Vector{<:Tuple{T}}) where {T}" => ["1, [(2,)]", "1, [(\"a\",)]", "1, Tuple{Any}[]"],
+    "(a::T, b::S) where {T,S<:Tuple{T}}" => ["1, (2,)", "1, (\"a\",)"],
+    "(a::T, b::S) where {T,S<:Tuple{T,T}}" => ["1, (2, 3)", "1, (\"a\", 2)", "1, (\"a\", \"b\")"],
+    "(a::S, b::T) where {T,S<:Union{Nothing,Tuple{T,T}}}" => ["(1, 2), \"a\"", "(1, 2), 3", "nothing, 1"],
+    "(a::Vector{<:Tuple{T,Vector{<:T}}}) where {T}" => ["[(1, [2])]", "[(1, [\"a\"])]", "[(1, Any[])]"],
+    "(a::Vector{<:Vector{<:Tuple{T,T}}}) where {T}" => ["[[(1, 2)]]", "[[(1, \"a\")]]"],
+    "(a::Vector{<:Vector{<:Tuple{T}}}, b::Vector{<:Tuple{T}}) where {T}" => ["[[(1,)]], [(\"a\",)]"],
+    "(a::Vector{<:Tuple{T,T}}, b::Vector{T}) where {T}" => ["[(1, 2)], Any[]", "[(1, \"a\")], Any[]", "[(1, \"a\")], Int[]"],
+    "(a::Vector{<:Tuple{Vector{T},T,T}}) where {T}" => ["[(Any[], 1, \"a\")]", "[(Int[], 1, \"a\")]", "[(Int[], 1, 2)]"],
+    "(a::Vector{<:Tuple{Tuple{T},T}}) where {T}" => ["[((1,), 2)]", "[((1,), \"a\")]"],
+    "(a::Vector{<:Tuple{T,T}}) where {T<:Real}" => ["[(1, 2)]", "[(1, 2.5)]", "[(\"a\", \"b\")]"],
+    "(a::Vector{<:Union{Nothing,Tuple{T,T}}}) where {T}" => ["Union{Nothing,Tuple{Int,Int}}[]", "[(1, \"a\")]"],
+    "(a::Vector{<:Union{Tuple{T},Tuple{T,Int}}}) where {T}" => ["Union{Tuple{Int},Tuple{String,Int}}[]", "Union{Tuple{Int},Tuple{Int,Int}}[]"],
+    "(a::Tuple{T,Vector{<:Tuple{T,T}}}) where {T}" => ["(1, [(2, 3)])", "(1, [(\"a\", \"b\")])", "(1, [(\"a\", 2)])"],
+    "(a::Vector{<:Tuple{Vararg{T}}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Int,Vararg{String}}[]", "Tuple[]", "Tuple{Vararg{Int}}[]", "Tuple{Any}[]", "Tuple{Any,Any}[]", "Tuple{Vararg{Real}}[]"],
+    "(a::T, b::Vector{<:T}) where {T}" => ["1, [1]", "1, [\"a\"]"],
+    "(a::T, b::T, c::Vector{<:T}) where {T}" => ["1, 2, [3]", "1, 2, [\"a\"]", "1, 2, Any[]", "1, \"a\", Int[]"],
+    "(a::T, b::T, c::Vector{<:Vector{T}}) where {T}" => ["1, 2, Vector{Any}[]", "1, \"a\", Vector{Any}[]", "1, 2, Vector{String}[]"],
+    "(a::Box{<:Tuple{T}}, b::T) where {T}" => ["Box{Tuple{Int}}((1,)), 1", "Box{Tuple{Int}}((1,)), \"a\"", "Box{Tuple{Any}}((1,)), 1"],
+    "(a::Box{<:Tuple{T,T}}, b::T) where {T}" => ["Box{Tuple{Int,Int}}((1, 2)), 1", "Box{Tuple{Int,Int}}((1, 2)), \"a\"", "Box{Tuple{Any,Any}}((1, 2)), 1"]]
+const REPEATED_CALLS = [(index, values) for (index, (_, calls)) in enumerate(REPEATED_HEADS) for values in calls]
+
+"The texts of the values of a call: the parts of a text between the commas that stand in no bracket."
+function split_values(text)
+    depth, parts = 0, [""]
+    for letter in text
+        depth += (letter in "([{") - (letter in ")]}")
+        letter == ',' && depth == 0 ? push!(parts, "") : (parts[end] *= letter)
+    end
+    return strip.(parts)
+end
+
+@testset "a type parameter with two places in one limit takes only one exact type" begin
+    definitions = join("""
+        function select_$index$head
+            return "the method"
+        end
+        function select_$index($(join(("other_$place" for place in 1:(1 + count(", b::", head) + count(", c::", head))), ", ")))
+            return "another"
+        end
+        """ for (index, (head, _)) in enumerate(REPEATED_HEADS))
+    definitions = "struct Couple{K,V}\n    key::K\n    value::V\nend\n" * definitions
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    known_calls = ["select_$index($values)" for (index, values) in REPEATED_CALLS]
+    # The language has no selection by the types in a tuple yet, so no open value stands in the place of an argument with a tuple type. `S` and `U` are such types here.
+    open_calls = ["select_$index($(join(("hide($value)" for value in split_values(values)), ", ")))"
+                  for (index, values) in REPEATED_CALLS if !contains(first(REPEATED_HEADS[index]), r"\b[ab]::(S|U|Tuple)\b")]
+    calls = [known_calls; open_calls]
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
 # A tuple with a part whose type only the run knows. In Julia, a type parameter then has the type of the value there.
 const OPEN_TUPLE_FORMS = """
     function hide(value)::Any
