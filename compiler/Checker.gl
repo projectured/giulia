@@ -1211,11 +1211,12 @@ end
 # Whether each element of a new array is `nothing`. In Julia, an array keeps the values of a union in itself when no type of the union has an address,
 # and `Nothing` is the first one.
 function holds_nothing_first(checker::FunctionChecker, type::Int)
-    return is_union_type(checker.program.names, type) && has_number(get_member_types(checker.program.names, type), NAME_NOTHING_TYPE) && has_no_address(checker, type)
+    return is_union_type(checker.program.names, type) && has_number(get_member_types(checker.program.names, type), NAME_NOTHING_TYPE) && has_no_address(checker, type, Int[])
 end
 
-# Whether no value of a type is or holds an address of a value in Julia.
-function has_no_address(checker::FunctionChecker, type::Int)::Bool
+# Whether no value of a type is or holds an address of a value in Julia. A struct can hold a value of its own type only by an address, as in `Union{Nothing,Node}`.
+# `outer_types` has the types that the search is in.
+function has_no_address(checker::FunctionChecker, type::Int, outer_types::Vector{Int})::Bool
     names = checker.program.names
     types = Int[]
     if is_union_type(names, type)
@@ -1225,18 +1226,37 @@ function has_no_address(checker::FunctionChecker, type::Int)::Bool
     elseif is_plain_or_address(names, type)
         return true
     else
+        if comes_back(names, type, outer_types)
+            return false
+        end
         layout = get_layout!(checker, type)
         if layout.is_mutable
             return false
         end
         types = layout.field_types
     end
+    push!(outer_types, type)
     for member in types
-        if !has_no_address(checker, member)
+        if !has_no_address(checker, member, outer_types)
             return false
         end
     end
+    pop!(outer_types)
     return true
+end
+
+# Whether a struct is one of the types that hold it, or gets longer in each of them without an end, as `Box{Tuple{T}}` in `Box{T}`. A type that is only deep, such
+# as `Box{Box{Int}}`, holds shorter types.
+function comes_back(names::TextTable, type::Int, outer_types::Vector{Int})
+    shorter_count = 0
+    for outer_type in outer_types
+        if outer_type == type
+            return true
+        elseif get_type_name(names, outer_type) == get_type_name(names, type) && count_nested_types(names, outer_type) < count_nested_types(names, type)
+            shorter_count = shorter_count + 1
+        end
+    end
+    return shorter_count > NESTED_TYPE_LIMIT
 end
 
 # Check the statements of a block. Return whether a path reaches its end. The statements after one that no path leaves at its end never run.
