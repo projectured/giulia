@@ -2510,7 +2510,7 @@ Two tables with 61 and 38 heads of methods compare each pair with `<:` of stock 
 
 For Julia, a `Box{S}` with a free `S` is no exact type, so the second method is not below the first one. The compiler took the unknown type of `S` for an exact one. Now a type parameter with two places takes such a type only
 when its limit is no union and accepts more types than `Box` (`is_below_open_limit`). Without a winner, a call with exact types has an error, and an open call ends the run with the text that Julia can prefer one of the two. No
-program gets the wrong method. The winner of the first line belongs to the later step with the order of Julia for unions. Shown by "the method that wins in the compiler wins in Julia" of `TypeParameterTest`, which
+program gets the wrong method. The text of such an end names the two methods whose names come first, and not those with the first numbers of the slots (`is_named_before`). The winner of the first line belongs to the later step with the order of Julia for unions. Shown by "the method that wins in the compiler wins in Julia" of `TypeParameterTest`, which
 compares the methods with a winner here with `Base.morespecific`. Before the repair, 5 of 1,324 were wrong.
 
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
@@ -2808,9 +2808,9 @@ What the language has for open values then does the work: a field by its name, a
 
   | The function | What calls it | Where it stands |
   |---|---|---|
-  | `==` | `a != b`, `==` of two arrays and of two tuples for their parts, and the tree of an order | in this branch; the trees of an open call are in `find_open_tree` |
-  | `isless` | `a < b`, and by it `a > b`, `a <= b` and `a >= b` | in this branch, `can_compute_open_call` |
-  | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | the branch `equal-and-hash` refuses an open value until this step |
+  | `==` | `a != b`, `==` of two arrays and of two tuples for their parts, and the tree of an order | done: `OwnComparisonTest` compares own methods for each `T` and for some types with stock Julia; the trees of an open call are in `find_open_tree` |
+  | `isless` | `a < b`, and by it `a > b`, `a <= b` and `a >= b` | done: the same test, `can_compute_open_call` |
+  | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | the branch `equal-and-hash` refuses an open value until this step. This branch has no own `isequal` and `hash` yet, so the row comes after the merge with it |
   | `show` | `print`, `string`, a text with a value in it, `repr`, and the parts of a shown value | in this branch since the merge of `own-show`: `OwnPrintTest` compares 18 forms with stock Julia beside an own method for `Box{T}` |
   | `print` | `string`, `println` and a text with a value in it | the same |
   | `showerror` | the report of an exception that ends the run | the same, and an executable writes its last value with such an own `show` |
@@ -2818,6 +2818,10 @@ What the language has for open values then does the work: a field by its name, a
   | `convert` | a place with a type, a field and a result | the language has no own `convert` yet |
   | the default constructor and `maintains` | `Box(value)`, `Box{T}(value)` and `new(value)` | steps 3.4 and 3.5 |
   | the call of a value | `f(x)` for a function or a struct value, `f ∘ g` and `x \|> f` | step 3.5 |
+
+  All 3,200 calls of the two finished rows gave the result of stock Julia on 2026-12-24, except 19 stops that name a comparison which the language does not have yet: `<` and `isless` of two texts or of two arrays whose types
+  only the run knows. The test keeps 480 of these calls.
+
   What the merge with `own-show` and with the tuples of each length decided, on 2026-12-24:
 
   - *The name of a selection in the record of a test* gives a tuple the type that the call knows (`find_selected_type`). This holds here too, because a method takes all these tuples or none: a call whose method the types in a
@@ -2855,7 +2859,7 @@ What the language has for open values then does the work: a field by its name, a
   Since these faults, the near tests of this branch are all test files without `CloneTest`, `SelfCompileTest`, `ManyAgentsTest`, `SeedTest` and `LandTest`, which the large runs have.
 
   The session of the coordinator asked for one more form on 2026-12-24, because about 400 structs of the editor wait for it: a constructor that calls `Held{T}(value)` with a value of the type `Any`. "A constructor calls a type in
-  braces with a value whose type only the run knows" of `GeneralCodeTest` compares 414 such calls with stock Julia, for the `T` of the constructor, the `T` of the method around the call, and an exact type.
+  braces with a value whose type only the run knows" of `GeneralCodeTest` compares 456 such calls with stock Julia, for the `T` of the constructor, the `T` of the method around the call, and an exact type.
 
 **What part 3 does not do:** the record of a test with a type that only the run made, an instance and its update, and an executable are part 5. Until then, a test that makes
 a type is not kept, and it runs again at each request.

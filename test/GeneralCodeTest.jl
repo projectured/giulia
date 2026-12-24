@@ -1,7 +1,7 @@
 # General codes: a call with a value of an open type selects a method with type parameters when the program runs, and its code runs for each list of types. Each call is
 # compared with stock Julia.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("CallComparison", "LanguageRun", "LanguageText")
 
 using Random: Xoshiro
 
@@ -94,21 +94,6 @@ const GENERAL_VALUES = ["1", "\"x\"", "2.5", "nothing", "Label(1)", "Tag(\"a\")"
 const GENERAL_CALLS = [["$name(hide($value)$more)" for value in GENERAL_VALUES for (name, more) in (("name", ""), ("read", ""), ("read_size", ""), ("walk", ", 3"), ("keyword", ""),
                                                                                                   ("keyword", "; size = 3"), ("default", ""), ("default", ", 1"))];
                        ["pair(hide($value), hide($other))" for value in GENERAL_VALUES for other in GENERAL_VALUES]]
-
-"The text of a program with a function for each call, which gives the text of the call or says that no method fits, and these functions."
-function make_call_program(definitions, calls)
-    functions = map(enumerate(calls)) do (index, call)
-        "function run_$index(text::String)\n try\n  return $call\n catch exception\n  if exception isa MethodError\n   return \"no method\"\n  end\n  return \"another\"\n end\nend\n"
-    end
-    return definitions * join(functions), ["run_$index" => "a" for index in eachindex(calls)]
-end
-
-"The calls whose result is not that of stock Julia, with the text of Giulia."
-function find_call_differences(definitions, calls)
-    text, runs = make_call_program(definitions, calls)
-    @test find_errors(ask_about(text)) == []
-    return [calls[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in find_differences(text, runs)]
-end
 
 @testset "a call with values of open types selects a method with type parameters" begin
     differences = find_call_differences(GENERAL_PROGRAM, GENERAL_CALLS)
