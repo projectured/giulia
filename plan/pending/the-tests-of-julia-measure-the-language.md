@@ -35,7 +35,7 @@ The other decisions are proposals of the assistant. The owner approved them on 2
 | P4 | A list of names finds the checks that depend on the implementation, and a second list names single checks. Each entry has its reason, and the report counts what each reason takes out (section 4.1). | A choice of files by hand. `core.jl` has both kinds of checks, sometimes in one test set. |
 | P5 | The tool changes only the marks of a test, by the table of section 4.2. All other text goes to Giulia byte for byte. | Small helps, such as another form for `let`. They hide what the number must show (decision 3). |
 | P6 | A check has one of three results: it passes, it is refused, or it differs (section 4.3). | Only passed and not passed. A refused text is a missing feature, and a different result is a fault. |
-| P7 | A form that Giulia does not have on purpose counts as refused, for example `@atomic`. | Such checks stay out. The number then looks better than it is for a program of Julia. |
+| P7 | A form that Giulia does not have on purpose counts as refused, for example code at the top level. | Such checks stay out. The number then looks better than it is for a program of Julia. |
 | P8 | The tests come from the folder `share/julia/test` of the Julia that runs the tool. The repository holds no copy. The report names the version. | A copy in git: 130,000 lines, with a licence notice, that somebody must bring up to date. |
 | P9 | The tool is a kind of the comparison with stock Julia in the new folder `comparison/`, and it uses only the commands of `giulia`. | A part of the converter in the repository of the editor. It changes the text, and Giulia must not depend on the editor. |
 | P10 | The report and its record are files of a run and not files in git. A run compares with the record of the run before it. | A record in git. Each land that adds a form changes it, so two branches always have a conflict. |
@@ -264,6 +264,22 @@ The most frequent reasons in the sample of the 27 files:
 | 66 | 2 | a line in a struct that is not `name` or `name::Type` |
 | 59 | 13 | a macro of `Base` |
 | 46 | 10 | a type with a `where` of its own |
+
+**Which of these forms has a plan,** by a search in the plans and the documents on 2026-12-24:
+
+| Form | State | Where |
+|---|---|---|
+| `let` | no plan | No other plan or document names it. The converter of the editor writes it in another form. |
+| a short function `f(x) = x` | no plan, and a rule against it | [The guide of the agent](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`, and the message of the parser says the same. No decision of the owner about it is written down. |
+| code at the top level | a decision against it | The owner, 2026-12-16, in [the smallest language](../done/the-smallest-language-runs-the-whole-cycle.md): the top level holds only definitions. |
+| a default value of a field | in a plan | Section 10 of [the macros](the-macros-are-a-program-of-their-own.md) names it. |
+| an `@atomic` field | in a plan | Step 5 of [the tasks](a-program-has-tasks-files-and-processes.md) |
+| a `const` field | no plan | |
+| a macro of a program | in a plan | [The macros](the-macros-are-a-program-of-their-own.md), of which step 1 is done. The others come after the JSON editor. |
+| a macro of `Base` | in a plan only in part | `@lock` and `@sync` come with the macros. No plan names `@inline`, `@inbounds`, `@simd` or `@isdefined` as a part of the language. |
+| a type with its own `where` | no plan | The message of the parser names the `where` of the method as the other form. `Vector{<:Point}` is in the language, and it is another type. |
+
+So `let`, the first reason, and the short function, the second one, wait for no plan. A plan for one of them needs a word of the owner.
 
 **The one check that differs** is `namedtuple.jl:272`: Julia throws a `FieldError` for a name that no part of the tuple has, and Giulia ends the run. It is a documented exception
 ([the document of the language](../../documentation/package/compiler/language.md#tuples-with-names) says that no `catch` takes it).
