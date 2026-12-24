@@ -1504,6 +1504,8 @@ Three copies of the compiler wrote another check into each `while` loop, and eac
 
 ### 23.6 The design of the read of a page
 
+**Section 23.8 shows a fault in the points 1 and 3, and other forms of the read.** The owner decides which form this step builds.
+
 **What changes for a person: nothing but the speed.** Ctrl-C still stops a loop without a call in an executable, and a `finally` and a `disable_sigint` still delay the stop.
 
 1. **The code.** A `while` loop reads the page in each pass and has no count, in a test, in an executable and in the server. **The owner, 2026-12-23:** "We want to share the compilation work". So there is one code, and
@@ -1560,3 +1562,39 @@ writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes bef
    before step 6 is done.
 
 **The end of the step:** the rows have records, and a version of Giulia without the buffer or with a text for each print fails a check. **Not in this step:** C versions of the other programs.
+
+### 23.8 A fault in the design of the read, and other forms
+
+**The fault.** LLVM does not know that other code can run at the read of the page. So it keeps values of the memory in registers over the read, for example the length of an array. With a stop, another task can run
+there and make the array longer. When the first loop then continues, it has the old length and the new block of elements. This can damage the memory. The loop of today is right, because it calls a function after
+each block of passes, and LLVM reads the memory again after a call.
+
+**When this happens:** only when a person presses Ctrl-C while a second task computes in a `while` loop without a call, and the first task goes on after the exception: it catches it, or a
+`finally` of it waits. A search for free memory changes no value that a loop reads, so it is no problem.
+
+**The forms** in a probe on 2026-12-24, on main bd4d3e0a, with 2 cores of a machine with other work. The numbers are the median of the ratios of 15 to 41 runs in turns, against the count of today:
+
+| Form | `Fannkuch` | `Quicksort` | `TextWork` | Right with tasks |
+|---|---|---|---|---|
+| A plain read, the design of 23.6 | 0.915 | 0.947 | 0.982 | no |
+| A read that can jump to a call | 1.000 | 0.971 | 0.985 | yes |
+| A read with a fence: LLVM reads all of the memory again after it | 0.926 | 0.994 | 0.976 | yes |
+| An instruction that LLVM sees as a read of all of the memory | **0.914** | **0.929** | 0.981 | only with the rule below |
+
+The median of the other seven programs stays within 1 % in all forms. `Shapes` showed 2.6 % more in the least time of 15 runs of the last form, and 0.4 % less in 41 runs.
+
+- **The fence misses the goal** of 4 % for `Quicksort`. Its loops then read the length and the address of the elements again in each pass, and this costs as much as the count.
+- **The last form meets both goals.** LLVM does all writes before the instruction, so the memory is right at each arrival. Values that the loop read before can stay in registers, as in the plain read.
+
+**The rule that the last form needs:** a loop never continues after another task ran at its read. The first task gets the `InterruptException` at once, as today. The task that computed in the loop gives way. When it runs
+again, its loop does not continue, and the task gets an `InterruptException` too. Its `finally` blocks run. The difference for a person comes only in the case above: the first task goes on after Ctrl-C, and the second
+task ends with an exception, where it computes to its end today. A task that computes in a loop with a call goes on as today.
+
+**The arrival needs no code in assembler.** The handler of `SIGSEGV` opens the page and sends the thread a second signal, which waits until this handler ends. The kernel then saves all registers on the stack of the
+task, below the 128 bytes that LLVM uses, and the second handler calls `arrive_at_check` there. The test [closed-page.c](../../probe/closed-page.c) closes the page about 640 times in a loop with sums of floats. Each
+time gives one arrival on the stack of the loop, and the sum stays the same. An exception leaves the second handler 200 of 200 times. The walk of the profile (`find_running_frame` in `runtime/WaitingCalls.c`) already
+starts at an instruction that is no call, so the exception can list its calls.
+
+**The read itself** is one line of assembler in the text for LLVM. So the compiler must start the part of LLVM that reads assembler (`LLVMInitializeX86AsmParser`), in Giulia and in the first stage.
+
+**The proposal of the assistant:** build the last form with its rule and this arrival. **Open: the owner decides.** Without the rule, the fence is the form that is right, with the gain of `Fannkuch` alone.
