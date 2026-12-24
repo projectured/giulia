@@ -216,6 +216,9 @@ function compute_keyword_result_type(program::Program, slot::Int)
             return make_call_error([message])
         elseif make_fitting_slot(program, call, slot) != slot
             return NO_FUNCTION
+        elseif is_exact_slot(names, slot)
+            # A default value that never fits ends the small code.
+            return compute_method_result_type(program, slot, ask_tree(program, slot))
         end
     end
     return compute_method_result_type(program, body, tree)
@@ -418,6 +421,7 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         end
     end
     positional_count = length(values)
+    untested = Node[]
     has_unknown = false
     for index in 1:length(given)
         name = given[index]
@@ -431,12 +435,11 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         variable = make_node(NODE_NAME, keyword.name, Node[])
         declared = keyword.children[1].name
         place = find_number_place(given, keyword.name)
-        if place == 0 && length(keyword.children) == 2
+        if place == 0 && length(keyword.children) == 2 && is_exact_slot(names, slot)
+            push!(statements, make_node(NODE_ASSIGNMENT, declared, [variable, keyword.children[2]]))
+            push!(untested, keyword)
+        elseif place == 0 && length(keyword.children) == 2
             push!(statements, make_node(NODE_ASSIGNMENT, 0, [variable, keyword.children[2]]))
-            if names_unknown_type(names, declared)
-                # In a general code, only the run knows whether the default value fits. Such a value is an error of the method, so the run stops.
-                push!(statements, make_keyword_test(program, keyword, make_default_stop(names, keyword)))
-            end
         elseif place == 0
             push!(statements, make_throw(make_node(NODE_CALL, NAME_UNDEF_KEYWORD_ERROR, [make_node(NODE_SYMBOL, keyword.name, Node[])])))
             return make_function_tree(tree.name, arguments, statements)
@@ -444,7 +447,7 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
             push!(statements, make_throw(make_keyword_type_error(program, keyword)))
             return make_function_tree(tree.name, arguments, statements)
         elseif !is_subtype(program, types[place], declared)
-            push!(statements, make_keyword_test(program, keyword, make_throw(make_keyword_type_error(program, keyword))))
+            push!(statements, make_keyword_test(keyword, make_keyword_type_error(program, keyword)))
         end
         push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
     end
@@ -452,18 +455,41 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         push!(statements, make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, get_general_slot(names, slot)), copy_nodes(values, 1, positional_count))))
         return make_function_tree(tree.name, arguments, statements)
     end
-    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, get_body_slot(names, get_positional_slot(names, slot), keywords), values))
+    for keyword in untested
+        push!(statements, make_keyword_test(keyword, make_default_error(program, slot, values)))
+    end
+    small_tree = make_made_function(tree, arguments, statements, make_node(NODE_CALL, get_body_slot(names, get_positional_slot(names, slot), keywords), values))
+    if is_exact_slot(names, slot) && tree.children[2].kind != NODE_NONE && tree.children[2].name != NAME_NOTHING
+        # A default value that never fits ends the code, which then has no other result type.
+        small_tree.children[2] = tree.children[2]
+    end
+    return small_tree
+end
+
+# The test that ends the run with an exception when the value of a keyword does not fit.
+function make_keyword_test(keyword::Node, exception::Node)
+    test = make_node(NODE_CALL, NAME_ISA, [make_node(NODE_NAME, keyword.name, Node[]), make_node(NODE_NAME, keyword.children[1].name, Node[])])
+    throw_block = make_node(NODE_BLOCK, 0, [make_throw(exception)])
+    return make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_NOT, [test]), throw_block, make_node(NODE_BLOCK, 0, Node[])])
+end
+
+# The exception for a default value that does not fit its keyword: a `MethodError` with all values. Julia computes each default value first, and then its hidden method with the
+# body does not take the values. The check of a method finds such a default value, but not when its type has a type parameter. So an exact code has a test for each default
+# value, and the machine code has nothing of it when the value always fits.
+function make_default_error(program::Program, slot::Int, values::Vector{Node})
+    names = program.names
+    given = Node[]
+    types = Int[]
+    for value in values
+        push!(given, make_node(NODE_NAME, value.name, Node[]))
+        push!(types, NAME_ANY)
+    end
+    call = get_slot!(names, find_function_name(program, get_positional_slot(names, get_general_slot(names, slot))), types)
+    return make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, call), given)
 end
 
 function make_throw(exception::Node)
     return make_node(NODE_CALL, NAME_THROW, [exception])
-end
-
-# The statement that does `refusal` when the value of a keyword does not have its declared type.
-function make_keyword_test(program::Program, keyword::Node, refusal::Node)
-    test = make_node(NODE_CALL, NAME_ISA, [make_node(NODE_NAME, keyword.name, Node[]), make_node(NODE_NAME, keyword.children[1].name, Node[])])
-    refused = make_node(NODE_BLOCK, 0, [refusal])
-    return make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_NOT, [test]), refused, make_node(NODE_BLOCK, 0, Node[])])
 end
 
 # The exception of Julia for a keyword whose value has a type that does not fit: `TypeError(Symbol("keyword argument"), :size, Int, size)`. The tree
@@ -525,8 +551,8 @@ end
 # The answer about the definition of a method with keywords in its slot `draw(String)`. The check of the body finds the errors of the definition,
 # so the definition is checked once. When the body is valid, the answer has the code of the small code for a call without keywords, and the
 # warnings and the uses of fields of the body, whose nodes are those of the definition. The warning of a small code that ends the run is not
-# about a node of the definition, and a call gets the error of the missing keyword. In a circle the body has no answer yet, so
-# the definition is checked in its own slot to give the error of the circle.
+# about a node of the definition, and a call gets the error of the missing keyword. An exact code keeps the warnings of its small code, because its
+# body has an answer of its own. In a circle the body has no answer yet, so the definition is checked in its own slot to give the error of the circle.
 function write_keyword_definition(program::Program, slot::Int, tree::Node)
     text = ask(program, ASK_BODY, get_body_slot(program.names, slot, list_keywords(tree)))
     if program.needed != 0 && length(program.circle) == 0
@@ -547,8 +573,10 @@ function write_keyword_definition(program::Program, slot::Int, tree::Node)
     answer = read_function_answer(program, text)
     answer.field_nodes = body.field_nodes
     answer.field_names = body.field_names
-    answer.warning_nodes = body.warning_nodes
-    answer.warning_messages = body.warning_messages
+    if !is_exact_slot(program.names, slot)
+        answer.warning_nodes = body.warning_nodes
+        answer.warning_messages = body.warning_messages
+    end
     return write_function_answer(program, answer)
 end
 

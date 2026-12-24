@@ -2581,9 +2581,28 @@ call `f(x)`, and `s(Int)` is blocked by the exact code. After the repair of this
 circles. Each blocked function leads to a message, and each order of the edits gives the same checks. The package also got a check for an exact code that only an obstacle names, because the walk
 to the error stopped with a fault there.
 
+**The circle through a call that selects its method when the program runs,** on 2026-12-24 (fault 50), on the branch `obstacle-of-a-selection`. `g(x::Any)` returns `h(1)`, and `h(x::T)` calls `g(y)`
+with a value `y` of the type `Any` and returns `h(Box(x))`. The compiler closes the circle with an answer for each function of it. In that answer, the obstacle of the call `g(y)` was the slot
+`select g(Any)`, as while a method waits for an answer. But no later check replaced it. This slot has no definition and no answer about a function, so `set` in the new server ended with a fault.
+The obstacle is a method now, first one of the circle (`find_select_obstacle`).
+
+**An exact code with deep types after an edit,** on 2026-12-24, on the same branch. `h(x::T)` returns `h(Box(x))`, so the check stops at a type above the limit of the depth. When an edit takes the
+type parameter away, the question about the result type of this exact code has no reader, but the server computes its answer again. The text of the error named the type parameter, and `set` ended
+with a fault. The slot has no function then (`compute_deep_result_type`), as each other exact code of a method that changed so. The fault is on `main` since part 2. *Checked:* 3,714 random
+programs with circles, one after the other in one server, without a fault and without a blocked function that has no message.
+
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
 in place of 4.3 %. The new test files cost about 7 %.
+
+**The default value of a keyword that does not fit an exact code,** on 2026-12-24 (fault 56), on the branch `default-of-a-keyword`. In `scale(x::T; factor::Int = x)`, the call `scale(Box(1))` gives a box
+for a number. An exact code has no error of types, so the check said nothing. But the code of the keywords passed the box to the code with the body, which takes a number. The result was code that
+LLVM refuses, or a run that crashed or gave a wrong value, as for `y::Vector{T} = [1]`. For the refused code, the edit had no error, and only the blocked test had the message of LLVM. The code of the keywords tests each default value of an exact code
+now. Stock Julia computes all default values first, and then its hidden method with the body does not take them. So the exception is a `MethodError`, and not the `TypeError` for a wrong value that the
+call gives. The machine code has no such test when the value always fits. When the value never fits, each definition that leads to the call gets the warning `the keyword factor needs Int, x gives Box,
+so the run stops there`. A general code has the same test, so its `MethodError` can be caught too. *Rejected:* an error in the check, because the types of an exact code give no error at any other place. *Checked:* random methods with default values of arguments and keywords,
+beside stock Julia. In 1,440 programs, 4,959 calls do the same, or end in both. *Open:* a call with keywords that leaves out an argument whose default value does not fit still ends without an
+exception, with the text `there is no …`.
 
 **The memory of the kinds:** `harmless` needs 6,275 MB in a process with four rounds from the seed 1000, and 5,672 MB with `main`. So its number in `MEMORY_OF_KINDS` is 6.5 now. `questions` needs up to 4,541 MB with 75
 edits for each round, which is not more than with `main` (5,307 MB with other seeds). `reports` needs 5,677 MB, `instances` 4,281 MB, `builds` 3,837 MB and `executables` 3,770 MB.

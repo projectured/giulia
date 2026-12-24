@@ -405,14 +405,6 @@ function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place
     return stop
 end
 
-# The stop of a general code for the default value of a keyword that does not have the declared type.
-function make_default_stop(names::TextTable, keyword::Node)
-    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the keyword ", get_text(names, keyword.name), " needs ",
-        show_unknown_types(get_text(names, keyword.children[1].name)), ", and its default value has another type"])), Node[])
-    stop.target = STOP_NOT_YET
-    return stop
-end
-
 # The first unknown type that a node or a node in it names, or 0.
 function find_unknown_use(names::TextTable, node::Node)::Int
     if names_type_in_tree(node)
@@ -991,6 +983,21 @@ function add_stop_warnings!(checker::FunctionChecker, node::Node)
     end
     for child in node.children
         add_stop_warnings!(checker, child)
+    end
+end
+
+# Add the warning of an exact code whose run stops at a default value, because the value never fits its keyword. The assignment of the value names the type of the keyword.
+function add_default_warning!(checker::FunctionChecker, statements::Vector{Node})
+    names = checker.program.names
+    for statement in statements
+        if has_stop(statement)
+            return
+        elseif statement.kind == NODE_ASSIGNMENT && statement.name != 0 && statement.children[2].type != 0 && !can_meet(checker.program, statement.children[2].type, statement.name)
+            push!(checker.warning_nodes, statement.number)
+            push!(checker.warning_messages, combine_texts(["the keyword ", get_text(names, statement.children[1].name), " needs ", get_text(names, statement.name), ", ",
+                describe_value(checker, statement.children[2]), " gives ", get_text(names, statement.children[2].type), ", so the run stops there"]))
+            return
+        end
     end
 end
 
