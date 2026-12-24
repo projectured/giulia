@@ -885,10 +885,9 @@ function compute_methods_block(program::Program, slot::Int)
         method_types = get_method_types(program, get_positional_slot(names, method))
         for place in 1:place_count
             accepted = method_types[place]
-            # A tuple whose type only the run knows has the number of `Tuple` or of `NamedTuple` here, and each other tuple the number of its type. So the types of the
-            # call decide a place with the types of parts. The checker refuses a call that would select by the types in a tuple.
-            has_parts = names_tuple(names, accepted) || names_tuple(names, types[place])
-            if accepted == NAME_ANY || has_parts && is_subtype(program, types[place], accepted)
+            # The types of the call decide each place where all its values fit. A type number does not say it for a type with an open part, such as `Vector` and
+            # `Box{<:Real}`, or for a tuple. The checker refuses a call that needs the number of a value for such a place.
+            if is_subtype(program, types[place], accepted)
                 push!(words, "0")
             else
                 members = get_member_types(names, accepted)

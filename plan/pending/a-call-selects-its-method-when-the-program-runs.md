@@ -2425,6 +2425,11 @@ in it, so each new form gets its test.
 - **An argument whose type is not in the language, such as `x::Type{Int}`,** blocked no caller any more, because an exact code with an error answers for itself. But this error is one of the definition in each of its
   codes, so `find_blocking_method` gives the definition for it (`names_unchecked_argument`).
 
+**A known value beside an open one,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. For `f(rows::Vector, other::Int)`, the call `f([1, 2], other)` threw a `MethodError` when only the run knows
+the type of `other`. A place of a method accepts a list of type numbers in the run, and this list has no number for a type that leaves a part open, such as `Vector` or `Box{<:Real}`. But the compiler knows the type of
+the known value, so the types of the call now decide each place where all the values fit (`compute_methods_block`). The run compares numbers only for the other places. One rule replaces the one for tuples alone. A table of
+about 900 calls with 27 types of a parameter compares it with stock Julia, and the random programs with type parameters have such calls too (`make_known_calls`).
+
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
 number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
 

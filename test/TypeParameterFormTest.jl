@@ -629,6 +629,62 @@ end
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
 
+# A call with one value whose type the compiler knows and one whose type only the run knows. The types of the call say whether the known value fits, also for a type that leaves a
+# part open.
+const KNOWN_TYPES = ["Vector", "Vector{<:Real}", "Vector{<:Vector}", "Vector{Kept}", "Kept", "Kept{<:Real}", "Kept{<:Vector}", "Kept{Vector}", "Couple", "Couple{Int}", "Couple{<:Any,Int}", "Figure", "Figure{Int}",
+                     "Figure{<:Real}", "Union{Nothing,Vector}", "Union{Nothing,Kept{<:Real}}", "Union{Couple{Int},Vector{<:Real}}", "Tuple", "Tuple{Vararg{Int}}", "Tuple{Kept{<:Real},Vararg{Vector}}",
+                     "Tuple{Vector,Int}", "Union{Nothing,Tuple}", "NamedTuple", "@NamedTuple{a::Int}", "Vector{Int}", "Function", "Real"]
+const KNOWN_VALUES = ["[1, 2]", "[\"a\"]", "[2.5]", "Any[1]", "[[1]]", "Kept[Kept{Int}(1)]", "[Kept{Int}(1)]", "Kept{Int}(1)", "Kept{String}(\"a\")", "Kept{Any}(1)", "Kept{Vector{Int}}([1])", "Kept{Vector}([1])",
+                      "Couple{Int,String}(1, \"a\")", "Couple{String,Int}(\"a\", 1)", "Round{Int}(1)", "Round{Any}(1)", "nothing", "(1, 2)", "()", "(Kept{Int}(1), [1], [\"a\"])", "([\"a\"], 1)", "(a = 1,)", "(b = 1,)",
+                      "hide", "1"]
+const KNOWN_FORMS = """
+    struct Kept{T}
+        value::T
+    end
+    struct Couple{K,V}
+        key::K
+        value::V
+    end
+    abstract type Figure{T} end
+    struct Round{T} <: Figure{T}
+        size::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    """ * join("""
+    function take_$index(value::$type, other::Int)
+        return "first"
+    end
+    function take_$index(value::$type, other::String)
+        return "second"
+    end
+    function take_$index(value, other)
+        return "another"
+    end
+    function turn_$index(other::Int, value::$type)
+        return "first"
+    end
+    function turn_$index(other, value)
+        return "another"
+    end
+    function test_$index(value::$type, other::Int)
+        return 1
+    end
+    function has_method_$index(other)::String
+        return string(hasmethod(test_$index, Tuple{Vector{Int},typeof(other)}), hasmethod(test_$index, Tuple{Kept{Int},typeof(other)}), hasmethod(test_$index, Tuple{Tuple{Int,Int},typeof(other)}))
+    end
+    """ for (index, type) in enumerate(KNOWN_TYPES))
+const KNOWN_CALLS = [["take_$index($value, hide($(isodd(index + place) ? "1" : "\"b\"")))" for index in eachindex(KNOWN_TYPES) for (place, value) in enumerate(KNOWN_VALUES)];
+                     ["turn_$index(hide(1), $value)" for index in eachindex(KNOWN_TYPES) for value in KNOWN_VALUES[(1 + index % 3):3:end]];
+                     ["has_method_$index(hide(1))" for index in eachindex(KNOWN_TYPES)]]
+
+@testset "a call with a known value and an open one selects the method that the known value fits" begin
+    text, runs = make_form_program(KNOWN_FORMS, KNOWN_CALLS)
+    @test find_errors(ask_about(text)) == []
+    @test [(KNOWN_CALLS[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
 # A tuple with a part whose type only the run knows. In Julia, a type parameter then has the type of the value there.
 const OPEN_TUPLE_FORMS = """
     function hide(value)::Any
