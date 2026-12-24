@@ -48,13 +48,23 @@ const TYPE_COUNTS = ["Vector" => 1, "Holder" => 1, "NamedHolder" => 2, "Box" => 
 "The text of the type of a tuple with names, whose parts have types that `make_part` gives."
 make_random_named_type(make_part, random) = string("@NamedTuple{", join((string(name, "::", make_part()) for name in rand(random, ["a", "a", "b", "ab", "ba"])), ","), "}")
 
+"The text of the type of a tuple without names, whose parts have types that `make_part` gives. Only the run knows the count of the parts of some of them."
+function make_random_tuple_type(make_part, random)
+    choice = rand(random, 1:8)
+    choice == 1 && return "Tuple"
+    choice == 2 && return "Tuple{}"
+    parts = [make_part() for _ in 1:(choice <= 5 ? 2 : rand(random, 0:2))]
+    choice >= 6 && push!(parts, string("Vararg{", make_part(), "}"))
+    return string("Tuple{", join(parts, ","), "}")
+end
+
 "The text of a random type, with at most `depth` types inside each other."
 function make_random_type(random, depth)
     choice = rand(random, 1:16)
     (depth <= 1 || choice <= 3) && return rand(random, PLAIN_TYPES)
     choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}"])
     choice == 5 && return string("Union{Nothing,", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
-    choice == 6 && return string("Tuple{", make_random_type(random, depth - 1), ",", make_random_type(random, depth - 1), "}")
+    choice == 6 && return make_random_tuple_type(() -> make_random_type(random, depth - 1), random)
     choice == 7 && return string("ItemBox", rand(random, ["", "{Item}", "{Label}", "{<:Label}", "{Image}"]))
     choice >= 15 && return rand(random, 1:5) == 1 ? "NamedTuple" : make_random_named_type(() -> make_random_type(random, depth - 1), random)
     name, count = rand(random, TYPE_COUNTS)
@@ -97,6 +107,14 @@ function compare_random_types(random, count)
             is_right || push!(differences, "one of $text and $other_text is no type in Julia")
             continue
         end
+        for (compiler_type, written) in [(type, text), (other, other_text)]
+            # The text of a type in the compiler and the one that the printer writes mean the same type. `ItemBox{<:Any}` and `ItemBox` have the same values, but
+            # `==` of Julia does not say it.
+            meaning = read_julia_type(program_module, replace(written, "ItemBox{<:Any}" => "ItemBox"))
+            for shown in [program.names.texts[compiler_type], Compiler.get_printed_name(program.names, compiler_type)]
+                read_julia_type(program_module, shown) == meaning || push!(differences, "$written gets the text $shown")
+            end
+        end
         Compiler.is_subtype(program, type, other) == (julia_type <: julia_other) || push!(differences, "$text <: $other_text is $(julia_type <: julia_other)")
         shared = typeintersect(julia_type, julia_other)
         can_meet = Compiler.can_meet(program, type, other)
@@ -105,7 +123,8 @@ function compare_random_types(random, count)
             shared === Union{} || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared")
         else
             narrowed = program.names.texts[Compiler.narrow_type(program, type, other)]
-            shared <: read_julia_type(program_module, narrowed) || push!(differences, "$text and $other_text share $shared, and not only $narrowed")
+            # A part that repeats can have such a type, and then only a tuple without this part has a value.
+            shared <: read_julia_type(program_module, narrowed) || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared, and not only $narrowed")
         end
     end
     return differences
@@ -119,7 +138,8 @@ const PLAIN_ARGUMENT_TYPES = ["Any", "Int", "String", "Item", "Label", "Vector{I
 const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:T}", "Box{T}", "Box{<:T}", "Holder{T}", "Holder{Vector{T}}", "Slot{T}", "Slot{T,T}",
                              "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
                              "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}", "@NamedTuple{a::T}", "@NamedTuple{a::T,b::Int}",
-                             "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}"]
+                             "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T}}", "Box{<:Tuple{T,Vector{<:T}}}",
+                             "Vector{<:Vector{<:Tuple{T,T}}}", "Box{<:Union{Nothing,Tuple{T,T}}}", "Vector{<:Tuple{Vararg{T}}}", "Tuple{T,Vector{<:Tuple{T,T}}}"]
 const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}", "@NamedTuple{a::T,b::S}", "@NamedTuple{b::S,a::T}"]
 
 "The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`."
@@ -132,7 +152,7 @@ function make_random_method(random, name, count)
         parameters = ["T" * rand(random, LIMIT_TYPES)]
         types = [rand(random, 1:4) == 1 ? rand(random, PLAIN_ARGUMENT_TYPES) : rand(random, OPEN_ARGUMENT_TYPES) for _ in 1:count]
     else
-        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,Vector{T}}"])]
+        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,Vector{T}}", "<:Tuple{T,T}", "<:Tuple{T}"])]
         types = [(open = rand(random, OPEN_ARGUMENT_TYPES); part = rand(random, 1:4);
                   part == 1 ? rand(random, TWO_NAME_TYPES) : part == 2 ? replace(open, "T}" => "S}", r"^T$" => "S") : open) for _ in 1:count]
     end
@@ -158,6 +178,8 @@ end
 
 "The text of the type of a value that can fit an argument with the type `text`. `names` are types for `T` and `S`."
 function make_fitting_type(random, text, names)
+    # Two parts of one tuple have two types at some times.
+    rand(random, 1:3) == 1 && (text = replace(text, "Tuple{T,T}" => "Tuple{T,S}"))
     text = replace(text, r"\b[TS]\b" => name -> names[name])
     if startswith(text, "Union{")
         text = String(rand(random, split_parts(text[7:(end - 1)])))
@@ -271,7 +293,8 @@ function compare_random_selections(random, count)
 end
 
 const CLOSE_TYPES = ["T", "T", "T", "Int", "Label", "Item", "Any", "Union{T,Int}", "Union{T,Item}", "Union{Label,Item}", "Union{T,Label}", "Box{T}", "Box{Int}", "Box{<:Item}", "Box{<:T}",
-                     "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}", "@NamedTuple{a::T}", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}"]
+                     "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}", "@NamedTuple{a::T}", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}",
+                     "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{Int,Int}}", "Vector{<:Tuple{Item,Item}}", "Vector{<:Tuple{Any,Any}}", "Vector{<:Tuple{T}}", "Vector{<:Tuple{Any}}"]
 const CLOSE_LIMITS = ["<:Int", "<:Int", "<:Label", "<:Item", ""]
 
 """
@@ -285,8 +308,10 @@ function compare_equal_methods(random, count)
     equal_count = 0
     for index in 1:count
         slots, signatures = String[], Any[]
+        # A round uses few types, so many pairs of its methods accept the same calls.
+        close_types = rand(random, CLOSE_TYPES, 5)
         for _ in 1:5
-            types = rand(random, CLOSE_TYPES, 2)
+            types = rand(random, close_types, 2)
             parameters = any(type -> occursin(r"\bT\b", type), types) ? string(" where {T", rand(random, CLOSE_LIMITS), "}") : ""
             reading = Compiler.read_definitions("function f$index(a::$(types[1]), b::$(types[2]))$parameters\nend\n", program.names)
             isempty(reading.error_messages) || error(reading.error_messages[1])

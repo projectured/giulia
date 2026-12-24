@@ -11,6 +11,7 @@ edit while it runs. `run_server` answers the commands of agents, which `answer_r
 """
 module Giulia
 
+using Base.ScopedValues: ScopedValue, with
 using SHA: sha256
 using Libdl: Libdl
 

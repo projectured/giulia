@@ -171,13 +171,156 @@ const CALL_CODE = [
     "Float64(hide(\"a\"))", "Bool[hide(\"a\")]", "UInt8(hide([1]))", "with_key(hide(\"a\"); width = 1)", "area(hide((1, \"a\")))", "area(hide((a = 1,)))", "area(hide(io -> 1))",
     "hide(area)(1, 2)", "hide(io -> 1)()", "hide(Adder(1))(1, 2)"]
 
-# Each other text than that of Julia: a type has the name that Giulia gives it, a tuple has no types of its parts, and a called value knows only the count of the
-# values when no method takes this count.
+# Each other text than that of Julia: a type has the name that Giulia gives it, and a tuple has no types of its parts.
 const CALL_ERRORS = Dict(
     "area(hide(Int))" => "no method matching area(::DataType)", "area(hide((1, \"a\")))" => "no method matching area(::Tuple)", "area(hide((a = 1,)))" => "no method matching area(::NamedTuple)",
-    "div(hide(\"a\"), 2)" => "no method matching div(::String, ::Int64)", "hide(area)(1, 2)" => "no method matching area(…) with 2 values",
-    "hide(Adder(1))(1, 2)" => "no method matching (::Adder)(…) with 2 values", "hide(io -> 1)()" => "no method matching (::closure 1 of fail_CLOSURE())(…) with 0 values",
+    "div(hide(\"a\"), 2)" => "no method matching div(::String, ::Int64)",
+    "hide(io -> 1)()" => "no method matching (::closure 1 of fail_CLOSURE())()",
     "area(hide(io -> 1))" => "no method matching area(::closure 1 of fail_CLOSURE())")
+
+# The code of a function with type parameters for one list of types. It stops at the place where Julia finds no method for the values.
+const STOP_TYPES = string(CALL_TYPES, """
+
+    function get_half(value::Float64)
+        return value / 2
+    end
+
+    function measure(value::T) where {T}
+        return get_half(value)
+    end
+
+    function measure_later(value::T) where {T}
+        try
+            area(hide(1.5))
+        catch exception
+            write_first_line(exception)
+        end
+        return get_half(value)
+    end
+
+    function compare(value::T, other::T) where {T}
+        return value > other
+    end
+
+    function add(value::T, other::S) where {T,S}
+        return value + other
+    end
+
+    function store_number(value::T)::Int where {T}
+        return value
+    end
+
+    function make_point(value::T) where {T}
+        return Point(value, 1)
+    end
+
+    function put(items::Vector{T}, value::S) where {T,S}
+        push!(items, value)
+        return length(items)
+    end
+
+    function read_first(value::T) where {T}
+        return value[1]
+    end
+
+    function read_at(value::T, place::Any) where {T}
+        return value[place]
+    end
+
+    function count_items(value::T) where {T}
+        count = 0
+        for item in value
+            count = count + 1
+        end
+        return count
+    end
+
+    function call_value(value::T) where {T}
+        return value("a")
+    end
+
+    const DEPTH = ScopedValue(0)
+
+    function read_last(value::T) where {T}
+        return value[end]
+    end
+
+    function read_inner_last(value::T) where {T}
+        return [value][1][end]
+    end
+
+    function list_numbers(value::T) where {T}
+        return length(Int[1, value])
+    end
+
+    function set_depth(value::T) where {T}
+        return with(() -> DEPTH[], DEPTH => value)
+    end
+
+    function call_with_depth(value::T) where {T}
+        return with(value, DEPTH => 1)
+    end
+
+    function call_type(value::T, other::S) where {T,S}
+        return T(other)
+    end
+
+    struct Holder{T}
+        value::T
+    end
+
+    function make_holder(value::Int)
+        return Holder(value)
+    end
+
+    function call_type_alone(value::T) where {T}
+        return T()
+    end
+
+    function compare_less(value::T, other::S) where {T,S}
+        return value < other
+    end
+
+    function compare_at_most(value::T, other::S) where {T,S}
+        return value <= other
+    end
+
+    function compare_at_least(value::T, other::S) where {T,S}
+        return value >= other
+    end
+
+    function store_first(items::T, value::S) where {T,S}
+        items[1] = value
+        return 1
+    end
+
+    function store_last(items::T, value::S) where {T,S}
+        items[end] = value
+        return 1
+    end
+
+    struct Price
+        value::Int
+    end
+
+    function Base.round(price::Price)
+        return price.value
+    end
+
+    function round_both(value::T, other::S) where {T,S}
+        return round(value, other)
+    end
+    """)
+const STOP_CODE = [
+    "measure(1)", "measure(\"a\")", "measure_later(1)", "compare(nothing, nothing)", "add(1, \"a\")", "add(\"a\", \"b\")", "store_number(\"a\")", "store_number(nothing)",
+    "make_point(\"a\")", "put([1], \"a\")", "read_first(nothing)", "read_first(Point(1, 2))", "read_at(nothing, 1)", "read_at(Point(1, 2), \"a\")", "count_items(nothing)",
+    "call_value(3)", "call_value(Point(1, 2))", "call_value(Adder(1))", "read_last(nothing)", "read_last(Point(1, 2))", "read_inner_last(Point(1, 2))", "list_numbers(\"a\")",
+    "set_depth(\"a\")", "call_with_depth(3)", "call_with_depth(Adder(1))", "call_type([1], 2)", "call_type([\"a\"], \"a\")", "call_type(1, \"a\")", "call_type_alone(1)",
+    "call_type(make_holder(1), \"a\")", "call_type([make_holder(1)], 2)", "call_type_alone(make_holder(1))",
+    "compare_less(1, \"a\")", "compare_less(nothing, nothing)", "compare_less(Point(1, 2), 1)", "compare_at_most(1, \"a\")", "compare_at_most(nothing, 1)", "compare_at_least(1, \"a\")",
+    "store_first(\"abc\", \"a\")", "store_first(\"abc\", 'x')", "store_first((1, \"a\"), \"a\")", "store_first(nothing, 1)", "store_first(:a, 1)", "store_first(Point(1, 2), 1)",
+    "store_first(5, 1)", "store_first([1], \"a\")", "store_last(\"abc\", 'x')", "store_last((1, 2), 3)", "store_last(nothing, 1)", "store_last(:a, 1)", "round_both(Price(1), 1)",
+    "round_both(Point(1, 2), 1)"]
 
 make_statement(code) = startswith(code, r"throw|error") ? code : startswith(code, r"if|push!") ? string(code, "\n    return nothing") : string("return ", code)
 
@@ -189,7 +332,10 @@ make_error_program(types, codes, write_error) = string(types, "\n", (string("fun
 function find_other_texts(types, codes, write_error, known_texts)
     differences = find_differences(make_error_program(types, codes, write_error), ["run_$index" => "" for index in eachindex(codes)]; is_interpreted = true)
     get_index(call) = parse(Int, chopprefix(call[1], "run_"))
-    is_known(call, result) = chopprefix(result.text, "MethodError: ") == replace(get(known_texts, codes[get_index(call)], ""), "CLOSURE" => get_index(call))
+    function is_known(call, result)
+        code = codes[get_index(call)]
+        return haskey(known_texts, code) && chopprefix(result.text, "MethodError: ") == replace(known_texts[code], "CLOSURE" => get_index(call))
+    end
     return [(codes[get_index(call)], expected, result) for (call, expected, result) in differences if !is_known(call, result)]
 end
 
@@ -613,6 +759,20 @@ const CALL_PROGRAM = """
         return length(Base.take!(io)) > 30
     end
 
+    function count_area(size::T) where {T}
+        return area(size)
+    end
+
+    function test_stop()
+        io = IOBuffer()
+        try
+            count_area("a")
+        catch exception
+            showerror(io, exception)
+        end
+        return length(Base.take!(io)) > 30
+    end
+
     function test_no_text()
         try
             area(hide("a"))
@@ -647,6 +807,12 @@ const CALL_NAME_NOTE = string("the test gave the same in both programs when it r
         @test isempty(differences)
     end
 
+    @testset "a code for one list of types that stops has the first line of Julia" begin
+        differences = find_other_texts(STOP_TYPES, STOP_CODE, "write_first_line", Dict{String,String}())
+        foreach(difference -> println(difference), differences)
+        @test isempty(differences)
+    end
+
     @testset "`sprint`, the keys of an `IOContext`, and `show` as a value give what Julia gives" begin
         differences = find_other_outputs()
         foreach(difference -> println(difference), differences)
@@ -669,12 +835,12 @@ const CALL_NAME_NOTE = string("the test gave the same in both programs when it r
         with_server() do server
             run_tests() = (answer = ask_server(server, "test", "main"; input = "").text; (parse(Int, match(r"\"passed\": (\d+)", answer)[1]), read_list(answer, "ran")))
             @test set_without_tests(server, "main", CALL_PROGRAM)
-            @test run_tests() == (5, Set(["test_list()", "test_text()", "test_method()", "test_no_text()", "test_no_list()"]))
+            @test run_tests() == (6, Set(["test_list()", "test_text()", "test_method()", "test_stop()", "test_no_text()", "test_no_list()"]))
             ask_server(server, "rename", "main", "fail", "stop_work"; input = "")
-            @test run_tests() == (4, Set(["test_list()", "test_text()"]))
+            @test run_tests() == (5, Set(["test_list()", "test_text()"]))
             @test contains(ask_server(server, "explain", "main", "test_text()"; input = "").text, CALL_NAME_NOTE)
             ask_server(server, "rename", "main", "area", "square"; input = "")
-            @test run_tests() == (4, Set(["test_method()"]))
+            @test run_tests() == (5, Set(["test_method()", "test_stop()"]))
         end
     end
 
@@ -684,12 +850,12 @@ const CALL_NAME_NOTE = string("the test gave the same in both programs when it r
                 ask(arguments...; input = "") = ask_json(send, arguments...; input)
                 run_tests() = (answer = ask("test", "main"); (answer["passed"], Set(answer["ran"])))
                 @test ask("set", "main"; input = CALL_PROGRAM)["errors"] == []
-                @test first(run_tests()) == 5                    # the server ran them at the edit
+                @test first(run_tests()) == 6                    # the server ran them at the edit
                 ask("rename", "main", "fail", "stop_work")
-                @test run_tests() == (4, Set(["test_list()", "test_text()"]))
+                @test run_tests() == (5, Set(["test_list()", "test_text()"]))
                 @test ask("explain", "main", "test_text()")["note"] == CALL_NAME_NOTE
                 ask("rename", "main", "area", "square")
-                @test run_tests() == (4, Set(["test_method()"]))
+                @test run_tests() == (5, Set(["test_method()", "test_stop()"]))
                 # A later request writes the list that an earlier one kept.
                 send("start", "main", "first")
                 evaluate(code) = ask("evaluate", "first", "-"; input = code)

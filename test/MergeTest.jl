@@ -528,6 +528,76 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    # A field belongs to one struct. Branch `a` deletes `Box` and gives its field to `Bag`, and `b` keeps `Box`.
+    @testset "a field that one branch gave to another struct" begin
+        make_struct(name, field) = "mutable struct $name\n    $field::Int\nend"
+        make_reader(name, field) = "function read_size(value::$name)\n    return value.$field\nend"
+        function with_moved_field(action; is_box_used = true)
+            with_program(make_struct("Box", "size") * "\n" * make_reader("Box", "size")) do store, edit
+                edit("a", "delete", "Box")
+                field = match(r"size[₀-₉]+", show(store, "a")).match
+                edit("a", "set"; input = make_struct("Bag", field) * "\n" * make_reader("Bag", field))
+                is_box_used && edit("b", "set"; input = make_struct("Box", "size") * "\nfunction Box()\n    return Box(1)\nend")
+                action(store, edit)
+            end
+        end
+        bag, box = make_struct("Bag", "size"), make_struct("Box", "size")
+        read_bag, read_box = make_reader("Bag", "size"), make_reader("Box", "size")
+        no_field = "Bag has no field sizeₙ"
+
+        # `Box` stays for its new method, and the merge asks which struct has the field.
+        with_moved_field() do store, edit
+            @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "Bag.size", part = "struct", from = bag, into = box)]
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "Box.size", part = "struct", from = box, into = bag)]
+        end
+        # The text of `Bag` gives it a field of its own. A use of the old field has an error until an agent writes it again, also in the same text.
+        for (texts, errors) in (([bag], [no_field]), ([box], [no_field]), ([bag, read_bag], []))
+            with_moved_field() do store, edit
+                merge_branch!(store, "a", "b"; resolutions = Resolutions(join(texts, "\n"), []))
+                @test find_errors(store, "b") == errors && all(part -> contains(show(store, "b"), part), (bag, box, read_box))
+                isempty(errors) || edit("b", "set"; input = read_bag)
+                @test isempty(find_errors(store, "b")) && contains(show(store, "b"), read_bag)
+                # The other branch takes this program, and nobody asks again.
+                merge_branch!(store, "b", "a")
+                @test show(store, "a") == show(store, "b")
+            end
+        end
+        # One of the two structs goes away, and the other one has the field.
+        for (removed, kept, errors) in (("Bag", box, ["Bagₙ was deleted"]), ("Box", bag, ["Boxₙ was deleted"]))
+            with_moved_field() do store, edit
+                merge_branch!(store, "a", "b"; resolutions = Resolutions("", [removed]))
+                @test contains(show(store, "b"), kept) && !contains(show(store, "b"), "struct $removed")
+                @test find_errors(store, "b") == errors
+            end
+        end
+        # `Bag` gets the field too when the text gives `Box` other fields.
+        with_moved_field() do store, edit
+            merge_branch!(store, "a", "b"; resolutions = Resolutions(make_struct("Box", "width"), []))
+            @test contains(show(store, "b"), read_bag) && find_errors(store, "b") == ["Box has no field sizeₙ"]
+        end
+        # Nothing holds `Box` in the target, so it goes away as in each merge.
+        with_moved_field(; is_box_used = false) do store, edit
+            merge_branch!(store, "a", "b")
+            @test show(store, "b") == show(store, "a")
+        end
+        # Each branch gave the field another name. The new field has the name of the source, and no question is about the name.
+        with_moved_field() do store, edit
+            edit("a", "rename", "Bag.size", "weight"), edit("b", "rename", "Box.size", "width")
+            source, target = make_struct("Bag", "weight"), make_struct("Box", "width")
+            @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "Bag.weight", part = "struct", from = source, into = target)]
+            create_branch!(store, "c", "b")
+            merge_branch!(store, "a", "b"; resolutions = Resolutions(source * "\n" * make_reader("Bag", "weight"), []))
+            @test isempty(find_errors(store, "b")) && all(part -> contains(show(store, "b"), part), (source, target, make_reader("Box", "width")))
+            merge_branch!(store, "a", "c"; resolutions = Resolutions("", ["Box"]))
+            @test contains(show(store, "c"), source) && contains(show(store, "c"), make_reader("Bag", "weight"))
+        end
+        # A program that has the field in two structs before the merge keeps it with its errors, and nobody asks.
+        start = make_checked_program(edit_program(Giulia.make_edit("set", String[], bag * "\n" * box), make_checked_program(Giulia.EMPTY_PROGRAM.program)).program)
+        shared, other = share_field(start, "Bag", "size", "Box.size"), edit_program(Giulia.make_edit("set", String[], make_function("f", 1)), start)
+        merged = make_checked_program(Giulia.merge_programs([start.program], other.program, shared, 1).program)
+        @test sum(length(Giulia.describe_errors(merged, slot)) for slot in keys(merged.checks)) == 2
+    end
+
     @testset "an open name gets a thing that its type has already" begin
         with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend") do store, edit
             edit("a", "set"; input = "struct Y\nend"), edit("b", "rename", "X", "Y")
@@ -686,8 +756,8 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(19), 200)
-    @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3
+    counts = compare_merges(MersenneTwister(23), 200)
+    @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3 && counts[:field_conflicts] > 0
 end
 
 @testset "an edit of an older program" begin

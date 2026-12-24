@@ -211,7 +211,8 @@ function make_selected_name(select::String, type_slots)
     select == Compiler.VALUE_FIELD_SLOT && return make_found_name("", only(type_slots))
     startswith(select, Compiler.FIELD_SLOT_START) && return make_found_name(call, only(type_slots))
     keywords = Compiler.find_slot_byte(call, Int(';'))
-    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
+    types = find_selected_types(call, [chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots])
+    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join(types, ", "),
                   keywords == 0 ? ")" : call[keywords:end])
 end
 
@@ -219,6 +220,17 @@ end
 The name of a row for a field that the run looked for by its name in a type: `found size(Item)`, or `found (Item)` for all names of the fields.
 """
 make_found_name(name::AbstractString, type_slot::String) = string(Compiler.FOUND_NAME_START, name, '(', chopprefix(type_slot, Compiler.TYPE_SLOT_START), ')')
+
+"The types in the name of a selection. For a tuple, the call can know more than the run: `find_selected_type` of the compiler gives the type."
+function find_selected_types(call::String, types)
+    any(in(("Tuple", "NamedTuple")), types) || return types
+    names = CompilerInJulia.make_names()
+    call_types = CompilerInJulia.get_slot_types(names, CompilerInJulia.get_number!(names, call))
+    return map(enumerate(types)) do (index, type)
+        index <= length(call_types) || return type
+        return names.texts[CompilerInJulia.find_selected_type(names, CompilerInJulia.get_number!(names, String(type)), call_types[index])]
+    end
+end
 
 """
 Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, `type Box` for a type whose description the run read, or
@@ -252,16 +264,19 @@ the block and the entries behind a call with values of open types.
 """
 function get_made_slots(checks::Dict{String,Check}, slots)
     found = Set{String}()
-    waiting = [called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in check.called_slots if is_made_slot(called_slot)]
+    waiting = [called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in get_needed_made_slots(check)]
     while !isempty(waiting)
         slot = pop!(waiting)
         slot in found && continue
         push!(found, slot)
         check = get(checks, slot, nothing)
-        check isa FunctionCheck && append!(waiting, filter(is_made_slot, check.called_slots))
+        check isa FunctionCheck && append!(waiting, get_needed_made_slots(check))
     end
     return found
 end
+
+"The slots without a definition that a function calls, and the trees of the comparisons that it has as values."
+get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots)]
 
 """
 The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
@@ -317,7 +332,7 @@ function add_made_checks!(checks::Dict{String,Check}, questions::Questions, slot
         haskey(checks, slot) && continue
         check = checks[slot] = make_made_check(questions, slot)
         push!(added, slot)
-        append!(waiting, filter(is_made_slot, check.called_slots))
+        append!(waiting, get_needed_made_slots(check))
     end
     return added
 end

@@ -1,4 +1,4 @@
-// The steps of the facts of a method, of the restrictions, of the same answers in each store, of the measures and of the tests of a land on GitHub, which stand outside of the roadmap.
+// The steps of the facts of a method, of the restrictions, of the same answers in each store, of the measures, of the tests of a land on GitHub and of the tests of Julia, which stand outside of the roadmap.
 digraph plan_map_quality {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -7,6 +7,11 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  F10 [label="Facts 10 · bounds", group=F];
+  GA1 [label="Less garbage 1 ·\ntwo functions", group=GA];
+  JT1 [label="Tests of Julia 1 ·\nthe probe", group=JT];
+  CP1 [label="All processors 1 ·\nthe later search", group=CP];
+  R4 [label="Restrictions 4 · the sets of\na condition and a test", group=R];
   F9 [label="Facts 9 · the invariant\nof a struct", group=F];
   R2 [label="Restrictions 2 · a set\non a function", group=R];
   F7 [label="Facts 7 · allocation", group=F];
@@ -27,8 +32,6 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  CP1 [label="All processors 1 ·\nthe later search\n(done on a branch)", group=CP];
-  R4 [label="Restrictions 4 · the sets of\na condition and a test\n(done on a branch)", group=R];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -37,22 +40,27 @@ digraph plan_map_quality {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  F10 [label="Facts 10 · bounds\n(can start now)", group=F];
+  CP2 [label="All processors 2 · the probe\nof the divided check\n(can start now)", group=CP];
   CP4 [label="All processors 4 · one list\nfor the compile processes\n(can start now)", group=CP];
   R3 [label="Restrictions 3 · a function\nas an argument\n(can start now)", group=R];
-  WH2 [label="Without a search 2 · the\nrelease at the end of a call\n(can start now)", group=WH];
   PF3 [label="Profile 3 · the memory\n(can start now)", group=PF];
   S1 [label="Same answers 1 · the probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  SF1 [label="Simple forms 1 · another\nspelling, such as f(x) = x\n(waits for the owner)", group=SF];
+  GA2 [label="Less garbage 2 · the probe\nof five changes\n(waits for the owner)", group=GA];
+  HO1 [label="A holder again 1 · the probe\n(waits for the owner)", group=HO];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  CP2 [label="All processors 2 · the probe\nof the divided check", group=CP];
+  SF2 [label="Simple forms 2 · the last\nvalue is the result", group=SF];
+  SF3 [label="Simple forms 3 · a block\nwith a value", group=SF];
+  SF4 [label="Simple forms 4 · a const\nfield, and the proof", group=SF];
+  GA3 [label="Less garbage 3 ·\nthe five changes", group=GA];
+  HO2 [label="A holder again 2 · the\ndesign and the build", group=HO];
   CP3 [label="All processors 3 ·\nthe divided check", group=CP];
   CP5 [label="All processors 5 ·\nthe real programs", group=CP];
-  F11 [label="Facts 11 · no shared state", group=F];
   F12 [label="Facts 12 · proof", group=F];
   WH3 [label="Without a search 3 · \nthe arenas", group=WH];
   WH4 [label="Without a search 4 · \nthe wrappers", group=WH];
@@ -63,6 +71,9 @@ digraph plan_map_quality {
   S3 [label="Same answers 3 · the guard", group=S];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
+  JT2 [label="Tests of Julia 2 · the\nnumber of the language", group=JT];
+  JT3 [label="Tests of Julia 3 · the\nrun of each night", group=JT];
+  JT4 [label="Tests of Julia 4 · the\nnumber of Base", group=JT];
   PF4 [label="Profile 4 · an\nexecutable, the server", group=PF];
   PF5 [label="Profile 5 · the\nexpression of a sample", group=PF];
   PF6 [label="Profile 6 · the proof", group=PF];
@@ -75,16 +86,15 @@ digraph plan_map_quality {
   B4 [label="B4 · type parameters"];
   C4S [label="C4 · scoped values"];
   E5 [label="E5 · threads"];
+  N4 [label="No Julia 4 · the tests\nof the compiler"];
 
   // a step -> a step that needs it
-  F3 -> F4 -> F5 -> F6 -> F7 -> F8 -> F9 -> F10 -> F11 -> F12;
+  F3 -> F4 -> F5 -> F6 -> F7 -> F8 -> F9 -> F10 -> F12;
   F4 -> R1 -> R2 -> R3;
   R1 -> R4;
   B3 -> R3;
   S1 -> S2 -> S3;
-  WH1 -> WH2;
   WH1 -> WH4;
-  F8 -> WH2;
   F8 -> WH4;
   B3 -> WH3;
   B4 -> WH3;
@@ -103,5 +113,9 @@ digraph plan_map_quality {
   PF1 -> PF2 -> PF3 -> PF4 -> PF5 -> PF6;
   CP1 -> CP2 -> CP3 -> CP5;
   Y1 -> Y2 -> Y3 -> Y4 -> Y5;
-  E2 -> F11;
+  GA1 -> GA2 -> GA3;
+  HO1 -> HO2;
+  JT1 -> SF1 -> SF2 -> SF3 -> SF4;
+  JT1 -> JT2 -> JT3 -> JT4;
+  N4 -> JT2;
 }

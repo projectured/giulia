@@ -104,6 +104,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Write `x = x + 1` and not `x += 1`. Compare two values at a time.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
 - `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
+- `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `resize!`, `empty!` and `sort!` of an array come from the library. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
@@ -129,10 +130,12 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Random numbers are those of Julia for the same seed: `rand()`, `rand(3)`, `rand(1:6)`, `rand(names)`, `rand(1:6, 3)` and `Random.seed!(1234)`, without `using Random`. A test always starts with the same numbers.
 - A method can start with what it needs and gives, which a run checks: `requires(count >= 0)` and `provides(result -> result > 0)`. `declares(makes_nothing)` says a fact about the method
   that the compiler or a run checks ([the list of the facts](../package/compiler/language.md)). No method needs one of them.
-- A struct can have a condition that each value of it keeps: `maintains(List, list -> list.count <= length(list.items))`, as a definition of its own beside the struct. A method can break it between two of its steps. A run ends
-  when it is false at the end of the method, or when the method gives the value to another method before.
+- A struct can have a condition that each value of it keeps: `maintains(List, list -> list.count <= length(list.items))`, as a definition of its own beside the struct. A method can break it between two of its
+  steps. A run ends when it is false at the end of the method, or when the method gives the value to another method before. After a `catch` took this error, the run says nothing more about the value until a method
+  changes it again.
 - `keeps(reads_only, ends)` at the start of a method forbids each code for which the compiler can not show these facts. `keeps(area, reads_only)` outside of a function says it for each method of
   `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set. `keeps(condition)` says that each condition can call the method.
 - A program calls a C library with `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
-  `unsafe_string` read and write the memory of C, and a wrong address ends the run. A test that writes there needs `declares(outside_effect)`. There is no `Ref`.
+  `unsafe_string` read and write the memory of C, and a wrong address ends the run. A test that writes there needs `declares(outside_effect)`.
+  `Ref` belongs to the library: C writes into `count = Ref{Cint}(0)` where it needs a `Ptr{Cint}`, and `count[]` reads it.
 - A comment above a definition is its documentation, and a text above it is an error.

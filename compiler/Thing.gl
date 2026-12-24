@@ -22,7 +22,7 @@ mutable struct Thing
     declares::String
     keeps::String
     kind::Int
-    owner::Int                               # the function or the struct of a method, or the struct of a field, or 0
+    owner::Int                               # the function or the struct of a method, a struct of a field, or 0
     members::Vector{Int}                     # the methods of a function, the fields and the methods of a struct, or the things of a group
     slot::Int                                # where the compiler has the content, or 0
     uses::Vector{Int}                        # the things that the content names, each one time
@@ -275,8 +275,10 @@ function give_field_structs!(bound::BoundProgram, name::Int)
     for index in entry.others
         thing = load_thing!(bound, index)
         if is_field(thing)
-            owner = load_thing!(bound, thing.owner)
-            push!(texts, get_text(bound.program.names, owner.number))
+            push!(texts, get_text(bound.program.names, load_thing!(bound, thing.owner).number))
+            for other in list_sharing_structs(bound, thing.owner, index)
+                push!(texts, get_text(bound.program.names, load_thing!(bound, other).number))
+            end
         end
     end
     sort_texts!(texts)
@@ -295,6 +297,78 @@ function update_field_structs!(bound::BoundProgram, name::Int)
     question = bound.program.questions[get_question!(bound.program, ASK_FIELD_STRUCTS, name)]
     if question.answer != 0
         give_field_structs!(bound, name)
+    end
+end
+
+# The other structs that have a field of a struct too. Only an older version of Giulia could store such a program: an edit and a merge give no field to a second
+# struct. But while more than one thing changes, two structs can have one field for a moment. The input `ASK_SHARED_FIELDS` of each of them has the other ones,
+# and this is the only place that says it, because a field has one `owner`.
+function list_sharing_structs(bound::BoundProgram, index::Int, field::Int)
+    program = bound.program
+    shared_fields = read_lines(program, get_input_text!(program, ASK_SHARED_FIELDS, load_thing!(bound, index).number))
+    number = load_thing!(bound, field).number
+    structs = Int[]
+    for place in 1:div(length(shared_fields), 2)
+        if shared_fields[2 * place - 1] == number
+            push!(structs, get_thing!(bound, shared_fields[2 * place]))
+        end
+    end
+    return structs
+end
+
+# Say in the inputs of two structs whether both have a field.
+function set_shared_field!(bound::BoundProgram, index::Int, other::Int, field::Int, is_shared::Bool)
+    set_sharing_struct!(bound, index, other, field, is_shared)
+    set_sharing_struct!(bound, other, index, field, is_shared)
+end
+
+function set_sharing_struct!(bound::BoundProgram, index::Int, other::Int, field::Int, is_shared::Bool)
+    program = bound.program
+    names = program.names
+    entry = combine_texts([get_text(names, load_thing!(bound, field).number), "\n", get_text(names, load_thing!(bound, other).number)])
+    number = load_thing!(bound, index).number
+    shared_fields = read_lines(program, get_input_text!(program, ASK_SHARED_FIELDS, number))
+    entries = String[]
+    if is_shared
+        push!(entries, entry)
+    end
+    for place in 1:div(length(shared_fields), 2)
+        known = combine_texts([get_text(names, shared_fields[2 * place - 1]), "\n", get_text(names, shared_fields[2 * place])])
+        if known != entry
+            push!(entries, known)
+        end
+    end
+    sort_texts!(entries)
+    set_input!(program, ASK_SHARED_FIELDS, number, join_texts(entries, "\n"))
+end
+
+# A struct has a field now.
+function add_field_owner!(bound::BoundProgram, field::Int, index::Int)
+    thing = load_thing!(bound, field)
+    if thing.owner == 0
+        thing.owner = index
+    elseif thing.owner != index
+        for other in list_sharing_structs(bound, thing.owner, field)
+            if other != index
+                set_shared_field!(bound, index, other, field, true)
+            end
+        end
+        set_shared_field!(bound, index, thing.owner, field, true)
+    end
+end
+
+# A struct has a field no more.
+function remove_field_owner!(bound::BoundProgram, field::Int, index::Int)
+    thing = load_thing!(bound, field)
+    others = list_sharing_structs(bound, index, field)
+    for other in others
+        set_shared_field!(bound, index, other, field, false)
+    end
+    if thing.owner == index
+        thing.owner = 0
+        if length(others) > 0
+            thing.owner = others[1]
+        end
     end
 end
 
@@ -494,11 +568,10 @@ function remove_links!(bound::BoundProgram, index::Int)
     if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
         methods = Int[]
         for member in thing.members
-            # While more than one thing changes, another struct can have the field for a moment. And the next program can have a function in the
-            # place of the struct, with its methods here already.
+            # The next program can have a function in the place of the struct, with its methods here already.
             other = load_thing!(bound, member)
-            if other.owner == index && other.kind == KIND_NONE
-                other.owner = 0
+            if is_field(other)
+                remove_field_owner!(bound, member, index)
             elseif other.owner == index
                 push!(methods, member)
             end
@@ -563,8 +636,7 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
         name = get_used_name(names, use)
         if use.role == USE_MEMBER
             field = get_thing!(bound, name)
-            other = load_thing!(bound, field)
-            other.owner = index
+            add_field_owner!(bound, field, index)
             push!(thing.members, field)
             give_name!(bound, field)
         elseif use.role == USE_OWNER

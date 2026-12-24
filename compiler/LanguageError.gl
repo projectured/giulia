@@ -1,0 +1,199 @@
+# The errors in the methods of the language, at the calls that reach them.
+#
+# A method of the language can call methods of the program: `string(value)` calls `print`, and `print` calls the own `show` of a type. So it can have an error that comes from the
+# program, such as a call whose method the run process can not select. No agent can edit the method of the language, so this is an error of each call of it, and of each
+# place that has its function as a value. A method with a written result type gives its type to its callers without its error, so `ASK_FUNCTION` looks for the error behind
+# each call. `ASK_BODY` can not do that: an own `show` that prints a value of an open type would wait for itself.
+
+# Whether the methods that the language has of a function call methods of the program without the types of their values.
+# `==`, `isequal` and `hash` are not here, because the result type of `select f(T)` already gives each caller the error of a call that the run process can not select.
+function calls_own_methods(name::Int)
+    return is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR
+end
+
+# The errors behind the slots that a function calls or has as values, in the order of the slots.
+struct LanguageErrors
+    slots::Vector{Int}
+    messages::Vector{String}
+end
+
+# The answer about a function that reaches an error in a method of the language, or "". `body` is the answer about its body.
+function write_language_errors(program::Program, slot::Int, body::String)
+    if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || read_field!(TextReader(body, 1)) == ""
+        return ""
+    end
+    errors = find_language_errors(program, read_language_slots(program, body))
+    if program.needed != 0 || length(errors.slots) == 0
+        return ""
+    end
+    checker = check_function(program, slot, ask_tree(program, slot))
+    if program.needed != 0
+        return ""
+    end
+    add_language_errors!(checker, errors)
+    return write_function_answer(program, FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
+        checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots))
+end
+
+# The slots of the answer about a body that can stand for a method of the language. Most functions have none, so no other slot gets a number here.
+function read_language_slots(program::Program, body::String)
+    reader = make_call_reader(body)
+    slots = Int[]
+    for part in 1:2
+        count = read_number_field!(reader)
+        for index in 1:count
+            first = skip_field!(reader)
+            if has_text_at(body, first, LANGUAGE_SLOT_START) || has_text_at(body, first, SELECT_SLOT_START) ||
+               has_text_at(body, first, TYPE_SLOT_START) && has_text_at(body, first + ncodeunits(TYPE_SLOT_START), NAMED_FUNCTION_TYPE_START)
+                push!(slots, get_number!(program.names, get_text_part(body, first, reader.place - 1)))
+            end
+        end
+    end
+    return slots
+end
+
+# The slots that a checked function calls, and those that its values reach.
+function list_reached_slots(checker::FunctionChecker)
+    slots = copy(checker.called_slots)
+    for slot in checker.value_slots
+        push!(slots, slot)
+    end
+    return slots
+end
+
+function find_language_errors(program::Program, slots::Vector{Int})
+    errors = LanguageErrors(Int[], String[])
+    for slot in slots
+        starts = list_language_calls(program, slot)
+        if length(starts) > 0 && !has_own_print(program)
+            return errors
+        end
+        for start in starts
+            message = find_language_error(program, start)
+            if program.needed != 0
+                return errors
+            elseif message != "" && !has_number(errors.slots, slot)
+                push!(errors.slots, slot)
+                push!(errors.messages, message)
+            end
+        end
+    end
+    return errors
+end
+
+# Whether the program has a method of its own for `show`, `print` or `showerror`.
+function has_own_print(program::Program)
+    return length(ask_methods(program, NAME_SHOW)) > 0 || length(ask_methods(program, NAME_PRINT)) > 0 || length(ask_methods(program, NAME_SHOWERROR)) > 0
+end
+
+# The calls behind a slot that can call methods of the program from a method of the language: the slot itself, and for the type of `print` as a value the calls that this value can get.
+function list_language_calls(program::Program, slot::Int)
+    names = program.names
+    calls = Int[]
+    if is_type_slot(names, slot)
+        type = get_slot_type(names, slot)
+        if is_function_type(names, type) && !is_closure_type(names, type) && is_shown_name(get_named_function(names, type))
+            for method in list_language_methods(names, get_named_function(names, type))
+                push!(calls, make_selection_slot(names, SELECT_SLOT_START, get_inner_slot(names, method)))
+            end
+        end
+    elseif (has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, SELECT_SLOT_START)) && calls_own_methods(find_function_name(program, get_inner_slot(names, slot)))
+        push!(calls, slot)
+    end
+    return calls
+end
+
+# The first error in the methods of the language that a call reaches, or "". A method of the program on the way has its errors itself, and blocks the callers.
+function find_language_error(program::Program, start::Int)::String
+    names = program.names
+    waiting = [start]
+    seen = Int[]
+    while length(waiting) > 0
+        slot = pop!(waiting)
+        if has_number(seen, slot)
+            continue
+        end
+        push!(seen, slot)
+        if has_slot_start(names, slot, SELECT_SLOT_START)
+            found = ask(program, ASK_SELECTION, slot)
+            if program.needed != 0
+                return ""
+            elseif is_call_error(found)
+                return get_call_error(found)
+            end
+            for method in find_possible_methods(program, get_inner_slot(names, slot))
+                push!(waiting, method)
+            end
+        elseif has_slot_start(names, slot, LANGUAGE_SLOT_START)
+            text = ask(program, ASK_FUNCTION, slot)
+            if program.needed != 0
+                return ""
+            elseif text != ""
+                answer = read_function_answer(program, text)
+                if length(answer.error_messages) > 0
+                    return answer.error_messages[1]
+                end
+                for called in answer.called_slots
+                    push!(waiting, called)
+                end
+            end
+        end
+    end
+    return ""
+end
+
+# Add each error at the calls of its slot, or at the function that is a value.
+function add_language_errors!(checker::FunctionChecker, errors::LanguageErrors)
+    names = checker.program.names
+    for index in 1:length(errors.slots)
+        slot = errors.slots[index]
+        nodes = Node[]
+        add_language_nodes!(nodes, checker, checker.tree, slot)
+        if length(nodes) == 0
+            nodes = [checker.tree]
+        end
+        for node in nodes
+            message = errors.messages[index]
+            if is_type_slot(names, slot)
+                message = combine_texts([get_text(names, node.name), " is no value here: ", message])
+            end
+            add_check_error!(checker, node, message)
+        end
+    end
+end
+
+# The nodes of a tree that call a slot, or that have the function of the slot as a value. A call in a closure has no place in the slots of the method around it, so the name and the types
+# find the node. A text such as `"$a and $b"` has one call for each value, and gets one error.
+function add_language_nodes!(nodes::Vector{Node}, checker::FunctionChecker, node::Node, slot::Int)
+    names = checker.program.names
+    if is_type_slot(names, slot)
+        if node.kind == NODE_NAME && node.type != 0 && get_type_slot(names, node.type) == slot && node.name == get_named_function(names, node.type)
+            push!(nodes, node)
+        end
+    elseif node.kind == NODE_CALL && node.name == find_function_name(checker.program, get_inner_slot(names, slot)) && has_call_types(checker.program, node, get_slot_types(names, get_inner_slot(names, slot)))
+        push!(nodes, node)
+    end
+    has_text = false
+    for child in node.children
+        count = length(nodes)
+        is_text = child.kind == NODE_CALL && child.name == NAME_TEXT
+        if !is_text || !has_text
+            add_language_nodes!(nodes, checker, child, slot)
+        end
+        has_text = has_text || is_text && length(nodes) > count
+    end
+end
+
+# Whether the values of a call have the types of a slot, where a value of an open type can stand for `Any` and each output for `IO`.
+function has_call_types(program::Program, node::Node, types::Vector{Int})
+    if length(node.children) != length(types)
+        return false
+    end
+    for index in 1:length(types)
+        type = node.children[index].type
+        if type != types[index] && types[index] != NAME_IO && !(types[index] == NAME_ANY && type != 0 && is_open_type(program, type))
+            return false
+        end
+    end
+    return true
+end

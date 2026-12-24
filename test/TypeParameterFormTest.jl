@@ -629,6 +629,112 @@ end
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
 
+# A call with one value whose type the compiler knows and one whose type only the run knows. The types of the call say whether the known value fits, also for a type that leaves a
+# part open.
+const KNOWN_TYPES = ["Vector", "Vector{<:Real}", "Vector{<:Vector}", "Vector{Kept}", "Kept", "Kept{<:Real}", "Kept{<:Vector}", "Kept{Vector}", "Couple", "Couple{Int}", "Couple{<:Any,Int}", "Figure", "Figure{Int}",
+                     "Figure{<:Real}", "Union{Nothing,Vector}", "Union{Nothing,Kept{<:Real}}", "Union{Couple{Int},Vector{<:Real}}", "Tuple", "Tuple{Vararg{Int}}", "Tuple{Kept{<:Real},Vararg{Vector}}",
+                     "Tuple{Vector,Int}", "Union{Nothing,Tuple}", "NamedTuple", "@NamedTuple{a::Int}", "Vector{Int}", "Function", "Real"]
+const KNOWN_VALUES = ["[1, 2]", "[\"a\"]", "[2.5]", "Any[1]", "[[1]]", "Kept[Kept{Int}(1)]", "[Kept{Int}(1)]", "Kept{Int}(1)", "Kept{String}(\"a\")", "Kept{Any}(1)", "Kept{Vector{Int}}([1])", "Kept{Vector}([1])",
+                      "Couple{Int,String}(1, \"a\")", "Couple{String,Int}(\"a\", 1)", "Round{Int}(1)", "Round{Any}(1)", "nothing", "(1, 2)", "()", "(Kept{Int}(1), [1], [\"a\"])", "([\"a\"], 1)", "(a = 1,)", "(b = 1,)",
+                      "hide", "1"]
+const KNOWN_FORMS = """
+    struct Kept{T}
+        value::T
+    end
+    struct Couple{K,V}
+        key::K
+        value::V
+    end
+    abstract type Figure{T} end
+    struct Round{T} <: Figure{T}
+        size::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    """ * join("""
+    function take_$index(value::$type, other::Int)
+        return "first"
+    end
+    function take_$index(value::$type, other::String)
+        return "second"
+    end
+    function take_$index(value, other)
+        return "another"
+    end
+    function turn_$index(other::Int, value::$type)
+        return "first"
+    end
+    function turn_$index(other, value)
+        return "another"
+    end
+    function test_$index(value::$type, other::Int)
+        return 1
+    end
+    function has_method_$index(other)::String
+        return string(hasmethod(test_$index, Tuple{Vector{Int},typeof(other)}), hasmethod(test_$index, Tuple{Kept{Int},typeof(other)}), hasmethod(test_$index, Tuple{Tuple{Int,Int},typeof(other)}))
+    end
+    """ for (index, type) in enumerate(KNOWN_TYPES))
+const KNOWN_CALLS = [["take_$index($value, hide($(isodd(index + place) ? "1" : "\"b\"")))" for index in eachindex(KNOWN_TYPES) for (place, value) in enumerate(KNOWN_VALUES)];
+                     ["turn_$index(hide(1), $value)" for index in eachindex(KNOWN_TYPES) for value in KNOWN_VALUES[(1 + index % 3):3:end]];
+                     ["has_method_$index(hide(1))" for index in eachindex(KNOWN_TYPES)]]
+
+@testset "a call with a known value and an open one selects the method that the known value fits" begin
+    text, runs = make_form_program(KNOWN_FORMS, KNOWN_CALLS)
+    @test find_errors(ask_about(text)) == []
+    @test [(KNOWN_CALLS[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
+# A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.
+const REPEATED_HEADS = [
+    "(a::Vector{<:Tuple{T,T}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]", "Tuple{Any,Int}[]", "Tuple{Vector,Vector}[]", "Tuple{Vector{Any},Vector{Any}}[]", "Tuple{Tuple{Any},Tuple{Any}}[]",
+                                               "Tuple{@NamedTuple{a::Any},@NamedTuple{a::Any}}[]", "Tuple[]", "[(1,)]"],
+    "(a::S) where {T,S<:Tuple{T,T}}" => ["(1, 2)", "(1, \"a\")"],
+    "(a::S) where {T,S<:Union{Int,Tuple{T,T}}}" => ["(1, 2)", "(1, \"a\")", "1"],
+    "(a::S) where {T,S<:Tuple{Vararg{T}}}" => ["(1, 2)", "(1, \"a\")", "()"],
+    "(a::S, b::U) where {T,S<:Tuple{T},U<:Tuple{T}}" => ["(1,), (2,)", "(1,), (\"a\",)"],
+    "(a::Vector{<:Couple{<:T,<:T}}) where {T}" => ["[Couple{Int,Int}(1, 2)]", "[Couple{Int,String}(1, \"a\")]"],
+    "(a::Vector{S}) where {T,S<:Tuple{T,T}}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]"],
+    "(a::Vector{<:T}, b::Vector{<:T}) where {T}" => ["[1], [2]", "[1], [\"a\"]", "[1], Any[]"],
+    "(a::Vector{<:Tuple{T}}, b::Vector{<:Tuple{T}}) where {T}" => ["[(1,)], [(2,)]", "[(1,)], [(\"a\",)]"],
+    "(a::T, b::Vector{<:Tuple{T}}) where {T}" => ["1, [(2,)]", "1, [(\"a\",)]", "1, Tuple{Any}[]"],
+    "(a::T, b::S) where {T,S<:Tuple{T}}" => ["1, (2,)", "1, (\"a\",)"],
+    "(a::T, b::S) where {T,S<:Tuple{T,T}}" => ["1, (2, 3)", "1, (\"a\", 2)", "1, (\"a\", \"b\")"],
+    "(a::S, b::T) where {T,S<:Union{Nothing,Tuple{T,T}}}" => ["(1, 2), \"a\"", "(1, 2), 3", "nothing, 1"],
+    "(a::Vector{<:Tuple{T,Vector{<:T}}}) where {T}" => ["[(1, [2])]", "[(1, [\"a\"])]", "[(1, Any[])]"],
+    "(a::Vector{<:Vector{<:Tuple{T,T}}}) where {T}" => ["[[(1, 2)]]", "[[(1, \"a\")]]"],
+    "(a::Vector{<:Vector{<:Tuple{T}}}, b::Vector{<:Tuple{T}}) where {T}" => ["[[(1,)]], [(\"a\",)]"],
+    "(a::Vector{<:Tuple{T,T}}, b::Vector{T}) where {T}" => ["[(1, 2)], Any[]", "[(1, \"a\")], Any[]", "[(1, \"a\")], Int[]"],
+    "(a::Vector{<:Tuple{Vector{T},T,T}}) where {T}" => ["[(Any[], 1, \"a\")]", "[(Int[], 1, \"a\")]", "[(Int[], 1, 2)]"],
+    "(a::Vector{<:Tuple{Tuple{T},T}}) where {T}" => ["[((1,), 2)]", "[((1,), \"a\")]"],
+    "(a::Vector{<:Tuple{T,T}}) where {T<:Real}" => ["[(1, 2)]", "[(1, 2.5)]", "[(\"a\", \"b\")]"],
+    "(a::Vector{<:Union{Nothing,Tuple{T,T}}}) where {T}" => ["Union{Nothing,Tuple{Int,Int}}[]", "[(1, \"a\")]"],
+    "(a::Vector{<:Union{Tuple{T},Tuple{T,Int}}}) where {T}" => ["Union{Tuple{Int},Tuple{String,Int}}[]", "Union{Tuple{Int},Tuple{Int,Int}}[]"],
+    "(a::Tuple{T,Vector{<:Tuple{T,T}}}) where {T}" => ["(1, [(2, 3)])", "(1, [(\"a\", \"b\")])", "(1, [(\"a\", 2)])"],
+    "(a::Vector{<:Tuple{Vararg{T}}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Int,Vararg{String}}[]", "Tuple[]", "Tuple{Vararg{Int}}[]", "Tuple{Any}[]", "Tuple{Any,Any}[]", "Tuple{Vararg{Real}}[]"],
+    "(a::T, b::Vector{<:T}) where {T}" => ["1, [1]", "1, [\"a\"]"],
+    "(a::T, b::T, c::Vector{<:T}) where {T}" => ["1, 2, [3]", "1, 2, [\"a\"]", "1, 2, Any[]", "1, \"a\", Int[]"],
+    "(a::T, b::T, c::Vector{<:Vector{T}}) where {T}" => ["1, 2, Vector{Any}[]", "1, \"a\", Vector{Any}[]", "1, 2, Vector{String}[]"],
+    "(a::Box{<:Tuple{T}}, b::T) where {T}" => ["Box{Tuple{Int}}((1,)), 1", "Box{Tuple{Int}}((1,)), \"a\"", "Box{Tuple{Any}}((1,)), 1"],
+    "(a::Box{<:Tuple{T,T}}, b::T) where {T}" => ["Box{Tuple{Int,Int}}((1, 2)), 1", "Box{Tuple{Int,Int}}((1, 2)), \"a\"", "Box{Tuple{Any,Any}}((1, 2)), 1"]]
+const REPEATED_CALLS = [(index, values) for (index, (_, calls)) in enumerate(REPEATED_HEADS) for values in calls]
+
+@testset "a type parameter with two places in one limit takes only one exact type" begin
+    definitions = join("""
+        function select_$index$head
+            return "the method"
+        end
+        function select_$index($(join(("other_$place" for place in 1:(1 + count(", b::", head) + count(", c::", head))), ", ")))
+            return "another"
+        end
+        """ for (index, (head, _)) in enumerate(REPEATED_HEADS))
+    definitions = "struct Couple{K,V}\n    key::K\n    value::V\nend\n" * definitions
+    calls = ["select_$index($values)" for (index, values) in REPEATED_CALLS]
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
 # A tuple with a part whose type only the run knows. In Julia, a type parameter then has the type of the value there.
 const OPEN_TUPLE_FORMS = """
     function hide(value)::Any
@@ -684,18 +790,109 @@ const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2)
     @test (result.outcome, result.text) == (Giulia.stopped, wait_for("make_items(Any)", "Tuple{Any,Int}"))
 end
 
+# A value that has no method for `String`, and a call that counts how often the code comes to it.
+const STOPPED, NOTED = "helper(values[1] + 1)", "note!(notes)"
+
+# One body for each form of the language that holds a value. `V` is the value that stops, and `N` counts. Where one form can hold the stop at two places, each place has a
+# body.
+const STOP_BODIES = [
+    "text = \"a\$(V)\"", "text = \"a\$(N) \$(V) \$(N)\"", "text = \"a\$(\"b\$(V)\")\"", "items = Any[N, \"c\$(V)\"]", "text = string(N, V)", "items = [V]", "items = Any[N, V, N]",
+    "items = Int[N, V]", "items = Int[N, values[1]]", "items = Any[N, values[1].missing, N]", "items = Any[N, values[1]::Int, N]", "pair = ([N, 2]..., V)", "pair = ([V]..., N)", "pair = (N, V)", "pair = (a = V, b = N)", "one, two = N, V", "count = invoke(helper, Tuple{Int}, V)", "count = helper(N; size = V)",
+    "count = (V)::Int", "count = (item -> item)(V)", "numbers[N] = V", "numbers[V] = N", "for place in N:V\n  count = place\n end", "for item in [N, V]\n  count = item\n end",
+    # The text of a value comes after all values, so an own `show` runs only when no later value stops. A text in the text is whole before the next value.
+    "text = string(Loud(notes), V)", "text = string(Loud(notes), N, V, Loud(notes))", "text = \"\$(Loud(notes)) \$(V)\"", "text = string(\"\$(Loud(notes))\", V)", "text = string(\"a\$(Loud(notes))\", Loud(notes), V)",
+    "text = string(N, Loud(notes), Label(V))", "print(Loud(notes), V)", "println(N, Loud(notes), V)", "output = IOBuffer()\n print(output, Loud(notes), V)",
+    "for place in eachindex([N, V])\n  count = place\n end", "test = V in Label(1)", "test = N in Label(V)", "test = ismutable(V)", "test = isbits(V)",
+    "test = N == 1 && V == 1", "test = N == 9 && V == 1", "test = N == 2 || V == 1", "while V == 1\n  break\n end", "if N == 2\n  count = 2\n elseif V == 1\n  count = 3\n end",
+    "test = V isa Int", "test = !(V == 1)", "test = V === 1", "count = V |> helper", "print(N, V)", "println(N, V)", "box = Box(helper(V))", "box = Box{Int}(V)", "count = -V", "count = Slot(N, V).items",
+    "try\n  text = \"a\$(V)\"\n finally\n  N\n end", "try\n  throw(ArgumentError(\"a\"))\n catch exception\n  count = V\n end",
+    # The object of an `end` has no name, so the code keeps its value.
+    "count = numbers[end - V]", "count = [N, 2, 3][end - V]", "text = \"abc\"[end - V]", "count = (1, 2, 3)[end - V]", "count = [1, 2][helper(end) + V]", "count = [[1, 2], [N, 2]][end][end - V]",
+    "count = [[1, 2], [N, 2]][end - V][end - 1]", "[1, 2, 3][end - V] = N", "text = \"\$([1, 2, 3][end - V])\"", "step = () -> [1, 2, 3][end - V]\n count = step()",
+    # The object of an index has an error of its own, and the code computes a new element before the object and the index.
+    "item = values[1].missing[N]", "item = values[1].missing[end]", "values[1][N] = N", "values[1][end] = N", "values[1][V] = N", "[N, 2][V] = N",
+    "numbers[end] = values[N]", "[N, 2][end] = values[1]", "[N, 2][end - [N, 1][end]] = values[1]", "[[N, 2]][end][end] = values[1]",
+    "[V][end] = N", "[N, 2][end] = V", "[N, 2][end - V] = N", "[[N, 2][end], 2][end - V] = N", "[values[1], values[1]][end][end - N] = N",
+    # The values of a `with` stand in pairs, and its function runs after them.
+    "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
+    "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
+    "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
+    # The name of a field in the text is no value.
+    "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
+    "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
+    "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
+    "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
+    "output = IOBuffer()\n test = Base.get(output, :limit, V == 1)", "bytes = Base.take!(IOContext(IOBuffer(), :limit => V == 1))",
+    "test = Base.isempty(V)", "Base._wait2(V, current_task())", "task = @async V", "task = errormonitor(V)", "schedule(V)", "count = fetch(V)", "wait(V)", "sleep(V)", "condition = Base.Condition()\n notify(condition, V)",
+    "count = rand(1:V)", "Random.seed!(V)", "GC.gc(V == 1)", "count = parse(Int, string(V))", "count = tryparse(Int, string(V))", "number = sqrt(V)", "count = round(Int, 1.5 * V)", "number = round(1.5 + V)",
+    "number = reinterpret(UInt64, V)", "number = Float64(V)", "type = typeof(V)", "number = objectid([V])", "count = length([N, V])", "push!(numbers, V)", "count = pop!([V])", "count = popfirst!([N, V])", "items = copy([V])",
+    "items = Vector{Int}(undef, V)", "byte = codeunit(\"abc\", V)", "count = ncodeunits(string(V))", "count = div(N, V)", "count = rem(V, 2)", "count = xor(N, V)", "test = isless(N, V)",
+    "if N == 1\n  error(string(V))\n end", "if N == 1\n  throw(ArgumentError(string(V)))\n end", "if N == 1\n  return V\n end",
+    # The stop comes before the call reads or writes the memory of C.
+    "number = ccall((:labs, LIBRARY), Clong, (Clong,), V)", "byte = unsafe_load(Ptr{UInt8}(C_NULL), V)", "unsafe_store!(Ptr{UInt8}(C_NULL), UInt8(1), V)", "text = unsafe_string(Ptr{UInt8}(C_NULL), V)",
+    "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",
+    "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
+    "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
+    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end"]
+
+# The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
+# that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS,
+                            :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
+                            :NODE_TYPED_ARRAY]
+const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS, :NAME_GETINDEX,
+                            :NAME_HASMETHOD, :NAME_NEW, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_RETHROW, :NAME_SCOPED_VALUE, :NAME_SETINDEX, :NAME_SHOWN, :NAME_TEXT,
+                            :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
+
+fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
+
+"The kinds of the nodes in a tree, and the names of its calls."
+function collect_forms!(kinds, called, node)
+    push!(kinds, node.kind)
+    node.kind == CompilerInJulia.NODE_CALL && push!(called, node.name)
+    foreach(child -> collect_forms!(kinds, called, child), node.children)
+end
+
 # The exact code for `String` stops inside each form of the language, after the parts that Julia computes before the value that has no method.
 @testset "a stop inside each form of the language" begin
-    value = "helper(values[1] + 1)"
-    bodies = ["text = \"a\$($value)\"", "text = \"a\$(note!(notes)) \$($value) \$(note!(notes))\"", "text = \"a\$(\"b\$($value)\")\"", "items = Any[note!(notes), \"c\$($value)\"]", "text = string(note!(notes), $value)",
-              "items = [$value]", "items = Any[note!(notes), $value, note!(notes)]", "pair = (note!(notes), $value)", "pair = (a = $value, b = note!(notes))", "one, two = note!(notes), $value",
-              "count = invoke(helper, Tuple{Int}, $value)", "count = helper(note!(notes); size = $value)", "count = $value::Int", "count = (item -> item)($value)", "numbers[note!(notes)] = $value",
-              "numbers[$value] = note!(notes)", "count = numbers[end - $value]", "for place in note!(notes):$value\n  count = place\n end", "test = note!(notes) == 1 && $value == 1",
-              "test = note!(notes) == 9 && $value == 1", "while $value == 1\n  break\n end", "test = $value isa Int", "test = !($value == 1)", "print(note!(notes), $value)",
-              "box = Box(helper($value))", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
-    text = FORM_PROGRAM * "function helper(value::Int; size::Int = 1)::Int\n return value + size\nend\nfunction note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
-    for (index, body) in enumerate(bodies)
-        text *= "function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $body\n return count\nend\n"
+    text = FORM_PROGRAM * """
+        const DEPTH = ScopedValue(0)
+        const OTHER = ScopedValue(0)
+        const LIBRARY = "libc.so.6"
+        function read_depth()::Int
+            return DEPTH[]
+        end
+        struct Walk
+            first::Int
+        end
+        function Base.iterate(items::Walk, state::Int = items.first)
+            if state == 4
+                return nothing
+            end
+            return (state, state + 1)
+        end
+        function helper(value::Int; size::Int = 1)::Int
+            return value + size
+        end
+        function note!(notes::Vector{Int})::Int
+            push!(notes, 1)
+            return 1
+        end
+        function Base.in(count::Int, label::Label)::Bool
+            return count == label.size
+        end
+        struct Loud
+            notes::Vector{Int}
+        end
+        function Base.show(io::IO, loud::Loud)
+            note!(loud.notes)
+            return print(io, "loud")
+        end
+        """
+    uses = join("function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $(fill_body(body))\n return count\nend\n"
+                for (index, body) in enumerate(STOP_BODIES))
+    text *= uses
+    for index in eachindex(STOP_BODIES)
         text *= """
             function run_$index(text::String)::String
                 notes = Int[]
@@ -712,7 +909,96 @@ end
             """
     end
     @test find_errors(ask_about(text)) == []
-    @test [(bodies[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(bodies)])] == []
+    @test [(STOP_BODIES[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(STOP_BODIES)])] == []
+
+    kinds, called = Set{Int}(), Set{Int}()
+    foreach(definition -> collect_forms!(kinds, called, definition.tree), CompilerInJulia.read_definitions(uses, CompilerInJulia.make_names()).definitions)
+    list_missing(start, found) = [name for name in names(CompilerInJulia; all = true) if startswith(string(name), start) && getfield(CompilerInJulia, name) ∉ found]
+    @test list_missing("NODE_", kinds) == KINDS_WITHOUT_BODY
+    functions = CompilerInJulia.FIRST_FUNCTION:CompilerInJulia.LAST_FUNCTION
+    # A call of C and an `invoke` are kinds of nodes.
+    @test setdiff(filter(name -> getfield(CompilerInJulia, name) in functions, list_missing("NAME_", called)), [:NAME_CCALL, :NAME_INVOKE]) == NAMES_WITHOUT_BODY
+end
+
+# In Julia the `end` itself throws when the object of the index has no last index, after what stands before it. The new element of an assignment comes first.
+@testset "an index of a value without elements" begin
+    changes = ["value[note!(notes)] = note!(notes)", "value[end] = note!(notes)", "[value][1][note!(notes) + 1] = note!(notes)", "[value][note!(notes)][end] = note!(notes)"]
+    bodies = ["[value][1][end]", "[value][1][note!(notes) + end]", "[value][note!(notes)][end - note!(notes)]", "(value, 1)[1][end]", "value[end]", "value[note!(notes) + end]", "\"\$(value[end])\"", changes...]
+    values = ["Label(1)", ":a", "nothing"]
+    text = FORM_PROGRAM * "function note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
+    calls = Pair{String,String}[]
+    for (index, body) in enumerate(bodies)
+        statement = body in changes ? "$body\n return nothing" : "return $body"
+        text *= "function use_$index(value::T, notes::Vector{Int})::Any where {T}\n $statement\nend\n"
+        # Each value of the language has a last index or none, but only an array takes a new element.
+        for (place, value) in enumerate(body in changes ? [values; "1"; "'a'"; "\"abc\""; "(1, 2)"; "(a = 1,)"] : values)
+            push!(calls, "run_$(index)_$place" => "")
+            text *= """
+                function run_$(index)_$place(text::String)::String
+                    notes = Int[]
+                    try
+                        use_$index($value, notes)
+                    catch exception
+                        if exception isa MethodError
+                            return string("no method after ", length(notes))
+                        end
+                    end
+                    return "another"
+                end
+                """
+        end
+    end
+    @test find_differences(text, calls) == []
+end
+
+# Such a part has no type, so its error stays the one of the function.
+@testset "an index of a part with an error of its own" begin
+    bodies = ["T(other)[1]", "T(other)[end]", "T(other)[1][end]", "push!(value, other)[1]", "push!(value, other)[end]"]
+    text = FORM_PROGRAM * join(["""
+        function use_$index(value::T, other::S)::Any where {T,S}
+            return $body
+        end
+        function run_$index(text::String)::String
+            use_$index(nothing, :a)
+            return "passed"
+        end
+        """ for (index, body) in enumerate(bodies)])
+    @test find_errors(ask_about(text)) == []
+    @test [result.outcome for result in run_calls(compile_program(text), ["run_$index" => "" for index in eachindex(bodies)])] == fill(Giulia.stopped, length(bodies))
+end
+
+# The node of `Vector{Int}(undef, 2)` keeps only the count, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
+@testset "a call of a type parameter whose type takes other values" begin
+    calls = ["T(1)", "T(1, 2)", "T(2.5)", "T(\"a\")", "T('a')", "T(nothing)", "T(Label(1))", "T(1, \"a\")", "T()", "T([3, 4])", "T(nothing, 2)"]
+    values = ["[5, 6]", "[\"a\"]", "Int[]", "[Label(1)]"]
+    pairs = [(call, value) for call in calls for value in values]
+    append!(pairs, [(call, value) for call in ("T()", "T(1, 2)") for value in ("1", "2.5", "'a'", "\"a\"", "UInt8(1)")])
+    text = FORM_PROGRAM
+    for (index, call) in enumerate(calls)
+        text *= "function make_$index(value::T)::Any where {T}\n return $call\nend\n"
+    end
+    for (index, (call, value)) in enumerate(pairs)
+        text *= """
+            function run_$index(text::String)::String
+                try
+                    make_$(findfirst(==(call), calls))($value)
+                catch exception
+                    if exception isa MethodError
+                        return "no method"
+                    end
+                    return "another"
+                end
+                return "a value"
+            end
+            """
+    end
+    differences = find_differences(text, ["run_$index" => "" for index in eachindex(pairs)])
+    differing = [pairs[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in differences]
+    # Julia makes an array here. The text says what to write in place of the call.
+    not_yet = [(call, value) for call in ("T()", "T([3, 4])", "T(nothing, 2)") for value in values]
+    @test setdiff(first.(differing), not_yet) == []
+    @test all(((pair, text),) -> occursin("as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy", text) || text == "no method", differing)
+    @test count(((pair, text),) -> text == "no method", differing) == 0
 end
 
 @testset "what the run can not do yet is an error of the check" begin
@@ -748,6 +1034,66 @@ end
             "function use(shape::Shape{T}) where {T}\n return shape(shape.size, 1, 2)\nend" =>
                 "there is no ::(Shape{T}, T, Int, Int); the methods for this value are ::(Shape, Any, Any), ::(Shape, Int), ::(Shape{#1}, #1, #1), ::(Shape{Int}, String)")
         @test find_messages(definitions) == [message]
+    end
+end
+
+# The definitions of `==`, `isequal` and `hash` for a struct, each one with a type parameter, and the types and some values of two arguments.
+const KEY_TYPES = """
+    abstract type Shown end
+    struct Name <: Shown
+        size::Int
+    end
+    struct Mark{T} <: Shown
+        value::T
+    end
+    struct Plain
+        size::Int
+    end
+    """
+const KEY_METHODS = Dict("==" => "function Base.:(==)(a::Mark{T}, b::Mark{T}) where {T}\n return a.value == b.value\nend\n",
+                         "isequal" => "function Base.isequal(a::Mark{T}, b::Mark{T}) where {T}\n return isequal(a.value, b.value)\nend\n",
+                         "hash" => "function Base.hash(a::Mark{T}, seed::UInt64) where {T}\n return hash(a.value, seed)\nend\n")
+# The kind of the types: with `:open`, only the run knows each type. With `:half`, `a == b` can select no method with a type parameter, but the tree of `a != b` and the questions
+# of `hash` can. With `:known`, the compiler knows a type with braces, and with `:free` only the exact code does. No own method takes the values of `:language`.
+const KEY_ARGUMENTS = [("a, b", :open, ["1, 2.0"]), ("a::Shown, b::Shown", :open, ["Name(1), Name(1)"]), ("a::Shown, b", :open, ["Name(1), 2"]),
+                       ("a::Vector{Any}, b::Vector{Any}", :open, ["Any[1], Any[1.0]"]), ("a::Vector{Shown}, b::Vector{Shown}", :open, ["Shown[], Shown[]"]),
+                       ("a::Tuple{Any,Int}, b::Tuple{Any,Int}", :open, ["(1, 2), (1, 2)"]), ("a::Tuple, b::Tuple", :open, ["(1, 2), (1, 2)"]),
+                       ("a::Plain, b", :half, ["Plain(1), Plain(1)", "Plain(1), 1", "Plain(1), Mark(1)", "Plain(1), Plain(2)"]),
+                       ("a::Union{Int,Mark{Int}}, b::Int", :half, ["1, 1", "Mark(1), 1", "2, 1"]), ("a::Union{Int,String}, b::Int", :language, ["1, 1", "\"a\", 1"]),
+                       ("a::Mark{Int}, b::Mark{Int}", :known, ["Mark(1), Mark(1)", "Mark(1), Mark(2)"]),
+                       ("a::Mark{Float64}, b::Mark{Float64}", :known, ["Mark(NaN), Mark(NaN)", "Mark(0.0), Mark(-0.0)"]),
+                       ("a::Vector{Mark{Int}}, b::Vector{Mark{Int}}", :known, ["[Mark(1)], [Mark(1)]", "[Mark(1)], [Mark(2)]"]),
+                       ("a::Mark{T}, b::Mark{T}", :free, ["Mark(1), Mark(1)", "Mark(\"a\"), Mark(\"b\")"]),
+                       ("a::T, b::S", :free, ["Mark(1), Mark(1)", "Mark(1), Mark(\"b\")", "Plain(1), Mark(1)", "1, 1.0"])]
+const KEY_QUESTIONS = ["a == b", "a != b", "isequal(a, b)", "hash(a) == hash(b)", "hash(a, UInt64(1)) == hash(b, UInt64(1))"]
+
+# A call with a value of an open type can not select a method with a type parameter yet. `isequal` calls `==`, and `hash` asks whether one of the two has a method, so they have
+# the error of this method too. Each call without an error gives the result of Julia.
+@testset "`==`, `isequal` and `hash` beside own methods with a type parameter" begin
+    for names in (["=="], ["isequal"], ["hash"], ["==", "hash"], ["isequal", "hash"], ["==", "isequal", "hash"])
+        start, has_hash = KEY_TYPES * join(KEY_METHODS[name] for name in names), "hash" in names
+        accepted, calls = "", Tuple{String,String}[]
+        for (place, (arguments, kind, values)) in enumerate(KEY_ARGUMENTS), (index, question) in enumerate(KEY_QUESTIONS)
+            name, is_hash = "use_$(place)_$index", startswith(question, "hash")
+            parameters = [parameter for parameter in ("T", "S") if occursin(Regex("\\b$parameter\\b"), arguments)]
+            text = "function $name($arguments)::Bool$(isempty(parameters) ? "" : " where {$(join(parameters, ", "))}")\n return $question\nend\n"
+            messages = unique(message for (_, _, message) in find_errors(ask_about(start * text)))
+            asked = is_hash ? ["==", "isequal", "hash"] : startswith(question, "isequal") ? ["==", "isequal"] : ["=="]
+            is_open = kind == :open || kind == :half && (is_hash || question == "a != b")
+            if is_open && !isdisjoint(asked, names)
+                @test !isempty(messages) && all(message -> startswith(message, "the selection of ") && endswith(message, NOT_IN_RUN), messages)
+            elseif kind == :known && is_hash && !has_hash
+                @test startswith(only(messages), "there is no method hash(Mark{")
+            else
+                @test (arguments, question, messages) == (arguments, question, [])
+                accepted *= text
+                # Without an own `hash`, the exact code stops for a struct with its own equality, where Julia gives the hash of `objectid`.
+                append!(calls, [(name, value) for value in values if has_hash || !is_hash || !occursin("Mark", value)])
+            end
+        end
+        text = start * accepted * join("function run_$number(text::String)::String\n return string($name($value))\nend\n" for (number, (name, value)) in enumerate(calls))
+        differences = find_differences(text, ["run_$number" => "" for number in eachindex(calls)])
+        @test [(names, calls[parse(Int, chopprefix(call, "run_"))], julia, result.text) for ((call, _), julia, result) in differences] == []
     end
 end
 
@@ -833,11 +1179,34 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
     function run_measure(text::String)
         return make_number_text(count_down([1, 2], 7))
     end
+    # A measure and a depth count for each exact code: a call with another type starts again.
+    function count_again(value::T, count::Int)::Int where {T}
+        declares(ends, measure = 1)
+        if count == 0
+            return 1
+        end
+        return count_again("b", 0)
+    end
+    function count_parts(value::T, count::Int)::Int where {T}
+        declares(ends, depth = 2)
+        if count == 0
+            return 1
+        elseif count == 2
+            return count_parts("b", 1)
+        end
+        return count_parts(value, count - 1)
+    end
+    function run_types(text::String)
+        return make_number_text(count_again(1, 1) + count_parts(1, 3))
+    end
+    function run_depth(text::String)
+        return make_number_text(count_parts(1, 4))
+    end
     """
 
 @testset "the conditions and the declarations of a method with type parameters" begin
     runs = ["run_good" => "abc", "run_reads" => "", "run_writes" => "", "run_empty" => "", "run_full" => "", "run_many" => "", "run_result" => "abc", "run_reads" => "a", "run_writes" => "a",
-            "run_measure" => ""]
+            "run_measure" => "", "run_types" => "", "run_depth" => ""]
     program = compile_program(CONDITION_PROGRAM; safety_level = 2)
     @test [result.text for result in run_calls(program, runs)] ==
           ["abc b 9 abc 1", "1", "4", "the caller broke `length(queue.values) > 0` of `take!(Queue{T}) with T = String`",
@@ -847,10 +1216,11 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
            "`read_all(String, Vector{String}, T) with T = Float64` declares `reads_only`, and its run changed the argument `values`",
            "`change_one!(String, Vector{String}, Vector{T}) with T = Int` declares `writes`, and its run changed the argument `values` at a place that the declaration does not name",
            "`count_down(Vector{T}, Int) with T = Int` declares `ends`, and its measure is not smaller than the measure of the call of " *
-           "`count_down(Vector{T}, Int) with T = Int` that it runs in"]
+           "`count_down(Vector{T}, Int) with T = Int` that it runs in", "2",
+           "`count_parts(T, Int) with T = Int` declares `ends`, and more calls of it than its depth `2` wait inside each other"]
     # Stock Julia names the method without the types.
     differences = find_differences(program, CONDITION_PROGRAM, runs)
-    @test length(differences) == 7
+    @test length(differences) == 8
     @test all(((_, julia, result),) -> julia == (result.outcome, replace(result.text, r" with T = \w+`" => "`"), result.exception), differences)
 end
 
@@ -874,13 +1244,16 @@ const DEFAULT_PROGRAM = TEXT_FUNCTIONS * """
     function run_scaled(text::String)
         return make_number_text(count_more([1.5], scale = 100))
     end
+    function run_given(text::String)
+        return make_number_text(count_all([1.5], 2) + count_more([1.5], 3, scale = 100))
+    end
     """
 
 @testset "a default value that no method takes for the type of the call" begin
     program = compile_program(DEFAULT_PROGRAM)
-    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc"]
+    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc", "run_given" => "abc"]
     no_method = "there is no measure(Float64); measure exists as measure(String)"
-    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError")]
+    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError"), ("403", "")]
     # Stock Julia throws the same exception. Its text does not name the methods that exist.
     @test [(call.first, julia[3]) for (call, julia, _) in find_differences(program, DEFAULT_PROGRAM, runs)] == [("run_stop", "MethodError"), ("run_scaled", "MethodError")]
 end

@@ -75,7 +75,7 @@ function make_random_definition(random, program; operation_chance = 0.0)
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
     end
-    name = rand(random, is_operation ? ("==", "==", "!=", "<", "isless", "+", "getindex", "::", "::") : ("f", "g", "h", "i", "j", "k"))
+    name = rand(random, is_operation ? ("==", "==", "!=", "<", "isless", "isequal", "+", "getindex", "::", "::") : ("f", "g", "h", "i", "j", "k"))
     written = rand(random) < 0.2 ? "::$(type())" : ""
     value = make_any_value()
     block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"
@@ -112,7 +112,9 @@ function make_narrower_method(random, program)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
     body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
-    return "function $(write_method_head(definition.name, arguments))$written\n$body"
+    # The definition says whether the name is one of the language, such as `Base.iterate`.
+    language_names = startswith(definition.text, "function Base.") ? [definition.name] : String[]
+    return "function $(write_method_head(definition.name, language_names, arguments))$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
@@ -200,14 +202,14 @@ is_broken_condition(message) = startswith(message, "the caller broke `") || occu
 """
 Whether the message of an error in stock Julia is the reason of a run that broke a declaration: it reached a C function while a declaration
 `no_outside_effect` was active, it reached another result while a `same_result` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
-below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `makes_nothing` made a value.
+below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `makes_nothing` or `makes` made a value or too many bytes.
 """
 is_broken_declaration(message) =
-    occursin(", and its run called the function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
+    occursin(", and its run called the function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_depth(message) || is_broken_loop(message) ||
     is_broken_throws(message) || is_broken_makes(message)
 
-"Whether the message is the reason of a run in which a method that declares `makes_nothing` made a value. Stock Julia has no such error."
-is_broken_makes(message) = endswith(message, "` declares `makes_nothing`, and its run made a value")
+"Whether the message is the reason of a run in which a method that declares `makes_nothing` made a value, or one that declares `makes` too many bytes. Stock Julia has no such error."
+is_broken_makes(message) = endswith(message, "` declares `makes_nothing`, and its run made a value") || occursin("` declares `makes`, and its run made more bytes than `", message)
 
 "Whether the message of an error in stock Julia is the reason of a run in which an exception left a method whose declaration does not name its type."
 is_broken_throws(message) = occursin("`, and its run threw `", message)
@@ -223,6 +225,9 @@ is_broken_writes(message) = occursin("`, and its run changed the ", message)
 
 "Whether the message of an error in stock Julia is the reason of a run with a measure below 0, or with a measure that did not get smaller."
 is_broken_measure(message) = occursin("` declares `ends`, and its measure is ", message)
+
+"Whether the message of an error in stock Julia is the reason of a run with more calls inside each other than the depth of their method."
+is_broken_depth(message) = occursin("` declares `ends`, and more calls of it than its depth `", message)
 
 "Whether the message of an error in stock Julia is the reason of a run with such a measure of a loop."
 is_broken_loop(message) = occursin("` declares `ends` for a `while`, and its measure `", message)

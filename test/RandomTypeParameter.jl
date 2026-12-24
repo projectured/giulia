@@ -60,6 +60,7 @@ function add_type!(generator, type)
     push!(generator.types, type)
     is_array(type) && return add_type!(generator, get_element(type))
     is_tuple(type) && return foreach(part -> add_type!(generator, part), get_parts(type))
+    is_open_tuple(type) && return foreach(part -> add_type!(generator, part), vcat(read_open_tuple(type)...))
     is_union(type) && return foreach(part -> part == "Nothing" || add_type!(generator, part), get_members(type))
     owner = make_struct_of(generator, type)
     owner === nothing && return
@@ -127,6 +128,27 @@ function make_braces_method!(generator, owner)
     counts = filter(count -> count != length(owner.field_types) && !(count == 1 && has_own_maker(generator, owner.supertypes)), 0:4)
     arguments = [choose(generator, [owner.parameters; "Vector{T}"; "Int"; choose_exact_type(generator)]) for _ in 1:choose(generator, counts)]
     return make_function_text(generator, LanguageFunction(type, arguments, 0, LanguageKeyword[], type, "{$(join(owner.parameters, ","))}"))
+end
+
+# Types of a parameter that leave a part open, and types without an open part. For each value below, the types that it fits stand one below the other, so one method wins.
+const OPEN_PART_TYPES = ["Vector", "Vector{<:Real}", "Vector{<:Vector}", "Union{Nothing,Vector}", "K1", "K1{<:Real}", "K1{Vector}", "K2", "K2{Int}", "K2{<:Any,Int}", "Vector{Int}", "K1{Int}"]
+const OPEN_PART_VALUES = ["[1, 2]", "[text]", "[2.5]", "Any[1]", "[[1]]", "K1{Int}(1)", "K1{String}(text)", "K1{Vector}([1])", "K2{Int,String}(1, text)", "K2{String,Int}(text, 1)", "nothing", "1"]
+
+"""
+A function with some methods of two arguments, and the run `name` that calls them. The compiler knows the type of one value of each call, and only the run knows the type of the
+other one. The type of a method for the first one often leaves a part open.
+"""
+function make_known_calls(random, name)
+    is_first = rand(random, Bool)
+    put(known, other) = is_first ? [known, other] : [other, known]
+    lists = unique([[["Any", "Any"]]; [put(rand(random, OPEN_PART_TYPES), rand(random, ["Any", "Any", "Int", "String"])) for _ in 1:rand(random, 2:5)]])
+    methods = ["function known(a1::$(types[1]), a2::$(types[2]))\n    return $place\nend\n" for (place, types) in enumerate(lists)]
+    calls = map(1:rand(random, 4:10)) do _
+        values = put(rand(random, OPEN_PART_VALUES), "hide_type($(rand(random, ["5", "text", "2.5"])))")
+        return "    try\n        push!(found, make_number_text(known($(join(values, ", ")))))\n    catch\n        push!(found, \"no method\")\n    end\n"
+    end
+    return "struct K1{T}\n    x1::T\nend\n\nstruct K2{T,S}\n    x1::T\n    x2::S\nend\n\nfunction hide_type(value)::Any\n    return value\nend\n\n" * join(methods, "\n") *
+           "\nfunction $name(text::String)\n    found = String[]\n$(join(calls))    return join_texts(found, \"; \")\nend\n"
 end
 
 "The types that the body of a method with type parameters uses in addition to those of the program."

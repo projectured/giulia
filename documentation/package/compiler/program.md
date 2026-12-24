@@ -127,6 +127,19 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | a use got its thing by itself, because now one thing has the name | no change | no change |
 | both did this for one use, and each side has another thing with the name | refused | refused |
 
+A field belongs to one struct ([decision 200](../../design/architecture-decisions.md#200-a-field-belongs-to-one-struct)). One branch can delete `Box` and give its field `size` to a new struct `Bag`, while
+the other one keeps `Box`. The merge then asks:
+
+```
+{"program": 14, "conflicts": [{"slot": "Bag.size", "part": "struct", "from": "struct Bag…", "into": "struct Box…"}]}
+```
+
+| What the agent sends | What the program has |
+| --- | --- |
+| the definition of `Bag`, or that of `Box` with the field | `Box` keeps the field, and `Bag` has a new one with the same name. A definition that uses the old field for a `Bag` has an error until an agent writes it again, which the same text can do. |
+| `Bag` as a thing that goes away | `Box` with its field |
+| `Box` as a thing that goes away, or its definition without the field | `Bag` with the field |
+
 A method that comes into a program without its struct or its function brings this owner back. The owner comes with all that its text names: a struct with the
 names of its fields, and both with the names of the things that they use. A used thing itself stays deleted, and the use has an error.
 
@@ -211,6 +224,8 @@ the struct. `--only State` does. An answer with conflicts has none of these fiel
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A store or a git repository of an older version can hold a program with one field in two structs. Both structs have an error then, and no test that needs one of them runs. A new definition of one of
+  them, also with the same text, gives it a field of its own.
 - A merge can ask a question about an open name that is not necessary. It loses no edit then:
   - Both sides wrote the same text, and the name is open on one side only. The conflict then shows two equal texts.
   - One side deleted a definition. The other side has its old text, but a name in it became open, because an agent deleted the thing and wrote the text again.

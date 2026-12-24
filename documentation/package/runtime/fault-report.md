@@ -130,7 +130,25 @@ the task:
 
 - **A task that a changed function makes** starts with normal code. The comparison of the task has its function with the variables of the closure, so a wrong variable is a difference of the call that made
   the task: `a Task in the memory.code.amount`.
-- **When each task waits,** the field `ended` has the calls of the first task, because its wait holds the test.
+- **When each task waits,** the field `ended` has the calls of the first task, because its wait holds the test. It also has them when the run ends in a task that has no call, before its function starts
+  or after it ended.
+- **A function that only one of the two runs reaches** has its normal code there, also when no changed function calls it. A changed value in the memory can lead to it, such as to the function of a task
+  that the old run did not start.
+
+## A test with files
+
+Each of the two runs has [files of its own](runtime.md#the-files-of-a-test). They belong to what a call did, as the written places do. So the report names the call that wrote something else, and not the call that reads it later:
+
+```json
+{"call": "save_names(\"/tmp/giulia-test/jl_1\", [\"Ann\", \"Bob Smith\"])", "place": "/tmp/giulia-test/jl_1/names.txt, at byte 4",
+ "before": "b\"Ann\\nBob Smith\"", "now": "b\"Ann;Bob Smith\""}
+```
+
+- **What the comparison looks at:** the names in each folder, the kind of each name, its rights, the bytes of a file and the text of a link. The first path in the order of the names that differs is the place. When only one run has it, the
+  values are `a file`, `a folder` or `a link` for this run, and `nothing` for the other one.
+- **What it leaves out:** the names in a folder that nobody can read, a name that nobody can open in both runs, and a path of 4,096 bytes or more, which no call of a test can name either.
+- **It looks only when a run changed a file** since the last look, so a test that only reads pays nothing.
+- **The time of a file is no difference.** It comes from the clock of the test, which moves with each read. The place in an open file is none either. The report then names the first call that gives another value because of it.
 
 ## Calls of functions that have no text in the program
 
@@ -164,7 +182,8 @@ value of each keyword, and its expressions are those of the definition.
 | File | What it does |
 | --- | --- |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h) | the two runs, each with a stack, a program table and memory of its own, the switch between them at the start and at the end of a changed call and where it gives way to another task, and the fault of a stopped run as data |
-| [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call and the tasks that can run in both runs, and writes the way to the first place that differs |
+| [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call, the tasks that can run and the files in both runs, and writes the way to the first place that differs |
+| [TestFolder.c](../../../runtime/TestFolder.c) | finds the first path whose file differs between the two runs |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the traced code |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the traced code of `select f(T)`, `open f(M)` and `boxed f(M)` |
 | [Explanation.gl](../../../server/Explanation.gl), [Explanation.jl](../../../src/Explanation.jl) | the command `explain` in each server: the search for the last program where the test passed, the request of the comparison, and the JSON |

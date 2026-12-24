@@ -1,7 +1,7 @@
 # Reads the reports of `probe/early-release.jl` and of `probe/early-release-objects.jl`, and prints how many of the bytes of a run each form of the
-# early release can free, and for how many of them the compiler can show it. `<folders>` are those of runs with different seeds, with a comma between.
+# early release can free, and for how many of them the compiler can show it. `<seeds>` are those of the runs of `early-release.sh`, with a comma between.
 #
-#   python3 probe/early-release-report.py <folders> <bytes between two samples> <name of a program> ...
+#   python3 probe/early-release-report.py <folder> <bytes between two samples> <seeds> <name of a program> ...
 #
 # "against the run" counts the picked bytes for which the solver shows the end, and which the run still reached there.
 import collections, os, sys
@@ -38,52 +38,66 @@ def read_report(path):
     return samples, checks, calls, total, grown
 
 def read_slots(folder, name):
-    names, summaries = {}, {}
+    names = {}
     for line in open(f"{folder}/{name}.slots"):
         number, slot = line.rstrip("\n").split("\t")
         names[int(number)] = slot
-    for line in open(f"{folder}/{name}.summaries"):
-        number, known, changed, arrays, given, held, copied, slot = line.rstrip("\n").split("\t")
-        summaries[int(number)] = dict(known=known == "1", changed=int(changed), arrays=int(arrays), given=int(given), held=int(held), copied=copied == "1")
-    return names, summaries
+    return names
 
 PASS = 1 << 20                          # a pass of a loop has the number of the loop times this number more than the slot of its function
 
-def read_objects(folder, name):
-    makers, calls, sets = collections.defaultdict(set), collections.defaultdict(set), {"L": set(), "T": set(), "B": set()}
-    for line in open(f"{folder}/{name}.objects"):
+def read_objects(folder, name, way):
+    makers, calls, unknown = collections.defaultdict(set), collections.defaultdict(set), set()
+    for line in open(f"{folder}/{name}.{way}.objects"):
         parts = line.split()
-        if parts[0] in "LTB":
-            sets[parts[0]].add(int(parts[1]))
+        if parts[0] == "U":
+            unknown.add(int(parts[1]))
         elif parts[0] == "N":
             makers[int(parts[1]), int(parts[2])].add(parts[3])
         else:
             calls[int(parts[1]), int(parts[2]), parts[3]].add(parts[4])
-    return makers, calls, sets
+    called = collections.defaultdict(set)
+    for slot, target, _ in calls:
+        called[slot].add(target)
+    return makers, calls, called, unknown
 
-# The bytes taken at the end of the call at which the compiler can show the end of a sample, or None. `levels` is 0 for the method that made the value
-# alone, 1 for the results of calls too, and 2 for the values that an argument holds too. With 3, a call gets one room for all new values that it leaves
-# behind, so one of them that lives longer keeps the others. The second result says whether the run still reached it.
-def find_shown_release(sample, makers, calls, levels):
-    kinds = makers.get((sample["slot"] % PASS, abs(sample["type"])))
+# The name of the function in a slot, without the words before it and the types behind it.
+def get_function_name(slot):
+    return slot.split("(")[0].split(" ")[-1]
+
+# What the facts say about the end of a sample: the bytes taken at the end of the call that can free it, or None, then whether the run still reached it, and then
+# why they do not say it. `forms` has the first letters of the forms that the release can follow out of a call.
+def find_shown_release(sample, objects, names, forms):
+    makers, calls, called, unknown = objects
+    slot = sample["slot"] % PASS
+    kinds = makers.get((slot, abs(sample["type"])))
     if not kinds:
-        return None, False
-    before = None
+        return None, False, ("no place", names.get(slot), names.get(abs(sample["type"])))
+    before, reason = None, None
     for check, is_marked in sample["checks"]:
         if check[1] >= PASS:
             continue
+        old_kinds = kinds
         if before is not None:
-            if levels == 3:
-                kinds = {kind for (slot, called, _), ends in calls.items() if slot == check[1] and called == before for kind in ends} or {"?"}
-            else:
-                kinds = set().union(*(calls.get((check[1], before, kind), {"?"}) for kind in kinds))
+            targets = [before] if before in called[check[1]] else [target for target in called[check[1]] if get_function_name(names[target]) == get_function_name(names[before])]
+            found = set()
+            for target in targets:
+                for kind in kinds:
+                    found |= calls.get((check[1], target, kind), set())
+                if (check[1], target, "?") in calls:
+                    found.add("?")
+            if not targets or not found:
+                return None, False, ("no call", names.get(check[1]), names.get(before), sorted(kinds))
+            kinds = found
         kinds = kinds - {"-"}
         if not kinds:
-            return check[4], is_marked
-        if "?" in kinds or levels == 0 or levels == 1 and any(kind[0] == "H" for kind in kinds):
-            return None, False
+            return check[4], is_marked, None
+        if any(kind[0] in "?X" or kind[0] not in forms for kind in kinds):
+            return None, False, ("form " + ",".join(sorted(kind for kind in kinds if kind[0] in "?X" or kind[0] not in forms)), names.get(check[1]), names.get(before))
+        if not is_marked and not reason:
+            reason = "dead, but it leaves the call", names.get(check[1]), sorted(kinds), "from", names.get(before), sorted(old_kinds), "made by", names.get(slot)
         before = check[1]
-    return None, False
+    return None, False, reason or ("alive", names.get(slot), sorted(kinds))
 
 def find_release(sample, is_released):
     for check, is_marked in sample["checks"]:
@@ -103,17 +117,13 @@ def find_peak(samples, releases, interval):
         peak = max(peak, now)
     return peak * interval / (1 << 20)
 
-def main(folder, interval, names):
-    folders = folder.split(",")
-    folder = folders[0]
+def main(folder, interval, seeds, names):
     for name in names:
-        # The samples of each folder are those of one run with another seed.
-        reports = [read_report(f"{part}/{name}.report") for part in folders]
+        reports = [read_report(f"{folder}/{name}.{seed}.report") for seed in seeds]
         _, _, calls, total, grown = reports[0]
         samples = {(place, number): sample for place, report in enumerate(reports) for number, sample in report[0].items()}
         checks = [check for report in reports for check in report[1]]
-        interval = int(sys.argv[2]) // len(folders)
-        slots, summaries = read_slots(folder, name)
+        slots = read_slots(folder, name)
         weight = sum(sample["weight"] for sample in samples.values())
         print(f"\n== {name}: {len(samples)} samples, {len(checks)} checks", end="")
         if total:
@@ -123,48 +133,33 @@ def main(folder, interval, names):
             print()
         if not weight:
             continue
-        broken_a = {check[1] for check in checks if check[7] > 0}
-        broken_b = {check[1] for check in checks if check[5] > 0}
         is_call = lambda check: check[1] < PASS
         forms = [
-            ("A, at the end of a call", lambda check, marked: is_call(check) and check[7] == 0 and not marked),
-            ("A, the method holds it in each check", lambda check, marked: is_call(check) and check[7] == 0 and not marked and check[1] not in broken_a),
-            ("A, also at the end of a loop pass", lambda check, marked: check[7] == 0 and not marked),
-            ("A, the same in each check", lambda check, marked: check[7] == 0 and not marked and check[1] not in broken_a),
-            ("B, at the end of a call", lambda check, marked: is_call(check) and check[5] == 0 and not marked),
-            ("B, the method holds it in each check", lambda check, marked: is_call(check) and check[5] == 0 and not marked and check[1] not in broken_b),
-            ("B, also at the end of a loop pass", lambda check, marked: check[5] == 0 and not marked),
-            ("B, the same in each check", lambda check, marked: check[5] == 0 and not marked and check[1] not in broken_b),
             ("C, at the end of a call", lambda check, marked: is_call(check) and not marked),
             ("C, also at the end of a loop pass", lambda check, marked: not marked)]
         print(f"   {'share of the bytes that become free within':42}" + "".join(f"{label:>9}" for label, _ in RESIDENCES) + "   largest memory without a search, MB")
         for label, is_released in forms:
             print_form(label, {number: find_release(sample, is_released) for number, sample in samples.items()}, samples, weight, interval)
-        if not os.path.exists(f"{folder}/{name}.objects"):
+        ways = [way for way in ("today", "one", "groups", "sets") if os.path.exists(f"{folder}/{name}.{way}.objects")]
+        for way in ways:
+            objects = read_objects(folder, name, way)
+            for label, forms in (("in the method that makes it", ""), ("results too", "MP"), ("blocks of arrays too", "MPA"), ("all forms", "MPAORK")):
+                found = {number: find_shown_release(sample, objects, slots, forms) for number, sample in samples.items()}
+                wrong = sum(sample["weight"] for number, sample in samples.items() if found[number][1])
+                print_form(f"{way}: {label}", {number: release for number, (release, _, _) in found.items()}, samples, weight, interval, f", against the run {wrong} of {weight}")
+        if not ways:
             continue
-        makers, called, sets = read_objects(folder, name)
-        for label, key in (("A, shown by the summary of today", "T"), ("A, shown with an object for each place", "L")):
-            wrong = sum(sample["weight"] for sample in samples.values() for check, is_marked in sample["checks"] if check[1] in sets[key] and check[7] > 0)
-            print_form(label, {number: next((check[4] for check, _ in sample["checks"] if check[1] in sets[key]), None) for number, sample in samples.items()},
-                       samples, weight, interval, f", {len(sets[key])} methods, against the run {wrong}")
-        shown = {number: find_shown_release(sample, makers, called, 2)[0] for number, sample in samples.items()}
-        print_form("B, shown with an object for each place",
-                   {number: next((check[4] for check, _ in sample["checks"] if shown[number] is not None and check[4] >= shown[number] and check[1] in sets["B"]), None)
-                    for number, sample in samples.items()}, samples, weight, interval, f", {len(sets['B'])} methods")
-        for label, levels in (("C, shown in the method that makes it", 0), ("C, shown, results too", 1), ("C, shown, values in arguments too", 2),
-                              ("C, shown, one room for each call", 3)):
-            found = {number: find_shown_release(sample, makers, called, levels) for number, sample in samples.items()}
-            wrong = sum(sample["weight"] for number, sample in samples.items() if found[number][1])
-            print_form(label, {number: release for number, (release, _) in found.items()}, samples, weight, interval, f", against the run {wrong} of {weight}")
-
-        releasing = {slot for (slot, _), ends in makers.items() if "-" in ends} | {slot for (slot, _, _), ends in called.items() if "-" in ends}
-        used = collections.Counter()
-        for sample in samples.values():
-            for check, _ in sample["checks"]:
-                if check[1] in releasing:
-                    used[check[1]] += 1
+        reasons = collections.Counter()
+        for number, sample in samples.items():
+            if found[number][2] and any(is_call(check) and not marked for check, marked in sample["checks"]):
+                reasons[found[number][2][0], str(found[number][2][1:])] += sample["weight"]
+        print("   not shown, but dead at the end of a call, with all forms, " + ways[-1] + ":")
+        for (reason, place), count in reasons.most_common(int(os.environ.get("REASONS", "12"))):
+            print(f"      {100 * count / weight:5.1f}%  {reason}: {place}")
+        makers, called_ends = objects[0], objects[1]
+        releasing = {slot for (slot, _), ends in makers.items() if "-" in ends} | {slot for (slot, _, _), ends in called_ends.items() if "-" in ends}
         print(f"   methods with a value whose end the compiler shows: {len(releasing)}, with {sum(calls.get(slot, (0, 0))[0] for slot in releasing) / 1e6:.1f} million calls, "
-              f"of which {sum(calls.get(slot, (0, 0))[1] for slot in releasing) / 1e6:.1f} million took memory")
+              f"of which {sum(calls.get(slot, (0, 0))[1] for slot in releasing) / 1e6:.1f} million took memory; nothing is known about {len(objects[3])} methods")
 
 def print_form(label, releases, samples, weight, interval, note=""):
     shares = [sum(sample["weight"] for number, sample in samples.items() if releases[number] is not None and releases[number] - sample["birth"] <= limit) / weight
@@ -172,4 +167,5 @@ def print_form(label, releases, samples, weight, interval, note=""):
     print(f"   {label:42}" + "".join(f"{100 * share:8.1f}%" for share in shares) + f"   {find_peak(samples, releases, interval):8.1f}{note}")
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]), sys.argv[3:])
+    seeds = sys.argv[3].split(",")
+    main(sys.argv[1], int(sys.argv[2]) // len(seeds), seeds, sys.argv[4:])

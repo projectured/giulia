@@ -5,6 +5,8 @@
 # checks each value that is newer than its start and takes it out of the list (`check_touched`), so between its own steps the method can break the condition. A
 # value has a mark in the list: an address in the frame of the method. An exception leaves the values of a call in the list, and the `catch` that takes it checks
 # them: they are newer than its `try`, and their marks lie below its frame. A `finally` leaves them there, and the methods that it calls have newer values.
+# The exception of a check is the only word of the run about this value: the machine takes its other entries out of the list, also those of the methods that still
+# run. The next step that puts the value into the list again starts a new check.
 #
 # A method also gives no value with a broken condition to another method. So before a call whose arguments can hold such a value, the code checks the values that the
 # method put into the list after the last check (`check_given`). An array of a value can change after the read that put the value into the list, so the

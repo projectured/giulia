@@ -207,8 +207,9 @@ a condition is data of the store, a field of a thing, and that a method has it.
   declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
   the run ends when such a method or test reaches a C function without the pure declaration
   ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
-- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call. A condition calls only
-  methods that end, so it can not run without end. At the safety level 2, the run ends when a measure does not get smaller
+- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call, or with the most calls of it that
+  can wait inside each other. A condition calls only methods that end, so it can not run without end. At the safety level 2, the run ends when a measure
+  does not get smaller, and at a call that is one too many
   ([decision 138](../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
 - A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
   level 2 the run ends at such a step
@@ -229,7 +230,7 @@ LLVM makes the machine code, and a program is as fast as the same program in Jul
 its code needs 0.6 to 0.7 times the time of Julia; see
 [architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
 The programs of the measure ([decision 127](../design/architecture-decisions.md#127-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
-compare Giulia with stock Julia for eleven kinds of work, and the run of the times of
+compare Giulia with stock Julia for twelve kinds of work, and with C for the print of lines. The run of the times of
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
 In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
 need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
@@ -247,9 +248,8 @@ The exact run before each land keeps the exact numbers. The run of the times of 
 ### GR-C-LIBRARIES
 
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
-2026-12-16. A program can call C functions with numbers, addresses, arrays and texts, and with the types `Ptr{T}` and the names of the types of C, such as
-`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. `Ref` is open, by step 4 of
-[a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code that calls a function of Giulia, and structs that C takes by value, are open too.
+2026-12-16. A program can call C functions with numbers, addresses, arrays, texts and a `Ref`, and with the types `Ptr{T}` and the names of the types of C, such as
+`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. C code that calls a function of Giulia, and structs that C takes by value, are open too.
 
 ### GR-EXECUTABLE
 
