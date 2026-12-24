@@ -116,6 +116,26 @@ const STOP_PROGRAM = TEXT_FUNCTIONS * """
         push!(log, show_number(other))
         return show_number(value)
     end
+    # Each default value of a keyword fits only for some types.
+    function with_count(value::T; count::Int = value) where {T}
+        return string("count ", count)
+    end
+    function with_part(value::T; start::Int = 1, part::Union{Int,String} = value, log::Vector{String} = String[])::String where {T}
+        push!(log, "part")
+        return string(start, " ", part)
+    end
+    function with_missing(value::T; start::Int, count::Int = value)::Int where {T}
+        return start + count
+    end
+    function with_field(value::T; count::Int = value.size) where {T}
+        return string("field ", count)
+    end
+    function with_same(value::T; same::T = 1) where {T}
+        return string("same ", same)
+    end
+    function with_parts(value::T; count::Int = 1, parts::Vector{T} = [1])::String where {T}
+        return string(count, " ", parts)
+    end
     function with_default(value::T, count::Int = 2) where {T}
         if count > 1
             return show_number(value)
@@ -311,6 +331,9 @@ const STOP_CALLS = [
     "use_both" => "use_both(_, log)", "condition" => "check_condition(_, log)", "right" => "check_both(_, true)", "left" => "check_both(_, false)",
     "negate" => "check_both(negate(_), true)", "order" => "use_order(_, log)", "order_after" => "use_order_after(_, log)", "closure" => "use_closure(_, log)",
     "catch_method" => "catch_method(_, log)", "catch_type" => "catch_type(_, log)", "keyword" => "with_keyword(_; log = log)", "default" => "with_default(_)",
+    "count" => "with_count(_)", "count_given" => "with_count(_; count = 2)", "part" => "with_part(_; log = log)", "part_given" => "with_part(_; log = log, part = \"b\", start = 2)",
+    "missing" => "string(with_missing(_; start = 3))", "missing_given" => "string(with_missing(_; start = 3, count = 4))", "field_default" => "with_field(_)",
+    "same" => "with_same(_)", "same_given" => "with_same(_; same = _)", "parts" => "with_parts(_)", "parts_given" => "with_parts(_; count = 2)",
     "default_small" => "with_default(_, 1)", "field" => "store_field(_, log)", "element" => "store_element(_, log)", "push" => "make_number_text(push_value(_, [text]))",
     "push_number" => "make_number_text(push_value(_, [1]))", "result" => "make_result(_)", "box" => "make_box(_).value", "walk" => "walk(_, log)", "repeat" => "repeat_call(_, log)",
     "twice" => "call_twice(_, log)", "length" => "make_number_text(get_count(_))", "typed" => "make_number_text(get_typed(_))", "size" => "make_number_text(get_size(_))",
@@ -340,7 +363,7 @@ const NOT_YET_CALLS = Set([
     "length_2" => "length needs an array, value gives Int", "length_3" => "length needs an array, value gives Float64",
     "length_4" => "length needs an array, value gives Bool", "second_2" => "an index needs an array or a text, value gives Int",
     "second_3" => "an index needs an array or a text, value gives Float64", "second_4" => "an index needs an array or a text, value gives Bool",
-    "size_7" => "Vector{Int} has no field size", "walk_2" => "`for` needs an array or a text, value gives Int",
+    "size_7" => "Vector{Int} has no field size", "field_default_7" => "Vector{Int} has no field size", "walk_2" => "`for` needs an array or a text, value gives Int",
     "walk_3" => "`for` needs an array or a text, value gives Float64", "walk_4" => "`for` needs an array or a text, value gives Bool"])
 
 @testset "an exact code stops where its types do not fit" begin

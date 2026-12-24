@@ -424,7 +424,7 @@ The points here are proposals of the assistant.
 - *A type of the run for `subtypes`.* The process starts at the list `below Any` and goes along the types above the asked one. The code of the function names no other list.
 - *The limits.* Each one is an error of the edit, or ends the run when only the run knows the type:
   - A list with a type that is no value of the language ends the run: `Box` without its braces, a union, or a type parameter of a method. `Type{JsonFormat}` and `Val{:dark}` in a list wait for the types of Julia for types.
-  - `supertype` of an array, an address, `DataType` and an `IOContext` has no answer, because the type above it in Julia is not in the language.
+  - `supertype` of an array, an address, `DataType` and an `IOContext` has no answer, because the type above it in Julia is no value in the language.
   - `subtypes(Holder{Int})` has an answer for a type in the text. When only the run knows `Holder{Int}`, it ends the run.
   - `list_argument_types` takes no function that is no value, such as one with methods that differ only in the types of tuples.
 

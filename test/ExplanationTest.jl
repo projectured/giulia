@@ -474,6 +474,40 @@ const TASK_CASES = [
         end
     end
 
+    @testset "a field that only one run wrote is `#undef` in the other one" begin
+        program = """
+            struct Point
+                x::Int
+                label::String
+            end
+            mutable struct Cell
+                count::Int
+                value::String
+                point::Point
+                function Cell()
+                    cell = new()
+                    cell.count = 1
+                    return cell
+                end
+            end
+            function fill_cell()
+                cell = Cell()
+                cell.value = "one"
+                return cell
+            end
+            function has_value_alone(cell::Cell)
+                return isdefined(cell, :value) && !isdefined(cell, :point)
+            end
+            function test_cell()
+                return has_value_alone(fill_cell())
+            end
+            """
+        answer = explain_edits("test_cell()", program, replace(program, "cell.value = \"one\"" => "cell.point = Point(2, \"b\")"))
+        @test read_difference(answer) == ("fill_cell()", "result.value", "\\\"one\\\"", "#undef")
+        answer = explain_edits("test_cell()", program, replace(program, "cell.value = \"one\"" => "cell.value = \"one\"\ncell.point = Point(2, \"b\")"))
+        @test read_difference(answer) == ("fill_cell()", "result.point", "#undef", "Point(2, \\\"b\\\")")
+    end
+
     @testset "an invoke is a call of the method that its types select" begin
         answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
         @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *

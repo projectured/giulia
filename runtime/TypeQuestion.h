@@ -67,7 +67,8 @@ static bool is_type_below(char **table, int64_t type, int64_t other) {
     if (is_any_type(description)) return false;
     check_stack();
     const int64_t *types = get_type_list(description), *others = get_type_list(other_description);
-    if (description->kind == DESCRIPTION_UNION) {
+    // The description of `Type` is that of a union with one member, `DataType`, and `Type` is not below `DataType`.
+    if (description->kind == DESCRIPTION_UNION && types[0] > 1) {
         for (int64_t place = 1; place <= types[0]; place++)
             if (!is_type_below(table, types[place], other)) return false;
         return true;
@@ -99,11 +100,11 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     const int64_t *supertypes = get_type_list(description);
-    const char *missing = part->kind == VALUE_ARRAY ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : part->kind == VALUE_DATA_TYPE ? "a `Type`" : NULL;
+    const char *missing = part->kind == VALUE_ARRAY ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : part->kind == VALUE_DATA_TYPE ? "`Type`" : NULL;
     // An `IOContext` can change only in this language, and it is the only one of them with a type above it.
     if (part->kind == VALUE_MUTABLE_STRUCT && part->seed && supertypes[0]) missing = "`Base.AbstractPipe`";
     if (missing)
-        stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s, which is not in the language", name_type(table, type), missing);
+        stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s, which is no value in the language", name_type(table, type), missing);
     refuse_backtrace(table, type, "supertype");
     if (description->kind == DESCRIPTION_UNION && !is_any_type(description)) stop_field(table, "`supertype` takes no union, as in Julia");
     bool has_supertypes = description->kind != DESCRIPTION_UNION && description->kind != DESCRIPTION_REPEATED && description->kind != DESCRIPTION_TUPLE &&

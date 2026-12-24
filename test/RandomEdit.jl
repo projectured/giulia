@@ -163,7 +163,7 @@ function make_test(random, program, julia_module, name, slot, type)
     function find_reads(text, type, value)
         while !(type in ("Int", "Bool"))
             haskey(structs, type) || return nothing
-            fields = filter(field -> is_exact(field.type) && field.type != "Nothing", structs[type].fields)
+            fields = filter(field -> is_exact(field.type) && field.type != "Nothing" && isdefined(value, Symbol(field.name)), structs[type].fields)
             isempty(fields) && return nothing
             field = rand(random, fields)
             text, type, value = "$text.$(field.name)", field.type, getfield(value, Symbol(field.name))
@@ -177,7 +177,7 @@ function make_test(random, program, julia_module, name, slot, type)
     value = try
         Core.eval(julia_module, Meta.parse(call))
     catch exception
-        exception isa Union{MethodError,FieldError} && return nothing
+        exception isa Union{MethodError,FieldError,UndefRefError} && return nothing
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
         exception isa Union{ConditionError,DeclarationError} || rethrow()
         type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"

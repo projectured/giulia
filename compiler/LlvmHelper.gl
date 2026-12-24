@@ -208,7 +208,8 @@ const FAULT_TYPE = 26                        # `value::Type` of a value of anoth
                                              # for a condition the number of `Bool` with a `-` before it
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
-const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
+const FAULT_UNDEFINED = 29                   # an element or a field that the program reads before its first write: 0 and 0 for an element of an array, else the
+                                             # number of the type of the struct, and the slot `field X` of the field
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
 const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0, because the machine has the text, or
                                              # the address of a called value whose method depends on the types in a tuple; and 0

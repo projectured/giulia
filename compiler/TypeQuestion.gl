@@ -67,11 +67,16 @@ end
 # Check one side of `<:`: a type in the text, which can be a union or a type without all its braces, or a value that is a type. Return whether it is good.
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
-    if side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0 && (is_union_type(program.names, side.name) || leaves_part_open(program, side.name))
+    if side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0 && stands_only_in_text(program, side.name)
         side.type = NAME_DATA_TYPE
         return find_type!(checker, side.name, side) != 0
     end
     return check_type_value!(checker, node, side, find_value_type!(checker, side))
+end
+
+# Whether a type is no value of the language, so it can stand only in the text: a union, a type without all its braces, or `Type`.
+function stands_only_in_text(program::Program, type::Int)
+    return is_union_type(program.names, type) || type == NAME_TYPE_TYPE || leaves_part_open(program, type)
 end
 
 # The type that a question asks about, as `get_question_type` gives it. In the own check of a method with type parameters, it is 0 for a type that each exact code knows.
@@ -95,19 +100,19 @@ function describe_question_fault(program::Program, name::Int, type::Int)
         return combine_texts([text, "type of a function; write `nameof(f)` for the name of the function"])
     elseif name == NAME_SUPERTYPE && find_other_supertype(program.names, type) != ""
         return combine_texts([text, get_text(program.names, type), ", because the type above it in Julia is ", find_other_supertype(program.names, type),
-            ", which is not in the language"])
+            ", which is no value in the language"])
     end
     return ""
 end
 
-# The type that Julia has right above a type, when the language does not have it, or "".
+# The type that Julia has right above a type, when it is no value of the language, or "".
 function find_other_supertype(names::TextTable, type::Int)
     if is_vector_type(names, type)
         return "a `DenseVector`"
     elseif is_address_type(names, type)
         return "a `Ref`"
     elseif type == NAME_DATA_TYPE
-        return "a `Type`"
+        return "`Type`"
     elseif type == NAME_IO_CONTEXT
         return "`Base.AbstractPipe`"
     end
@@ -425,7 +430,7 @@ function compute_type_list(program::Program, slot::Int)
             push!(words, "i64 0")
         else
             sign = ""
-            if is_union_type(names, type) || leaves_part_open(program, type)
+            if stands_only_in_text(program, type)
                 sign = "-"
             end
             if has_slot_start(names, slot, BELOW_SLOT_START) && !has_braces(names, type) && is_own_abstract_type(program, type)

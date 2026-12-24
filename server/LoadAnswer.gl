@@ -987,7 +987,7 @@ function give_program!(store::Store, branch::String, bound::BoundProgram, number
         elseif known != 0 && is_move_open(bound, state, known)
             place_program!(store, state, number)
             end_writing!(store)
-            if try_candidate!(store, branch, known, bound, number, ANSWER_LIMIT)
+            if try_candidate!(store, branch, known, bound, number, LostUse[], ANSWER_LIMIT)
                 return number
             end
             return known
