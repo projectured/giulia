@@ -522,6 +522,8 @@ The points below are decisions of the assistant.
 ### When a field loses a name
 
 - **A struct loses a name** when a program from before the command has a field with this name in the struct, and the new program has the struct without one. This one rule holds for `rename`, `set`, `set --whole` and `merge`.
+- **One command can take more than one name.** The entries of `open_uses` and `texts` come in the order of the texts, such as `Icon.size` before `Label.size`. They do not follow the order of the fields in the store,
+  because an edit and a new start of the store can give two orders there.
 - **In a `set`, a field with another name is another field.** The text of a struct without `size` and with `width` deletes the field `size` and adds the field `width`. A use with the number of `size` then has an
   error, and the open uses are in the list.
 - **`delete` and `bind` give no lists.** `delete` refuses a field: "write its struct without it". After the `delete` of a struct, no value has it, so no open use can find its fields.
