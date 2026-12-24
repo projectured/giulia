@@ -29,11 +29,11 @@ digraph plan_map_language {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  A4P [label="A4 · print\n(done on a branch)"];
   D3 [label="D3 · names as values\n(done on a branch)", group=D];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  A4P [label="A4 · print\n(in work)"];
   B4 [label="B4 · type parameters\npart 1 of 6 is done\n(part 2 on a branch)", group=B];
   A2M [label="A2 · named tuples\n(in work)", group=A];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
