@@ -29,6 +29,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `any`, `foreach`, `findfirst` | a function and a `Vector` |
 | | `identity` | each value |
 | [library/order.gl](../../../library/library/order.gl) | `sort!` | a `Vector`, with the keywords `lt`, `by` and `rev` |
+| [library/set.gl](../../../library/library/set.gl) | `IdSet{T}()`, `push!(set, key)`, `key in set`, `length`, `isempty`, `==` | a set that asks "is it the same object?" with `===` |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
@@ -86,6 +87,34 @@ end
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
 - **What is missing:** `resize!` to a longer array, which is an `ErrorException`; the order of two texts, which [the language](../compiler/language.md#limits-of-today) does not have; `any(items)` without a function; `in(items)`; and all these functions for a tuple, a range, a set or a dictionary.
+
+## The sets
+
+An `IdSet{T}` holds keys of the type `T`, each one time. Two keys are the same one when `===` says it. The cells of the editor use it to find a cell that stands in a list two times:
+
+```julia
+function drop_repeats(cells::Vector{AbstractCell})::Vector{AbstractCell}
+    seen = IdSet{AbstractCell}()
+    first_ones = AbstractCell[]
+    for cell in cells
+        if !(cell in seen)
+            push!(seen, cell)
+            push!(first_ones, cell)
+        end
+    end
+    return first_ones
+end
+```
+
+- **An object that can change is a key of its own,** also when another object has equal fields. Two numbers, texts or structs that can not change are one key when they have the same type and contents: `1` and `1.0` are two keys, a `NaN` is one,
+  and `0.0` and `-0.0` are two. A set never calls an own `==`.
+- **`push!` with a key of another type throws a `TypeError`,** and the set stays as it was. The compiler does not find this before the run.
+- **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ.
+- **The keys stand in the order in which the program put them in,** in an array of the set. Beside it, a `KeyIndex` holds a hash of 31 bits of each key, and the places for the search. It has no type parameter, so its code is exact also when only the run
+  knows the type of a key ([decision 218](../../design/architecture-decisions.md#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes)).
+- **The hash comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
+- **What is missing:** a loop over a set, `delete!`, `pop!`, `empty!`, `IdSet()`, `IdSet{T}(items)`, `union!`, `copy`, `hash` of a set, and `Set`, `Dict` and `IdDict`. Each of them is an error at the edit. The print of a set shows its fields.
+  They come with [part 4.2 of the plan](../../../plan/pending/the-program-gets-its-memory-back.md#the-parts-of-step-4).
 
 ## `Ref`
 
@@ -279,6 +308,9 @@ again and compares the files, and merges the library into a program that has a `
 
 [ArrayLibraryTest.jl](../../../test/ArrayLibraryTest.jl) runs the functions for arrays with random arrays of numbers, texts, symbols, tuples, structs, arrays and open values, in Giulia and in stock Julia with its own functions. It has the
 calls that the cells of the editor make, and functions that change the array while the library reads it.
+
+[SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
+cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.
 
 [FileTest.jl](../../../test/FileTest.jl) compares the group `library/file.gl` in the three ways: random actions change and read a small tree of files in a new folder, and the three logs must be equal, also the texts of the exceptions.
 [StreamTest.jl](../../../test/StreamTest.jl) does the same for the group `library/stream.gl`, with random actions on two files that open and close again and again.
