@@ -1,0 +1,793 @@
+# How deep the calls of a method go, and how many bytes a call of it can make. The numbers come from the local facts of each method that it reaches, when
+# somebody asks for them. They are no part of a summary: a number changes with almost each edit, and a new summary makes the compiler solve the summary of each
+# caller again.
+
+# The methods that some methods reach through calls, and the depth of the calls of each one. A method has a place in `graph.slots`. The methods that reach each
+# other are one set.
+struct CallDepths
+    graph::CallGraph
+    places::Vector{Int}                      # for each name, the place of its slot in the graph, or 0
+    is_known::Vector{Bool}                   # for each method, the compiler knows its calls
+    declared::Vector{Int}                    # the depth that the method declares, or 0
+    sets::Vector{Int}                        # the number of its set
+    limits::Vector{Int}                      # the most calls of methods of its set that can wait inside a call of it, with this call; 0 when the declared depths
+                                             # do not cut each cycle of calls of the set
+    depths::Vector{Int}                      # the most calls of methods that can wait on one stack inside a call of it, with this call; 0 when the compiler can
+                                             # not say
+    nexts::Vector{Int}                       # the method that it calls on the way to the reason of its depth, or 0 at the end of the way
+    is_promised::Vector{Bool}                # the depth rests on a depth that a method declares
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the calls
+
+# Find the depth of the calls of some methods and of each method that they reach. A call in a condition or in a measure counts, and so does the check of the
+# condition of a struct, also where a run leaves it out. The function of a new task does not count, because a task has a stack of its own. A C function is no
+# method, and neither is the first value of a scoped value.
+function find_call_depths!(program::Program, slots::Vector{Int})::CallDepths
+    found = CallDepths(CallGraph(Int[], Int[], Int[]), Int[], Bool[], Int[], Int[], Int[], Int[], Int[], Bool[])
+    graph = found.graph
+    for slot in slots
+        if get_slot_place(found.places, slot) == 0
+            add_slot!(graph, found.places, slot)
+        end
+    end
+    place = 1
+    while place <= length(graph.slots)
+        facts = find_local_facts!(program, graph.slots[place])
+        declared = 0
+        if facts.is_known && facts.declared[FACT_ENDS] == FACT_YES
+            declared = find_declared_depth!(program, graph.slots[place])
+        end
+        push!(found.is_known, facts.is_known)
+        push!(found.declared, declared)
+        push!(found.sets, 0)
+        push!(found.limits, 0)
+        push!(found.depths, 0)
+        push!(found.nexts, 0)
+        push!(found.is_promised, false)
+        push!(graph.starts, length(graph.targets) + 1)
+        for step in 1:length(facts.kinds)
+            if is_deeper_step(program.names, facts, step)
+                add_target!(graph, found.places, facts.slots[step])
+            end
+        end
+        place = place + 1
+    end
+    push!(graph.starts, length(graph.targets) + 1)
+    compute_depths!(found)
+    return found
+end
+
+# The local facts of the method in a slot, with the answer to each question that they need.
+function find_local_facts!(program::Program, slot::Int)::LocalFacts
+    find_answer!(program, get_question!(program, ASK_LOCAL_FACTS, slot))
+    return read_local_facts(program, ask(program, ASK_LOCAL_FACTS, slot))
+end
+
+# Whether a step puts a call of a method on the stack of its method.
+function is_deeper_step(names::TextTable, facts::LocalFacts, step::Int)
+    return is_call_step(facts.kinds[step]) && !has_slot_start(names, facts.slots[step], FIRST_SLOT_START)
+end
+
+# The depth that the method in a slot declares, or 0 when it declares a measure. The method has no error, so the depth is a number or the name of a constant
+# with a number.
+function find_declared_depth!(program::Program, slot::Int)
+    body = find_tree!(program, slot).children[3]
+    if !has_declared_depth(program.names, body)
+        return 0
+    end
+    depth = get_declared_depth(program.names, body)
+    if depth.kind == NODE_NAME
+        depth = find_tree!(program, depth.name).children[1]
+    end
+    return depth.name
+end
+
+# The tree of a definition, with the answer to its question.
+function find_tree!(program::Program, name::Int)::Node
+    find_answer!(program, get_question!(program, ASK_TREE, name))
+    return ask_tree(program, name)
+end
+
+# The places of the methods that the method at a place calls, one time for each call.
+function list_targets(graph::CallGraph, place::Int)
+    targets = Int[]
+    for edge in graph.starts[place]:(graph.starts[place + 1] - 1)
+        push!(targets, graph.targets[edge])
+    end
+    return targets
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the depths
+
+# Find the depth of each method. A set comes after the sets that it calls. A call that waits in a set can call a method outside of it, which never comes back
+# to the set. So the depth of a method is the most calls that can wait in its set, and then the largest depth of a method that the set calls outside of it.
+function compute_depths!(found::CallDepths)
+    number = 0
+    for members in find_call_sets(found.graph, true)
+        number = number + 1
+        for member in members
+            found.sets[member] = number
+        end
+        set_limits!(found, members)
+        if can_say_depths(found, members)
+            set_depths!(found, members)
+        else
+            set_reasons!(found, members)
+        end
+    end
+end
+
+# Set how many calls of the methods of a set can wait inside a call of each of its methods, when the declared depths cut each cycle of calls among them. A
+# method with a depth can wait as often as its depth says. Before the first such call, and after each one, only methods without a depth can wait, and each of
+# them one time.
+function set_limits!(found::CallDepths, members::Vector{Int})
+    if !is_call_cycle(found.graph, members)
+        found.limits[members[1]] = 1
+        return
+    end
+    ways = compute_ways(found, members)
+    waiting = 0                              # the sum of the declared depths
+    longest = 0
+    for index in 1:length(members)
+        declared = found.declared[members[index]]
+        if ways[index] == 0 && declared == 0
+            return
+        end
+        waiting = waiting + declared
+        longest = get_larger(longest, ways[index])
+    end
+    for index in 1:length(members)
+        found.limits[members[index]] = ways[index] + waiting + waiting * longest
+    end
+end
+
+# For each method of a set without a declared depth, the most calls of such methods one after the other that start with a call of it, or 0 when such a way comes
+# back to one of its methods. A method with a depth has 0 too.
+function compute_ways(found::CallDepths, members::Vector{Int})
+    ways = Int[]
+    places = Int[]                           # for each method of the graph, its place in the set
+    for index in 1:length(members)
+        push!(ways, 0)
+        set_slot_place!(places, members[index], index)
+    end
+    is_changed = true
+    while is_changed
+        is_changed = false
+        for index in 1:length(members)
+            if ways[index] == 0 && found.declared[members[index]] == 0
+                ways[index] = compute_way(found, ways, places, members[index])
+                is_changed = is_changed || ways[index] != 0
+            end
+        end
+    end
+    return ways
+end
+
+# The way of a method from the ways of the methods of its set that it calls, or 0 when one of them has none yet.
+function compute_way(found::CallDepths, ways::Vector{Int}, places::Vector{Int}, member::Int)
+    longest = 0
+    for target in list_targets(found.graph, member)
+        if found.sets[target] == found.sets[member] && found.declared[target] == 0
+            way = ways[get_slot_place(places, target)]
+            if way == 0
+                return 0
+            end
+            longest = get_larger(longest, way)
+        end
+    end
+    return longest + 1
+end
+
+function get_larger(number::Int, other::Int)
+    if number > other
+        return number
+    end
+    return other
+end
+
+# Whether the compiler can say the depths of a set: it knows the calls of each method, the declared depths cut each cycle of calls, and each method that the set
+# calls outside of it has a depth.
+function can_say_depths(found::CallDepths, members::Vector{Int})
+    for member in members
+        if !found.is_known[member] || found.limits[member] == 0 || find_unknown_call(found, member) != 0
+            return false
+        end
+    end
+    return true
+end
+
+# The first method without a depth that a method calls outside of its set, or 0.
+function find_unknown_call(found::CallDepths, member::Int)
+    for target in list_targets(found.graph, member)
+        if found.sets[target] != found.sets[member] && found.depths[target] == 0
+            return target
+        end
+    end
+    return 0
+end
+
+# Set the depth of each method of a set, and the call that goes deepest. In a cycle, it is the first call of a method of the cycle.
+function set_depths!(found::CallDepths, members::Vector{Int})
+    outside = 0
+    is_cycle = is_call_cycle(found.graph, members)
+    is_promised = is_cycle
+    for member in members
+        for target in list_targets(found.graph, member)
+            if found.sets[target] != found.sets[member]
+                is_promised = is_promised || found.is_promised[target]
+                if !is_cycle && found.depths[target] > outside
+                    found.nexts[member] = target
+                end
+                outside = get_larger(outside, found.depths[target])
+            elseif found.nexts[member] == 0
+                found.nexts[member] = target
+            end
+        end
+    end
+    for member in members
+        found.depths[member] = found.limits[member] + outside
+        found.is_promised[member] = is_promised
+    end
+end
+
+# Set the way from each method of a set without depths to the reason: a cycle of calls that no declared depth cuts, a method of the set whose calls the
+# compiler does not know, or a method without a depth outside of the set. A method that has a way to the reason gives one to the methods that call it.
+function set_reasons!(found::CallDepths, members::Vector{Int})
+    is_cut = found.limits[members[1]] != 0
+    for member in members
+        if !is_cut
+            found.nexts[member] = find_set_call(found, member, false)
+        elseif found.is_known[member]
+            found.nexts[member] = find_unknown_call(found, member)
+        end
+    end
+    is_changed = is_cut
+    while is_changed
+        is_changed = false
+        for member in members
+            if found.is_known[member] && found.nexts[member] == 0
+                found.nexts[member] = find_set_call(found, member, true)
+                is_changed = is_changed || found.nexts[member] != 0
+            end
+        end
+    end
+end
+
+# The first method of its own set that a method calls, or 0. With `has_reason`, it is one that is the reason itself or has a way to it.
+function find_set_call(found::CallDepths, member::Int, has_reason::Bool)
+    for target in list_targets(found.graph, member)
+        if found.sets[target] == found.sets[member] && (!has_reason || !found.is_known[target] || found.nexts[target] != 0)
+            return target
+        end
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the answer
+
+# The depth of the calls of the method in a slot, or 0 when the compiler can not say.
+function get_call_depth(found::CallDepths, slot::Int)
+    requires(get_slot_place(found.places, slot) != 0)
+    return found.depths[get_slot_place(found.places, slot)]
+end
+
+# The promise that a depth rests on, for a person, or "" for a depth that rests on none.
+function describe_depth_promise(found::CallDepths, slot::Int)
+    requires(get_slot_place(found.places, slot) != 0)
+    place = get_slot_place(found.places, slot)
+    next = found.nexts[place]
+    if !found.is_promised[place]
+        return ""
+    elseif found.sets[next] == found.sets[place]
+        return "the declarations of the cycle of calls"
+    end
+    return "a promise in what the method calls"
+end
+
+# The way from the method in a slot to the reason of its depth. For a known depth, it has the call of each method that goes deepest. For an unknown one, it goes
+# to the method that is the reason: one with an error, a call that selects its method, or a method of a cycle. In a cycle whose depth is known, and in one that
+# no declared depth cuts, the way ends at the first call of the cycle.
+function list_depth_parts(program::Program, found::CallDepths, slot::Int)
+    parts = CausePart[]
+    place = get_slot_place(found.places, slot)
+    while place != 0 && length(parts) < CAUSE_LIMIT
+        next = found.nexts[place]
+        method = found.graph.slots[place]
+        if next == 0 && found.depths[place] == 0
+            push!(parts, CausePart(method, make_no_step(), "", false))
+        elseif next != 0
+            is_end = found.sets[next] == found.sets[place] && (found.limits[place] == 0 || found.depths[place] != 0)
+            text = ask(program, ASK_LOCAL_FACTS, method)
+            if program.needed != 0
+                return parts
+            end
+            step = find_step_of_call(program.names, read_local_facts(program, text), found.graph.slots[next])
+            part = make_step_part(program, method, FACT_ENDS, step, !is_end, false)
+            if program.needed != 0
+                return parts
+            end
+            push!(parts, part)
+            if is_end || is_open_call(program.names, part.step)
+                next = 0
+            end
+        end
+        place = next
+    end
+    return parts
+end
+
+# The first step of a method that puts a call of the method in a slot on the stack, or 0.
+function find_step_of_call(names::TextTable, facts::LocalFacts, slot::Int)
+    for step in 1:length(facts.kinds)
+        if facts.slots[step] == slot && is_deeper_step(names, facts, step)
+            return step
+        end
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the bytes of a value
+
+# The bytes of a value in its place, and the number that divides the address of this place. They are those of LLVM for the type of the value.
+struct ValueSize
+    bytes::Int
+    alignment::Int
+end
+
+const UNKNOWN_BYTES = -1                     # the compiler can not say how many bytes
+const LARGEST_BYTES = 281474976710656        # 2^48, more than the memory of a process; each larger sum is unknown, so no sum is too large for an `Int`
+
+# The sum of two numbers of bytes.
+function add_bytes(bytes::Int, others::Int)
+    if bytes == UNKNOWN_BYTES || others == UNKNOWN_BYTES || bytes > LARGEST_BYTES - others
+        return UNKNOWN_BYTES
+    end
+    return bytes + others
+end
+
+# The next number from a number of bytes on that an alignment divides.
+function round_bytes(bytes::Int, alignment::Int)
+    return div(bytes + alignment - 1, alignment) * alignment
+end
+
+# The size of a value of a type in a variable, in a field or in an array. An object is an address there.
+function compute_value_size(checker::FunctionChecker, type::Int)::ValueSize
+    names = checker.program.names
+    if type == NAME_NOTHING_TYPE
+        return ValueSize(0, 1)
+    elseif is_whole_type(type) || type == NAME_BOOL || type == NAME_CHAR || type == NAME_FLOAT32
+        bytes = div(count_number_bits(type) + 7, 8)
+        return ValueSize(bytes, bytes)
+    elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_shared_type(names, type) || is_open_type(checker.program, type)
+        return ValueSize(8, 8)
+    end
+    layout = get_layout!(checker, type)
+    if layout.is_mutable
+        return ValueSize(8, 8)
+    end
+    return compute_fields_size(checker, layout.field_types)
+end
+
+# The size of some fields one after the other.
+function compute_fields_size(checker::FunctionChecker, types::Vector{Int})::ValueSize
+    bytes = 0
+    alignment = 1
+    for type in types
+        field = compute_value_size(checker, type)
+        bytes = round_bytes(bytes, field.alignment) + field.bytes
+        alignment = get_larger(alignment, field.alignment)
+    end
+    return ValueSize(round_bytes(bytes, alignment), alignment)
+end
+
+# The bytes of an object in the memory of the program, with the number of its type before its data.
+function get_object_bytes(bytes::Int)
+    return 8 + round_bytes(bytes, 8)
+end
+
+# The bytes of a new array with some elements: the object with three numbers, and the block with two numbers and the elements.
+function compute_array_bytes(checker::FunctionChecker, type::Int, count::Int)
+    requires(count >= 0)
+    size = compute_value_size(checker, get_element_type(checker.program.names, type)).bytes
+    if size > 0 && count > div(LARGEST_BYTES, 2 * size)
+        return UNKNOWN_BYTES
+    end
+    return get_object_bytes(24) + 16 + round_bytes(count * size, 8)
+end
+
+# The bytes that a value of a type takes when it goes into a place of a type, as in `write_converted!`: those of the boxes for the value and for its parts.
+function compute_place_bytes(checker::FunctionChecker, type::Int, place_type::Int)::Int
+    program = checker.program
+    names = program.names
+    if type == place_type || type == 0 || place_type == 0
+        return 0
+    elseif is_tuple_type(names, type) && is_tuple_type(names, place_type)
+        parts = get_part_types(names, type)
+        place_parts = get_part_types(names, place_type)
+        bytes = 0
+        if length(parts) == length(place_parts)
+            for index in 1:length(parts)
+                bytes = add_bytes(bytes, compute_place_bytes(checker, parts[index], place_parts[index]))
+            end
+        end
+        return bytes
+    elseif is_open_type(program, type) || !is_open_type(program, place_type)
+        return 0
+    elseif is_tuple_type(names, type) && !is_subtype(program, type, place_type)
+        # The place changes the parts of the tuple first.
+        return UNKNOWN_BYTES
+    end
+    return compute_box_bytes(checker, type)
+end
+
+# The bytes of the box of a value of a type that is not open, as in `write_box!`. A tuple in a tuple has a box of its own. The run process makes the box of a
+# tuple with a part of an open type, and a named tuple needs the symbol of its names.
+function compute_box_bytes(checker::FunctionChecker, type::Int)::Int
+    program = checker.program
+    names = program.names
+    if !is_tuple_type(names, type)
+        if !has_data(checker, type) || !needs_box(program, type)
+            return 0
+        end
+        return get_object_bytes(compute_value_size(checker, type).bytes)
+    end
+    parts = get_part_types(names, type)
+    if length(parts) == 0
+        return 0
+    elseif !is_exact_type(program, type) || is_named_tuple_type(names, type)
+        return UNKNOWN_BYTES
+    end
+    # The count of the parts and the number of the type of each part stand before the parts.
+    bytes = 8 + 4 * length(parts)
+    boxes = 0
+    for part in parts
+        size = ValueSize(8, 8)
+        if is_tuple_type(names, part)
+            boxes = add_bytes(boxes, compute_box_bytes(checker, part))
+        else
+            size = compute_value_size(checker, part)
+        end
+        bytes = round_bytes(bytes, size.alignment) + size.bytes
+    end
+    return add_bytes(boxes, get_object_bytes(bytes))
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the bytes of a call
+
+# The methods that some methods reach through calls that come back, and the most bytes that a call of each one makes. A method has a place in `graph.slots`, and
+# a call of a method has a place in `graph.targets`.
+struct CallBytes
+    graph::CallGraph
+    places::Vector{Int}                      # for each name, the place of its slot in the graph, or 0
+    call_steps::Vector{Int}                  # for each call, its step in the local facts of the method
+    is_repeated::Vector{Bool}                # for each call, the method can do it more than one time
+    own::Vector{Int}                         # for each method, the bytes that its own steps make
+    declared::Vector{Int}                    # the number that the method declares, `EXPRESSION_BYTES`, or 0 without a declaration
+    computed::Vector{Int}                    # the bytes that its steps and its calls make, without its own declaration
+    bytes::Vector{Int}                       # the bytes that a call of it makes
+    is_kept::Vector{Bool}                    # the set of the method has the word `makes_nothing`, so its callers read 0 bytes, also when it breaks the set
+    is_declared::Vector{Bool}                # these bytes are the number that it declares
+    is_promised::Vector{Bool}                # these bytes rest on a declaration of the method or of one that it reaches
+    steps::Vector{Int}                       # the step that is the reason of `computed` when it is unknown, and else the first call that rests on a declaration; or 0
+    nexts::Vector{Int}                       # the method that the step calls when the reason is there, or 0
+end
+
+const EXPRESSION_BYTES = -1                  # the method declares an expression of its arguments, which gives its callers no number
+const NOT_COMPUTED = -2                      # the bytes of a method in a cycle of calls before the search comes to it
+
+# Find how many bytes a call of some methods and of each method that they reach can make: until it comes back, also of values that a search for free memory gave
+# back. A step counts also when a run leaves it out, and so does a condition, so the number can be too large. It is never too small.
+function find_call_bytes(program::Program, slots::Vector{Int})::CallBytes
+    found = make_call_bytes(slots)
+    place = 1
+    while place <= length(found.graph.slots)
+        add_method_bytes!(program, found, found.graph.slots[place])
+        if program.needed != 0
+            return found
+        end
+        place = place + 1
+    end
+    compute_call_bytes!(found)
+    return found
+end
+
+# Find the same, with the answer to each question that it needs. The search goes on at the method that needed the answer.
+function find_call_bytes!(program::Program, slots::Vector{Int})::CallBytes
+    found = make_call_bytes(slots)
+    place = 1
+    while place <= length(found.graph.slots)
+        add_method_bytes!(program, found, found.graph.slots[place])
+        if program.needed == 0
+            place = place + 1
+        else
+            needed = program.needed
+            program.needed = 0
+            find_answer!(program, needed)
+        end
+    end
+    compute_call_bytes!(found)
+    return found
+end
+
+# The start of the search, with the slots of some methods.
+function make_call_bytes(slots::Vector{Int})::CallBytes
+    found = CallBytes(CallGraph(Int[], Int[], Int[]), Int[], Int[], Bool[], Int[], Int[], Int[], Int[], Bool[], Bool[], Bool[], Int[], Int[])
+    for slot in slots
+        if get_slot_place(found.places, slot) == 0
+            add_slot!(found.graph, found.places, slot)
+        end
+    end
+    return found
+end
+
+# Add what the method in a slot makes itself, and its calls. A method that makes nothing needs no calls. When the method needs an answer, this adds nothing.
+function add_method_bytes!(program::Program, found::CallBytes, slot::Int)
+    summary_text = ask(program, ASK_SUMMARY, slot)
+    facts_text = ask(program, ASK_LOCAL_FACTS, slot)
+    if program.needed != 0
+        return
+    end
+    summary = read_summary(summary_text)
+    facts = read_local_facts(program, facts_text)
+    value = summary.values[FACT_MAKES_NOTHING]
+    declared = 0
+    if value != FACT_YES && value != FACT_DECLARED_YES && facts.is_known && facts.declared[FACT_MAKES_NOTHING] == FACT_NO
+        declared = find_declared_bytes(program, slot)
+        if program.needed != 0
+            return
+        end
+    end
+    push!(found.graph.starts, length(found.graph.targets) + 1)
+    push!(found.nexts, 0)
+    push!(found.is_kept, has_fact(summary.kept, FACT_MAKES_NOTHING))
+    if value == FACT_YES || value == FACT_DECLARED_YES
+        push!(found.own, 0)
+        push!(found.declared, 0)
+        push!(found.computed, 0)
+        push!(found.bytes, 0)
+        push!(found.is_declared, value == FACT_DECLARED_YES)
+        push!(found.is_promised, has_promise(summary, FACT_MAKES_NOTHING))
+        push!(found.steps, 0)
+        return
+    end
+    own = facts.made_bytes
+    if !facts.is_known || facts.unknown_make != 0
+        own = UNKNOWN_BYTES
+    end
+    push!(found.own, own)
+    push!(found.declared, declared)
+    push!(found.computed, NOT_COMPUTED)
+    push!(found.bytes, NOT_COMPUTED)
+    push!(found.is_declared, false)
+    push!(found.is_promised, false)
+    push!(found.steps, facts.unknown_make)
+    for step in 1:length(facts.kinds)
+        if is_call_step(facts.kinds[step]) && (facts.kinds[step] != STEP_CALL || (facts.sources[step] & CALL_LEAVES) == 0)
+            add_target!(found.graph, found.places, facts.slots[step])
+            push!(found.call_steps, step)
+            push!(found.is_repeated, is_condition_step(facts.kinds[step]) || (facts.sources[step] & STEP_REPEATS) != 0)
+        end
+    end
+end
+
+# The number of bytes that the method in a slot declares, which can be the name of a constant, or `EXPRESSION_BYTES`.
+function find_declared_bytes(program::Program, slot::Int)
+    tree = ask_tree(program, slot)
+    if program.needed != 0
+        return EXPRESSION_BYTES
+    end
+    value = get_declared_bytes(program.names, tree.children[3])
+    if value.kind == NODE_NAME
+        for argument in tree.children[1].children
+            if get_argument(argument).name == value.name
+                return EXPRESSION_BYTES
+            end
+        end
+        constant = ask_tree(program, value.name)
+        if program.needed != 0 || length(constant.children) == 0
+            return EXPRESSION_BYTES
+        end
+        value = constant.children[1]
+    end
+    if value.kind != NODE_INTEGER
+        return EXPRESSION_BYTES
+    end
+    return value.name
+end
+
+# Find the bytes of each method. A set of methods that call each other comes after the sets that it calls. In such a set, a method that declares a number gives it
+# to its callers. The others get their bytes from the methods that they call, one after the other, until no other one can. Then each method without bytes calls
+# itself, and neither a declaration nor a set cuts this cycle of calls.
+function compute_call_bytes!(found::CallBytes)
+    push!(found.graph.starts, length(found.graph.targets) + 1)
+    for members in find_call_sets(found.graph, true)
+        is_cycle = is_call_cycle(found.graph, members)
+        for member in members
+            if is_cycle && found.declared[member] > 0
+                use_declared_bytes!(found, member)
+            end
+        end
+        is_changed = true
+        while is_changed
+            is_changed = false
+            for member in members
+                if found.computed[member] == NOT_COMPUTED && compute_method_bytes!(found, member)
+                    is_changed = true
+                    set_bytes!(found, member)
+                end
+            end
+        end
+        uncut = Int[]
+        for member in members
+            if found.computed[member] == NOT_COMPUTED
+                push!(uncut, member)
+                found.steps[member] = find_waiting_call(found, member)
+            end
+        end
+        for member in uncut
+            found.computed[member] = UNKNOWN_BYTES
+            set_bytes!(found, member)
+        end
+    end
+end
+
+# Set the bytes of a method for its callers. In a cycle of calls, the callers have a declared number already. Outside of one, a declaration counts only when the
+# compiler does not find a smaller number.
+function set_bytes!(found::CallBytes, member::Int)
+    if found.is_declared[member]
+        return
+    end
+    found.bytes[member] = found.computed[member]
+    if found.declared[member] > 0 && (found.computed[member] == UNKNOWN_BYTES || found.computed[member] > found.declared[member])
+        use_declared_bytes!(found, member)
+    end
+end
+
+function use_declared_bytes!(found::CallBytes, member::Int)
+    found.bytes[member] = found.declared[member]
+    found.is_declared[member] = true
+    found.is_promised[member] = true
+end
+
+# Compute what the steps and the calls of a method make. Return whether the compiler can say it now, also that it is unknown. A call whose bytes nobody knows
+# makes it unknown, and so does a call that the method can do more than one time and that makes a value.
+function compute_method_bytes!(found::CallBytes, member::Int)::Bool
+    bytes = found.own[member]
+    promise = 0                              # the first call that rests on a declaration
+    is_waiting = false
+    if bytes == UNKNOWN_BYTES
+        found.computed[member] = UNKNOWN_BYTES
+        return true
+    end
+    for call in found.graph.starts[member]:(found.graph.starts[member + 1] - 1)
+        target = found.graph.targets[call]
+        called = get_called_bytes(found, target)
+        if called == NOT_COMPUTED
+            is_waiting = true
+        elseif called == UNKNOWN_BYTES || called != 0 && found.is_repeated[call] || add_bytes(bytes, called) == UNKNOWN_BYTES
+            found.computed[member] = UNKNOWN_BYTES
+            found.steps[member] = found.call_steps[call]
+            if called == UNKNOWN_BYTES
+                found.nexts[member] = target
+            end
+            return true
+        else
+            bytes = bytes + called
+            if found.is_promised[target] && !found.is_kept[target] && promise == 0
+                promise = call
+            end
+        end
+    end
+    if is_waiting
+        return false
+    end
+    found.computed[member] = bytes
+    if promise != 0
+        found.is_promised[member] = true
+        found.steps[member] = found.call_steps[promise]
+        found.nexts[member] = found.graph.targets[promise]
+    end
+    return true
+end
+
+# The bytes that a caller of a method reads: `UNKNOWN_BYTES` when the compiler can not say them, and `NOT_COMPUTED` before the search comes to the method.
+function get_called_bytes(found::CallBytes, target::Int)
+    if found.is_kept[target]
+        return 0
+    end
+    return found.bytes[target]
+end
+
+# The step of the first call of a method in a cycle of calls to a method that has no bytes yet.
+function find_waiting_call(found::CallBytes, member::Int)
+    for call in found.graph.starts[member]:(found.graph.starts[member + 1] - 1)
+        if get_called_bytes(found, found.graph.targets[call]) == NOT_COMPUTED
+            return found.call_steps[call]
+        end
+    end
+    return 0
+end
+
+# The bytes that a call of the method in a slot can make, or `UNKNOWN_BYTES`.
+function get_call_bytes(found::CallBytes, slot::Int)
+    requires(get_slot_place(found.places, slot) != 0)
+    return found.bytes[get_slot_place(found.places, slot)]
+end
+
+# The declaration that the bytes rest on, for a person, or "".
+function describe_bytes_promise(found::CallBytes, slot::Int)
+    requires(get_slot_place(found.places, slot) != 0)
+    place = get_slot_place(found.places, slot)
+    if found.is_declared[place]
+        return "the declaration"
+    elseif found.is_promised[place]
+        return "a promise in what the method calls"
+    end
+    return ""
+end
+
+# The way from the method in a slot to the reason why the compiler can not say its bytes, also for a method that declares them. For bytes that rest on a
+# declaration of another method, it is the way to this method.
+function list_byte_parts(program::Program, found::CallBytes, slot::Int)
+    parts = CausePart[]
+    place = get_slot_place(found.places, slot)
+    is_promise = found.computed[place] != UNKNOWN_BYTES
+    if is_promise && (!found.is_promised[place] || found.declared[place] > 0 && found.is_declared[place])
+        return parts
+    end
+    while place != 0 && length(parts) < CAUSE_LIMIT
+        method = found.graph.slots[place]
+        if is_promise && found.is_declared[place] && length(parts) > 0
+            word = MAKES_NOTHING_WORD
+            if found.declared[place] > 0
+                word = MAKES_WORD
+            end
+            push!(parts, CausePart(method, make_no_step(), combine_texts(["declares `", word, "`"]), true))
+            return parts
+        elseif !is_promise && found.declared[place] == EXPRESSION_BYTES && length(parts) > 0
+            push!(parts, CausePart(method, make_no_step(), combine_texts(["declares `", MAKES_WORD, "` with bytes that depend on its arguments"]), true))
+            return parts
+        elseif is_promise && found.steps[place] == 0
+            # The method makes nothing, and this fact has its own way to the promise.
+            for part in list_cause_parts(program, method, FACT_MAKES_NOTHING)
+                push!(parts, part)
+            end
+            return parts
+        elseif found.steps[place] == 0
+            push!(parts, CausePart(method, make_no_step(), "", false))
+            return parts
+        end
+        part = make_byte_part(program, found, place, is_promise)
+        if program.needed != 0
+            return parts
+        end
+        push!(parts, part)
+        place = found.nexts[place]
+    end
+    return parts
+end
+
+# The part of a way at the step that is the reason of a method. The last part of a way to an unknown says why the compiler can not count the bytes.
+function make_byte_part(program::Program, found::CallBytes, place::Int, is_promise::Bool)::CausePart
+    method = found.graph.slots[place]
+    step = found.steps[place]
+    part = make_step_part(program, method, FACT_MAKES_NOTHING, step, is_promise, false)
+    text = ask(program, ASK_LOCAL_FACTS, method)
+    if program.needed != 0 || found.nexts[place] != 0
+        return part
+    end
+    facts = read_local_facts(program, text)
+    kind = facts.kinds[step]
+    ending = ", and the compiler does not know how many bytes"
+    if is_call_step(kind) && get_called_bytes(found, get_slot_place(found.places, facts.slots[step])) == UNKNOWN_BYTES
+        ending = ", which is in the same cycle of calls"
+    elseif is_condition_step(kind)
+        ending = ", and the compiler does not know how often"
+    elseif (facts.sources[step] & STEP_REPEATS) != 0
+        ending = ", in a loop"
+    elseif is_call_step(kind)
+        ending = ", and the sum of the bytes is too large"
+    end
+    return CausePart(part.method, part.step, combine_texts([part.text, ending]), part.is_about_method)
+end

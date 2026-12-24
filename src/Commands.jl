@@ -223,7 +223,7 @@ end
 function answer_collect!(server::Server)
     @lock server.store.lock begin
         checked_programs = [get_branch_state!(server, branch).checked for branch in get_branches(server.store)]
-        return make_answer(true, collect_garbage!(server.store, checked_programs, server.runtime_version))
+        return make_answer(true, collect_garbage!(server, checked_programs))
     end
 end
 
@@ -504,7 +504,7 @@ function describe_made_messages(checked::CheckedProgram, slot::String, list_mess
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps", "struct")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)

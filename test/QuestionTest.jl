@@ -150,6 +150,18 @@ end
     @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
 end
 
+@testset "the search of the bytes that a call makes reads each method one time" begin
+    # The search also waits for the facts of each method. So four times the methods need about four times the memory.
+    function measure_search(count)
+        program = ask_about(join("function f$index(n::Int)::Int\n    return length([n, $index])\nend\n" for index in 1:count))
+        get_size() = Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program))
+        size = get_size()
+        @test read_made_bytes(program, ["f$index(Int)" for index in 1:count]) == fill(64, count)
+        return get_size() - size
+    end
+    @test measure_search(400) < 6 * measure_search(100)
+end
+
 const MEMORY_OF_PLACES = """
     const LEVEL = ScopedValue(0)
     const OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)

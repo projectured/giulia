@@ -3,7 +3,7 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "TaskTest", "RandomTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "TypeParameterTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "FieldNameTest", "FieldNameServerTest", "OpenFieldTest", "OpenOperationTest", "TypeParameterFormTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
+                    "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "FieldNameTest", "FieldNameServerTest", "OpenFieldTest", "OpenOperationTest", "TypeParameterFormTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
                     "MergeTest", "BuildTest", "PrintTest", "WriteTest", "ShowTest", "ShowErrorTest", "OwnPrintTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "ReaderProgramTest", "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest", "BranchRuleTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
@@ -62,17 +62,6 @@ function check_names(names)
     for name in names
         name in TEST_FILES || isfile(name) || (println(stderr, "there is no test file $name. The test files are $(join(TEST_FILES, ", "))"); exit(2))
     end
-end
-
-"""
-The files of a part, such as `2/3` for the second of three parts. Of three parts, each one takes each third file, so all of them get some of the long files,
-which come first. Stop the command when the text is no part, or when the part has no file.
-"""
-function select_part(files, text)
-    found = match(r"^(\d+)/(\d+)$", text)
-    number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
-    1 <= number <= min(count, length(files)) || (println(stderr, "there is no part $text of $(length(files)) files. A part is a text such as 2/3"); exit(2))
-    return files[number:count:end]
 end
 
 """

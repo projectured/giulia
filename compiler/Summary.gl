@@ -12,7 +12,8 @@ const STEP_HOLD = 5                          # the new object of the target can 
 const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values; the source is the sum of what
                                              # `CALL_LEAVES` and the numbers after it say
 const STEP_RETURN = 7                        # the result can be the objects of the source; the target is 1 when the result is a part of its place
-const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
+const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function; the
+                                             # target is 1 when a call of the system only reads files
 const STEP_CATCH = 9                         # the target is the exception that a `catch` gets
 const STEP_FOR = 10                          # a `for` over the elements of the source, an array; the target is the last step of its body
 const STEP_WHILE = 11                        # a `while`; the target is 1 when it has a measure, and else 0
@@ -49,6 +50,7 @@ const STEP_LATE_CONDITION = 27               # the same for a step whose value t
 const CALL_LEAVES = 1                        # the call runs only before an exception that leaves the method
 const CALL_GIVES_PART = 2                    # the result is a part of its place, such as a tuple
 const CALL_GIVES_HOLDER = 4                  # the result can hold another object
+const STEP_REPEATS = 8                       # the step is in a loop, or in the measure of one, so the method can do it more than one time; a make step has it too
 
 # An object of the solution is an argument, the parts of an argument, or all values that one step of the method makes. The object `n` is the bit
 # `n - 1` of a number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the steps that make values have the
@@ -88,12 +90,15 @@ mutable struct LocalFacts
     declared_fields::Vector{String}          # the fields that a `writes` of the method names, in order
     declared_types::Vector{String}           # the types that a `throws` of the method names, in order
     kept::Int                                # the facts that the `keeps` of the method names, each as a bit
+    made_bytes::Int                          # the bytes of the values that the steps make one time and with a size that the compiler knows
+    unknown_make::Int                        # the first step that makes a value of another size or in a loop, or 0
     # While the steps come together; an answer does not hold them.
     open_types::Vector{Int}                  # the types of the exceptions that have a step in the block of the last open `try` with a `catch`, or outside
                                              # of each one
     open_catch::Int                          # the step of the `try` of the last open `catch` block, or 0
     has_make::Bool                           # there is a `STEP_MAKE` or a `STEP_MAKE_BOX`
     is_leaving::Bool                         # the steps run only before an exception that leaves the method, so a call that comes back does none of them
+    is_repeated::Bool                        # the steps are in a loop
 end
 
 const FACT_READS_ONLY = 1                    # the method changes no object of its arguments, and not the memory of the run; a no has the
@@ -125,6 +130,7 @@ const FACT_DECLARED_NO = 5                   # the compiler can not say, and the
 const FACT_ONLY_PRINTS = 6                   # a no of the facts "no effect outside of the program" and "the same result each time" that only a print makes. The
                                              # run process takes the text of a test, so a test without a statement can have it. Nothing in the reach of
                                              # the method shows another no; the compiler can still not know each method that it reaches
+const FACT_ONLY_FILES = 7                    # the same no when a call of `call_system` makes it, alone or beside a print. A test without a statement has files of its own
 
 # The words of the statement `declares` for the fact "no effect outside of the program": a yes, and a no.
 const NO_OUTSIDE_EFFECT_WORD = "no_outside_effect"
@@ -132,10 +138,13 @@ const OUTSIDE_EFFECT_WORD = "outside_effect"
 # The words for the fact "reads only": a yes, and a no, which names all that the method can change.
 const READS_ONLY_WORD = "reads_only"
 const WRITES_WORD = "writes"
-# The word for the fact "ends", a yes, and the name of its value: the measure, an expression of the arguments that gives an `Int`.
+# The word for the fact "ends", a yes, and the names of its value: the measure, an expression of the arguments that gives an `Int`, or the depth, which is
+# the most calls of the method that can wait inside each other.
 const ENDS_WORD = "ends"
 const MEASURE_WORD = "measure"
-const MEASURE_USER = "a measure"             # a measure in an error
+const DEPTH_WORD = "depth"
+const LARGEST_DEPTH = 1000000                # the largest depth that a method can declare
+const MEASURE_USER = "a measure"             # a measure or a depth in an error
 # The word for the fact "the same result each time", a yes. Such a method has no effect outside of the program, so the word says this too, and
 # `outside_effect` says a no about this fact.
 const SAME_RESULT_WORD = "same_result"
@@ -145,8 +154,11 @@ const THROWS_NOTHING_WORD = "throws_nothing"
 const THROWS_WORD = "throws"
 # The word for the fact "exact types", which only a set of restrictions names.
 const EXACT_TYPES_WORD = "exact_types"
-# The word for the fact "makes no value", a yes.
+# The words for the fact "makes no value": a yes, and a no, which names the most bytes that a call can make.
 const MAKES_NOTHING_WORD = "makes_nothing"
+const MAKES_WORD = "makes"
+const BYTES_WORD = "bytes"
+const BYTES_USER = "a number of bytes"       # the expression of the bytes in an error
 # The word for a fresh result, which no method can declare.
 const FRESH_RESULT_WORD = "fresh_result"
 # The word for the fact "keeps nothing", which only a set of restrictions names.
@@ -210,12 +222,13 @@ mutable struct FactSolution
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
     print_cause::Int                         # the first step that prints, or 0
+    file_cause::Int                          # the first step that calls a function of the system for files, or 0
     promises::Vector{Int}                    # as in the summary
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
     arguments = compute_argument_bits(argument_count)
-    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], fill_facts(0), 0, String[], String[], 0, Int[], 0, false, false)
+    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], fill_facts(0), 0, String[], String[], 0, 0, 0, Int[], 0, false, false, false)
 end
 
 # One number for each fact.
@@ -239,7 +252,7 @@ function find_declared_fact(word::String)
         return FACT_SAME_RESULT
     elseif word == THROWS_NOTHING_WORD || word == THROWS_WORD
         return FACT_THROWS_NOTHING
-    elseif word == MAKES_NOTHING_WORD
+    elseif word == MAKES_NOTHING_WORD || word == MAKES_WORD
         return FACT_MAKES_NOTHING
     end
     return 0
@@ -283,7 +296,7 @@ end
 # The value that a word of a `declares` gives its fact.
 function get_declared_value(word::String)
     requires(find_declared_fact(word) != 0)
-    if word == OUTSIDE_EFFECT_WORD || word == WRITES_WORD || word == THROWS_WORD
+    if word == OUTSIDE_EFFECT_WORD || word == WRITES_WORD || word == THROWS_WORD || word == MAKES_WORD
         return FACT_NO
     end
     return FACT_YES
@@ -393,6 +406,16 @@ function make_called_summary(summary::Summary, is_in_cycle::Bool)
     return called
 end
 
+# Whether a value is a no.
+function is_no(value::Int)
+    return value == FACT_NO || value == FACT_DECLARED_NO || is_no_outside_test(value)
+end
+
+# Whether a value is a no that a test without a statement can have, because the run process keeps the effect inside.
+function is_no_outside_test(value::Int)
+    return value == FACT_ONLY_PRINTS || value == FACT_ONLY_FILES
+end
+
 # ------------------------------------------------------------------------------------------------------------------------- the local facts
 
 # The local facts of the method in a slot. They run the checker again, so that each value has its type and each call its method. The facts of
@@ -494,7 +517,12 @@ function add_box_steps!(facts::LocalFacts, checker::FunctionChecker)
     for index in 1:length(checker.box_scopes)
         if checker.box_scopes[index] >= 0
             if checker.variable_types[index] != 0
-                add_make!(facts, checker, make_shared_type(checker.program.names, checker.variable_types[index]), checker.tree)
+                # A scope in the function can be the body of a loop.
+                bytes = UNKNOWN_BYTES
+                if checker.box_scopes[index] == checker.base_scope
+                    bytes = get_object_bytes(compute_value_size(checker, checker.variable_types[index]).bytes)
+                end
+                add_make_step!(facts, checker, STEP_MAKE, make_shared_type(checker.program.names, checker.variable_types[index]), checker.tree, bytes)
             end
             if facts.box_value == 0
                 facts.box_value = make_value!(facts)
@@ -549,7 +577,7 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
     names = checker.program.names
     for statement in tree.children[3].children
         if statement.kind == NODE_REQUIRES
-            add_side_steps_of!(facts, checker, statement.children[1], true)
+            add_side_steps_of!(facts, checker, statement.children[1], 1)
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), true, statement.number)
         elseif statement.kind == NODE_PROVIDES
             # The name of the result has the number of the first variable after the arguments, and a `provides` reads no variable of the body.
@@ -558,17 +586,17 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
             for index in 1:length(checker.argument_types)
                 push!(checker.variable_types, types[index])
             end
-            add_side_steps_of!(facts, checker, statement.children[1], false)
+            add_side_steps_of!(facts, checker, statement.children[1], 0)
             checker.variable_types = types
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), false, statement.number)
-        elseif statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD
+        elseif statement.kind == NODE_DECLARES && (get_text(names, statement.name) == ENDS_WORD || get_text(names, statement.name) == MAKES_WORD)
             for value in statement.children
-                add_side_steps_of!(facts, checker, get_argument(value), true)
+                add_side_steps_of!(facts, checker, get_argument(value), 1)
             end
         end
     end
     for loop in list_measured_loops(tree)
-        add_side_steps_of!(facts, checker, get_loop_measure(loop), false)
+        add_side_steps_of!(facts, checker, get_loop_measure(loop), STEP_REPEATS)
     end
     add_condition_steps!(facts, checker)
 end
@@ -607,26 +635,24 @@ function find_call_step(facts::LocalFacts, node::Int, count::Int)
 end
 
 # Only the calls, the exceptions, the uses of open types and the made values of the steps count here, so the facts of the expression have no arguments of
-# their own.
-function add_side_steps_of!(facts::LocalFacts, checker::FunctionChecker, expression::Node, is_start::Bool)
+# their own. `source` is 1 for an expression that runs before the body, `STEP_REPEATS` for the measure of a loop, and 0 for each other one.
+function add_side_steps_of!(facts::LocalFacts, checker::FunctionChecker, expression::Node, source::Int)
     argument_count = length(checker.variables) + 1
     steps = make_local_facts(argument_count, argument_count)
     add_value_steps!(steps, checker, expression)
     for step in 1:length(steps.kinds)
         if steps.kinds[step] == STEP_CALL
-            source = 0
-            if is_start
-                source = 1
-            end
             start_step!(facts, STEP_SIDE_CALL, 0, source, steps.slots[step], steps.nodes[step])
         elseif steps.kinds[step] == STEP_THROW
-            add_side_throw!(facts, steps.fields[step], is_start, steps.nodes[step])
+            add_side_throw!(facts, steps.fields[step], source == 1, steps.nodes[step])
         elseif is_open_step(steps.kinds[step])
             add_open_step!(facts, steps.kinds[step], steps.slots[step], steps.nodes[step])
-        elseif is_make_step(steps.kinds[step]) && !facts.has_make
-            facts.has_make = true
-            start_step!(facts, steps.kinds[step], 0, 0, 0, steps.nodes[step])
-            facts.fields[length(facts.fields)] = steps.fields[step]
+        elseif is_make_step(steps.kinds[step])
+            bytes = UNKNOWN_BYTES
+            if step != steps.unknown_make
+                bytes = steps.made_bytes
+            end
+            add_made_bytes!(facts, steps.kinds[step], steps.fields[step], steps.nodes[step], bytes, source == STEP_REPEATS)
         end
     end
 end
@@ -686,6 +712,8 @@ function write_local_facts(program::Program, facts::LocalFacts)
     append_texts!(bytes, facts.declared_fields)
     append_texts!(bytes, facts.declared_types)
     append_number_field!(bytes, facts.kept)
+    append_number_field!(bytes, facts.made_bytes)
+    append_number_field!(bytes, facts.unknown_make)
     append_number_field!(bytes, length(facts.kinds))
     for step in 1:length(facts.kinds)
         append_number_field!(bytes, facts.kinds[step])
@@ -716,6 +744,8 @@ function read_local_facts(program::Program, text::String)
     facts.declared_fields = read_texts!(reader)
     facts.declared_types = read_texts!(reader)
     facts.kept = read_number_field!(reader)
+    facts.made_bytes = read_number_field!(reader)
+    facts.unknown_make = read_number_field!(reader)
     count = read_number_field!(reader)
     for step in 1:count
         kind = read_number_field!(reader)
@@ -751,6 +781,9 @@ function add_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node,
     end
     if facts.is_leaving
         source = source | CALL_LEAVES
+    end
+    if facts.is_repeated
+        source = source | STEP_REPEATS
     end
     start_step!(facts, STEP_CALL, target, source, slot, node.number)
     for value in arguments
@@ -856,6 +889,8 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
     if kind == NODE_ASSIGNMENT
         add_assignment_steps!(facts, checker, statement)
     elseif kind == NODE_IF || kind == NODE_WHILE
+        is_repeated = facts.is_repeated
+        facts.is_repeated = is_repeated || kind == NODE_WHILE
         if has_loop_measure(statement)
             add_step!(facts, STEP_WHILE, 1, 0, statement)
         elseif kind == NODE_WHILE
@@ -866,6 +901,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         for index in 2:length(statement.children)
             add_block_steps!(facts, checker, statement.children[index])
         end
+        facts.is_repeated = is_repeated
     elseif kind == NODE_FOR
         add_for_steps!(facts, checker, statement)
     elseif kind == NODE_TRY
@@ -946,7 +982,7 @@ function add_box!(facts::LocalFacts, checker::FunctionChecker, type::Int, place_
     boxed = find_boxed_type(checker, type, place_type)
     if boxed != 0 && !is_literal_box(checker, type, place_type, node)
         add_open_step!(facts, STEP_BOX, boxed, node.number)
-        add_make_step!(facts, checker, STEP_MAKE_BOX, type, node)
+        add_make_step!(facts, checker, STEP_MAKE_BOX, type, node, compute_place_bytes(checker, type, place_type))
     end
     opened = find_opened_tuple(checker.program, type, place_type)
     if opened != 0
@@ -1074,11 +1110,11 @@ function finds_open_part(program::Program, test::Int)::Bool
         end
         return false
     elseif !is_tuple_type(names, test)
-        return false
+        return test != NAME_TUPLE && is_open_tuple_type(names, test)
     end
     has_open_part = false
     for part in get_part_types(names, test)
-        if has_open_part && holds_tuple_type(names, part) || finds_open_part(program, part)
+        if has_open_part && names_tuple(names, part) || finds_open_part(program, part)
             return true
         end
         has_open_part = has_open_part || is_open_type(program, part)
@@ -1100,26 +1136,14 @@ function finds_known_part(program::Program, type::Int, test::Int)::Bool
         return false
     end
     parts = get_part_types(names, type)
-    tests = get_part_types(names, test)
     for index in 1:length(parts)
-        if !is_subtype(program, parts[index], tests[index]) &&
-           (is_open_type(program, parts[index]) && finds_open_part(program, tests[index]) || finds_known_part(program, parts[index], tests[index]))
+        part_test = get_tested_type(names, test, index)
+        if !is_subtype(program, parts[index], part_test) &&
+           (is_open_type(program, parts[index]) && finds_open_part(program, part_test) || finds_known_part(program, parts[index], part_test))
             return true
         end
     end
     return false
-end
-
-# Whether a type is a tuple type or a union with one.
-function holds_tuple_type(names::TextTable, type::Int)
-    if is_union_type(names, type)
-        for member in get_member_types(names, type)
-            if is_tuple_type(names, member)
-                return true
-            end
-        end
-    end
-    return is_tuple_type(names, type)
 end
 
 # An operation can throw an exception of a type. A type has one step in a block, at the first operation that can throw it.
@@ -1146,13 +1170,14 @@ end
 function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     requires(node.kind == NODE_INDEX)
     type = node.children[1].type
-    if type != 0 && is_tuple_type(checker.program.names, type) && node.children[2].kind == NODE_INTEGER
+    if type != 0 && holds_tuples(checker.program.names, type) && node.children[2].kind == NODE_INTEGER &&
+       (is_tuple_type(checker.program.names, type) || node.children[2].name <= length(read_tuple_parts(checker.program.names, type).types))
         return
     end
     add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     if node.children[1].type == NAME_STRING
         add_throw!(facts, checker, NAME_STRING_INDEX_ERROR, node)
-    elseif type != 0 && is_tuple_type(checker.program.names, type)
+    elseif type != 0 && holds_tuples(checker.program.names, type) && node.children[2].kind != NODE_INTEGER
         add_conversion_throws!(facts, checker, node.children[2].type, NAME_INT, node)
     end
 end
@@ -1291,7 +1316,7 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
         end
     else
         value = add_value_steps!(facts, checker, source)
-        add_part_throws!(facts, checker, source.type, node)
+        add_part_throws!(facts, checker, source.type, length(target.children), node)
     end
     for index in 1:length(target.children)
         place = target.children[index]
@@ -1310,11 +1335,17 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
 end
 
-# An array that is taken apart can have too few elements. The checker knows the count of the parts of a tuple.
-function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+# An array that is taken apart into `count` parts can have too few elements, and so can a tuple whose count of parts only the run knows. The run process gives each
+# part of such a tuple.
+function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, count::Int, node::Node)
     if type != 0 && is_vector_type(checker.program.names, type)
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
         add_undefined_throws!(facts, checker, type, node)
+    elseif type != 0 && is_open_tuple_type(checker.program.names, type)
+        if count > length(read_tuple_parts(checker.program.names, type).types)
+            add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
+        end
+        add_chosen_part_step!(facts, checker, type, node)
     end
 end
 
@@ -1430,7 +1461,7 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             # A field with the type of an open type parameter, as `value::T` of `box::Box`, can have each type that needs a box.
             opened = open_filled_type(program.names, field_type)
             if is_unknown_type(program.names, field_type) || find_boxed_type(checker, opened, NAME_ANY) != 0
-                add_make_step!(facts, checker, STEP_MAKE_BOX, opened, node)
+                add_make_step!(facts, checker, STEP_MAKE_BOX, opened, node, UNKNOWN_BYTES)
             end
         end
     end
@@ -1461,6 +1492,13 @@ function describe_field(checker::FunctionChecker, node::Node)
         name = layout.field_names[node.target]
     end
     return combine_texts([get_text(names, type), ".", get_text(names, name)])
+end
+
+# The one field of a `Ref`, as `Ref{Int32}.x`.
+function describe_reference_field(checker::FunctionChecker, type::Int)
+    names = checker.program.names
+    layout = get_layout!(checker, type)
+    return combine_texts([get_text(names, type), ".", get_text(names, layout.field_names[1])])
 end
 
 # The steps of a function that finds the fields of a struct by their names. A `getfield` with a symbol in the text is the use of a field.
@@ -1522,7 +1560,7 @@ function add_named_read_steps!(facts::LocalFacts, checker::FunctionChecker, node
         elseif !is_exact_type(program, node.type)
             for field_type in get_layout!(checker, struct_type).field_types
                 if find_boxed_type(checker, field_type, NAME_ANY) != 0
-                    add_make_step!(facts, checker, STEP_MAKE_BOX, field_type, node)
+                    add_make_step!(facts, checker, STEP_MAKE_BOX, field_type, node, UNKNOWN_BYTES)
                 end
             end
         end
@@ -1595,10 +1633,12 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     values = node.children[1]
     type = get_pass_type(checker, values)
     loop = 0
+    is_repeated = facts.is_repeated
     if values.kind == NODE_CALL && values.name == NAME_COLON
         for value in values.children
             add_value_steps!(facts, checker, value)
         end
+        facts.is_repeated = true
         step = values.children[2]
         if length(values.children) == 3 && (step.kind != NODE_INTEGER || step.name == 0)
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, values)
@@ -1606,15 +1646,16 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_pass_steps!(facts, checker, 0, type, node.target, node)
     else
         array = add_value_steps!(facts, checker, values)
+        facts.is_repeated = true
         # No body makes a text or a tuple longer, so only a loop over an array says in which array its elements are.
-        if array != 0 && values.type != NAME_STRING && !is_tuple_type(checker.program.names, values.type)
+        if array != 0 && values.type != NAME_STRING && !holds_tuples(checker.program.names, values.type)
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
         add_pass_steps!(facts, checker, array, type, node.target, node)
         add_undefined_throws!(facts, checker, values.type, values)
         if node.name == 0
-            add_part_throws!(facts, checker, checker.variable_types[node.target], node)
+            add_part_throws!(facts, checker, checker.variable_types[node.target], length(list_given_places(node)), node)
             pass = 0
             if can_hold_object(checker.program, type)
                 pass = node.target
@@ -1626,11 +1667,12 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
                 end
             end
         end
-        if values.type != 0 && is_tuple_type(checker.program.names, values.type)
+        if values.type != 0 && holds_tuples(checker.program.names, values.type)
             add_chosen_part_step!(facts, checker, values.type, node)
         end
     end
     add_block_steps!(facts, checker, node.children[2])
+    facts.is_repeated = is_repeated
     if loop != 0
         facts.targets[loop] = length(facts.kinds)
     end
@@ -1662,25 +1704,25 @@ function get_pass_type(checker::FunctionChecker, values::Node)
         return NAME_SYMBOL
     elseif values.type != 0 && is_vector_type(names, values.type)
         return get_element_type(names, values.type)
-    elseif values.type != 0 && is_tuple_type(names, values.type) && length(get_part_types(names, values.type)) > 0
-        return find_common_type(get_part_types(names, values.type))
+    elseif values.type != 0 && holds_tuples(names, values.type) && length(list_tuple_types(names, values.type)) > 0
+        return find_common_type(list_tuple_types(names, values.type))
     end
     return 0
 end
 
 # The code chooses a part of a tuple by a number of the run: an index that is no number in the text, or a loop. When the parts have different types, the
-# tuple lies in memory for this, as in `write_part_memory!`, and the run process finds the part.
+# tuple lies in memory for this, as in `write_part_memory!`, and the run process finds the part. It finds each part of a tuple whose count of parts only the run knows,
+# also for a number of the text.
 function add_chosen_part_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
-    if !has_one_type(get_part_types(checker.program.names, type))
+    if is_open_tuple_type(checker.program.names, type) || !has_one_type(get_part_types(checker.program.names, type))
         add_open_step!(facts, STEP_OPEN_USE, type, node.number)
         add_make!(facts, checker, type, node)
     end
 end
 
-# The method makes a value of a type, or calls a function of the language that takes memory. One step says it for the whole method. A value that only an
-# exception needs has no step, because the fact speaks about a call that comes back.
+# The method makes a value of a type whose size only the run knows, or calls a function of the language that takes memory.
 function add_make!(facts::LocalFacts, checker::FunctionChecker, name::Int, node::Node)
-    add_make_step!(facts, checker, STEP_MAKE, name, node)
+    add_make_step!(facts, checker, STEP_MAKE, name, node, UNKNOWN_BYTES)
 end
 
 # A value goes to a place, whose type can be another one than that of the value. Return the value in this place. A value of an exact type that is no object gets a
@@ -1741,11 +1783,34 @@ function place_arguments!(facts::LocalFacts, checker::FunctionChecker, slot::Int
     end
 end
 
-function add_make_step!(facts::LocalFacts, checker::FunctionChecker, kind::Int, name::Int, node::Node)
-    if !facts.has_make && !facts.is_leaving
-        facts.has_make = true
-        add_step!(facts, kind, 0, 0, node)
-        facts.fields[length(facts.fields)] = get_text(checker.program.names, name)
+# The method makes a value of a type, with these bytes or `UNKNOWN_BYTES`. A value that only an exception needs has no step, because the fact speaks about a
+# call that comes back.
+function add_make_step!(facts::LocalFacts, checker::FunctionChecker, kind::Int, name::Int, node::Node, bytes::Int)
+    if !facts.is_leaving
+        add_made_bytes!(facts, kind, get_text(checker.program.names, name), node.number, bytes, facts.is_repeated)
+    end
+end
+
+# Count the bytes of a value that a node makes. Two steps say it for the whole method: the first one that makes a value, and the first one whose bytes in a call
+# the compiler can not say. They can be the same.
+function add_made_bytes!(facts::LocalFacts, kind::Int, name::String, node::Int, bytes::Int, is_repeated::Bool)
+    sum = add_bytes(facts.made_bytes, bytes)
+    is_unknown = is_repeated || sum == UNKNOWN_BYTES
+    if !is_unknown
+        facts.made_bytes = sum
+    end
+    if facts.has_make && (!is_unknown || facts.unknown_make != 0)
+        return
+    end
+    source = 0
+    if is_repeated
+        source = STEP_REPEATS
+    end
+    facts.has_make = true
+    start_step!(facts, kind, 0, source, 0, node)
+    facts.fields[length(facts.fields)] = name
+    if is_unknown
+        facts.unknown_make = length(facts.kinds)
     end
 end
 
@@ -1760,6 +1825,9 @@ function add_first_value_step!(facts::LocalFacts, checker::FunctionChecker, node
         if facts.is_leaving
             source = CALL_LEAVES
         end
+        if facts.is_repeated
+            source = source | STEP_REPEATS
+        end
         start_step!(facts, STEP_CALL, 0, source, slot, node.number)
     end
 end
@@ -1772,7 +1840,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for part in node.children
             add_value_steps!(facts, checker, part)
         end
-        if node.target == STOP_METHOD
+        if is_method_stop(node.target)
             add_throw!(facts, checker, NAME_METHOD_ERROR, node)
         elseif node.target == STOP_TYPE
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
@@ -1823,8 +1891,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
             add_undefined_throws!(facts, checker, node.children[1].type, node)
-            if node.children[2].kind != NODE_INTEGER && node.children[1].type != 0 && is_tuple_type(program.names, node.children[1].type)
-                add_chosen_part_step!(facts, checker, node.children[1].type, node)
+            type = node.children[1].type
+            if type != 0 && holds_tuples(program.names, type) && (node.children[2].kind != NODE_INTEGER || is_open_tuple_type(program.names, type))
+                add_chosen_part_step!(facts, checker, type, node)
             end
         else
             add_reference_read!(facts, checker, node)
@@ -1854,21 +1923,29 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return 0
     elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         return add_part_steps!(facts, checker, node)
+    elseif kind == NODE_SPLAT_TUPLE
+        return add_splat_tuple_steps!(facts, checker, node)
     elseif kind == NODE_C_CALL
-        arrays = Int[]
+        written = Int[]                      # the arrays and the `Ref`s, and the field of each `Ref`
+        fields = String[]
         kept = Int[]
         for index in 4:length(node.children)
-            value = add_value_steps!(facts, checker, node.children[index])
+            argument = node.children[index]
+            value = add_value_steps!(facts, checker, argument)
             if value != 0
                 push!(kept, value)
             end
-            if value != 0 && is_vector_type(program.names, node.children[index].type)
-                push!(arrays, value)
+            if value != 0 && is_vector_type(program.names, argument.type)
+                push!(written, value)
+                push!(fields, "")
+            elseif value != 0 && is_reference_type(program, argument.type)
+                push!(written, value)
+                push!(fields, describe_reference_field(checker, argument.type))
             end
         end
         # The system can have no such library or function.
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
-        # A C function that the program declares pure changes nothing. Each other one can change each array that it gets.
+        # A C function that the program declares pure changes nothing. Each other one can change each array and each `Ref` that it gets.
         if node.target == 0
             add_step!(facts, STEP_EFFECT, 0, NAME_CCALL, node)
         elseif !is_c_function_pure(program, checker.called_slots[node.target])
@@ -1876,8 +1953,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         else
             return 0
         end
-        for array in arrays
-            add_step!(facts, STEP_STORE, array, 0, node)
+        for index in 1:length(written)
+            add_step!(facts, STEP_STORE, written[index], 0, node)
+            facts.fields[length(facts.fields)] = fields[index]
         end
         for value in kept
             add_step!(facts, STEP_KEEP, KEEPER_C, value, node)
@@ -1910,6 +1988,43 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     return 0
 end
 
+# A tuple such as `(steps..., step)` holds the values that its lists hold. When only the run knows the count of its parts, the run process reads the lists.
+function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    names = checker.program.names
+    is_open = node.type != 0 && is_open_tuple_type(names, node.type)
+    values = Int[]
+    for part in node.children
+        value = add_value_steps!(facts, checker, get_argument(part))
+        if part.kind == NODE_SPLAT && value != 0
+            list = value
+            value = make_value!(facts)
+            add_step!(facts, STEP_LOAD, value, list, node)
+        elseif part.kind != NODE_SPLAT && is_open
+            value = place_value!(facts, checker, value, part.type, NAME_ANY, part)
+        end
+        push!(values, value)
+    end
+    if is_open
+        add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        add_make!(facts, checker, node.type, node)
+        for part in node.children
+            if part.kind == NODE_SPLAT
+                add_undefined_throws!(facts, checker, part.children[1].type, node)
+            end
+        end
+    end
+    if node.type == 0 || !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    tuple = add_new_value!(facts, 1, node)
+    for value in values
+        if value != 0
+            add_step!(facts, STEP_HOLD, tuple, value, node)
+        end
+    end
+    return tuple
+end
+
 # A new array or a tuple holds the values of its elements or parts. A tuple is a part of its place, as a struct that can not change.
 function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     if !can_hold_object(checker.program, node.type)
@@ -1926,7 +2041,11 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         end
         return value
     end
-    add_make!(facts, checker, node.type, node)
+    count = length(node.children)
+    if node.kind == NODE_EMPTY_ARRAY
+        count = 0
+    end
+    add_make_step!(facts, checker, STEP_MAKE, node.type, node, compute_array_bytes(checker, node.type, count))
     value = add_new_value!(facts, 0, node)
     if node.kind != NODE_EMPTY_ARRAY
         element_type = get_element_type(checker.program.names, node.type)
@@ -2048,6 +2167,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return add_task_steps!(facts, checker, node)
     elseif is_random_name(name)
         return add_random_steps!(facts, checker, node)
+    elseif name == NAME_CALL_SYSTEM
+        return add_system_steps!(facts, checker, node)
     elseif is_language_function(name) && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
     elseif name == NAME_AND || name == NAME_OR
@@ -2088,15 +2209,19 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         # `Vector{T}(undef, count)`
         add_value_steps!(facts, checker, node.children[1])
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
-        add_make!(facts, checker, name, node)
+        made_bytes = UNKNOWN_BYTES
+        if node.children[1].kind == NODE_INTEGER && node.children[1].name >= 0
+            made_bytes = compute_array_bytes(checker, name, node.children[1].name)
+        end
+        add_make_step!(facts, checker, STEP_MAKE, name, node, made_bytes)
         return add_new_value!(facts, 0, node)
-    elseif node.target == 0 && node.type != 0 && (is_name_of_new(program.names, name) || has_layout(program, name))
+    elseif makes_struct(program, node)
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.
         layout = ask_layout(program, node.type)
         source = 1
         if layout.is_mutable
-            add_make!(facts, checker, node.type, node)
+            add_make_step!(facts, checker, STEP_MAKE, node.type, node, get_object_bytes(compute_fields_size(checker, layout.field_types).bytes))
             source = 0
         end
         value = 0
@@ -2204,7 +2329,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_box!(facts, checker, given.type, pair.type, given)
             # The value is in a box each time, as an exception. So this cost depends on no type of the run, but it takes memory.
             if given.type != 0 && find_boxed_type(checker, given.type, NAME_ANY) != 0 && !is_literal_box(checker, given.type, pair.type, given)
-                add_make_step!(facts, checker, STEP_MAKE_BOX, given.type, given)
+                add_make_step!(facts, checker, STEP_MAKE_BOX, given.type, given, UNKNOWN_BYTES)
             end
         end
         for index in 2:length(node.children)
@@ -2565,8 +2690,8 @@ function is_under_one_of(program::Program, type::Int, others::Vector{Int})
 end
 
 # The value of a fact that is a no when a step shows it, with its cause. A no is stronger than a call about which nothing is known. A declaration
-# counts only behind such a call, where the compiler can not say, and the cause then stays that of the unknown. A print is weaker than each other no,
-# because it is no fault of a test, and stronger than an unknown and than a declared yes.
+# counts only behind such a call, where the compiler can not say, and the cause then stays that of the unknown. A print and a use of files are
+# weaker than each other no, because they are no fault of a test, and stronger than an unknown and than a declared yes.
 function set_stepped_value!(summary::Summary, facts::LocalFacts, solution::FactSolution, fact::Int)
     summary.values[fact] = FACT_YES
     summary.causes[fact] = 0
@@ -2583,7 +2708,12 @@ function set_stepped_value!(summary::Summary, facts::LocalFacts, solution::FactS
         end
     end
     value = summary.values[fact]
-    if solution.print_cause != 0 && (fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT) && value != FACT_NO && value != FACT_DECLARED_NO
+    if fact != FACT_NO_OUTSIDE_EFFECT && fact != FACT_SAME_RESULT || value == FACT_NO || value == FACT_DECLARED_NO
+        return
+    elseif solution.file_cause != 0
+        summary.values[fact] = FACT_ONLY_FILES
+        summary.causes[fact] = solution.file_cause
+    elseif solution.print_cause != 0
         summary.values[fact] = FACT_ONLY_PRINTS
         summary.causes[fact] = solution.print_cause
     end
@@ -2828,7 +2958,7 @@ end
 function make_fact_solution(facts::LocalFacts)
     solution = FactSolution(Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, false, facts.is_known, facts.is_known, String[], String[], String[],
                             compute_argument_bits(facts.argument_count), facts.holders,
-                            compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, fill_facts(0))
+                            compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, 0, fill_facts(0))
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -3290,7 +3420,8 @@ function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Ve
     if kind == STEP_WHILE
         return facts.targets[step] == 0
     elseif kind == STEP_EFFECT
-        return facts.sources[step] == NAME_CCALL || is_waiting_name(facts.sources[step])
+        name = facts.sources[step]
+        return name == NAME_CCALL || name == NAME_CALL_SYSTEM || is_waiting_name(name)
     elseif is_call_step(kind)
         value = summaries[facts.places[step]].values[FACT_ENDS]
         return runs_step(solution, facts, summaries, step) && value != FACT_YES && value != FACT_DECLARED_YES
@@ -3352,7 +3483,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif is_make_step(kind)
         return keep_no_cause!(solution, FACT_MAKES_NOTHING, step)
     elseif kind == STEP_EFFECT
-        return apply_effect!(solution, step, source)
+        return apply_effect!(solution, step, source, target)
     elseif kind == STEP_RUN_READ
         return apply_run_read!(solution, step, target)
     elseif kind == STEP_OPEN_READ
@@ -3408,34 +3539,37 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
 end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
-# result each time, and so are the functions of the clock and `errormonitor`. A print is an effect outside of the program too, but not in a test. `GC.gc`,
+# result each time, and so are the functions of the clock and `errormonitor`. A print and a change of files are effects outside of the program too, but not in a test. A read of files
+# is none, and it gives another result each time (`target` is 1). `GC.gc`,
 # `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no effect outside. Only `objectid` gives
 # a value of this memory, a number that the run gave at the first ask. `unsafe_store!` is both: it writes the memory of C, and C can have the address of a
 # value of the program. The functions of the tasks change the memory of the run too, and what they give depends on the other tasks.
-function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
+function apply_effect!(solution::FactSolution, step::Int, name::Int, target::Int)::Bool
     is_changed = false
     if is_print_name(name)
         return keep_print_cause!(solution, step)
-    elseif has_effect_outside(name)
+    elseif name == NAME_CALL_SYSTEM && target == 0
+        return keep_file_cause!(solution, step)
+    elseif has_effect_outside(name, target)
         is_changed = keep_no_cause!(solution, FACT_NO_OUTSIDE_EFFECT, step)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
-    if !changes_run_memory(name)
+    if !changes_run_memory(name, target)
         return is_changed
     end
     is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
-    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name) || is_random_name(name)
+    if name == NAME_OBJECTID || name == NAME_CALL_SYSTEM || is_task_name(name) || is_wait_name(name) || is_random_name(name)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock and a random number do, because
-# the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
-function changes_run_memory(name::Int)
-    return name != NAME_CCALL && !is_print_name(name)
+# Whether a function of the language with an effect changes the memory of the run. A C function, a change of files and a print do not. A read of files, a read of the clock and a random
+# number do, because the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
+function changes_run_memory(name::Int, target::Int)
+    return name != NAME_CCALL && (name != NAME_CALL_SYSTEM || target == 1) && !is_print_name(name)
 end
 
 # A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no
@@ -3475,13 +3609,24 @@ function keep_print_cause!(solution::FactSolution, step::Int)
     return true
 end
 
+# The same for a step that calls a function of the system for files.
+function keep_file_cause!(solution::FactSolution, step::Int)
+    if solution.file_cause != 0
+        return false
+    end
+    solution.file_cause = step
+    return true
+end
+
 # What the value of a fact of a called method says about the fact of the caller: a no is a no of the caller, and an unknown makes the caller
-# unknown where no step shows a no. A method that prints says so in its fact "no effect outside of the program".
+# unknown where no step shows a no. A method that prints or that uses files says so in its fact "no effect outside of the program".
 function apply_called_value!(solution::FactSolution, fact::Int, step::Int, value::Int)
     if value == FACT_NO || value == FACT_DECLARED_NO
         return keep_no_cause!(solution, fact, step)
     elseif value == FACT_ONLY_PRINTS && fact == FACT_NO_OUTSIDE_EFFECT
         return keep_print_cause!(solution, step)
+    elseif value == FACT_ONLY_FILES && fact == FACT_NO_OUTSIDE_EFFECT
+        return keep_file_cause!(solution, step)
     elseif value == FACT_UNKNOWN && solution.unknown_causes[fact] == 0
         solution.unknown_causes[fact] = step
         return true
@@ -3782,6 +3927,8 @@ end
 function describe_write(checker::FunctionChecker, node::Node)
     if node.kind == NODE_CALL
         return combine_texts(["`", get_text(checker.program.names, node.name), "`"])
+    elseif node.kind == NODE_C_CALL
+        return "this call of C"
     end
     return "this assignment"
 end
@@ -3876,9 +4023,9 @@ function check_own_measures!(checker::FunctionChecker)
 end
 
 # The rule of a method that declares `ends`. Its measure keeps the set `condition`. The measure also calls no method of the cycle of
-# calls of its method: the run computes the measure before it compares it, so such a call does not end. The measures count for the cycles of
-# calls, and the compiler does not show that a measure gets smaller. So a method in no cycle of calls gets a warning, and so does a method
-# whose cycle of calls has a cycle without a measure.
+# calls of its method: the run computes the measure before it compares it, so such a call does not end. The measures and the depths count for the
+# cycles of calls, and the compiler does not show that a measure gets smaller or that a depth is enough. So a method in no cycle of calls gets a
+# warning, and so does a method whose cycle of calls has a cycle without a measure and without a depth.
 function check_declared_end!(checker::FunctionChecker)
     program = checker.program
     names = program.names
@@ -3891,18 +4038,12 @@ function check_declared_end!(checker::FunctionChecker)
         return
     end
     for statement in body.children
-        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD && !has_error_inside(checker, statement)
-            for value in statement.children
-                check_measure_calls!(checker, statement, get_argument(value), members)
-                if program.needed == 0 && !has_error_inside(checker, statement)
-                    check_expression_facts!(checker, statement, get_argument(value), MEASURE_USER, find_word_facts(CONDITION_SET), list_argument_names(checker),
-                                            checker.argument_types)
-                end
-                if program.needed != 0
-                    return
-                end
-            end
+        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD
+            check_declared_number!(checker, statement, MEASURE_USER, members)
         end
+    end
+    if program.needed != 0
+        return
     end
     if length(members) == 0
         add_declaration_warning!(checker, body, FACT_ENDS, "the method is in no cycle of calls, so this `declares` is not needed")
@@ -3912,22 +4053,36 @@ function check_declared_end!(checker::FunctionChecker)
     if program.needed != 0
         return
     end
-    place = find_method_without_measure(all_facts)
+    place = find_uncut_method(all_facts)
     if place != 0
-        add_declaration_warning!(checker, body, FACT_ENDS, combine_texts(["the measure does not show that the method ends: ",
-            get_text(names, members[place]), " is in a cycle of calls without a measure"]))
+        word = get_text(names, find_declaration(names, body, FACT_ENDS).children[1].name)
+        add_declaration_warning!(checker, body, FACT_ENDS, combine_texts(["the ", word, " does not show that the method ends: ",
+            get_text(names, members[place]), " is in a cycle of calls without a measure or a depth"]))
     end
 end
 
-# An error for each call of a measure that calls a method of the cycle of calls of its method.
-function check_measure_calls!(checker::FunctionChecker, statement::Node, expression::Node, members::Vector{Int})
+# The rule for the number that a `declares` gives: a measure, a depth, or the bytes that a call can make. `user` names the number in an error, and `members`
+# are the methods of the cycle of calls of the method. The method has no error of another kind.
+function check_declared_number!(checker::FunctionChecker, statement::Node, user::String, members::Vector{Int})
+    for value in statement.children
+        if checker.program.needed == 0
+            check_number_calls!(checker, statement, get_argument(value), user, members)
+        end
+        if checker.program.needed == 0 && !has_error_inside(checker, statement)
+            check_expression_facts!(checker, statement, get_argument(value), user, find_word_facts(CONDITION_SET), list_argument_names(checker), checker.argument_types)
+        end
+    end
+end
+
+# An error for each call of such a number that calls a method of the cycle of calls of its method.
+function check_number_calls!(checker::FunctionChecker, statement::Node, expression::Node, user::String, members::Vector{Int})
     names = checker.program.names
     argument_count = length(checker.tree.children[1].children)
     steps = make_local_facts(argument_count, argument_count)
     add_value_steps!(steps, checker, expression)
     for step in 1:length(steps.kinds)
         if steps.kinds[step] == STEP_CALL && has_number(members, steps.slots[step])
-            insert_check_error!(checker, find_node(statement, steps.nodes[step]), combine_texts(["a ", MEASURE_WORD, " can not call ",
+            insert_check_error!(checker, find_node(statement, steps.nodes[step]), combine_texts([user, " can not call ",
                 get_text(names, steps.slots[step]), ", which is in the cycle of calls of the method"]))
         end
     end
@@ -3935,7 +4090,8 @@ end
 
 # A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
 # that is the cause. A `declares` that the compiler does not need gets a warning, and so does the `outside_effect` of a test that only prints: the run
-# process takes the text of a test. A test without a `declares` keeps the set `test` (`check_test_effect!`).
+# process takes the text of a test. A test with files needs its `outside_effect` when it means the files of the machine, because without it the run process
+# gives it a folder of its own. A test without a `declares` keeps the set `test` (`check_test_effect!`).
 function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     program = checker.program
     body = checker.tree.children[3]
@@ -3949,7 +4105,7 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     end
     summary = read_summary(text)
     value = summary.values[FACT_NO_OUTSIDE_EFFECT]
-    if declared == FACT_YES && (value == FACT_ONLY_PRINTS || value == FACT_NO)
+    if declared == FACT_YES && (value == FACT_NO || is_no_outside_test(value))
         ending = combine_texts([", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ending)
     elseif declared == FACT_YES && value == FACT_YES
@@ -3958,7 +4114,7 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the method declares `outside_effect`, and the compiler finds that it has none")
     elseif declared == FACT_NO && value == FACT_ONLY_PRINTS && is_test
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds only a print, which each test can have, so this `declares` is not needed")
-    elseif declared == FACT_NO && (value == FACT_NO || value == FACT_ONLY_PRINTS) && !is_test
+    elseif declared == FACT_NO && (value == FACT_NO || is_no_outside_test(value)) && !is_test
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program, so this `declares` is not needed")
     end
 end
@@ -3977,7 +4133,7 @@ function check_declared_result!(checker::FunctionChecker)
     end
     summary = read_summary(text)
     ending = combine_texts([", and the method declares `", SAME_RESULT_WORD, "`"])
-    if summary.values[FACT_SAME_RESULT] == FACT_NO
+    if summary.values[FACT_SAME_RESULT] == FACT_NO || summary.values[FACT_SAME_RESULT] == FACT_ONLY_FILES
         add_cause_error!(checker, FACT_SAME_RESULT, summary.causes[FACT_SAME_RESULT], ending)
     elseif summary.values[FACT_SAME_RESULT] == FACT_ONLY_PRINTS
         # The result is the same, but the text goes outside.
@@ -3987,20 +4143,33 @@ function check_declared_result!(checker::FunctionChecker)
     end
 end
 
-# The rule of a method that declares `makes_nothing`: a step that can make a value is an error at this step. A `declares` that the compiler does not need
-# gets a warning.
+# The rule of a method that declares `makes_nothing` or `makes`. A step that can make a value is an error at this step against `makes_nothing`. The number of
+# bytes follows the rule of a measure, because the run computes it at the start of each call. No step is an error against it: the sum of the compiler can be too
+# large, and the run of level 2 checks the number. A `declares` that the compiler does not need gets a warning.
 function check_declared_makes!(checker::FunctionChecker)
     program = checker.program
     body = checker.tree.children[3]
-    if find_declared_value(program.names, body, FACT_MAKES_NOTHING) == 0
+    declared = find_declared_value(program.names, body, FACT_MAKES_NOTHING)
+    if declared == 0
         return
+    elseif declared == FACT_NO
+        members = read_lines(program, ask(program, ASK_CYCLE, checker.slot))
+        if program.needed == 0
+            check_declared_number!(checker, find_declaration(program.names, body, FACT_MAKES_NOTHING), BYTES_USER, members)
+        end
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
     if program.needed != 0
         return
     end
     summary = read_summary(text)
-    if summary.values[FACT_MAKES_NOTHING] == FACT_NO
+    if declared == FACT_NO && summary.values[FACT_MAKES_NOTHING] != FACT_YES
+        found = find_call_bytes(program, [checker.slot])
+        if program.needed == 0 && found.declared[1] > 0 && !found.is_declared[1]
+            add_declaration_warning!(checker, body, FACT_MAKES_NOTHING, combine_texts(["the compiler finds that a call makes at most ",
+                make_number_text(found.bytes[1]), " bytes, so this `declares` is not needed"]))
+        end
+    elseif summary.values[FACT_MAKES_NOTHING] == FACT_NO
         ending = combine_texts([", and the method declares `", MAKES_NOTHING_WORD, "`"])
         add_cause_error!(checker, FACT_MAKES_NOTHING, summary.causes[FACT_MAKES_NOTHING], ending)
     elseif summary.values[FACT_MAKES_NOTHING] == FACT_YES
@@ -4099,7 +4268,7 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         end
     elseif kind == STEP_EFFECT && facts.sources[step] == NAME_UNSAFE_STORE
         insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts(["`unsafe_store!` changes the memory of C", run_ending]))
-    elseif kind == STEP_EFFECT && changes_run_memory(facts.sources[step])
+    elseif kind == STEP_EFFECT && changes_run_memory(facts.sources[step], facts.targets[step])
         insert_check_error!(checker, find_node(tree, facts.nodes[step]),
                             combine_texts(["`", get_text(names, facts.sources[step]), "` changes the memory of the run", run_ending]))
     end
@@ -4195,19 +4364,23 @@ function is_declaration_place(place::Int)
 end
 
 # The place of a broken measure. `kind` is `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`. `loop` is the place of the loop among those with a measure in
-# the text of the method, or 0 for the measure of the method.
+# the text of the method, or 0 for the measure or the depth of the method.
 function get_measure_place(loop::Int, kind::Int)
     requires(loop >= 0 && kind >= 1 && kind <= MEASURE_KIND_COUNT)
     return FACT_ENDS + DECLARATION_ARGUMENT_UNIT * (MEASURE_KIND_COUNT * loop + kind)
 end
 
-# The reason of a run that broke a measure. The reason for a loop has the text of its measure, because a method can have more than one.
-function describe_broken_measure(definition::String, tree::Node, method::String, place::Int)
+# The reason of a run that broke a measure or a depth. The reason for a loop has the text of its measure, because a method can have more than one. The reason
+# for a depth has its text, because it is the number of the calls.
+function describe_broken_measure(names::TextTable, definition::String, tree::Node, method::String, place::Int)
     number = div(place, DECLARATION_ARGUMENT_UNIT) - 1
     loop = div(number, MEASURE_KIND_COUNT)
     is_negative = rem(number, MEASURE_KIND_COUNT) + 1 == MEASURE_NEGATIVE
     start = combine_texts(["`", method, "` declares `", ENDS_WORD, "`"])
-    if loop == 0 && is_negative
+    if loop == 0 && has_declared_depth(names, tree.children[3])
+        depth = get_declared_depth(names, tree.children[3])
+        return combine_texts([start, ", and more calls of it than its depth `", get_text_part(definition, depth.first, depth.last), "` wait inside each other"])
+    elseif loop == 0 && is_negative
         return combine_texts([start, ", and its measure is less than 0"])
     elseif loop == 0
         return combine_texts([start, ", and its measure is not smaller than the measure of the call of `", method, "` that it runs in"])
@@ -4241,7 +4414,7 @@ function describe_broken_declaration(program::Program, definition::String, metho
     fact = rem(place, DECLARATION_ARGUMENT_UNIT)
     reason = ""
     if fact == FACT_ENDS
-        return describe_broken_measure(definition, tree, method, place)
+        return describe_broken_measure(program.names, definition, tree, method, place)
     elseif fact == FACT_NO_OUTSIDE_EFFECT
         reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
         if find_declared_value(program.names, tree.children[3], fact) == FACT_YES
@@ -4260,6 +4433,11 @@ function describe_broken_declaration(program::Program, definition::String, metho
         end
         reason = combine_texts(["`", method, "` declares `", join_texts(words, ", "), "`, and its run threw"])
     elseif fact == FACT_MAKES_NOTHING
+        if has_declared_bytes(program.names, tree.children[3])
+            bytes = get_declared_bytes(program.names, tree.children[3])
+            return combine_texts(["`", method, "` declares `", MAKES_WORD, "`, and its run made more bytes than `",
+                make_one_line(get_text_part(definition, bytes.first, bytes.last)), "`"])
+        end
         return combine_texts(["`", method, "` declares `", MAKES_NOTHING_WORD, "`, and its run made a value"])
     else
         word = READS_ONLY_WORD

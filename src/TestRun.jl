@@ -18,7 +18,7 @@ are those of `Outcome` in `runtime/Runtime.h`.
 Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
 of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no other
-kind describes has the slot of its type. A run that did not stop has the kind 0 and no text.
+kind describes has the slot of its type, and for a tuple, the place is the number of the bytes at the start of the text that name the type. A run that did not stop has the kind 0 and no text.
 """
 struct RunFault
     kind::Int
@@ -45,7 +45,7 @@ Why a run stopped, with the long numbers of things that `show_names` turns into 
 broken declaration names the method that declares.
 """
 function describe_run_fault(checked::CheckedProgram, fault::RunFault)
-    Compiler.has_fault_method(fault.kind) || return fault.text
+    Compiler.has_fault_method(fault.kind) || return Compiler.get_fault_reason(fault.kind, fault.place, fault.text)
     return @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound) = questions
@@ -64,7 +64,7 @@ numbers of things.
 function describe_stop(checked::CheckedProgram, fault::RunFault, reason::String = describe_run_fault(checked, fault))
     exception = @lock COMPILER_LOCK begin
         (; names) = use_questions!(checked).program
-        Compiler.get_exception_name(names, fault.kind, Compiler.get_number!(names, fault.slot))
+        Compiler.get_exception_name(names, fault.kind, Compiler.get_number!(names, fault.slot), fault.place, fault.text)
     end
     return isempty(exception) ? (; reason) : (; exception, reason)
 end
@@ -143,6 +143,7 @@ end
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
 selected, as `selected f(M)`, each field that the run found by its name, as `found size(Item)`, and each type whose description the run read, as `type Box`. `fault` says why a test stopped.
+`inputs` has each question of the test about a file of the machine, such as `getsize person.json`, with the hash of the answer.
 `depends_on_memory` says that the test called too deep, also when a `catch`
 took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
 calls that waited when a fault or a full stack ended the test, and `tasks` those of each task when each one waits for another one.
@@ -154,10 +155,15 @@ struct TestResult
     depends_on_memory::Bool
     used_slots::Set{String}
     selections::Set{String}
+    inputs::Vector{Pair{String,String}}
     fault::RunFault
     calls::WaitingCalls
     tasks::WaitingTasks
 end
+
+"The working folder of the agent of a request, where a relative path of a test starts. A request inside of this process has the folder of this process."
+const AGENT_FOLDER = ScopedValue("")
+get_agent_folder() = isempty(AGENT_FOLDER[]) ? pwd() : AGENT_FOLDER[]
 
 "The signature of a test: no argument, and a `Bool` as its result."
 const TEST_SIGNATURE = SignatureInput([], "Bool", [], [])
@@ -179,20 +185,24 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     write(request, header, entries)
     write_slot_names(request, find_run_names(checked, slot_numbers))
     write(request, [number for test in tests for number in (slot_numbers[test], Int(declares_outside_effect(checked, test)))])
-    answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
+    answer = run_process(`$runtime_path run-tests $(store.code_path) $(get_agent_folder())`, take!(request))
     numbers = collect(reinterpret(Int, answer))
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
-        marked_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
+        test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size, input_size = numbers[position:position+10]
+        marked_slots = Set(slots[number] for number in numbers[position+11:position+10+count])
         used_slots = filter(!is_type_slot, marked_slots)
-        position += 10 + count
+        position += 11 + count
         selections = union!(filter(is_type_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
-        calls, position = read_waiting_calls(slots, numbers, position + selection_size)
+        position += selection_size
+        inputs = split(String(reinterpret(UInt8, numbers[position:position+cld(input_size, 8)-1])[1:input_size]), '\0'; keepempty = false)
+        position += cld(input_size, 8)
+        calls, position = read_waiting_calls(slots, numbers, position)
         tasks, position = read_waiting_tasks(slots, numbers, position)
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault, calls, tasks)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections,
+                                          [name => key for (name, key) in Iterators.partition(inputs, 2)], fault, calls, tasks)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]

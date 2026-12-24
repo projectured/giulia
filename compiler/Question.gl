@@ -52,7 +52,9 @@ const ASK_TYPE_NAMES = 44                    # an input: the constants that are 
                                              # `NAME_MODULE`
 const ASK_SIGNATURE = 45                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters
 const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
-const KIND_COUNT = 46
+const ASK_SHARED_FIELDS = 49                 # an input: the fields of a struct that another struct has too, which is an error: for each one a line with the field and
+                                             # one with the other struct
+const KIND_COUNT = 49
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -141,7 +143,8 @@ function is_in_chain(kind::Int)
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS || kind == ASK_TYPE_NAMES
+    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS || kind == ASK_TYPE_NAMES ||
+           kind == ASK_SHARED_FIELDS
 end
 
 function get_question_state(program::Program, number::Int)

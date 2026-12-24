@@ -60,6 +60,7 @@ function add_type!(generator, type)
     push!(generator.types, type)
     is_array(type) && return add_type!(generator, get_element(type))
     is_tuple(type) && return foreach(part -> add_type!(generator, part), get_parts(type))
+    is_open_tuple(type) && return foreach(part -> add_type!(generator, part), vcat(read_open_tuple(type)...))
     is_union(type) && return foreach(part -> part == "Nothing" || add_type!(generator, part), get_members(type))
     owner = make_struct_of(generator, type)
     owner === nothing && return

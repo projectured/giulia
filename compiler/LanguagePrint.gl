@@ -158,7 +158,19 @@ const PRINT_FUNCTIONS = """
     function showerror(io::IO, exception::BoundsError)
         write(io, "BoundsError: attempt to access ")
         show_summary(io, exception.a)
-        write(io, string(" at index [", exception.i, "]"))
+        write(io, " at index [")
+        index = exception.i
+        if index isa Tuple || index isa NamedTuple || ask(1, index, 0) == 5
+            for place in 1:length(index)
+                if place > 1
+                    write(io, ", ")
+                end
+                show(io, index[place])
+            end
+        else
+            show(io, index)
+        end
+        write(io, "]")
     end
 
     function showerror(io::IO, exception::StringIndexError)
@@ -190,7 +202,7 @@ const PRINT_FUNCTIONS = """
     function showerror(io::IO, exception::InexactError)
         write(io, string("InexactError: ", exception.func, "("))
         if exception.text == ""
-            show(io, exception.args)
+            show(io, exception.args[2])
         else
             write(io, exception.text)
         end

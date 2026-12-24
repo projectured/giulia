@@ -4,6 +4,7 @@
 #   julia --project test/run-comparisons.jl questions                  the short comparison before a land, at most 30 s with 8 free cores
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
+#   julia --project test/run-comparisons.jl questions --part 2/3       the second of three parts of the rounds, so that three machines can share them
 #   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, where most kinds need more than the time of a job
 #   julia test/run-comparisons.jl jobs                                 the jobs of a night as a list in JSON, for the workflow of the night
 #
@@ -15,8 +16,9 @@
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
-#              of stock Julia gives; each method that makes no value declares it, and a run ends when the method made one; and in these programs and
-#              in 20 programs of objects, the result and the arguments hold after each call only what the summary of the method says
+#              of stock Julia gives; each method that makes no value declares it, and each other one the bytes that the compiler knows, and a run ends when
+#              the method made more; and in these programs and in 20 programs of objects, the result and the arguments hold after each call only what the
+#              summary of the method says
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
@@ -26,8 +28,12 @@
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names
 #   tasks      10 programs with tasks, locks, conditions, channels and stops give the results and the order of stock Julia; and the report of a random edit of
 #              each of 3 other ones names the changed function
+#   repeats    10 programs with tasks, timers and files run 10 times each with the clock and the files of a test, half of them while other work takes all
+#              processors: each run gives the same values in the same order
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
+#   files      20 series of 40 calls that make, change, read and ask for files and folders with random paths: Giulia, stock Julia with the code of the library, and
+#              the functions of stock Julia give the same results, the same exceptions and the same files
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   queues     2,100 series of changes of an array, 100 for each of 21 types of an element, in the settings of `memory`: each array holds what it holds in
@@ -68,8 +74,8 @@
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both;
 #              and a method that keeps its set never breaks it in a run that checks each word
-#   again      50 edits as `conditions`, and of the methods of functions that are values: a new run of each test with `test --again` gives the kept outcome, and
-#              finds each wrong one in the store
+#   again      50 edits as `conditions`, and of the methods of functions that are values or that get tuples: a new run of each test with `test --again` gives the
+#              kept outcome, and finds each wrong one in the store
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. `--time <number>` says after how many seconds the comparison ends, also when it did not make
@@ -97,7 +103,9 @@ const COMPARISONS = Dict(
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "structs" => (; helper = "StructCheckComparison", short = 16, night = 900, compare = random -> compare_struct_programs(random, 40)),
     "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
+    "repeats" => (; helper = "RepeatComparison", short = 8, night = 300, compare = random -> compare_repeated_runs(random, 10)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
+    "files" => (; helper = "FileComparison", short = 24, night = 1000, compare = random -> compare_files(random, 20, 40)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
@@ -146,17 +154,18 @@ const OUTPUT_OF_A_ROUND = 200_000
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
-# does not show here. A process of `harmless` with four rounds needed 6,275 MB. With these numbers, a runner of GitHub, which has 16 GB, has two processes.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 6.5, "questions" => 6.5)
+# does not show here. A process of `harmless` with four rounds needed 6,275 MB. A round of `instances` needs up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
+# processes. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 6.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
-"Do a round, and say what it counted. A round that throws found a difference."
+"Do a round, and say what it counted. A round that throws has a fault."
 function run_round(compare, seed)
     counts = try
         compare(MersenneTwister(seed))
     catch exception
         foreach(println, shorten_frames(sprint(showerror, exception, catch_backtrace())))
-        (; different = 1)
+        (; faults = 1)
     end
     print_result(seed, join(("$name=$count" for (name, count) in pairs(counts)), ' '))
 end
@@ -180,7 +189,7 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         round_counts = Dict(name => parse(Int, count) for (name, count) in split.(split(text), '='))
         mergewith!(+, counts, round_counts)
         isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
-        println("seed $name: ", isempty(fault) ? "a difference" : fault, isempty(places) ? "" : ", at: " * join(places, ", "))
+        println("seed $name: ", !isempty(fault) ? fault : get(round_counts, "different", 0) > 0 ? "a difference" : "a fault", isempty(places) ? "" : ", at: " * join(places, ", "))
         if isempty(different_seeds)
             show_output(output)
         elseif !isempty(output)
@@ -192,7 +201,7 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         push!(outputs, output)
     end
     close(timer)
-    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",
+    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference or a fault", ", ",
             round(time; digits = 1), " s")
     ended_count < length(seeds) && println("  the time ended before the other ", length(seeds) - ended_count, " of the ", length(seeds), " rounds")
     has_enough = ended_count >= least_round_count
@@ -223,7 +232,7 @@ elseif ARGS == ["jobs"]
 else
     # A test that fills the memory has 4 GB before the run process stops it.
     options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000,
-                                               time = typemax(Int), full = false))
+                                               time = typemax(Int), full = false, part = "1/1"))
     comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
     round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
                   length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short
@@ -232,8 +241,9 @@ else
                 join(sort!(collect(keys(COMPARISONS))), ", "))
         exit(2)
     end
+    seeds = select_part(range(options.seed; length = round_count), options.part)
     build_package()
-    has_passed = run_comparison(arguments[1], range(options.seed; length = round_count); least_round_count = min(round_count, comparison.short),
+    has_passed = run_comparison(arguments[1], seeds; least_round_count = min(length(seeds), comparison.short),
                                 least = get(comparison, :least, nothing), process_count = options.processes, has_all_output = options.full,
                                 time_limit = options.limit, memory_limit = options.memory * 2^20, end_time = time() + options.time)
     exit(has_passed ? 0 : 1)
