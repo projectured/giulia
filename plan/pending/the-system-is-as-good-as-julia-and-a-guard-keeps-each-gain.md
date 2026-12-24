@@ -1674,8 +1674,16 @@ build of the compiler took 9.3 s without notes and 9.1 s with them, so LLVM does
 read or a write without a note can touch each kind, so a place that the compiler forgets costs speed and gives no wrong result. A wrong note can give a wrong result. So `unsafe_load`, `unsafe_store!`, the boxes of
 variables and the words of the machine get no note.
 
+**The rule that the notes need: an address gets a new use only behind an instruction that LLVM sees as a write of all of the memory.** Today this holds. The code takes new memory itself (`allocate` in
+`compiler/LlvmHelper.gl`), but only the search gives memory back, and the search is a call of the run process. A release of memory in the code of a function, without a search, would break the rule: LLVM could move a write
+to the old value behind a write to the new one. So such a release must call a function of the run process that LLVM does not know, or have an instruction that LLVM sees as a write of all of the memory. The session that
+plans the memory management got this rule.
+
 **The proposal of the assistant:** build the form 2, on the branch `write-notes`.
 
 - **The end of the step:** `Fannkuch` needs at least 10 % fewer instructions, `Bodies` and `Quicksort` at least 3 % fewer, and the compiler at most 1 % more. The comparison `executables` with random programs passes, and one
   new test reads the text for LLVM and finds a note at each read and write of an element, a header and a field.
+- **A planted fault** shows that a wrong note does not pass: a version that gives a header the note of an element must fail in `executables` or in the new test. The session for adversarial tests then searches for faults
+  in the last commit before the land.
+- **The marks of a field without a value,** which another branch brings, get one kind at each read and at each write, or no note.
 - **The cost:** the text for LLVM of most functions changes one time, so the land needs a new seed. No row of the records gets worse by more than 2 %.
