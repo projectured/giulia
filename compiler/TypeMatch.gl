@@ -866,7 +866,7 @@ end
 # The type of one value with an open type: `Vector{#+1 {Item}}` for `Vector{<:Item}`, because each value has one type there. `place` is that of its argument.
 function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
-    if is_repeated_part(names, type)
+    if type == NAME_TUPLE || is_repeated_part(names, type)
         return type                          # its parts can have more than one type in one value
     elseif grows_with_parts(names, type)
         parts = Int[]

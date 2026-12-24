@@ -4682,6 +4682,8 @@ end
   [decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test). Two values and not one, because a test that declares `outside_effect` uses the files of the machine. So its statement gets no warning, and that of a test
   that only prints gets one.
 - **A process deletes the folder, and not the test.** It waits until the run process ends in any way. **Rejected:** the process that waits for the test deletes the folder, because a kill of this process leaves it.
+- **The depth of the folders costs no open files.** The deletion moves each folder that is not empty up, and the report opens each place by its path. **Rejected:** one open folder for each level. A test can put more folders inside each
+  other than a process can open, and then the deletion had no end and the report missed a difference.
 - **A test can write 1 GB in all.** `/tmp` can lie in the memory of the machine, and a loop without an end fills it in seconds.
 - **The files are a part of what a call did,** so [the report](../package/runtime/fault-report.md#a-test-with-files) compares them at the end of each changed call. **Rejected:** only the values. An edit that writes other bytes and gives the same number then
   has no changed call that gives something else, and the report can only say that the two runs differ.
