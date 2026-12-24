@@ -3335,12 +3335,16 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
   session whose land added the most makes room. The second of two runs counts, because the first run of new code also pays for the work of Julia to compile it.
 - **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
-- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The count of a night
-  takes about 30 minutes on GitHub.
+- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The one of a night
+  is the most rounds that a night makes.
+- **A comparison of a night ends itself after 45 minutes,** and says how many rounds it made. **The owner**, on 2026-12-24. Without this, GitHub stopped 18 of 27 kinds
+  at the limit of the job in the night of 2026-12-23, so each of them opened an issue without a count, also the ones without a difference. A night with fewer rounds
+  than the short comparison does not pass, so that a kind that nearly stopped is seen.
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
-- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A runner on the machine of the agents, because a
+- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A smaller count of a night for each slow kind, because
+  its speed changes with each change of the compiler, and a count that is too large opens a false issue again. A runner on the machine of the agents, because a
   pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
   fault of a night. A complete run on this machine before each land, because on 2026-12-22 a land waited 10 minutes for free cores. The queue of GitHub, because
   a public repository needs an organization for it. A second try for each red run, because it hides the tests that fail by chance.
