@@ -29,7 +29,7 @@ digraph plan_map_progress {
   Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
   F [label="Facts of a method\n9 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
-  R [label="Restrictions\n2 of 4 done", group=R];
+  R [label="Restrictions\n3 of 4 done", group=R];
   WH [label="Memory without\na search\n1 of 7 done", group=WH];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
@@ -39,6 +39,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  R4 [label="4 · sets of\nconditions, tests", group=R];
   F9 [label="9 · invariant\nof a struct", group=FF];
   U3 [label="3 · what the tests\nmust show", group=U];
   R2 [label="2 · set on\na function", group=R];
@@ -112,15 +113,16 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  W4 [label="4 · Ref\n(done on a branch)", group=W];
+  F10 [label="10 · bounds\n(done on a branch)", group=FF];
   CP1 [label="1 · later search\n(done on a branch)", group=CP];
-  R4 [label="4 · sets of\nconditions, tests\n(done on a branch)", group=R];
   D3 [label="3 · names\nas values\n(done on a branch)", group=D];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   E3 [label="3 · tests that\nrepeat exactly\n(2 of 6 parts done)", group=E];
   Q5 [label="5 · proof\n(in work)", group=Q];
-  B4 [label="4 · type parameters\n1 of 6 parts done\n(part 2 on a branch)", group=B];
+  B4 [label="4 · type parameters\n2 of 6 parts done\n(part 3 on a branch)", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
@@ -136,7 +138,6 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  F10 [label="10 · bounds\n(can start now)", group=FF];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   R3 [label="3 · function as\nan argument\n(can start now)", group=R];
   WH2 [label="2 · release at the\nend of a call\n(can start now)", group=WH];
@@ -168,7 +169,6 @@ digraph plan_map_progress {
   E5 [label="5 · threads", group=E];
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
-  W4 [label="4 · Ref", group=W];
   P2 [label="2 · the plans\nA to E", group=P];
   P3 [label="3 · cells", group=P];
   P4 [label="4 · JSON editor", group=P];
