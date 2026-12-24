@@ -689,8 +689,14 @@ function mv₆₂₆₀(from::String, to::String; force::Bool = false)::String
     end
     if force
         prepare_target(from, to, "moving", true, false)
-        if try_rename(from, to)
+        try
+            rename(from, to)
             return to
+        catch exception
+            # Without the old target, `from` can be a name that does not exist, as `a/../b`. Then the copy says so, as in Julia.
+            if !(exception isa IOError)
+                rethrow()
+            end
         end
     end
     cp(from, to; force)

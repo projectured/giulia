@@ -104,6 +104,19 @@ end
     @test result.thrown > 300
 end
 
+# The random calls reach these cases only at times.
+@testset "a name in a folder without the right to write, and a move whose start goes away with the old target" begin
+    make_tree = [("mkdir", "a", ""), ("write", "a/c", "x"), ("write", "b", "x")]
+    for (actions, expected) in (
+        ([make_tree; ("chmod", "a", ""); ("tempname", "a", "")], "tempname: true true false"),
+        ([make_tree; ("mv with force", "a/../b", "a")], "mv with force: IOError copyfile: no such file or directory (ENOENT) -2"),
+        ([make_tree; ("mv with force", "a/c", "a")], "mv with force: ArgumentError 'FOLDER/a' contains 'FOLDER/a/c', so it cannot be removed before moving."))
+        logs = run_three_ways(actions)
+        @test allequal(logs)
+        @test split(first(logs), '\n')[length(actions)] == expected
+    end
+end
+
 @testset "the errors of a call of the system" begin
     ask(value) = ask_about("function f(n::Int, text::String, bytes::Vector{UInt8})\n $value\n return n\nend")
     find_message(value) = last(only(find_errors(ask(value))))

@@ -229,13 +229,15 @@ end
 run_in_giulia(text) = (result = only(run_calls(get_file_program(), ["run_actions" => text])); result.outcome == Giulia.passed ? result.text : "the run ends: $(result.text)")
 run_in_module(julia_module) = text -> Base.invokelatest(() -> julia_module.run_actions(text))
 
+"The logs of a list of actions: that of the functions of Julia, that of the code of the library in stock Julia, and that of Giulia."
+run_three_ways(actions) = map(call -> run_in_folder(call, actions), (run_in_module(get_file_base_module()), run_in_module(get_file_library_module()), run_in_giulia))
+
 "Run `count` random lists of actions in the three ways. Return the number of the actions, of those that throw, and of the lists with a difference."
 function compare_files(random, count, action_count)
     actions = different = thrown = 0
     for _ in 1:count
         drawn = draw_actions(random, action_count)
-        expected, own = run_in_folder(run_in_module(get_file_base_module()), drawn), run_in_folder(run_in_module(get_file_library_module()), drawn)
-        given = run_in_folder(run_in_giulia, drawn)
+        expected, own, given = run_three_ways(drawn)
         actions += action_count
         thrown += Base.count(r"^[^:\n]+: (IOError|SystemError|ArgumentError) "m, expected)
         expected == own == given && continue
