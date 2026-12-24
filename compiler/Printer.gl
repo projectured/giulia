@@ -13,10 +13,11 @@ mutable struct Printer
     indent::Int                              # the spaces before the statement
     is_flat::Bool                            # whether the code stays in its line
     has_lines::Bool                          # whether a closure is in the definition, or a text that keeps its lines
+    first_place::Int                         # the number of the bytes before the first place for a new line in a value that stays in its line, or 0
 end
 
 function make_printer(names::TextTable, notes::Vector{Note})
-    return Printer(names, notes, UInt8[], 0, 0, false, false)
+    return Printer(names, notes, UInt8[], 0, 0, false, false, 0)
 end
 
 # The text of a reading. An empty line is between two definitions, but not between two constants.
@@ -249,7 +250,7 @@ function print_statement!(printer::Printer, node::Node)
         print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, 0)
         print_body!(printer, node, node.children[2])
     else
-        print_simple_statement!(printer, node)
+        print_simple_statement!(printer, node, 0)
         end_node_line!(printer, node)
     end
 end
@@ -297,9 +298,10 @@ function get_parameter_text(printer::Printer, parameter::Node)
     return combine_texts([name, "<:", get_printed_name(printer.names, parameter.children[1].name)])
 end
 
-function print_simple_statement!(printer::Printer, node::Node)
+# Print a statement without its comments. `rest` letters after it must fit into its last line.
+function print_simple_statement!(printer::Printer, node::Node, rest::Int)
     if is_guard(node)
-        print_guard!(printer, node, 0)
+        print_guard!(printer, node, rest)
     elseif node.kind == NODE_CLOSURE
         print_short_function!(printer, node)
     elseif node.kind == NODE_ABSTRACT_TYPE
@@ -312,7 +314,7 @@ function print_simple_statement!(printer::Printer, node::Node)
         print!(printer, " = ")
         print_value!(printer, node.children[1], false, 0)
     elseif node.kind == NODE_ASSIGNMENT
-        print_assignment!(printer, node, false)
+        print_assignment!(printer, node, false, rest)
     elseif node.kind == NODE_RETURN
         print!(printer, "return")
         if length(node.children) > 0
@@ -350,16 +352,16 @@ end
 
 # Print an assignment. Two places or more stand without parentheses, and so do the values that they get. In parentheses, and where they do not fit into the
 # line, both have parentheses of their own, because Julia reads `(a, b = 1, 2)` as a tuple with a name.
-function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool)
+function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
     places = node.children[1]
     value = node.children[2]
     if is_enclosed || places.kind != NODE_TUPLE || !print_open_tuple!(printer, places, "", 2)
         print_value!(printer, places, false, 2)
-        print_assigned_value!(printer, value)
+        print_assigned_value!(printer, value, rest)
     elseif value.kind != NODE_TUPLE || !print_open_tuple!(printer, value, " = ", 0)
         count = length(printer.bytes)
         line_start = printer.line_start
-        print_assigned_value!(printer, value)
+        print_assigned_value!(printer, value, rest)
         if !printer.is_flat && is_line_too_long(printer, line_start)
             # The names stay together, so the place for a new line is behind the `=`.
             remove_bytes!(printer, count)
@@ -392,13 +394,13 @@ function print_open_tuple!(printer::Printer, node::Node, start::String, rest::In
 end
 
 # Print ` = value`. A value that does not fit starts a new line.
-function print_assigned_value!(printer::Printer, value::Node)
+function print_assigned_value!(printer::Printer, value::Node, rest::Int)
     print!(printer, " =")
     column = get_width(printer) + 1
     if column > LAST_ALIGNED_COLUMN
         column = get_next_column(printer)
     end
-    print_first_value!(printer, value, false, 0, " ", column)
+    print_first_value!(printer, value, false, rest, " ", column)
 end
 
 # Print a local function as `name(x) = value`.
@@ -407,7 +409,7 @@ function print_short_function!(printer::Printer, node::Node)
     print_signature_rest!(printer, node, 2)
     statement = node.children[3].children[1]
     if statement.kind == NODE_RETURN
-        print_assigned_value!(printer, statement.children[1])
+        print_assigned_value!(printer, statement.children[1], 0)
     else
         print!(printer, " = ")
         print_short_body!(printer, statement, 0)
@@ -473,33 +475,33 @@ function print_guard!(printer::Printer, node::Node, rest::Int)
     was_flat = printer.is_flat
     print!(printer, " ")
     printer.is_flat = was_flat || !has_long_part(printer, get_guarded_statement(node))
-    print_guarded_statement!(printer, node)
+    print_guarded_statement!(printer, node, rest)
     printer.is_flat = was_flat
     if !was_flat && (get_width(printer) + rest > LINE_LIMIT || is_line_too_long(printer, line_start))
         remove_bytes!(printer, count)
         printer.line_start = line_start
         end_line!(printer)
         print_spaces!(printer, printer.indent + 4)
-        print_guarded_statement!(printer, node)
+        print_guarded_statement!(printer, node, rest)
     end
 end
 
 # An assignment is in parentheses. A guard is in them when its operator takes less than the one before it.
-function print_guarded_statement!(printer::Printer, node::Node)
+function print_guarded_statement!(printer::Printer, node::Node, rest::Int)
     statement = get_guarded_statement(node)
     if statement.kind == NODE_ASSIGNMENT || is_guard(statement) && get_rank(statement.name) < get_rank(node.name)
-        print_enclosed_statement!(printer, statement)
+        print_enclosed_statement!(printer, statement, rest)
     else
-        print_simple_statement!(printer, statement)
+        print_simple_statement!(printer, statement, rest)
     end
 end
 
-function print_enclosed_statement!(printer::Printer, statement::Node)
+function print_enclosed_statement!(printer::Printer, statement::Node, rest::Int)
     print!(printer, "(")
     if statement.kind == NODE_ASSIGNMENT
-        print_assignment!(printer, statement, true)
+        print_assignment!(printer, statement, true, rest + 1)
     else
-        print_simple_statement!(printer, statement)
+        print_simple_statement!(printer, statement, rest + 1)
     end
     print!(printer, ")")
 end
@@ -648,6 +650,9 @@ function print_next_value!(printer::Printer, node::Node, is_enclosed::Bool, rest
     count = length(printer.bytes)
     print!(printer, space)
     if printer.is_flat
+        if printer.first_place == 0
+            printer.first_place = count
+        end
         print_value!(printer, node, is_enclosed, rest)
     elseif has_long_part(printer, node)
         line_start = printer.line_start
@@ -667,9 +672,10 @@ function print_next_value!(printer::Printer, node::Node, is_enclosed::Bool, rest
     end
 end
 
-# Print the first value after a bracket or an `=`. When it stands at the column of the next lines, a new line has no use.
+# Print the first value after a bracket or an `=`. When it stands at the column of the next lines, a new line has no use. So this is no place that
+# `measure_start!` can count on.
 function print_first_value!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int, space::String, column::Int)
-    if get_width(printer) + ncodeunits(space) == column
+    if printer.is_flat || get_width(printer) + ncodeunits(space) == column
         print!(printer, space)
         print_value!(printer, node, is_enclosed, rest)
     else
@@ -706,18 +712,39 @@ function measure_value!(printer::Printer, node::Node)
     return width
 end
 
-# The number of the letters from the bracket before a list to the first place for a new line. A value in one piece stays in the line of the bracket.
-function measure_list_start!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
-    size = 1
-    if first > length(nodes)
-        size = rest + 2
-    elseif is_one_piece(nodes[first])
-        size = 2 + measure_value!(printer, nodes[first])
-        if first == length(nodes)
-            size = size + rest
-        end
+# The number of the letters from the start of a value to its first place for a new line. When it has none, the `rest` letters after the value count too.
+# In a line that stays as it is, no code uses this number.
+function measure_start!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
+    if printer.is_flat || has_long_part(printer, node)
+        return 0
     end
+    count = length(printer.bytes)
+    width = get_width(printer)
+    printer.is_flat = true
+    printer.first_place = 0
+    print_parts!(printer, node, is_enclosed, 0)
+    printer.is_flat = false
+    size = rest
+    if printer.first_place > 0
+        size = 0
+        remove_bytes!(printer, printer.first_place)
+    end
+    size = size + get_width(printer) - width
+    remove_bytes!(printer, count)
     return size
+end
+
+# The number of the letters from the bracket before a list to the first place for a new line.
+function measure_list_start!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
+    if first > length(nodes)
+        return rest + 2
+    elseif nodes[first].kind == NODE_KEYWORD
+        # The place is behind the `;`.
+        return 2
+    elseif first == length(nodes)
+        return 1 + measure_start!(printer, nodes[first], false, rest + 1)
+    end
+    return 1 + measure_start!(printer, nodes[first], false, 1)
 end
 
 # The number of the letters after a part of a range up to the first place for a new line. No new line can start beside a `:`, so this place is in a later
@@ -727,35 +754,7 @@ function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, 
         return rest
     end
     part = parts[index + 1]
-    if is_operation(part)
-        # The place is behind the operator, and a `(` stands before the operation.
-        size = 3 + ncodeunits(get_text(printer.names, part.name))
-        if is_one_piece(part.children[1])
-            size = size + measure_value!(printer, part.children[1])
-        end
-        return size
-    elseif is_one_piece(part)
-        return 1 + measure_value!(printer, part) + measure_range_rest!(printer, parts, index + 1, rest)
-    elseif is_test_call(part)
-        # A `(` stands before the call and a `)` behind it.
-        rest_of_call = 1 + measure_range_rest!(printer, parts, index + 1, rest)
-        return 2 + ncodeunits(get_text(printer.names, part.name)) + measure_list_start!(printer, part.children, 1, rest_of_call)
-    elseif part.kind == NODE_CALL
-        name = get_printed_name(printer.names, part.name)
-        return 1 + ncodeunits(name) + measure_list_start!(printer, part.children, 1, measure_range_rest!(printer, parts, index + 1, rest))
-    end
-    return 2
-end
-
-# Whether no new line can start in the text of a value.
-function is_one_piece(node::Node)::Bool
-    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_JOINED_TEXT
-        return true
-    elseif node.kind == NODE_FIELD || node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_NOT ||
-           node.kind == NODE_CALL && node.name == NAME_MINUS && length(node.children) == 1
-        return is_one_piece(node.children[1])
-    end
-    return false
+    return 1 + measure_start!(printer, part, takes_rest(part) || starts_with_comparison(part), measure_range_rest!(printer, parts, index + 1, rest))
 end
 
 # The spaces before the next lines of a list or of an operation that starts here.
@@ -1066,7 +1065,7 @@ function print_short_body!(printer::Printer, statement::Node, rest::Int)
     elseif is_guard(statement)
         print_guard!(printer, statement, rest)
     elseif statement.kind == NODE_ASSIGNMENT
-        print_enclosed_statement!(printer, statement)
+        print_enclosed_statement!(printer, statement, rest)
     else
         print_value!(printer, statement, false, rest)
     end
@@ -1202,6 +1201,7 @@ end
 
 # Print a text with values in it. Each value stays in its line, because a value has no other place for a new line than the text itself.
 function print_joined_text!(printer::Printer, node::Node)
+    first_place = printer.first_place
     append_byte!(printer.bytes, 34)
     print_text_part!(printer, node.children[1])
     for index in 1:div(length(node.children), 2)
@@ -1222,6 +1222,7 @@ function print_joined_text!(printer::Printer, node::Node)
         print_text_part!(printer, part)
     end
     append_byte!(printer.bytes, 34)
+    printer.first_place = first_place
 end
 
 # Print a part of a text with values in it, as it is written when it has a letter by its number.

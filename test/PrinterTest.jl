@@ -281,7 +281,12 @@ const LINES = ["function f(first::Int, second::N)" => "    return 1"; "function 
     "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return f(1, 2)[N[]]", "return f(1, 2)[\"\$N\"]", "return f(1, 2)[\"\$(1 + N)\", 1]", "return f(1, 2)[a.N]", "return f(1, 2)[-N]", "return f(1, 2)[N::Int]", "return f(1, 2)[N, 1]", "return f(1, 2)(N)", "return f(1, 2)(a.N, 1)", "return N[f(1, 2)]", "return [1, N]", "return Vector{Int}(undef, N)", "return Vector{Int}(undef, 1).N", "return 1 + N", "return N + 1",
         "return N == 1 || true || false", "return !(1 == N)", "return f((1 + N) * 2)", "x = 1 + N", "N = 1 + 2", "f(N, 1)", "ccall((:f, N), Int, (Int,), 1)",
         "ccall((:f, LIBRARY), Int, (Int, N), 1, 2)", "ccall((:f, LIBRARY), N, ())", "return f(ccall((:f, LIBRARY), Int, (Int,), N))", "if N == 1", "while N == 1", "return f(1, x -> N)", "return f(1, x -> 1 + N)", "return f(1, (x::Int, y::N) -> 1)", "return f(1, x -> x || error(N))", "g(x::Int, y::N) = 1", "g(x) = f(1, N)", "return a.b(1, N)", "return N.b(1, 2)", "return f(1, 2)::N", "return f(1, N)::Int",
-        "for x in f(N, 1)", "for x in 1:f(1, N)"]]
+        "for x in f(N, 1)", "for x in 1:f(1, N)",
+        # What stands directly after a bracket has no place before it, and a type after a value has none.
+        "return f(1, 2)[g(N)]", "return f(1, 2)[g(h(N))]::Int", "return f(1, 2)[g(N), 1]", "return f(1, 2)(g(N))::Int", "return f(1, 2)[Int[N]]", "return f(1, 2)[(N, 1)]", "return f(1, 2)[g(\"\$(h(1, N))\")]",
+        "for x in f(1, 2):g(N)::Int", "for x in 1:(1 * 2):g(h(N))::Int", "for x in f(1, 2):g(1)[N]", "for x in f(1, 2):g(1).N:h(3, 4)",
+        # A `)` follows the last value of a guard in parentheses.
+        "a && (b || N)", "a && (b || f(1, N))", "a && (b || c || return N)", "a && (b = f(1, N))", "return f(1, x -> x && (x || N))"]]
 
 "The functions of `LINES` in which the line with the name `N` has some length, and which are broken too early or too late."
 function find_wrong_limits(length)
