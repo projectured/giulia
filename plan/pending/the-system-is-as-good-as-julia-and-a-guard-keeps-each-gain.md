@@ -1592,7 +1592,24 @@ instructions than the 2,506,406 on 39fd2f2b. The merge with `own-show` alone has
 **The cause of the 8.7 %** is the commit ee6df909 of `own-show`. Before each print, `print_parts` in `runtime/Machine.c` now calls `open_parts` in `runtime/ShownValue.h`. It tests the kind of each part of the line, because a part
 can be a value of an open type or the name of a type. A line of Hanoi has only texts and one `Int`, so no test finds work. The code of `print_steps` for LLVM is the same as before. The proof is a build of the same commit without this
 one call: a round needs 2,440,885 instructions, and the output is the same. So the call takes 69 instructions for each of the 4,095 lines, and the other changes since 39fd2f2b save about 16. A print with a value of an open type needs
-the call. The time is not measured, and nothing is repaired: the owner decides about a repair.
+the call.
+
+**The repair** (the owner approved it on 2026-12-24) goes through the parts of a line one time: `write_parts`, which already had a loop over all parts, opens the few parts that need it. The compiler and the code of a program do not
+change, so no new seed is needed. A text with values in it uses the same loop. The numbers for one line of Hanoi, as the least and the median of 9 runs of 1,000 rounds on a machine with work of others:
+
+| Form | Instructions | Cycles, least | Cycles, median |
+| --- | --- | --- | --- |
+| `open_parts` before each print | 665 | 130.3 | 131.1 |
+| no `open_parts` (wrong for open values, only a limit) | 596 | 118.8 | 120.4 |
+| **as built:** one loop, in its callers (`inline`), first a comparison with `PART_TEXT` | 602 | 120.0 | 121.0 |
+| the same, but first a comparison with the kinds that must be opened | 615 | 121.9 | 124.4 |
+| the same, not `inline` | 620 | 121.6 | 123.0 |
+| the memory for the texts from a function with the mark `RARE` in each print | 531 | 141.8 | 142.4 |
+
+A round needs 2,465,455 instructions in place of 2,723,440, also fewer than the 2,506,406 before `own-show`.
+
+**An instruction count alone can say the wrong thing.** The last row has the fewest instructions and is the slowest. A call of a function with the mark `RARE` makes the C compiler prefer small code around it, and then it copies a text with `rep movsb`,
+which counts as one instruction and needs many cycles. So a change of the C code that makes a count much smaller needs a look at the cycles too (`perf stat -e cycles:u,instructions:u`).
 
 ### 23.8 A fault in the design of the read, and other forms
 
