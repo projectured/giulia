@@ -440,6 +440,9 @@ The number must not depend on the kind of the run, or on the place of an array. 
 - An array at the end of the used memory can grow in its place, and it takes only the new bytes there. It counts as an array that moved to a larger room.
 - An array that dropped as many elements as it has uses their places again. A traced run moves this array, because it writes no old value over. These bytes do not count.
 
+A report has one limit here. When a changed function leaves an array with another room or with another number of dropped elements, the traced run gives the arrays of both programs the smaller number
+([memory.md](../runtime/memory.md#an-array-that-drops-its-first-elements)). Such an array can grow earlier there, and its method then makes more bytes than in a run of the test.
+
 ### The condition of a struct
 
 At the safety level 2, the run also checks each `maintains`
