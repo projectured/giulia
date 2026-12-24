@@ -2,7 +2,7 @@
 # run is compared with stock Julia, with a symbol in the text and with a name that is a value, for a struct that the compiler knows and for one that only the
 # run knows.
 
-load_helpers("LanguageRun", "LanguageText", "QuestionComparison")
+load_helpers("LanguageRun", "LanguageText", "OpenStep")
 
 const FIELD_NAME_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
