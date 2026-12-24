@@ -614,11 +614,12 @@ function check_function_once!(checker::FunctionChecker)
         check_parameter_limits!(checker)
     end
     # A default value sees the arguments before it, and fits the type of its argument. The keywords are variables after the other arguments, in
-    # the order of the definition, as in the slot of the body.
+    # the order of the definition, as in the slot of the body. An exact code gets a value for each argument, and the code that computes the default
+    # value has a check of its own.
     for argument in tree.children[1].children
         typed = get_argument(argument)
         type = find_type!(checker, typed.children[1].name, argument)
-        if length(typed.children) == 2
+        if length(typed.children) == 2 && !runs_exact_code(checker)
             user = "the argument "
             if argument.kind == NODE_KEYWORD
                 user = "the keyword "

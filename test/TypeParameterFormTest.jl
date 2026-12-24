@@ -1004,13 +1004,16 @@ const DEFAULT_PROGRAM = TEXT_FUNCTIONS * """
     function run_scaled(text::String)
         return make_number_text(count_more([1.5], scale = 100))
     end
+    function run_given(text::String)
+        return make_number_text(count_all([1.5], 2) + count_more([1.5], 3, scale = 100))
+    end
     """
 
 @testset "a default value that no method takes for the type of the call" begin
     program = compile_program(DEFAULT_PROGRAM)
-    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc"]
+    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc", "run_given" => "abc"]
     no_method = "there is no measure(Float64); measure exists as measure(String)"
-    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError")]
+    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError"), ("403", "")]
     # Stock Julia throws the same exception. Its text does not name the methods that exist.
     @test [(call.first, julia[3]) for (call, julia, _) in find_differences(program, DEFAULT_PROGRAM, runs)] == [("run_stop", "MethodError"), ("run_scaled", "MethodError")]
 end
