@@ -106,10 +106,7 @@ static const TypeDescription *get_part_type(char **table, const TypeDescription 
         int64_t needed = find_needed_type(table, part->type);
         return needed ? (const TypeDescription *)table[needed] : type;
     }
-    if (type->kind == DESCRIPTION_REPEATED) {
-        const int64_t *types = type->places + type->place_count + 1, count = types[-1];
-        return (const TypeDescription *)table[types[(index < count ? index : count) - 1]];
-    }
+    if (type->kind == DESCRIPTION_REPEATED) return (const TypeDescription *)table[get_repeated_type(type, index)];
     return (const TypeDescription *)table[part->kind == VALUE_ARRAY ? part->count : part->fields[2 * index - 1]];
 }
 
