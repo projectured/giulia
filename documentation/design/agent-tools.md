@@ -99,8 +99,10 @@ results into its answer ([decision 76](architecture-decisions.md#76-an-edit-runs
   stops it. It counts what compiled and what ran, and `giulia test` gives their names.
 - **An agent that does not believe a result** runs the test again with `giulia test <branch> --again <test>`. The answer names under `changed` each outcome that is
   not the kept one ([decision 136](architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
-- **`rename` and `move` run no test,** because they change no code. A new name of a field can change what an open use of a field finds, and it can make a function a test, such as `test_wrap` for `check_wrap`. Then
+- **`move` runs no test,** because it changes no code. A `rename` runs tests only when the run finds a field by the old or the new name, or by a name that is a value. A new name can also make a function a test, such as `test_wrap` for `check_wrap`. Then
   `giulia test` runs it.
+- **An agent sees what a new name of a field leaves behind.** The answer lists the open uses of the old name, and the texts that are equal to it, each with the number of the tests that ran it
+  ([decision 184](architecture-decisions.md#184-a-check-says-which-open-uses-can-mean-a-field)).
 - **A test that fails** gets its cause from `explain`: the first call that gives another value than in the last program where the test passed
   ([fault-report.md](../package/runtime/fault-report.md)).
 
@@ -205,6 +207,7 @@ end
 | the queries | [Query.gl](../../compiler/Query.gl) | [Query.jl](../../src/Query.jl) | [QueryAnswer.gl](../../server/QueryAnswer.gl) |
 | the text of a program or a group | [WholeText.gl](../../compiler/WholeText.gl), [SavedText.gl](../../compiler/SavedText.gl) | [Commands.jl](../../src/Commands.jl) | [ShowAnswer.gl](../../server/ShowAnswer.gl) |
 | the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |
+| the open uses and the texts that an edit leaves behind | [Query.gl](../../compiler/Query.gl) | [LostField.jl](../../src/LostField.jl) | [LostField.gl](../../server/LostField.gl) |
 | the tests after an edit | | [Server.jl](../../src/Server.jl) | [TestRun.gl](../../server/TestRun.gl) |
 | the instances, and the code that reads and changes the program | [Request.gl](../../compiler/Request.gl) | | [Instance.gl](../../server/Instance.gl), [Tools.gl](../../server/Tools.gl), the tools in [Program.gl](../../tools/Program.gl), the run process in [InstanceRun.c](../../runtime/InstanceRun.c) |
 

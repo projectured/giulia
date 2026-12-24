@@ -67,6 +67,7 @@ void run_functions(const char *code_path) {
     read_entries(&program, STDIN_FILENO, header.entry_count);
     read_names(&program, STDIN_FILENO);
     prepare_calls(header.memory_limit);
+    allow_made_types();
     for (int64_t index = 0; index < header.call_count; index++) {
         int64_t slot = read_number();
         int64_t size = read_number();

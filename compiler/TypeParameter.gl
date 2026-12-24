@@ -186,7 +186,7 @@ end
 
 const NOT_CHECKED_YET = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-const NOT_IN_RUN_YET = " is not in the language yet: part 3 of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+const NOT_IN_RUN_YET = " is not in the language yet: a later part of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
 # Whether a type has two lists in braces, as `Slot{<:Item}{Int}`, which a name for the type `Slot{<:Item}` makes of `Low{Int}`.
 function has_two_lists(names::TextTable, type::Int)
@@ -199,7 +199,7 @@ function has_two_lists(names::TextTable, type::Int)
     return false
 end
 
-# Why the compiler has no layout and no code for a type, because it or a part of it is `Type` or `Val`, or has two lists in braces, or "".
+# Why the compiler has no layout and no code for a type, because it or a part of it is `Type{T}` or `Val`, or has two lists in braces, or "".
 function describe_unchecked_type(names::TextTable, type::Int)::String
     if is_plain_type(type)
         return ""
@@ -218,7 +218,7 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
             end
             return ""
         end
-    elseif type != NAME_TYPE_TYPE && type != NAME_VAL
+    elseif type != NAME_VAL
         return ""
     end
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])

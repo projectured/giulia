@@ -80,11 +80,11 @@ list_blocked(outcomes) = [test[6:end-2] for (test, outcome) in outcomes if outco
 make_equality(name, type, body, ending = "") = "function Base.:($name)(a::$type, b::$type)$ending\n    return $body\nend\n"
 make_hash(type, body, ending = "") = "function Base.hash(a::$type, seed::UInt64)$ending\n    return $body\nend\n"
 
-# For each function: the forms that reach the own method of `Label`, and those that reach a method with a type parameter, which the run process can not select for an open value.
-const OWN_FUNCTIONS = [("==", [:equal, :same, :half, :half_same, :known, :known_same], [:equal, :same, :hash, :box_hash]),
-                       ("isequal", [:same, :half_same, :known_same], [:same, :hash, :box_hash]), ("hash", [:hash, :known_hash], [:hash])]
+# For each function: the forms that reach the own method of `Label`, and those that have an error beside an own method for `Box{T}`: a type with an own equality needs its own `hash`.
+const OWN_FUNCTIONS = [("==", [:equal, :same, :half, :half_same, :known, :known_same], [:box_hash]),
+                       ("isequal", [:same, :half_same, :known_same], [:box_hash]), ("hash", [:hash, :known_hash], [])]
 
-@testset "each form that reaches an own `$name` through the language" for (name, own_kinds, open_kinds) in OWN_FUNCTIONS
+@testset "each form that reaches an own `$name` through the language" for (name, own_kinds, wrong_kinds) in OWN_FUNCTIONS
     make_own(type, field, ending = "") = name == "hash" ? make_hash(type, "hash(a.$field, seed)", ending) : make_equality(name, type, "a.$field == b.$field", ending)
     result = name == "hash" ? "::UInt64" : "::Bool"
     base = TYPES * make_own("Other", "size") * (name == "hash" ? "" : LABEL_HASH * make_hash("Other", "hash(a.size, seed)"))
@@ -106,16 +106,18 @@ const OWN_FUNCTIONS = [("==", [:equal, :same, :half, :half_same, :known, :known_
         end
         @test check_program(added)[1]["test_$(name == "hash" ? "hash" : "same")()"] == "failed"
         @test first(check_program(base)) == first_outcomes
-        # The run process can not select a method with a type parameter for an open value, so the error stands at each form with such a value.
-        with_parameter = make_own("Box{T}", "value", " where {T}")
+        # The run process also selects a method with a type parameter for an open value.
+        with_parameter = make_own("Box{T}", "value", "$result where {T}")
         for program in (base, added)
             outcomes, errors = check_program(program * with_parameter)
-            @test issetequal(list_blocked(outcomes), list_names(open_kinds))
-            @test issetequal([error["slot"] for error in errors], [form == "item" ? "has_item(Any, Vector{Any})" : "write_$form(Any, Any)" for form in list_names(open_kinds)])
-            @test all(errors) do error
-                return contains(error["message"], error["slot"] == "write_box_hash(Any, Any)" ? "there is no method hash(Box{Int}, UInt64)" : r"the selection of .* for a value of the type Any is not in the language yet")
-            end
+            @test issetequal(list_blocked(outcomes), list_names(wrong_kinds))
+            @test issetequal([error["slot"] for error in errors], ["write_$form(Any, Any)" for form in list_names(wrong_kinds)])
+            @test all(error -> contains(error["message"], "there is no method hash(Box{Int}, UInt64)"), errors)
         end
+        # The value in a `Box` can be a `Box`, so an own `==` that compares it can call itself. A call of `isequal` or `hash` has a written result type.
+        _, errors = check_program(base * make_own("Box{T}", "value", " where {T}"))
+        circles = [error["slot"] for error in errors if contains(error["message"], "calls itself and has no written result type")]
+        @test circles == (name == "==" ? ["==(Box{#1}, Box{#1})"] : [])
         @test first(check_program(base)) == first_outcomes
     end
 end
@@ -258,8 +260,7 @@ const BAG_METHODS = """
         outcomes, errors = check_program(base * make_start("Steps", 1))
         @test [error["slot"] for error in errors] == ["add_steps(Steps)"] && list_blocked(outcomes) == ["known"]
         outcomes, errors = check_program(base * own * BAG_METHODS)
-        @test issetequal(list_blocked(outcomes), [open_forms; "call"; "next"]) && !isempty(errors)
-        @test all(error -> contains(error["message"], r"the selection of iterate\(Bag.*\) for a value of the type Walk is not in the language yet"), errors)
+        @test isempty(errors) && outcomes == first_outcomes
         @test first(check_program(base * own)) == first_outcomes
     end
 end

@@ -942,6 +942,33 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "update is refused for a struct whose `new` fills one more field, because an old value can have it empty" begin
+        program = """
+            mutable struct Cell
+                size::Int
+                text::String
+            end
+
+            function Cell(size::Int)
+                return new(size)
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "cell = Cell(1)")["value"] == "Cell(1, #undef)"
+            newest = set_program!(send, replace(program, "new(size)" => "new(size, \"a\")"))
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], [(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) == (1, [("cell", "cell", "Cell")])
+            @test ask_json(send, "forget", "a", "cell")["forgotten"] == ["cell"]
+            @test ask_json(send, "update", "a")["program"] == newest
+            # The other way is no change for the old values: each one has the field, and the new code asks for it.
+            @test ask_json(send, "evaluate", "a", "cell = Cell(2)")["value"] == "Cell(2, \"a\")"
+            newest = set_program!(send, program)
+            @test ask_json(send, "update", "a")["program"] == newest
+            @test ask_json(send, "evaluate", "a", "(cell.text, isdefined(Cell(3), :text))")["value"] == "(\"a\", false)"
+        end
+    end
+
     @testset "an address of a struct that changed does not stop the update, and its print has the name that the struct has now" begin
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
@@ -998,6 +1025,12 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             function describe(shape::Shape)
                 return 2
             end
+            function describe(shapes::Vector{<:Shape})
+                return 3
+            end
+            function has_shapes(value::Any)
+                return value isa Vector{<:Shape}
+            end
             function make_things()
                 things = Any[]
                 push!(things, Box(1))
@@ -1008,10 +1041,12 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         with_instance_server(; program) do send, server, folder
             ask_values(codes...) = [ask_json(send, "evaluate", "a", code)["value"] for code in codes]
             ask_json(send, "start", "main", "a")
-            @test ask_json(send, "evaluate", "a", "thing = hold(Box(4))\nthings = make_things()\nbox = Box(3)")["code"] == 0
-            questions = ("is_shape(thing)", "is_shape(things[1])", "describe(thing)", "describe(things[1])", "thing.side")
-            @test ask_values(questions...) == ["true", "true", "2", "2", "4"]
-            for (text, answers) in (other => ["false", "false", "1", "1", "4"], program => ["true", "true", "2", "2", "4"])
+            @test ask_json(send, "evaluate", "a", "thing = hold(Box(4))\nthings = make_things()\nbox = Box(3)\nboxes = hold([box])")["code"] == 0
+            # The type of `boxes` does not change, and `Box` in its braces does. Each program has its own rows in the table of selections.
+            questions = ("is_shape(thing)", "is_shape(things[1])", "describe(thing)", "describe(things[1])", "thing.side", "has_shapes(boxes)", "describe(boxes)")
+            @test ask_values(questions...) == ["true", "true", "2", "2", "4", "true", "3"]
+            for (text, answers) in (other => ["false", "false", "1", "1", "4", "false", "1"], program => ["true", "true", "2", "2", "4", "true", "3"],
+                                    other => ["false", "false", "1", "1", "4", "false", "1"], program => ["true", "true", "2", "2", "4", "true", "3"])
                 newest = set_program!(send, text)
                 answer = ask_json(send, "update", "a")
                 @test (answer["code"], answer["program"], answer["changed"]) == (0, newest, ["Box"])
@@ -1026,10 +1061,11 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test answer["code"] == 1
             @test sort([(value["variable"], value["way"], value["struct"]) for value in get(answer, "old_values", [])]) ==
-                  [("shapes", "shapes[...]", "Box"), ("shelf", "shelf.shape", "Box"), ("thing", "thing.shape", "Box"), ("things", "things[...].shape", "Box")]
+                  [("boxes", "boxes.shape", "Box"), ("shapes", "shapes[...]", "Box"), ("shelf", "shelf.shape", "Box"), ("thing", "thing.shape", "Box"),
+                   ("things", "things[...].shape", "Box")]
             # The refused update changed nothing.
-            @test ask_values(questions..., "is_shape(shelf.shape)") == ["true", "true", "2", "2", "4", "true"]
-            ask_json(send, "forget", "a", "shelf", "shapes", "thing", "things")
+            @test ask_values(questions..., "is_shape(shelf.shape)") == ["true", "true", "2", "2", "4", "true", "3", "true"]
+            ask_json(send, "forget", "a", "shelf", "shapes", "thing", "things", "boxes")
             @test ask_json(send, "update", "a")["code"] == 0
             @test ask_values("is_shape(box)", "describe(box)") == ["false", "1"]
         end

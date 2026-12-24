@@ -3,7 +3,7 @@
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
 > corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Steps 4 and 5 are done
-> (2026-12-23). The questions about types (step 6) and the proof with the measures (step 7) are open. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> (2026-12-23). The questions about types (step 6) are built on the branch `type-questions` (2026-12-24), before their land. The proof with the measures (step 7) is open. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -390,7 +390,7 @@ types of the values.
 | `nameof(T)`, `nameof(f)` | the name as a symbol |
 | `supertype(T)`, `S <: T` | the type above, and the test |
 | `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `ismutable` | a `Bool`. `ismutable` is built, with `isbits` ([decision 203](../../documentation/design/architecture-decisions.md#203-ismutable-and-isbits-ask-for-the-type-of-a-value-and-give-the-answer-of-julia)). |
-| `subtypes(T)` | the types directly below, in the order of their texts, as in Julia |
+| `subtypes(T)` | the types directly below an abstract type of the program, in the order of their texts, as in Julia |
 | `list_argument_types(f, place)` | the types that the methods of `f` have at a place, each one once, in the order of their texts |
 
 The run process has most of this today: the types above a type are in its description, and the names lie beside the program table
@@ -416,6 +416,40 @@ list_argument_types(get_extensions, 1)            # [JsonFormat, YamlFormat]
 - **The record** gets a row with the list. So a test that used it runs again when the list changes: a new method, a method that goes away, or a new name of a type.
 - **Stock Julia** gets a function with this name from the file that also defines `fix_address!`. Its body is the loop over `methods(f)`.
 
+**What step 6 built** (2026-12-24, [decision 216](../../documentation/design/architecture-decisions.md#216-a-question-about-a-type-has-the-answer-of-julia-and-the-run-process-has-the-names-and-the-lists)).
+The points here are proposals of the assistant.
+
+- *Two new data slots:* `below Item` and `arguments get_extensions(1)`. Each one is a list of types that only the run process reads. So a new type or a new method compiles its own code and the list, and no caller.
+- *One new input of the compiler,* `ASK_SUBTYPES`: the types whose definition names a type as the one above it. Without it, each new struct computes each list again.
+- *A type of the run for `subtypes`.* The process starts at the list `below Any` and goes along the types above the asked one. The code of the function names no other list.
+- *The limits.* Each one is an error of the edit, or ends the run when only the run knows the type:
+  - A list with a type that is no value of the language ends the run: `Box` without its braces, a union, or a type parameter of a method. `Type{JsonFormat}` and `Val{:dark}` in a list wait for the types of Julia for types.
+  - `supertype` of an array, an address, `DataType` and an `IOContext` has no answer, because the type above it in Julia is no value in the language.
+  - `subtypes(Holder{Int})` has an answer for a type in the text. When only the run knows `Holder{Int}`, it ends the run.
+  - `list_argument_types` takes no function that is no value, such as one with methods that differ only in the types of tuples.
+
+- *With the general code for type parameters* (branch `general-codes`), the run process compares two types with the same function for `<:`, for `isa` and for the selection of a method. A description says which types stand in the braces. So
+  `type <: Vector` and `type <: Box{<:Integer}` have an answer also for a type of the run, and so has each question about a type parameter `T` in a general code.
+
+- *The proof.* Each question has the answer of stock Julia for 60 types: in the text, for `typeof` of a value, and for a type of the run. 26 rounds of the comparison `prints`, with 1,300 pairs of random types, gave no difference.
+  120 random faults in `TypeQuestion.gl` gave 99 different ones, and the tests found 85. Three of the other 14 led to new tests, ten change no result, and one makes one list too many, which the count of the blocks in the server test
+  shows. Twelve faults by hand in `TypeQuestion.h` gave 11 found ones. The last one was in code that no program can reach, and this code is gone.
+
+**`NamedTuple` as a value: a limit that this step found no answer for.** The adversarial tests found it (fault 54). `NamedTuple isa DataType` is `true` in Giulia and `false` in Julia, because this value has the type `UnionAll` in
+Julia, and Giulia has no such type. Five forms give a wrong answer without an error:
+
+```julia
+NamedTuple isa DataType          # Julia: false
+typeof(NamedTuple)               # Julia: UnionAll
+f(type::DataType) = 1; f(NamedTuple)     # Julia: a MethodError
+DataType[NamedTuple]             # Julia: a MethodError
+ismutable(NamedTuple)            # Julia: false
+```
+
+*The proposal:* the type `UnionAll` below `Type`, first only for the value `NamedTuple`. [The plan of the calls](a-call-selects-its-method-when-the-program-runs.md) says already that `Box` as a value has the type `UnionAll`. It needs the
+abstract type `Type`, which the language has ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). So it is a small step. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
+make a new document from the type without its braces. So `Box` as a value comes after `NamedTuple`. **Open: the owner decides whether and when this step comes.**
+
 ## 10. The cost of an edit
 
 This table says what must occur. Step 7 compares it with the real server. 100 functions use the operation with exact types, 100 with open types, and 100 tests run the open ones with a `Color`.
@@ -429,6 +463,9 @@ This table says what must occur. Step 7 compares it with the real server. 100 fu
 | a new method of `show_row` | 1 | those whose selection changes |
 | `Color` gets another name | 0 | those that asked for the name |
 | a new method of `get_extensions` | 1 | those that used the list |
+
+The last two rows come from both real servers ([TypeQuestionServerTest.jl](../../test/TypeQuestionServerTest.jl), 2026-12-24). The new name of `Color` compiled nothing, and repeated the two of ten tests that asked for the name.
+The new method of `get_extensions` was the one of `TextFormat`. It compiled one block, which is the new list, and no function, because no test calls the new method. It repeated the one test that used the list.
 
 ## 11. The steps
 
@@ -654,7 +691,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     `show`, 7 % for the seed, and 6 % for the rows of the compiler and the builds. The owner accepted 2.1 % for `show main wrap` after an edit of 100 functions apart. For its older source of 2bb1785, the compiler needs 0.4 % more instructions, inside measure 6.
   - *The cost in memory of the tests:* a process of the comparison `questions` needs more memory: 6,119 MB for the round 1022, and up to 5,947 MB for the other
     rounds. The branches before this one needed 4,997 to 5,244 MB. The cause is not measured. The compiler, which this comparison holds as a program, has 73 functions more. The runner gives such a process 6.5 GB now.
-- [ ] **Step 6: questions about types.** Section 9. `ismutable` and `isbits` came first, on 2026-12-24, because the cells of the editor use them. The other functions are open.
+- [ ] **Step 6: questions about types.** Section 9. `ismutable` and `isbits` came first, on 2026-12-24, because the cells of the editor use them. The other functions are built on the branch `type-questions` (2026-12-24): [what step 6 built](#9-questions-about-types).
+  The land is open.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
 - [ ] **Step 7: the proof and the measures.** Section 12, with a report in this plan. It comes after the JSON editor, as the last step of each language plan.

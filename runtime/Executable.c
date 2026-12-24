@@ -327,6 +327,7 @@ void run_executable(int argument_count, char **arguments) {
     executable.source_place = lseek(file, 0, SEEK_CUR);
     executable.source_size = header.source_size;
     check_processor(header.instruction_sets);
+    allow_made_types();                 // the program of an executable never changes
     prepare_calls(find_region_size());
     prepare_output();
     set_value_print(write_end_text);

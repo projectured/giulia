@@ -1,6 +1,6 @@
 # The loop over a value of the program, which calls `iterate`. Each program runs in Giulia and in stock Julia, and both give the same text.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("CallComparison", "LanguageRun", "LanguageText")
 
 const COLLECTIONS = """
     struct Stack
@@ -252,7 +252,8 @@ end
     @test find_messages(first_method("(\"a\", 2)") * next_method("nothing") * loop("items", "count = count + item")) == ["`+` needs two numbers, it gets Int and String"]
     # Only a value whose type is of the program calls `iterate`. Julia has methods for each number, so a type below `Number` must be exact.
     exact(type) = ["`for` needs a value of an exact type, the value gives $type; test it with `isa` first"]
-    for (arguments, type) in ("items" => "Any", "items::Union{Box,Nothing}" => "Union{Nothing,Box}", "items::Size" => "Size")
+    @test find_messages(first_method("nothing") * loop("items"; arguments = "items")) == []
+    for (arguments, type) in ("items::Union{Box,Nothing}" => "Union{Nothing,Box}", "items::Size" => "Size")
         @test find_messages(first_method("nothing") * loop("items"; arguments)) == [replace(only(exact(type)), "the value" => "items")]
     end
     @test find_messages(loop("5")) == ["`for` needs an array or a text, the value gives Int"]
@@ -338,4 +339,137 @@ end
     # An element is a part of the value, and an error in the body stands at its own line.
     declared = find_errors(ask_about(text * "function check(items::Node)\n    declares(reads_only)\n    for item in items\n        item.value = 1\n    end\n    return 1\nend\n"))
     @test declared == [("check(Node)", 4, "this assignment changes items, and the method declares `reads_only`")]
+end
+
+# The values below have a type that only the run knows, so the run selects the methods of `iterate`, which have a type parameter. `Wrap` and `Deep` give the loop to the value in them.
+const HIDDEN_ITERATES = """
+    abstract type Items end
+    struct Wrap{T} <: Items
+        values::Vector{T}
+    end
+    struct Count{T<:Integer} <: Items
+        last::T
+    end
+    struct Twice{T} <: Items
+        value::T
+    end
+    struct Deep{T}
+        inner::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    function Base.iterate(items::Wrap{T}) where {T}
+        return iterate(items.values)
+    end
+    function Base.iterate(items::Wrap{T}, state) where {T}
+        return iterate(items.values, state)
+    end
+    function Base.iterate(items::Count{T}) where {T}
+        return (1, 1)
+    end
+    function Base.iterate(items::Count{T}, state::Int) where {T}
+        if state >= items.last
+            return nothing
+        end
+        return (state + 1, state + 1)
+    end
+    function Base.iterate(items::Twice{T}, state::Int = 0) where {T}
+        if state == 2
+            return nothing
+        end
+        return (items.value, state + 1)
+    end
+    function Base.iterate(items::Deep{T}) where {T<:Items}
+        return iterate(items.inner)
+    end
+    function Base.iterate(items::Deep{T}, state) where {T<:Items}
+        return iterate(items.inner, state)
+    end
+    function show_each(value)
+        if value isa Int
+            return string("Int ", value)
+        elseif value isa String
+            return string("String ", value)
+        elseif value isa Float64
+            return string("Float64 ", value)
+        elseif value === nothing
+            return "nothing"
+        end
+        return "other"
+    end
+    function walk(items::Items)
+        text = ""
+        for item in items
+            text = string(text, show_each(item), ";")
+        end
+        return text
+    end
+    function walk_general(items::A) where {A<:Items}
+        text = ""
+        for item in items
+            text = string(text, show_each(item), ";")
+        end
+        return text
+    end
+    function walk_wrap(items::Wrap{T}) where {T}
+        text = ""
+        count = 0
+        for item in items
+            if item isa T
+                count = count + 1
+            end
+            for other in items
+                text = string(text, show_each(other), ",")
+            end
+        end
+        return string(text, count)
+    end
+    function walk_deep(items::Deep{T}) where {T<:Items}
+        text = ""
+        for item in items
+            text = string(text, show_each(item), ";")
+        end
+        return text
+    end
+    function collect_all(items::Wrap{T}) where {T}
+        found = T[]
+        for item in items
+            push!(found, item)
+        end
+        return string(length(found), found isa Vector{Int}, show_each(found[1]))
+    end
+    function step_array(items::Vector, state)
+        next = iterate(items, state)
+        if next === nothing
+            return "nothing"
+        end
+        return string(show_each(next[1]), next[2])
+    end
+    function step_whole(items::Vector{<:Integer})
+        next = iterate(items)
+        if next === nothing
+            return "nothing"
+        end
+        return string(next[1], next[2])
+    end
+    function step_by_step(items::Items)
+        next = iterate(items)
+        text = ""
+        while next !== nothing
+            item, state = next
+            text = string(text, show_each(item), ";")
+            next = iterate(items, state)
+        end
+        return text
+    end
+    """
+const HIDDEN_ITEMS = ["Wrap([1, 2, 3])", "Wrap([\"a\", \"b\"])", "Wrap([2.5])", "Wrap(Int[])", "Wrap(Any[1, \"a\", nothing])", "Wrap{Union{Nothing,Int}}(Union{Nothing,Int}[1, nothing])", "Count(3)", "Count(UInt8(2))",
+                      "Twice(1)", "Twice(\"a\")", "Twice(nothing)", "Deep(Wrap([1, 2]))", "Deep(Wrap([\"a\"]))", "Deep(Count(2))", "Deep(Twice(2.5))", "Deep(1)", "5"]
+const HIDDEN_WALKS = [["$name(hide($items))" for name in ("walk", "walk_general", "walk_wrap", "walk_deep", "collect_all", "step_by_step") for items in HIDDEN_ITEMS];
+                      ["step_array(hide($items), hide($state))" for items in ("[1, 2]", "Any[1, \"a\"]", "String[]") for state in ("1", "2", "3", "0", "-1", "9223372036854775807")];
+                      ["step_whole(hide($items))" for items in ("[1, 2]", "UInt8[7]", "Int[]", "[\"a\"]")]]
+
+@testset "an own iterate with a type parameter wins for a value whose type only the run knows" begin
+    @test find_call_differences(HIDDEN_ITERATES, HIDDEN_WALKS) == []
 end

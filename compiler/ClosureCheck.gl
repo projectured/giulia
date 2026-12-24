@@ -124,6 +124,12 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
             push!(llvm_types, get_llvm_type!(checker, value_type))
         end
     end
+    if !checker.has_unknown_types && keeps_selected_types(program, slot)
+        push!(layout.field_names, get_number!(names, SELECTED_TYPES_FIELD))
+        push!(layout.field_types, NAME_INT)
+        push!(llvm_types, get_llvm_type!(checker, NAME_INT))
+        layout.has_data = true
+    end
     layout.fields_type = combine_texts(["{ ", join_texts(llvm_types, ", "), " }"])
     own_type = 0
     closure = find_checked_closure(checker, type)
@@ -231,7 +237,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     arguments = node.children[1].children
     names = checker.program.names
     for index in 1:length(arguments)
-        add_argument!(inner, get_argument_name(names, arguments[index], index), find_argument_type!(inner, arguments[index]))
+        add_argument!(inner, get_argument_name(names, arguments[index], index), find_type!(inner, arguments[index].children[1].name, arguments[index]))
     end
     for value in values
         if value.type != 0 && is_shared_type(checker.program.names, value.type)
@@ -525,7 +531,8 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------- the type of a value
 
-# The type of `value::Type`: the narrower one of the two types. Julia throws a `TypeError` when the value has another type.
+# The type of `value::Type`: the narrower one of the two types. Julia throws a `TypeError` when the value has another type. A value that changes into the type can have
+# each type, and the run process throws where Julia has no such change.
 function find_typed_value_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -534,11 +541,14 @@ function find_typed_value_type!(checker::FunctionChecker, node::Node)
     test = find_type!(checker, node.children[2].name, node.children[2])
     if type == 0 || test == 0
         return 0
+    end
+    test = open_code_type(checker, test)
+    if node.name == 1
+        return test
     elseif !can_meet(program, type, test)
         add_sure_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, type), ", which is never a ",
             get_text(names, test)]))
         return 0
     end
-    check_run_test!(checker, node, type, test)
     return narrow_type(program, type, test)
 end

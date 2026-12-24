@@ -20,7 +20,7 @@ function answer_merge(store::Store, holder::Holder, source::String, target::Stri
             # The source was made from the target, so the target takes its program.
             new_bound = open_program(store, source_number)
             changed = list_compared_things(bound, new_bound)
-            changes = start_change_answer(new_bound, changed, room)
+            changes = start_change_answer(new_bound, changed, BoundProgram[], room)
             start_writing!(store)
             state = find_branch_state(store, target)
             if is_move_open(new_bound, state, known)
@@ -37,7 +37,7 @@ function answer_merge(store::Store, holder::Holder, source::String, target::Stri
             last_number = find_last_short_number(store)
             check_merge(bound, merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed))
             report = ChangeReport(AnswerList[], make_json_writer())
-            answer = store_merge!(holder, target, bound, merged, last_number, report, source_number, [0], room)
+            answer = store_merge!(holder, target, bound, merged, last_number, report, source_bound, source_number, [0], room)
             if answer.text != ""
                 return answer
             end
@@ -65,7 +65,7 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         merge = start_small_merge(store, bound, source, target, options, doubles)
         if !has_news(merge)
             # The target has each edit of these definitions.
-            changes = start_reported_answer(bound, make_merge_report(merge, bound, String[], room), list_edited_things(bound, PartChange[], String[]), room)
+            changes = start_reported_answer(bound, make_merge_report(merge, bound, String[], room), list_edited_things(bound, PartChange[], String[]), BoundProgram[], room)
             finish_move!(store, known, bound)
             return end_change_answer(changes, bound, known, true, room)
         end
@@ -86,7 +86,7 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         noted = list_sure_entries(merge, bound, noted)
         # The report can need much more time than the store, so it comes before the transaction, which lets no other agent write.
         report = make_merge_report(merge, bound, list_numbers(bound, bound.given_things), room)
-        answer = store_merge!(holder, target, bound, merged, last_number, report, merge.source_number, noted, room)
+        answer = store_merge!(holder, target, bound, merged, last_number, report, merge.source_bound, merge.source_number, noted, room)
         if answer.text != ""
             return answer
         end
@@ -145,16 +145,16 @@ end
 
 # The answer of a merge that has nothing to bring. The commits that wait for the branch can have a way now.
 function answer_no_merge(store::Store, bound::BoundProgram, known::Int, room::Int)
-    changes = start_change_answer(bound, list_edited_things(bound, PartChange[], String[]), room)
+    changes = start_change_answer(bound, list_edited_things(bound, PartChange[], String[]), BoundProgram[], room)
     finish_move!(store, known, bound)
     return end_change_answer(changes, bound, known, true, room)
 end
 
 # Store a merge that `merge_programs` made in the bound program of a branch, and answer it with `report`. The new program was made from the program
-# of the branch, and from the program `source` for each of `definitions`, where 0 is all of them. `last_number` is the last small number that the store had before
+# of the branch, and from the program `source`, which is `source_bound`, for each of `definitions`, where 0 is all of them. `last_number` is the last small number that the store had before
 # the merge. When another agent was faster, or a `collect` ended after the request read the program, the answer has no text, and nothing changed.
-function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merged::MergedThings, last_number::Int, report::ChangeReport, source::Int,
-                      definitions::Vector{Int}, room::Int)
+function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merged::MergedThings, last_number::Int, report::ChangeReport,
+                      source_bound::BoundProgram, source::Int, definitions::Vector{Int}, room::Int)
     store = bound.program.store.store
     known = bound.program.store.program
     given = list_numbers(bound, bound.given_things)
@@ -176,16 +176,16 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
     for definition in definitions
         add_origin!(store, number, source, definition)
     end
-    fields = start_reported_answer(bound, report, changed, room)
+    fields = start_reported_answer(bound, report, changed, [source_bound], room)
     end_writing!(store)
     return end_merge!(holder, branch, known, bound, number, fields, room)
 end
 
-# Bring a merge to its end after the transaction that wrote the program `number`. `changes` has the fields of `start_change_answer`. When the branch has the setting
+# Bring a merge to its end after the transaction that wrote the program `number`. `changes` comes from `start_change_answer`. When the branch has the setting
 # `tests` and it does not hold, the branch keeps the program `known`.
-function end_merge!(holder::Holder, branch::String, known::Int, bound::BoundProgram, number::Int, changes::JsonWriter, room::Int)
+function end_merge!(holder::Holder, branch::String, known::Int, bound::BoundProgram, number::Int, changes::ChangeAnswer, room::Int)
     store = bound.program.store.store
-    if !try_candidate!(store, branch, known, bound, number, room)
+    if !try_candidate!(store, branch, known, bound, number, changes.lost_uses, room)
         end_move_lock!(store)
         return end_change_answer(changes, bound, known, true, room)
     end

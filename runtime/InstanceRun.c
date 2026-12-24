@@ -470,6 +470,7 @@ static const char *take_entries(Reader *reader) {
             program.table[entry[0]] = (char *)get_code(&program, entry[1]);
         }
         set_names(&names);
+        forget_known_types();
         for (int64_t index = 0; index < kept_count; index++) {
             int64_t slot;
             memcpy(&slot, kept + index * sizeof slot, sizeof slot);

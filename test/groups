@@ -41,12 +41,14 @@ compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
 compiler/FieldName.gl
+compiler/TypeQuestion.gl
 compiler/Stop.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
+compiler/MadeType.gl
 compiler/CodeText.gl
 compiler/Request.gl
 compiler/Place.gl

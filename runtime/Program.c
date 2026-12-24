@@ -16,35 +16,42 @@ static size_t round_to_pages(size_t size) {
     return (size + page - 1) / page * page;
 }
 
-static size_t compute_table_size(const Program *program) {
-    return program->marks_size + (program->slot_count + 1) * sizeof(char *);
+// The table of a program, and each list with the names of its slots, has a place for each slot that a program can have, and after them for each type that a run can
+// make (`MadeType.h`). Only the pages that a program writes use memory, so a table never moves.
+enum { PLACE_COUNT = SLOT_LIMIT + MADE_TYPE_LIMIT + 1 };
+static const size_t TABLE_SPACE = PLACE_COUNT * sizeof(char *);
+
+static size_t compute_marks_space(void) { return round_to_pages(PLACE_COUNT); }
+
+static Text **map_names(void) { return map_memory(TABLE_SPACE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE); }
+
+static void set_slot_count(Program *program, int64_t slot_count) {
+    program->slot_count = slot_count;
+    program->marks_size = round_to_pages(slot_count + 1);
+    program->marks = (char *)program->table - program->marks_size;
 }
 
 static void make_table(Program *program, int64_t slot_count) {
-    program->slot_count = slot_count;
-    program->marks_size = round_to_pages(slot_count + 1);
-    program->marks = map_memory(compute_table_size(program), PROT_READ | PROT_WRITE, MAP_PRIVATE);
-    program->table = (char **)(program->marks + program->marks_size);
-    program->names = allocate(slot_count + 1, sizeof(Text *));
+    char *memory = map_memory(compute_marks_space() + TABLE_SPACE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    program->table = (char **)(memory + compute_marks_space());
+    program->names = map_names();
+    set_slot_count(program, slot_count);
 }
 
-static void free_program_names(Program *program) {
-    for (int64_t slot = 0; slot <= program->slot_count; slot++) free(program->names[slot]);
-    free(program->names);
-    if (!program->field_names) return;
-    for (int64_t slot = 0; slot <= program->slot_count; slot++) free(program->field_names[slot]);
-    free(program->field_names);
+static void free_table(Program *program) { munmap((char *)program->table - compute_marks_space(), compute_marks_space() + TABLE_SPACE); }
+
+static void free_names(Text **names, int64_t slot_count) {
+    for (int64_t slot = 1; slot <= slot_count; slot++) free(names[slot]);
+    munmap(names, TABLE_SPACE);
 }
 
-static Text **copy_names(Text *const *names, int64_t slot_count) {
-    Text **copy = allocate(slot_count + 1, sizeof *copy);
+static void copy_names(Text **copy, Text *const *names, int64_t slot_count) {
     for (int64_t slot = 1; slot <= slot_count; slot++) {
         const Text *name = names[slot];
         if (!name) continue;
         copy[slot] = allocate(1, sizeof *name + name->count + 1);
         memcpy(copy[slot], name, sizeof *name + name->count);
     }
-    return copy;
 }
 
 Program open_program(const char *code_path, int64_t slot_count) {
@@ -77,8 +84,9 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
     Program old = *program;
     *program = open_program(code_path, slot_count);
     munmap((void *)old.code, CODE_SPACE);
-    munmap(old.marks, compute_table_size(&old));
-    free_program_names(&old);
+    free_table(&old);
+    free_names(old.names, old.slot_count);
+    if (old.field_names) free_names(old.field_names, old.slot_count);
     close(old.code_file);
     clear_selections();
     forget_frames();
@@ -88,25 +96,18 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
 Program copy_program(const Program *program) {
     Program copy = *program;
     make_table(&copy, program->slot_count);
-    free(copy.names);
-    copy.names = copy_names(program->names, program->slot_count);
-    if (program->field_names) copy.field_names = copy_names(program->field_names, program->slot_count);
+    copy_names(copy.names, program->names, program->slot_count);
+    if (program->field_names) {
+        copy.field_names = map_names();
+        copy_names(copy.field_names, program->field_names, program->slot_count);
+    }
     return copy;
 }
 
-// Makes room for more slots. The table moves, so no function of the program can run meanwhile.
+// Lets the program have more slots.
 void grow_table(Program *program, int64_t slot_count) {
-    if (slot_count <= program->slot_count) return;
-    Program old = *program;
-    make_table(program, slot_count);
-    memcpy(program->table, old.table, (old.slot_count + 1) * sizeof(char *));
-    memcpy(program->names, old.names, (old.slot_count + 1) * sizeof(Text *));
-    munmap(old.marks, compute_table_size(&old));
-    free(old.names);
-    if (!old.field_names) return;
-    program->field_names = allocate(slot_count + 1, sizeof(Text *));
-    memcpy(program->field_names, old.field_names, (old.slot_count + 1) * sizeof(Text *));
-    free(old.field_names);
+    if (slot_count > SLOT_LIMIT) fail("the number of slots is outside of its limits");
+    if (slot_count > program->slot_count) set_slot_count(program, slot_count);
 }
 
 // Reads a slot and an offset for each entry, and writes them into the table.
@@ -127,7 +128,7 @@ bool has_name_place(int64_t place, int64_t slot_count) { return place != 0 && pl
 // Puts a name into its place, instead of the one that was there. The table of selections holds the places of the fields for the old names, so it
 // starts again.
 void set_name(Program *program, int64_t place, Text *name) {
-    if (place < 0 && !program->field_names) program->field_names = allocate(program->slot_count + 1, sizeof(Text *));
+    if (place < 0 && !program->field_names) program->field_names = map_names();
     if (program->field_names) clear_selections();
     Text **names = place < 0 ? program->field_names : program->names;
     int64_t slot = place < 0 ? -place : place;

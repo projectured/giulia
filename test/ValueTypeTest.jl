@@ -1,7 +1,7 @@
 # The functions `ismutable` and `isbits` ask for the type of a value. The code has the answer for a value of an exact type, and the run process finds it for a value
 # of an open type. Both answers are the ones of stock Julia.
 
-load_helpers("LanguageRun", "LanguageText", "NewServerUse", "QuestionComparison")
+load_helpers("LanguageRun", "LanguageText", "NewServerUse", "OpenStep")
 
 const VALUE_TYPE_PROGRAM = TEXT_FUNCTIONS * """
     struct Plain
