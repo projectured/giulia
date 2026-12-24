@@ -183,6 +183,20 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
     end
 
     # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
+    @testset "a new method for the type of a tuple runs each test again whose selection it changes" begin
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", TUPLE_SELECTION_PROGRAM)
+                @test contains(last(send("test", "main")), "\"passed\": $(length(TUPLE_SELECTIONS)), ")
+                for (result, passed) in ((2, 1), (1, length(TUPLE_SELECTIONS)))
+                    @test set_without_tests(server, "main", make_tuple_methods(result))
+                    _, answer = send("test", "main")
+                    @test contains(answer, "\"passed\": $passed, ") && read_list(answer, "ran") == CHANGED_TUPLE_TESTS
+                end
+            end
+        end
+    end
+
     @testset "a new method runs again only the tests whose hasmethod it changes" begin
         program = """
             abstract type Shape end
