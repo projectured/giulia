@@ -2167,9 +2167,11 @@ calls that no limit cuts. The answer names the cause, as for each other fact.
 **The declaration says how deep a method runs inside itself, and not the whole depth.** `declares(ends, depth = 50)` stands in a method of the cycle, in the place where `measure` stands today.
 
 - **The compiler adds the rest itself.** When the methods with a limit cut each cycle of calls among the methods of the cycle, the depth of the cycle is known. With `n` as the sum of the limits, and `p` as the longest way through the
-  other methods of the cycle, it is at most `n + (n + 1) * p`, and then the depth of the methods outside of the cycle.
+  other methods of the cycle, it is at most `n + (n + 1) * p`, and then the depth of the methods outside of the cycle. *Closer at the build:* a call of a method with a limit starts with this method, so it is `n + n * p`. For another
+  method of the cycle, the way that starts at it comes before, and not the longest one.
 - **It is a second way to say that a method ends.** A method that runs at most 50 times inside itself ends, when its loops end and each other call ends. So a tree without a number for its height needs no measure.
 - **A method has a `measure` or a `depth`, and not both.** A measure depends on the arguments, so it gives no number to a caller. The limit is a number, or a constant of the program.
+  *Added at the build, a proposal of the assistant:* the number is from 1 to 1,000,000, and each other one is an error. The depth 0 allows no call at all, and a stack of 8 MB is full long before 1,000,000 calls.
 - **Level 2 checks it with the record of the measure.** The first call keeps the limit in its record, each call inside it keeps 1 less, and the run ends before the call number 51. So the 64 groups, the exceptions, the tasks and
   the check in stock Julia stay as they are, and only the text of the reason is new. The check also holds for a call that selects its method.
 - **Rejected: a declaration of the whole depth,** which section 8 names with "a count of calls". Each method below the call must then count its calls, so a declaration changes the code of methods that declare nothing. Today
@@ -2217,8 +2219,13 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
 
 ### The parts
 
-- [ ] **Part 1: the depth without a declaration.** `explain --facts`, and the count for the methods of the compiler.
-- [ ] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia.
+- [ ] **Part 1: the depth without a declaration.** `explain --facts`, and the count for the methods of the compiler. *Written on 2026-12-24, and its tests did not run yet.*
+- [ ] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia. *Written on 2026-12-24, and its tests did not run yet.*
+  - The reason of a run is "`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other". It has the text of the depth, as the reason of a loop has the text of its measure.
+  - A depth that rests on a declared one says so: `"from": "the declarations of the cycle of calls"`, and for a caller `"from": "a promise in what the method calls"`. The fact `ends` had "the measures of the cycle of calls",
+    and it has the same new words, because a cycle can have both.
+  - The way to the reason of an unknown depth goes through a cycle that a depth cuts, to the call outside of the cycle that is the reason.
+  - The search for the cycles gives all sets of methods, each after the sets that it calls (`find_call_sets`). So one walk through the sets gives the depths, and no round starts again.
 - [ ] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows.
 - [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.
 

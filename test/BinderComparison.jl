@@ -137,7 +137,7 @@ function make_random_text(random, checked)
         end
         make_place() = (choice = rand(random); choice < 0.4 ? "x" : choice < 0.9 ? "$(make_name("struct")).$(choose_name(random, "field"))" : make_name("constant"))
         places = join(", $(make_place())" for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1)))
-        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
+        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["depth", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
         return "$note declares($(make_word(fact))$places$values)\n"
     end
     make_kept() = rand(random) < 0.8 ? "" : (rand(random) < 0.2 ? " # Language $(rand(random, 1:3)).\n" : "") * " keeps($(make_restrictions()))\n"

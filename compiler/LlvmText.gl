@@ -84,7 +84,7 @@ mutable struct LlvmWriter
     node::Int                                # the number of the innermost expression or statement whose code comes now
     is_noting::Bool                          # only the numbers of the calls matter: `call_nodes` gets the number of `node` for each call in the text
     call_nodes::Vector{Int}
-    measure_record::String                   # when the run checks the measure of the method: the address of its record in the frame, else ""
+    measure_record::String                   # when the run checks the measure or the depth of the method: the address of its record in the frame, else ""
     measure_address::String                  # the address of the word of the machine for the measures of the group of the method
     outer_measure::String                    # and the value that the word had at the start of the method
     throws_record::String                    # when the run checks which exceptions leave the method: the address of its record in the frame, else ""
@@ -514,22 +514,11 @@ function write_clock_line!(writer::LlvmWriter)
     end
 end
 
-# Whether the run checks the measure of the method of a tree: at the safety level 2, for a method that declares `ends`. The answer comes from
+# Whether the run checks the measure or the depth of the method of a tree: at the safety level 2, for a method that declares `ends`. The answer comes from
 # the text of the method, as that of `find_active_declaration`.
 function has_active_measure(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
     return find_declared_value(program.names, tree.children[3], FACT_ENDS) != 0 && get_safety_level(program) == 2
-end
-
-# The `declares` of a body that has the measure.
-function get_measure_statement(names::TextTable, body::Node)::Node
-    requires(find_declared_value(names, body, FACT_ENDS) != 0)
-    for statement in body.children
-        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD
-            return statement
-        end
-    end
-    return body
 end
 
 # Check the measure of a method that declares `ends`, before its conditions and its body. The method has a record in its frame: its slot, its
@@ -539,12 +528,17 @@ end
 # is not smaller than the measure there, and when it is less than 0. Then the record of this call is the newest one of the group. Each end of
 # the function writes back the value that the word had. So the calls of one method inside each other have measures that get smaller and are
 # at least 0, which gives them a limit.
+#
+# A method with a depth has the same record. Its measure is how many calls of the method can still wait, with this one: the depth for the first call, and 1
+# less than in the record of the nearest call for each other one. The run ends when no call can wait any more.
 function write_measure_start!(writer::LlvmWriter)
     if writer.measure_record == ""
         return
     end
     checker = writer.checker
-    statement = get_measure_statement(checker.program.names, checker.tree.children[3])
+    names = checker.program.names
+    statement = find_declaration(names, checker.tree.children[3], FACT_ENDS)
+    has_depth = has_declared_depth(names, checker.tree.children[3])
     measure = write_value!(writer, get_argument(statement.children[1]))
     note_node!(writer, statement)
     machine = add_value!(writer, ["load ptr, ptr %table"])
@@ -570,16 +564,26 @@ function write_measure_start!(writer::LlvmWriter)
     add_label!(writer, "measure_found", number)
     found_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", record, ", i32 0, i32 1"])
     found = add_value!(writer, ["load i64, ptr ", found_place])
-    is_smaller = add_value!(writer, ["icmp slt i64 ", measure, ", ", found])
-    add_line!(writer, ["br i1 ", is_smaller, ", label %measure_compared", number, ", label %measure_same", number])
+    rest = measure
+    if has_depth
+        rest = add_value!(writer, ["sub i64 ", found, ", 1"])
+        is_kept = add_value!(writer, ["icmp sgt i64 ", rest, ", 0"])
+    else
+        is_kept = add_value!(writer, ["icmp slt i64 ", measure, ", ", found])
+    end
+    add_line!(writer, ["br i1 ", is_kept, ", label %measure_compared", number, ", label %measure_same", number])
     add_label!(writer, "measure_same", number)
     write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(0, MEASURE_NOT_SMALLER), "0")
     add_label!(writer, "measure_compared", number)
-    is_negative = add_value!(writer, ["icmp slt i64 ", measure, ", 0"])
-    add_line!(writer, ["br i1 ", is_negative, ", label %measure_negative", number, ", label %measure_kept", number])
-    add_label!(writer, "measure_negative", number)
-    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(0, MEASURE_NEGATIVE), "0")
-    add_label!(writer, "measure_kept", number)
+    if has_depth
+        measure = add_value!(writer, ["phi i64 [ ", measure, ", %measure_search", number, " ], [ ", rest, ", %measure_found", number, " ]"])
+    else
+        is_negative = add_value!(writer, ["icmp slt i64 ", measure, ", 0"])
+        add_line!(writer, ["br i1 ", is_negative, ", label %measure_negative", number, ", label %measure_kept", number])
+        add_label!(writer, "measure_negative", number)
+        write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(0, MEASURE_NEGATIVE), "0")
+        add_label!(writer, "measure_kept", number)
+    end
     add_line!(writer, ["store i64 \$0, ptr ", writer.measure_record])
     measure_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 1"])
     add_line!(writer, ["store i64 ", measure, ", ptr ", measure_place])

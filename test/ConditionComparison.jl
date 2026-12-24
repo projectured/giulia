@@ -12,8 +12,8 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 # function, `read_first(3)` prints, which only the declaration of a method forbids, and a call with another number does none of the two. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
 # field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
 # reads. An edit gives `use_tally` a declaration of what it changes. `step_down` and `step_other` are a cycle of calls: a call with a step above
-# 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure, which is right for some calls
-# and wrong for others, or no measure. `step_loop` has a loop that always ends, and an edit gives the loop such a measure. The exception that leaves
+# 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure or a depth, which is right for some calls
+# and wrong for others, or none of the two. `step_loop` has a loop that always ends, and an edit gives the loop such a measure. The exception that leaves
 # `throw_by` depends on its argument: there are three, and other numbers throw nothing. An edit gives `use_throws` a declaration of its exceptions, or a condition
 # that the numbers 4 and 5 break. `catch_throws` takes each exception and no broken declaration, and it makes the call two times, so the second call also
 # shows what the first exception left in the run. The call in `use_shape` selects its method when the program runs: `compute_area` makes a value for a
@@ -167,10 +167,11 @@ const READ_DECLARATIONS = ("", "    declares(no_outside_effect)\n", "    declare
                            "    declares(same_result)\n", "    declares(outside_effect)\n")
 # What `step_down` can declare about its end. Without a measure, the compiler can not say that the method ends, so a condition can not call it.
 # The measure `number` gets smaller when the step is above 0, and it is below 0 when the step goes over the 0. The measure `number * step` is
-# the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0.
+# the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0. The depth 2 is enough for each number up to 4
+# when the step is 1, and no depth is enough for a step that is not above 0.
 const MEASURE_DECLARATIONS = ("", "", "    declares(ends, measure = number)\n", "    declares(ends, measure = number)\n",
                               "    declares(ends, measure = number + 2)\n", "    declares(ends, measure = number * step)\n",
-                              "    declares(ends, measure = 100 - number)\n")
+                              "    declares(ends, measure = 100 - number)\n", "    declares(ends, depth = 2)\n", "    declares(ends, depth = 100)\n")
 # What the loop of `step_loop` can declare. The measure `20 - count` is right for each call, and the others are as those of `step_down`.
 const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)\n", "        declares(ends, measure = number)\n",
                            "        declares(ends, measure = number * step)\n", "        declares(ends, measure = 100 - number)\n",
@@ -241,7 +242,7 @@ Return what happened.
 """
 function compare_conditions(random, edit_count)
     counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared, :print_declared,
-                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :makes_declared, :no_end, :pairs, :levels_differ, :kept, :broken, :function_sets))
+                                        :writes_declared, :measure_declared, :depth_declared, :loop_declared, :throws_declared, :makes_declared, :no_end, :pairs, :levels_differ, :kept, :broken, :function_sets))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -352,9 +353,9 @@ function check_branch!(counts, send, twin_folder, branch, check)
     end
     counts[:outcomes] += length(outcomes[2])
     # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A print has a count of its own, and so have
-    # a declaration of what a method changes, a measure of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
+    # a declaration of what a method changes, a measure of a method, a depth of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
     count_declaration(outcome) = endswith(outcome, "called the function `println`") ? :print_declared : startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
-                                 is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared :
+                                 is_broken_measure(outcome) ? :measure_declared : is_broken_depth(outcome) ? :depth_declared : is_broken_loop(outcome) ? :loop_declared :
                                  is_broken_throws(outcome) ? :throws_declared : is_broken_makes(outcome) ? :makes_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) || is_missing_field(outcome) ? :stopped :
                              is_broken_declaration(outcome) ? count_declaration(outcome) : outcome == "no end" ? :no_end : Symbol(outcome)
@@ -549,7 +550,7 @@ function, and the compiler can not say so; `read_first(3)` prints, and the compi
 compiler finds the effect of `read_parent()` and of a `println`. A call of
 `use_tally` changes a field of its tally, asks for the number of its tally, which changes the memory of the run and is another result each time, or only
 reads, and the compiler can not say which. A call of `step_down`
-ends or not, and the measure of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
+ends or not, and the measure or the depth of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
 not. A call of `catch_throws` ends the run or not, as `use_throws` declares its exception or not. A method can get one of these three calls in a `requires` too.
 """
 function change_declaration(random, text; can_require = false)

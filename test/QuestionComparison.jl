@@ -144,22 +144,47 @@ function is_unordered((no_outside_effect, same_result))
 end
 
 """
-The depth of the calls of some functions, which a walk through the calls finds: 1 more than the largest depth of the functions that a function calls, or 0
-when it comes back to itself or reaches something whose depth is not known.
+The depth of the calls of some functions, which walks through the calls find, or 0 when it is not known. A function in no cycle of calls has 1 more than the
+largest depth of the functions that it calls. In a cycle, each function with a declared depth waits as often as the depth says, and before and after each of these
+calls the others wait on the longest way that comes to none of these functions.
 """
 function walk_call_depths(program, slots)
-    depths, open = Dict{String,Int}(), Set{String}()
+    calls, declared, unknown, depths = Dict{String,Vector{String}}(), Dict{String,Int}(), Set{String}(), Dict{String,Int}()
+    function read_calls(slot)
+        return get!(calls, slot) do
+            facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+            facts.is_known || push!(unknown, slot)
+            found = match(r"\bdeclares\(ends, depth = (\d+)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
+            declared[slot] = found === nothing ? 0 : parse(Int, found[1])
+            called = unique(program.names.texts[facts.slots[step]] for step in eachindex(facts.kinds) if Compiler.is_call_step(facts.kinds[step]))
+            return filter(name -> !startswith(name, Compiler.FIRST_SLOT_START), called)
+        end
+    end
+    function find_reached(slot, reached = Set{String}())
+        foreach(name -> name in reached || find_reached(name, push!(reached, name)), read_calls(slot))
+        return reached
+    end
+    "The longest way from a function through those without a declared depth in a cycle, or a number that is too large when the way comes back."
+    walk_way(slot, cycle, way) = slot in way ? 10^9 : declared[slot] > 0 ? 0 : 1 + maximum((walk_way(name, cycle, [way; slot]) for name in read_calls(slot) if name in cycle); init = 0)
     function walk(slot)
-        haskey(depths, slot) && return depths[slot]
-        slot in open && return 0
-        push!(open, slot)
-        facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
-        called = unique(program.names.texts[facts.slots[step]] for step in eachindex(facts.kinds) if Compiler.is_call_step(facts.kinds[step]))
-        found = [walk(name) for name in called if !startswith(name, Compiler.FIRST_SLOT_START)]
-        delete!(open, slot)
-        return depths[slot] = !facts.is_known || 0 in found ? 0 : 1 + maximum(found; init = 0)
+        return get!(depths, slot) do
+            cycle = filter(name -> slot in find_reached(name), find_reached(slot))
+            members = isempty(cycle) ? [slot] : collect(cycle)
+            outside = [walk(name) for member in members for name in read_calls(member) if !(name in members)]
+            limit = sum(member -> declared[member], members)
+            longest = maximum(member -> walk_way(member, cycle, String[]), members)
+            waiting = isempty(cycle) ? 1 : limit + limit * longest + walk_way(slot, cycle, String[])
+            return any(in(unknown), members) || 0 in outside || waiting >= 10^9 ? 0 : waiting + maximum(outside; init = 0)
+        end
     end
     return map(walk, slots)
+end
+
+"How many of some functions have a depth of the calls that rests on a declared one."
+function count_declared_depths(program, slots)
+    numbers = [Compiler.get_number!(program.names, slot) for slot in slots]
+    found = Compiler.find_call_depths!(program, numbers)
+    return count(number -> Compiler.describe_depth_promise(found, number) != "", numbers)
 end
 
 "Whether a function ends by the declaration, with a loop as the cause."
@@ -362,7 +387,7 @@ runs. It can ask for the number of its array, which is another one in each run. 
 it has none, or that it gives the same result each time, and it can declare what it changes: nothing, or some of its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
 finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while` with a measure or without
 one. So a function in no cycle of calls ends, ends by the measure of its loop, or is not known to end. The function can declare that it ends, with
-a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
+a measure or a depth, so these declarations cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
 can have a `requires` that calls a plain function. The function can throw exceptions of the language or one of the program, it can take, throw again or let through
 those of its calls with a `try`, and it can declare that it throws nothing or which types it throws. It can keep words and sets of restrictions, so
 it breaks some of them by its own steps, by a call or by a promise. It can make values, let the tally keep the array, and declare that it makes no value.
@@ -404,7 +429,7 @@ function make_ring_definition(random, name)
     loop = chance < 0.15 ? " for value in values\n  count = count + value\n end\n" :
            chance < 0.3 && !isempty(write) ? " for value in values\n  push!(values, value)\n end\n" :
            chance < 0.45 ? make_count_loop(random) : ""
-    measure = rand(random) < 0.25 ? " declares(ends, measure = count)\n" : ""
+    measure = rand(random) < 0.25 ? make_end_declaration(random) : ""
     condition = rand(random) < 0.15 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
     chance = rand(random)
     fault = chance < 0.15 ? " count = values[count]\n" : chance < 0.3 ? " count = div(count, tally.calls)\n" : chance < 0.4 ? " if count == 7\n  throw(Refused(count))\n end\n" : ""
@@ -442,6 +467,9 @@ function make_source_definition(random)
     return "function read_source(source::$type)::Int\n return $value\nend"
 end
 
+"A declaration that a function ends: with a measure, or with a depth."
+make_end_declaration(random) = " declares(ends, $(rand(random) < 0.6 ? "measure = count" : "depth = $(rand(random, 1:9))"))\n"
+
 "A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
 function make_count_loop(random)
     chance = rand(random)
@@ -454,7 +482,7 @@ make_plain_call(random, count) = "p$(rand(random, 1:PLAIN_SIZE))(values, tally, 
 
 """
 A plain function `p1` to `p3`: it only reads, has no effect outside of the program, and calls up to two plain functions. So a condition can
-call it when it ends. It ends when each `while` in it has a measure, and when the measures cut each cycle of calls that it is in.
+call it when it ends. It ends when each `while` in it has a measure, and when the measures and the depths cut each cycle of calls that it is in.
 It can keep words and sets of restrictions, and it breaks a word when it does not end, throws, or rests on a measure.
 Its own `requires` can call a plain function, so a cycle of calls can go through a condition. Its measure can call a plain function too, which
 is an error when the two are in one cycle of calls.
@@ -462,7 +490,7 @@ is an error when the two are in one cycle of calls.
 function make_plain_definition(random)
     callees = [make_plain_call(random, "count - 1") for _ in 1:rand(random, 0:2)]
     chance = rand(random)
-    measure = chance < 0.45 ? " declares(ends, measure = count)\n" :
+    measure = chance < 0.45 ? make_end_declaration(random) :
               chance < 0.55 ? " declares(ends, measure = $(make_plain_call(random, "0")))\n" : ""
     condition = rand(random) < 0.3 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
     chance = rand(random)
@@ -533,7 +561,7 @@ their declaration. For the fact "keeps nothing", return the functions after whic
 For the sets, return the functions that keep their set and those that break it, and
 those with a call that selects its method and has the facts of a set. For the fact "exact types", return the functions with it, and those with a
 step of their own against it. For the condition of the tally, return the functions with a step that can break it. For the depth of the calls, return the
-functions with a call whose depth the compiler finds, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
+functions with a call whose depth the compiler finds, those of them whose depth rests on a declared one, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
 does not agree with the exact types, and steps that do not agree with the text of a function count as a difference.
 """
 function compare_questions(random, edit_count)
@@ -543,7 +571,7 @@ function compare_questions(random, edit_count)
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws, prints = 0, 0, 0, 0, 0, 0, 0
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0, :selected => 0)
-    can_break = known_depths = unknown_depths = 0
+    can_break = known_depths = declared_depths = unknown_depths = 0
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
@@ -624,6 +652,7 @@ function compare_questions(random, edit_count)
             depths, walked = read_call_depths(questions.program, slots), walk_call_depths(questions.program, slots)
             known_depths += count(>(1), depths)
             unknown_depths += count(==(0), depths)
+            declared_depths += count_declared_depths(questions.program, slots)
             depths == walked || println("The depths of the calls differ: ", [(slot, pair...) for (slot, pair) in zip(slots, zip(depths, walked)) if !allequal(pair)])
             different += depths != walked
             for slot in keys(questions.known.definitions)
@@ -656,7 +685,7 @@ function compare_questions(random, edit_count)
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
             fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], selected = set_counts[:selected],
-            exact = set_counts[:exact], open_steps = set_counts[:open], can_break, known_depths, unknown_depths)
+            exact = set_counts[:exact], open_steps = set_counts[:open], can_break, known_depths, declared_depths, unknown_depths)
 end
 
 set_copy_limit!((; program), limit) =

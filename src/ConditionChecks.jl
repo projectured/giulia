@@ -44,7 +44,7 @@ const ACTIVE_WRITES_DECLARATION = Base.ScopedValues.ScopedValue("")
 
 """
 The measure of the nearest call of each method with a measure that did not end yet, in a run of stock Julia: the name of the method gives the
-measure. It holds as `ACTIVE_DECLARATION` holds.
+measure. For a method with a depth, it is how many calls of the method can still wait, with this one. It holds as `ACTIVE_DECLARATION` holds.
 """
 const ACTIVE_MEASURES = Base.ScopedValues.ScopedValue(Base.ImmutableDict{String,Int}())
 
@@ -67,7 +67,8 @@ is such an exception too.
 
 The declaration `ends` has the check of level 2 too. The measure of the method is computed before its first `requires`. A measure that is not
 smaller than the measure of the nearest call of the same method that did not end yet is a `DeclarationError` with the reason of the language, and
-so is a measure that is less than 0. The measure of a `while` has such a check at the start of each pass, against the pass before.
+so is a measure that is less than 0. For a depth, more calls of the method than the depth that did not end yet are such an exception. The measure of a `while`
+has such a check at the start of each pass, against the pass before.
 
 The declarations `throws_nothing` and `throws` have the check of level 2 too. An exception that leaves the body or a `provides` of the method, and whose type
 the declaration does not name, is a `DeclarationError` with the reason of the language. A full stack goes by.
@@ -246,7 +247,7 @@ function add_writes_check(head, side_statements, body::Expr)
 end
 
 """
-The body of a method with the check of its measure. `body` has the checks of the conditions, which run after the check of the measure. A method
+The body of a method with the check of its measure or of its depth. `body` has the checks of the conditions, which run after this check. A method
 that does not declare `ends` stays as it is.
 """
 function add_measure_check(head, side_statements, body::Expr)
@@ -255,6 +256,10 @@ function add_measure_check(head, side_statements, body::Expr)
     value = first(declarations).args[3]
     measures = gensym(:measures)
     check = :($measures = $(GlobalRef(@__MODULE__, :check_measure))($(describe_method(head)), $(value.args[2])))
+    if value.args[1] === :depth
+        text = sprint(Base.show_unquoted, value.args[2])
+        check = :($measures = $(GlobalRef(@__MODULE__, :check_depth))($(describe_method(head)), $text, $(value.args[2])))
+    end
     scope = :($(GlobalRef(@__MODULE__, :ACTIVE_MEASURES)) => $measures)
     return Expr(:block, check, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, scope, body))
 end
@@ -294,6 +299,14 @@ function check_measure(method::String, measure::Int)
         throw(DeclarationError("`$method` declares `ends`, and its measure is not smaller than the measure of the call of `$method` that it runs in"))
     measure >= 0 || throw(DeclarationError("`$method` declares `ends`, and its measure is less than 0"))
     return Base.ImmutableDict(measures, method => measure)
+end
+
+"The measures that are active in a call of a method with a depth, whose text is `text`. The run ends when no call of the method can wait any more."
+function check_depth(method::String, text::String, depth::Int)
+    measures = ACTIVE_MEASURES[]
+    rest = get(measures, method, depth + 1) - 1
+    rest > 0 || throw(DeclarationError("`$method` declares `ends`, and more calls of it than its depth `$text` wait inside each other"))
+    return Base.ImmutableDict(measures, method => rest)
 end
 
 """

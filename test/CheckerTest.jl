@@ -1208,7 +1208,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                    "g(Int)" => [(3, "`g(Int)` keeps `ends`, and the compiler can not say that this call ends: f(Int) is in the same cycle of calls")])
         @test find_check_errors(cycle("ends", " declares(ends, measure = count)\n")) ==
               Dict("f(Int)" => [(2, "`f(Int)` keeps `ends`, and this `declares` is only a promise")],
-                   "g(Int)" => [(3, "`g(Int)` keeps `ends`, and this call ends only by the measures of the cycle of calls, which are a promise")])
+                   "g(Int)" => [(3, "`g(Int)` keeps `ends`, and this call ends only by the declarations of the cycle of calls, which are a promise")])
         # The error of a broken word of one method of a cycle stands there, and the other method reads that it keeps the word.
         broken = replace(cycle("reads_only"), "function g(count::Int)::Bool\n keeps(reads_only)\n" => "function g(count::Int)::Bool\n keeps(reads_only)\n GC.gc()\n")
         @test find_check_errors(broken) == Dict("g(Int)" => [(3, "`g(Int)` keeps `reads_only`, and `GC.gc` changes the memory of the run")])
@@ -1736,7 +1736,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         errors(messages...) = (; errors = collect(messages), warnings = [])
         warnings(messages...) = (; errors = [], warnings = collect(messages))
         count_nodes(declaration) = "function count_nodes(depth::Int)::Int\n declares($declaration)\n if depth == 0\n  return 1\n end\n return 1 + count_nodes(depth - 1)\nend\n"
-        takes = "`ends` takes a measure, as in `declares(ends, measure = count)`"
+        takes = "`ends` takes a measure or a depth, as in `declares(ends, measure = count)` and `declares(ends, depth = 50)`"
         # The word takes one value, the measure, which gives an `Int`. A method declares the fact one time.
         @test find_messages(count_nodes("ends, measure = depth"), "count_nodes(Int)") == none
         @test find_messages(count_nodes("ends"), "count_nodes(Int)") == errors((2, takes))
@@ -1769,7 +1769,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(ring(measure, "")) == Dict()
         @test find_messages(ring(measure, ""), "first(Int)") == none
         @test find_messages(ring("", measure), "second(Int)") ==
-              warnings((2, "the measure does not show that the method ends: first(Int) is in a cycle of calls without a measure"))
+              warnings((2, "the measure does not show that the method ends: first(Int) is in a cycle of calls without a measure or a depth"))
         @test find_messages(ring("", measure), "use(Int)") == errors((2, "a `requires` ends, and the compiler can not say that third(Int) ends"))
         @test find_messages(ring(measure, measure), "second(Int)") == none
         # A call in a condition is a call of the method. So `check` and `is_valid` call each other, and a measure of one of them cuts the cycle.
@@ -1779,6 +1779,44 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(through(measure, "")) == find_check_errors(through("", measure)) == Dict()
     end
 
+    @testset "a method declares that it ends, with a depth for the calls of it inside each other" begin
+        find_messages, none = find_check_messages, NO_MESSAGES
+        errors(messages...) = (; errors = collect(messages), warnings = [])
+        warnings(messages...) = (; errors = [], warnings = collect(messages))
+        count_nodes(depth, before = "") = "function count_nodes(depth::Int)::Int\n declares(ends, depth = $depth)\n if depth == 0\n  return 1\n end\n return 1 + count_nodes(depth - 1)\nend\n$before"
+        # The depth is a number from 1 to 1,000,000, which can have the name of a constant. No argument gives it, also not one with the name of the word.
+        number = "the depth is a number from 1 to 1000000, or a constant with such a number"
+        for depth in ("1", "50", "1000000")
+            @test find_messages(count_nodes(depth), "count_nodes(Int)") == find_messages(count_nodes("MOST", "const MOST = $depth\n"), "count_nodes(Int)") == none
+        end
+        for depth in ("0", "-1", "1000001")
+            @test find_messages(count_nodes(depth), "count_nodes(Int)") == find_messages(count_nodes("MOST", "const MOST = $depth\n"), "count_nodes(Int)") ==
+                  errors((2, number))
+        end
+        @test find_messages(count_nodes("depth"), "count_nodes(Int)") == find_messages(count_nodes("2 + 3"), "count_nodes(Int)") == errors((2, number))
+        @test find_messages(count_nodes("true"), "count_nodes(Int)") == errors((2, "the depth needs Int, the value gives Bool"))
+        @test find_messages(count_nodes("MOST", "const MOST = 1.5\n"), "count_nodes(Int)") == errors((2, "the depth needs Int, the value gives Float64"))
+        takes = "`ends` takes a measure or a depth, as in `declares(ends, measure = count)` and `declares(ends, depth = 50)`"
+        @test find_messages(count_nodes("50, measure = depth"), "count_nodes(Int)") == errors((2, takes))
+        @test find_messages(count_nodes("50)\n declares(ends, measure = depth"), "count_nodes(Int)") ==
+              errors((3, "the method declares the fact of `ends` in a `declares` before this one"))
+        @test find_messages("function f(a::Int)\n declares(ends, depth = 5)\n return a\nend", "f(Int)") ==
+              warnings((2, "the method is in no cycle of calls, so this `declares` is not needed"))
+        # The depths count as the measures: a method with one of the two cuts a cycle of calls, and a condition can call the methods of the cycle.
+        ring(first, second) = "function first(a::Int)::Int\n$first if a == 0\n  return 0\n end\n return second(a - 1) + third(a - 1)\nend\n" *
+                              "function second(a::Int)::Int\n$second return first(a)\nend\nfunction third(a::Int)::Int\n return first(a)\nend\n" *
+                              "function use(a::Int)\n requires(third(a) == 0)\n return a\nend\n"
+        limited, measured = " declares(ends, depth = 9)\n", " declares(ends, measure = a)\n"
+        @test find_check_errors(ring(limited, "")) == find_check_errors(ring(limited, measured)) == Dict()
+        @test find_messages(ring(limited, ""), "first(Int)") == find_messages(ring(limited, measured), "second(Int)") == none
+        @test find_messages(ring("", limited), "second(Int)") ==
+              warnings((2, "the depth does not show that the method ends: first(Int) is in a cycle of calls without a measure or a depth"))
+        @test find_messages(ring("", limited), "use(Int)") == errors((2, "a `requires` ends, and the compiler can not say that third(Int) ends"))
+        # The depth is a promise, so a method that keeps `ends` can not rest on it.
+        @test find_messages(replace(ring(limited, ""), "third(a::Int)::Int\n" => "third(a::Int)::Int\n keeps(ends)\n"), "third(Int)") ==
+              errors((3, "`third(Int)` keeps `ends`, and this call ends only by the declarations of the cycle of calls, which are a promise"))
+    end
+
     @testset "a `while` declares that it ends, with a measure that reads the variables" begin
         errors(messages...) = (; errors = collect(messages), warnings = [])
         search(declaration) = "function search(values::Vector{Int}, value::Int)\n low = 1\n high = length(values)\n while low < high\n  declares($declaration)\n" *
@@ -1786,7 +1824,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         find_messages(declaration, others = "") = find_check_messages(others * search(declaration), "search(Vector{Int}, Int)")
         takes = "a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)`"
         @test find_messages("ends, measure = high - low") == NO_MESSAGES
-        for declaration in ("ends", "ends, high - low", "ends, limit = high", "ends, measure = low, limit = high", "no_outside_effect", "writes, values", "bound, measure = low")
+        for declaration in ("ends", "ends, high - low", "ends, limit = high", "ends, depth = 5", "ends, measure = low, limit = high", "no_outside_effect", "writes, values", "bound, measure = low")
             @test find_messages(declaration) == errors((5, takes))
         end
         @test find_messages("ends, measure = low < high") == errors((5, "the measure needs Int, the value gives Bool"))

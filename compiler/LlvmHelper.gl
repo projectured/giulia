@@ -241,7 +241,7 @@ const STOP_DELAYS_PLACE = 132
 # The place of the first of the three functions for the random numbers.
 const DRAW_NUMBER_PLACE = 143
 
-# How a run broke the declaration `ends` of a method or of a loop.
+# How a run broke the declaration `ends` of a method or of a loop. A method with a depth has only the second one.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
 const MEASURE_NOT_SMALLER = 2                # the measure is not smaller than that of the nearest call of the same method that did not end yet, or
                                              # than that of the pass before

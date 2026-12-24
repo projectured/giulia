@@ -366,6 +366,11 @@ another method of its group between two calls of the same method. With one word 
 that runs inside of 1 to 1,000 calls of another one made its program 120 times slower at the level 2, and with the groups 1.4 times. `start_run`
 gives each run words of 0, and `start_call` of a traced run gives the inner machine the words of the outer one.
 
+A method that declares a depth, as in `declares(ends, depth = 50)`, has the same record in the same groups. Its measure is how many calls of the method
+can still wait, with this one: the depth when the walk finds no record of the method, and else 1 less than in this record. The run ends with
+`MEASURE_NOT_SMALLER` when no call can wait any more, and the reason has the text of the depth. A new task starts with words of 0, so its first call has
+the whole depth.
+
 ### The measure of a loop
 
 At the safety level 2, the run also checks the measure of each `while` whose body starts with a `declares`
@@ -378,7 +383,7 @@ machine: the frame has one number for each such loop, the largest value that its
 | the start of a pass, after the condition | `write_loop_measure!` computes the measure. The run ends with the fault `FAULT_DECLARES` when the measure is above the limit, and when it is less than 0. Then the limit is the measure minus 1. |
 
 The place of the fault is that of `get_measure_place`: the number of the fact, and 2 times the place of the loop among the loops with a measure in the
-text of the method plus the kind, `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`, times `DECLARATION_ARGUMENT_UNIT`. The place 0 is the measure of the method. The reason
+text of the method plus the kind, `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`, times `DECLARATION_ARGUMENT_UNIT`. The place 0 is the measure or the depth of the method. The reason
 reads the text of the measure at this place. A closure has code of its own, so its loops have places of their own, and the slot of the fault is that of the closure.
 
 ### The exceptions that leave a method

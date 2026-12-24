@@ -1,40 +1,60 @@
 # How deep the calls of a method go. The numbers come from the local facts of each method that it reaches, when somebody asks for them. They are no part of a
 # summary: a number changes with almost each edit, and a new summary makes the compiler solve the summary of each caller again.
 
-# The methods that some methods reach through calls, and the depth of the calls of each one. A method has a place in `graph.slots`.
+# The methods that some methods reach through calls, and the depth of the calls of each one. A method has a place in `graph.slots`. The methods that reach each
+# other are one set.
 struct CallDepths
     graph::CallGraph
     places::Vector{Int}                      # for each name, the place of its slot in the graph, or 0
-    depths::Vector{Int}                      # for each method, the most calls of methods that can wait on one stack inside a call of it, with this call; 0
-                                             # when the compiler can not say
+    is_known::Vector{Bool}                   # for each method, the compiler knows its calls
+    declared::Vector{Int}                    # the depth that the method declares, or 0
+    sets::Vector{Int}                        # the number of its set
+    limits::Vector{Int}                      # the most calls of methods of its set that can wait inside a call of it, with this call; 0 when the declared depths
+                                             # do not cut each cycle of calls of the set
+    depths::Vector{Int}                      # the most calls of methods that can wait on one stack inside a call of it, with this call; 0 when the compiler can
+                                             # not say
+    nexts::Vector{Int}                       # the method that it calls on the way to the reason of its depth, or 0 at the end of the way
+    is_promised::Vector{Bool}                # the depth rests on a depth that a method declares
 end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the calls
 
 # Find the depth of the calls of some methods and of each method that they reach. A call in a condition or in a measure counts, and so does the check of the
 # condition of a struct, also where a run leaves it out. The function of a new task does not count, because a task has a stack of its own. A C function is no
 # method, and neither is the first value of a scoped value.
 function find_call_depths!(program::Program, slots::Vector{Int})::CallDepths
-    graph = CallGraph(Int[], Int[], Int[])
-    places = Int[]
+    found = CallDepths(CallGraph(Int[], Int[], Int[]), Int[], Bool[], Int[], Int[], Int[], Int[], Int[], Bool[])
+    graph = found.graph
     for slot in slots
-        if get_slot_place(places, slot) == 0
-            add_slot!(graph, places, slot)
+        if get_slot_place(found.places, slot) == 0
+            add_slot!(graph, found.places, slot)
         end
     end
-    is_known = Bool[]
     place = 1
     while place <= length(graph.slots)
         facts = find_local_facts!(program, graph.slots[place])
-        push!(is_known, facts.is_known)
+        declared = 0
+        if facts.is_known && facts.declared[FACT_ENDS] == FACT_YES
+            declared = find_declared_depth!(program, graph.slots[place])
+        end
+        push!(found.is_known, facts.is_known)
+        push!(found.declared, declared)
+        push!(found.sets, 0)
+        push!(found.limits, 0)
+        push!(found.depths, 0)
+        push!(found.nexts, 0)
+        push!(found.is_promised, false)
         push!(graph.starts, length(graph.targets) + 1)
         for step in 1:length(facts.kinds)
             if is_deeper_step(program.names, facts, step)
-                add_target!(graph, places, facts.slots[step])
+                add_target!(graph, found.places, facts.slots[step])
             end
         end
         place = place + 1
     end
     push!(graph.starts, length(graph.targets) + 1)
-    return CallDepths(graph, places, compute_depths(graph, is_known))
+    compute_depths!(found)
+    return found
 end
 
 # The local facts of the method in a slot, with the answer to each question that they need.
@@ -48,41 +68,202 @@ function is_deeper_step(names::TextTable, facts::LocalFacts, step::Int)
     return is_call_step(facts.kinds[step]) && !has_slot_start(names, facts.slots[step], FIRST_SLOT_START)
 end
 
-# The depth of each method of a graph, or 0. A method gets its depth when each method that it calls has one, so a method of a cycle of calls gets none, and
-# neither does a method that reaches one. Most methods are in the graph after their callers, so a round goes from the last one to the first one.
-function compute_depths(graph::CallGraph, is_known::Vector{Bool})
-    count = length(graph.slots)
-    depths = Int[]
-    for place in 1:count
-        push!(depths, 0)
+# The depth that the method in a slot declares, or 0 when it declares a measure. The method has no error, so the depth is a number or the name of a constant
+# with a number.
+function find_declared_depth!(program::Program, slot::Int)
+    body = find_tree!(program, slot).children[3]
+    if !has_declared_depth(program.names, body)
+        return 0
+    end
+    depth = get_declared_depth(program.names, body)
+    if depth.kind == NODE_NAME
+        depth = find_tree!(program, depth.name).children[1]
+    end
+    return depth.name
+end
+
+# The tree of a definition, with the answer to its question.
+function find_tree!(program::Program, name::Int)::Node
+    find_answer!(program, get_question!(program, ASK_TREE, name))
+    return ask_tree(program, name)
+end
+
+# The places of the methods that the method at a place calls, one time for each call.
+function list_targets(graph::CallGraph, place::Int)
+    targets = Int[]
+    for edge in graph.starts[place]:(graph.starts[place + 1] - 1)
+        push!(targets, graph.targets[edge])
+    end
+    return targets
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the depths
+
+# Find the depth of each method. A set comes after the sets that it calls. A call that waits in a set can call a method outside of it, which never comes back
+# to the set. So the depth of a method is the most calls that can wait in its set, and then the largest depth of a method that the set calls outside of it.
+function compute_depths!(found::CallDepths)
+    number = 0
+    for members in find_call_sets(found.graph)
+        number = number + 1
+        for member in members
+            found.sets[member] = number
+        end
+        set_limits!(found, members)
+        if can_say_depths(found, members)
+            set_depths!(found, members)
+        else
+            set_reasons!(found, members)
+        end
+    end
+end
+
+# Set how many calls of the methods of a set can wait inside a call of each of its methods, when the declared depths cut each cycle of calls among them. A
+# method with a depth can wait as often as its depth says. Before the first such call, and after each one, only methods without a depth can wait, and each of
+# them one time.
+function set_limits!(found::CallDepths, members::Vector{Int})
+    if !is_call_cycle(found.graph, members)
+        found.limits[members[1]] = 1
+        return
+    end
+    ways = compute_ways(found, members)
+    waiting = 0                              # the sum of the declared depths
+    longest = 0
+    for index in 1:length(members)
+        declared = found.declared[members[index]]
+        if ways[index] == 0 && declared == 0
+            return
+        end
+        waiting = waiting + declared
+        longest = get_larger(longest, ways[index])
+    end
+    for index in 1:length(members)
+        found.limits[members[index]] = ways[index] + waiting + waiting * longest
+    end
+end
+
+# For each method of a set without a declared depth, the most calls of such methods one after the other that start with a call of it, or 0 when such a way comes
+# back to one of its methods. A method with a depth has 0 too.
+function compute_ways(found::CallDepths, members::Vector{Int})
+    ways = Int[]
+    places = Int[]                           # for each method of the graph, its place in the set
+    for index in 1:length(members)
+        push!(ways, 0)
+        set_slot_place!(places, members[index], index)
     end
     is_changed = true
     while is_changed
         is_changed = false
-        for index in 1:count
-            place = count + 1 - index
-            if depths[place] == 0 && is_known[place]
-                depths[place] = compute_depth(graph, depths, place)
-                is_changed = is_changed || depths[place] != 0
+        for index in 1:length(members)
+            if ways[index] == 0 && found.declared[members[index]] == 0
+                ways[index] = compute_way(found, ways, places, members[index])
+                is_changed = is_changed || ways[index] != 0
             end
         end
     end
-    return depths
+    return ways
 end
 
-# The depth of a method from the depths of the methods that it calls, or 0 when one of them has none.
-function compute_depth(graph::CallGraph, depths::Vector{Int}, place::Int)
-    deepest = 0
-    for edge in graph.starts[place]:(graph.starts[place + 1] - 1)
-        depth = depths[graph.targets[edge]]
-        if depth == 0
-            return 0
-        elseif depth > deepest
-            deepest = depth
+# The way of a method from the ways of the methods of its set that it calls, or 0 when one of them has none yet.
+function compute_way(found::CallDepths, ways::Vector{Int}, places::Vector{Int}, member::Int)
+    longest = 0
+    for target in list_targets(found.graph, member)
+        if found.sets[target] == found.sets[member] && found.declared[target] == 0
+            way = ways[get_slot_place(places, target)]
+            if way == 0
+                return 0
+            end
+            longest = get_larger(longest, way)
         end
     end
-    return deepest + 1
+    return longest + 1
 end
+
+function get_larger(number::Int, other::Int)
+    if number > other
+        return number
+    end
+    return other
+end
+
+# Whether the compiler can say the depths of a set: it knows the calls of each method, the declared depths cut each cycle of calls, and each method that the set
+# calls outside of it has a depth.
+function can_say_depths(found::CallDepths, members::Vector{Int})
+    for member in members
+        if !found.is_known[member] || found.limits[member] == 0 || find_unknown_call(found, member) != 0
+            return false
+        end
+    end
+    return true
+end
+
+# The first method without a depth that a method calls outside of its set, or 0.
+function find_unknown_call(found::CallDepths, member::Int)
+    for target in list_targets(found.graph, member)
+        if found.sets[target] != found.sets[member] && found.depths[target] == 0
+            return target
+        end
+    end
+    return 0
+end
+
+# Set the depth of each method of a set, and the call that goes deepest. In a cycle, it is the first call of a method of the cycle.
+function set_depths!(found::CallDepths, members::Vector{Int})
+    outside = 0
+    is_cycle = is_call_cycle(found.graph, members)
+    is_promised = is_cycle
+    for member in members
+        for target in list_targets(found.graph, member)
+            if found.sets[target] != found.sets[member]
+                is_promised = is_promised || found.is_promised[target]
+                if !is_cycle && found.depths[target] > outside
+                    found.nexts[member] = target
+                end
+                outside = get_larger(outside, found.depths[target])
+            elseif found.nexts[member] == 0
+                found.nexts[member] = target
+            end
+        end
+    end
+    for member in members
+        found.depths[member] = found.limits[member] + outside
+        found.is_promised[member] = is_promised
+    end
+end
+
+# Set the way from each method of a set without depths to the reason: a cycle of calls that no declared depth cuts, a method of the set whose calls the
+# compiler does not know, or a method without a depth outside of the set. A method that has a way to the reason gives one to the methods that call it.
+function set_reasons!(found::CallDepths, members::Vector{Int})
+    is_cut = found.limits[members[1]] != 0
+    for member in members
+        if !is_cut
+            found.nexts[member] = find_set_call(found, member, false)
+        elseif found.is_known[member]
+            found.nexts[member] = find_unknown_call(found, member)
+        end
+    end
+    is_changed = is_cut
+    while is_changed
+        is_changed = false
+        for member in members
+            if found.is_known[member] && found.nexts[member] == 0
+                found.nexts[member] = find_set_call(found, member, true)
+                is_changed = is_changed || found.nexts[member] != 0
+            end
+        end
+    end
+end
+
+# The first method of its own set that a method calls, or 0. With `has_reason`, it is one that is the reason itself or has a way to it.
+function find_set_call(found::CallDepths, member::Int, has_reason::Bool)
+    for target in list_targets(found.graph, member)
+        if found.sets[target] == found.sets[member] && (!has_reason || !found.is_known[target] || found.nexts[target] != 0)
+            return target
+        end
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the answer
 
 # The depth of the calls of the method in a slot, or 0 when the compiler can not say.
 function get_call_depth(found::CallDepths, slot::Int)
@@ -90,49 +271,57 @@ function get_call_depth(found::CallDepths, slot::Int)
     return found.depths[get_slot_place(found.places, slot)]
 end
 
-# The way from the method in a slot to the reason of its depth: the call of each method that goes deepest. When the depth is unknown, it is the first call of each
-# method whose own method has no depth, down to the method that is the reason: one with an error, a call that selects its method, or a method of a cycle.
+# The promise that a depth rests on, for a person, or "" for a depth that rests on none.
+function describe_depth_promise(found::CallDepths, slot::Int)
+    requires(get_slot_place(found.places, slot) != 0)
+    place = get_slot_place(found.places, slot)
+    next = found.nexts[place]
+    if !found.is_promised[place]
+        return ""
+    elseif found.sets[next] == found.sets[place]
+        return "the declarations of the cycle of calls"
+    end
+    return "a promise in what the method calls"
+end
+
+# The way from the method in a slot to the reason of its depth. For a known depth, it has the call of each method that goes deepest. For an unknown one, it goes
+# to the method that is the reason: one with an error, a call that selects its method, or a method of a cycle. In a cycle whose depth is known, and in one that
+# no declared depth cuts, the way ends at the first call of the cycle.
 function list_depth_parts(program::Program, found::CallDepths, slot::Int)
     parts = CausePart[]
-    seen = Int[]
-    current = slot
-    while current != 0 && length(seen) < CAUSE_LIMIT && !has_number(seen, current)
-        push!(seen, current)
-        text = ask(program, ASK_LOCAL_FACTS, current)
-        if program.needed != 0
-            return parts
-        end
-        step = find_deepest_step(program.names, found, read_local_facts(program, text), get_call_depth(found, current))
-        next = 0
-        if step != 0
-            part = make_step_part(program, current, FACT_ENDS, step, false, false)
-            next = find_next_method(program, current, FACT_ENDS, part)
+    place = get_slot_place(found.places, slot)
+    while place != 0 && length(parts) < CAUSE_LIMIT
+        next = found.nexts[place]
+        method = found.graph.slots[place]
+        if next == 0 && found.depths[place] == 0
+            push!(parts, CausePart(method, make_no_step(), "", false))
+        elseif next != 0
+            is_end = found.sets[next] == found.sets[place] && (found.limits[place] == 0 || found.depths[place] != 0)
+            text = ask(program, ASK_LOCAL_FACTS, method)
+            if program.needed != 0
+                return parts
+            end
+            step = find_step_of_call(program.names, read_local_facts(program, text), found.graph.slots[next])
+            part = make_step_part(program, method, FACT_ENDS, step, !is_end, false)
+            if program.needed != 0
+                return parts
+            end
             push!(parts, part)
-        elseif get_call_depth(found, current) == 0
-            push!(parts, CausePart(current, make_no_step(), "", false))
+            if is_end || is_open_call(program.names, part.step)
+                next = 0
+            end
         end
-        if program.needed != 0
-            return parts
-        end
-        current = next
+        place = next
     end
     return parts
 end
 
-# The first call that goes deepest, or for a method with the depth 0 the first call of a method without a depth. It is 0 when there is no such call.
-function find_deepest_step(names::TextTable, found::CallDepths, facts::LocalFacts, depth::Int)
-    deepest = 0
-    deepest_step = 0
+# The first step of a method that puts a call of the method in a slot on the stack, or 0.
+function find_step_of_call(names::TextTable, facts::LocalFacts, slot::Int)
     for step in 1:length(facts.kinds)
-        if is_deeper_step(names, facts, step)
-            called = get_call_depth(found, facts.slots[step])
-            if depth == 0 && called == 0
-                return step
-            elseif depth != 0 && called > deepest
-                deepest = called
-                deepest_step = step
-            end
+        if facts.slots[step] == slot && is_deeper_step(names, facts, step)
+            return step
         end
     end
-    return deepest_step
+    return 0
 end

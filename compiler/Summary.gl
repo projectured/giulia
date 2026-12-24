@@ -132,9 +132,12 @@ const OUTSIDE_EFFECT_WORD = "outside_effect"
 # The words for the fact "reads only": a yes, and a no, which names all that the method can change.
 const READS_ONLY_WORD = "reads_only"
 const WRITES_WORD = "writes"
-# The word for the fact "ends", a yes, and the name of its value: the measure, an expression of the arguments that gives an `Int`.
+# The word for the fact "ends", a yes, and the names of its value: the measure, an expression of the arguments that gives an `Int`, or the depth, which is
+# the most calls of the method that can wait inside each other.
 const ENDS_WORD = "ends"
 const MEASURE_WORD = "measure"
+const DEPTH_WORD = "depth"
+const LARGEST_DEPTH = 1000000                # the largest depth that a method can declare
 # The word for the fact "the same result each time", a yes. Such a method has no effect outside of the program, so the word says this too, and
 # `outside_effect` says a no about this fact.
 const SAME_RESULT_WORD = "same_result"
@@ -3827,9 +3830,9 @@ function check_own_measures!(checker::FunctionChecker)
 end
 
 # The rule of a method that declares `ends`. Its measure follows the rule of a condition. The measure also calls no method of the cycle of
-# calls of its method: the run computes the measure before it compares it, so such a call does not end. The measures count for the cycles of
-# calls, and the compiler does not show that a measure gets smaller. So a method in no cycle of calls gets a warning, and so does a method
-# whose cycle of calls has a cycle without a measure.
+# calls of its method: the run computes the measure before it compares it, so such a call does not end. The measures and the depths count for the
+# cycles of calls, and the compiler does not show that a measure gets smaller or that a depth is enough. So a method in no cycle of calls gets a
+# warning, and so does a method whose cycle of calls has a cycle without a measure and without a depth.
 function check_declared_end!(checker::FunctionChecker)
     program = checker.program
     names = program.names
@@ -3862,10 +3865,11 @@ function check_declared_end!(checker::FunctionChecker)
     if program.needed != 0
         return
     end
-    place = find_method_without_measure(all_facts)
+    place = find_uncut_method(all_facts)
     if place != 0
-        add_declaration_warning!(checker, body, FACT_ENDS, combine_texts(["the measure does not show that the method ends: ",
-            get_text(names, members[place]), " is in a cycle of calls without a measure"]))
+        word = get_text(names, find_declaration(names, body, FACT_ENDS).children[1].name)
+        add_declaration_warning!(checker, body, FACT_ENDS, combine_texts(["the ", word, " does not show that the method ends: ",
+            get_text(names, members[place]), " is in a cycle of calls without a measure or a depth"]))
     end
 end
 
@@ -4148,19 +4152,23 @@ function is_declaration_place(place::Int)
 end
 
 # The place of a broken measure. `kind` is `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`. `loop` is the place of the loop among those with a measure in
-# the text of the method, or 0 for the measure of the method.
+# the text of the method, or 0 for the measure or the depth of the method.
 function get_measure_place(loop::Int, kind::Int)
     requires(loop >= 0 && kind >= 1 && kind <= MEASURE_KIND_COUNT)
     return FACT_ENDS + DECLARATION_ARGUMENT_UNIT * (MEASURE_KIND_COUNT * loop + kind)
 end
 
-# The reason of a run that broke a measure. The reason for a loop has the text of its measure, because a method can have more than one.
-function describe_broken_measure(definition::String, tree::Node, method::String, place::Int)
+# The reason of a run that broke a measure or a depth. The reason for a loop has the text of its measure, because a method can have more than one. The reason
+# for a depth has its text, because it is the number of the calls.
+function describe_broken_measure(names::TextTable, definition::String, tree::Node, method::String, place::Int)
     number = div(place, DECLARATION_ARGUMENT_UNIT) - 1
     loop = div(number, MEASURE_KIND_COUNT)
     is_negative = rem(number, MEASURE_KIND_COUNT) + 1 == MEASURE_NEGATIVE
     start = combine_texts(["`", method, "` declares `", ENDS_WORD, "`"])
-    if loop == 0 && is_negative
+    if loop == 0 && has_declared_depth(names, tree.children[3])
+        depth = get_declared_depth(names, tree.children[3])
+        return combine_texts([start, ", and more calls of it than its depth `", get_text_part(definition, depth.first, depth.last), "` wait inside each other"])
+    elseif loop == 0 && is_negative
         return combine_texts([start, ", and its measure is less than 0"])
     elseif loop == 0
         return combine_texts([start, ", and its measure is not smaller than the measure of the call of `", method, "` that it runs in"])
@@ -4194,7 +4202,7 @@ function describe_broken_declaration(program::Program, definition::String, metho
     fact = rem(place, DECLARATION_ARGUMENT_UNIT)
     reason = ""
     if fact == FACT_ENDS
-        return describe_broken_measure(definition, tree, method, place)
+        return describe_broken_measure(program.names, definition, tree, method, place)
     elseif fact == FACT_NO_OUTSIDE_EFFECT
         reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
         if find_declared_value(program.names, tree.children[3], fact) == FACT_YES

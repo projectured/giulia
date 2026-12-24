@@ -69,7 +69,7 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::Ca
         if is_declared_value(value) && fact == FACT_ENDS && find_cause_step(program, slot, summary.causes[fact]).kind == STEP_WHILE
             write_text_field!(writer, "from", "the measure of a loop")
         elseif is_declared_value(value) && fact == FACT_ENDS
-            write_text_field!(writer, "from", "the measures of the cycle of calls")
+            write_text_field!(writer, "from", "the declarations of the cycle of calls")
         elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
@@ -256,6 +256,10 @@ function write_call_depth!(writer::JsonWriter, bound::BoundProgram, depths::Call
         write_text_field!(writer, "value", get_fact_value_name(FACT_UNKNOWN))
     else
         write_number_field!(writer, "value", get_call_depth(depths, slot))
+    end
+    promise = describe_depth_promise(depths, slot)
+    if promise != ""
+        write_text_field!(writer, "from", promise)
     end
     parts = find_depth_parts!(bound.program, depths, slot)
     if length(parts) > 0

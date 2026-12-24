@@ -809,10 +809,11 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" begin
+    @testset "an executable checks the measures and the depth of a method, and the measure of a loop, at the safety level 2, with the names of its build" begin
         # The number of the arguments of the command line selects the call. The measure of `count_down` gets smaller, stays the same, or is below 0. In
         # `count_loops` the first loop has a right measure, and that of the second one stays the same or is below 0. Its code is in the slot of the body,
-        # because the method has a keyword. The loop of `count_inside` is in a closure, whose code has a slot of its own.
+        # because the method has a keyword. The loop of `count_inside` is in a closure, whose code has a slot of its own. The depth of `count_passes` is enough
+        # for 3 calls and not for 4.
         program = """
             function count_down(number::Int, step::Int)::Int
                 declares(ends, measure = number * step)
@@ -847,9 +848,19 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 return down(3)
             end
+            const MOST_PASSES = 3
+            function count_passes(number::Int)::Int
+                declares(ends, depth = MOST_PASSES)
+                if number == 1
+                    return 3
+                end
+                return count_passes(number - 1)
+            end
             function show_count(arguments::Vector{String})::Int
                 count = length(arguments)
-                if count < 3
+                if count > 8
+                    return count_passes(count - 6)
+                elseif count < 3
                     return count_down(3, 1 - count)
                 elseif count > 5
                     return count_inside(3, 7 - count)
@@ -862,7 +873,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         loop = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is "
         inside = "`count_inside(Int, Int)` declares `ends` for a `while`, and its measure `count` is "
         reasons = ["", not_smaller, method * "less than 0", "", loop * "not smaller than at the pass before", loop * "less than 0",
-                   "", inside * "not smaller than at the pass before", inside * "not smaller than at the pass before"]
+                   "", inside * "not smaller than at the pass before", inside * "not smaller than at the pass before",
+                   "", "`count_passes(Int)` declares `ends`, and more calls of it than its depth `MOST_PASSES` wait inside each other"]
         run_with(path, count) = run_file(`$path $(fill("x", count))`)
         mktempdir() do folder
             with_new_server(folder) do send
@@ -871,9 +883,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     path = joinpath(folder, "count-$level")
                     @test first(send("build", "main", "show_count(Vector{String})", path, "--safety", level)) == 0
                     # Only the level 2 has the check. At the other levels each run ends too.
-                    @test [run_with(path, count) for count in 0:8] ==
+                    @test [run_with(path, count) for count in 0:10] ==
                           [level == "2" && reason != "" ? (1, "", "count-2: $reason\ncount-2: made from program 2 of main\n") : (3 <= count <= 5 ? 6 : 3, "", "")
-                           for (count, reason) in zip(0:8, reasons)]
+                           for (count, reason) in zip(0:10, reasons)]
                 end
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "count_down", "count_to_zero")

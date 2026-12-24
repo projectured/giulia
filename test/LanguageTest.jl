@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
+load_helpers("CallDepths", "KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -2819,6 +2819,100 @@ end
     @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES).different > 0
 end
 
+# A small round of the same comparison.
+@testset "the calls that wait inside a call are never more than its depth, also when the depth of a method ends the run" begin
+    counts = compare_call_depths(MersenneTwister(1), 4)
+    @test counts.different == 0
+    @test counts.exact >= 20 && counts.refused >= 5
+    # The check finds a depth that is too small.
+    @test compare_call_depths(MersenneTwister(1), 2; change = depth -> max(depth - 1, 0)).different > 0
+end
+
+@testset "a run at level 2 ends when more calls of a method wait inside each other than its depth" begin
+    text = TEXT_FUNCTIONS * """
+        const MOST_CALLS = 3
+        function climb(number::Int, divisor::Int)::Int
+            declares(ends, depth = MOST_CALLS)
+            if number > 1
+                return climb(number - 1, divisor) + 1
+            end
+            return div(6, divisor)
+        end
+        # The calls one after the other start with the whole depth again.
+        function run_fitting(text::String)
+            return make_number_text(climb(3, 1) + climb(3, 1) + climb(2, 1))
+        end
+        function run_deeper(text::String)
+            return make_number_text(climb(4, 1))
+        end
+        # An exception leaves the calls, so they do not count any more.
+        function run_caught(text::String)
+            sum = 0
+            for pass in 1:3
+                try
+                    sum = sum + climb(3, 0)
+                catch
+                    sum = sum + pass
+                end
+            end
+            return make_number_text(sum + climb(3, 1))
+        end
+        # A task has a stack of its own, so its first call starts with the whole depth.
+        function climb_apart(number::Int)::Int
+            declares(ends, depth = 2)
+            if number == 0
+                return 0
+            end
+            return fetch(@async climb_apart(number - 1))::Int + 1
+        end
+        function run_apart(text::String)
+            return make_number_text(climb_apart(5))
+        end
+        # Only the calls of the method with the depth count, and not those of the other method of the cycle.
+        function go_first(number::Int)::Int
+            declares(ends, depth = 2)
+            if number == 0
+                return 0
+            end
+            return go_second(number)
+        end
+        function go_second(number::Int)::Int
+            return go_first(number - 1) + 1
+        end
+        function run_pair(text::String)
+            return make_number_text(go_second(2))
+        end
+        function run_pair_deeper(text::String)
+            return make_number_text(go_first(2))
+        end
+        # With the depth 1, the method never runs inside itself.
+        function call_once(number::Int)::Int
+            declares(ends, depth = 1)
+            if number == 0
+                return 5
+            end
+            return call_once(number - 1)
+        end
+        function run_once(text::String)
+            return make_number_text(call_once(0))
+        end
+        function run_twice(text::String)
+            return make_number_text(call_once(1))
+        end
+        """
+    describe(method, depth) = "`$method` declares `ends`, and more calls of it than its depth `$depth` wait inside each other"
+    calls = [name => "" for name in ("run_fitting", "run_caught", "run_apart", "run_pair", "run_once", "run_deeper", "run_pair_deeper", "run_twice")]
+    texts = ["23", "14", "5", "2", "5"]
+    for safety_level in (2, 1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        # The levels 1 and 0 have no check, and each call ends there too.
+        stopped = safety_level == 2 ? [(Giulia.stopped, describe("climb(Int, Int)", "MOST_CALLS")), (Giulia.stopped, describe("go_first(Int)", "2")),
+                                       (Giulia.stopped, describe("call_once(Int)", "1"))] : [(Giulia.passed, "9"), (Giulia.passed, "2"), (Giulia.passed, "5")]
+        @test [(result.outcome, result.text) for result in results] == [[(Giulia.passed, text) for text in texts]; stopped]
+    end
+    @test find_differences(text, calls; safety_level = 2) == []
+end
+
 @testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
@@ -3282,11 +3376,11 @@ end
 end
 
 @testset "the measures of more methods than the machine has groups stay apart" begin
-    # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the methods share a word,
+    # 70 methods in one cycle of calls, one with a depth and each other one with a measure. The machine has 64 words for the records of the measures, so some of the methods share a word,
     # and the walk to the record of a method passes the records of the others.
     make_method(index) = """
         function m$index(number::Int, step::Int, factor::Int)::Int
-            declares(ends, measure = $(index == 35 ? "number * factor" : "number"))
+            declares(ends, $(index == 20 ? "depth = 3" : index == 35 ? "measure = number * factor" : "measure = number"))
             if number <= 0
                 return 0
             end
@@ -3307,12 +3401,16 @@ end
         function run_same_measure(text::String)
             return make_number_text(m1(3, 1, 0))
         end
+        function run_deeper(text::String)
+            return make_number_text(m1(4, 1, 1))
+        end
         """
     describe(name) = "`$name(Int, Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `$name(Int, Int, Int)` that it runs in"
-    results = run_calls(compile_program(text; safety_level = 2), [name => "" for name in ("run_right", "run_same_number", "run_same_measure")])
-    # The method in the middle of the cycle finds its record behind those of the 69 others.
+    results = run_calls(compile_program(text; safety_level = 2), [name => "" for name in ("run_right", "run_same_number", "run_same_measure", "run_deeper")])
+    # The methods in the middle of the cycle find their records behind those of the 69 others.
+    deeper = "`m20(Int, Int, Int)` declares `ends`, and more calls of it than its depth `3` wait inside each other"
     @test [(result.outcome, result.text) for result in results] ==
-          [(Giulia.passed, "207"), (Giulia.stopped, describe("m1")), (Giulia.stopped, describe("m35"))]
+          [(Giulia.passed, "207"), (Giulia.stopped, describe("m1")), (Giulia.stopped, describe("m35")), (Giulia.stopped, deeper)]
 end
 
 @testset "a run at level 2 ends when a method that declares what it changes writes more" begin

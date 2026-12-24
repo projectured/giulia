@@ -1672,7 +1672,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test explain("get_process") == write_answer(write_facts("get_process()", yes, yes, yes))
                 # One measure cuts the cycle of calls of `is_even` and `is_odd`, so both end by it, and the cause is the call in the cycle. A
                 # condition can call them, and the program runs.
-                by_measure(steps...) = string("\"value\": \"yes\", \"from\": \"the measures of the cycle of calls\", ", write_cause(steps))
+                by_measure(steps...) = string("\"value\": \"yes\", \"from\": \"the declarations of the cycle of calls\", ", write_cause(steps))
                 @test explain("is_even") == write_answer(write_facts("is_even(Int)", yes, yes,
                                                                      by_measure(("is_even(Int)", 6, "calls is_odd(Int), which is in the same cycle of calls"))))
                 @test explain("is_odd") == write_answer(write_facts("is_odd(Int)", yes, yes,
@@ -2710,6 +2710,57 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # The levels 1 and 0 have no check.
                 send("set", "main"; input = search("high + low") * "\n" * make_loop_test("search([1, 3, 5, 7], 5)"))
                 @test list_reasons(last(send("test", "main")))["test_loops()"] == larger
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 2, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": []")
+            end
+        end
+    end
+
+    @testset "a run at level 2 ends when more calls of a method wait than its depth, and a new depth runs the tests again" begin
+        set_depth(depth) = "const MOST_CALLS = $depth"
+        program = """
+            $(set_depth(3))
+            function climb(number::Int)::Int
+                declares(ends, depth = MOST_CALLS)
+                if number == 1
+                    return 1
+                end
+                return climb(number - 1) + 1
+            end
+            function test_climb()
+                return climb(3) == 3
+            end
+            function test_deep()
+                return climb(4) == 4
+            end
+            """
+        deeper = "`climb(Int)` declares `ends`, and more calls of it than its depth `MOST_CALLS` wait inside each other"
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_deep()"), ask("set", "main"; input = set_depth(4)),
+                               ask("test", "main"), ask("set", "main"; input = set_depth(2)), ask("test", "main")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && list_reasons(julia_answers[2]) == Dict("test_deep()" => deeper)
+        @test contains(julia_answers[3], "\"ended\": {\"reason\": \"$deeper\", \"call\": \"climb(1)\", \"expression\": \"declares(ends, depth = MOST_CALLS)\"")
+        @test contains(julia_answers[5], "\"passed\": 2, \"problems\": []")
+        @test list_reasons(julia_answers[7]) == Dict("test_climb()" => deeper, "test_deep()" => deeper)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:7] == julia_answers[2:7]
+                @test contains(last(send("explain", "main", "test_deep()", "--facts")),
+                               "\"call_depth\": {\"value\": 3, \"from\": \"a promise in what the method calls\", \"cause\": [{\"method\": \"test_deep()\", \"line\": 2, " *
+                               "\"step\": \"calls climb(Int)\"}, {\"method\": \"climb(Int)\", \"line\": 6, \"step\": \"calls climb(Int), which is in the same cycle of calls\"}]}")
+                # The calls of a request count too, and a run that stopped leaves no call behind.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "climb(3)")), "\"outcome\": \"stopped\", \"reason\": \"$deeper\"")
+                @test contains(last(send("evaluate", "first", "climb(2)")), "\"outcome\": \"passed\", \"value\": \"2\"")
+                send("stop", "first")
+                # A new name of the constant compiles nothing, and the next reason has it.
+                send("rename", "main", "MOST_CALLS", "LARGEST_WAY")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer)["test_climb()"] == replace(deeper, "MOST_CALLS" => "LARGEST_WAY")
+                @test contains(answer, "\"compiled\": []")
+                # The levels 1 and 0 have no check.
                 @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 2, \"problems\": []")
                 @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": []")
             end

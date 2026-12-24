@@ -3060,7 +3060,7 @@ end
   when the measure of a method or of a loop is not smaller, or below 0" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and
   an instance; "the measures of more methods than the machine has groups stay apart", "a full stack ends the calls that it leaves, also for the measures and
   the declarations of their methods", and "a throw ends the calls that it leaves, also for the measures of their methods", which stock Julia runs too, in
-  [LanguageTest.jl](../../test/LanguageTest.jl); and "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
+  [LanguageTest.jl](../../test/LanguageTest.jl); and "an executable checks the measures and the depth of a method, and the measure of a loop, at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
   [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the measure of a cycle of calls, with right and with wrong measures: 8 rounds end 1,416
   runs at a measure, with the outcome of stock Julia and of an empty store. The comparison `questions` compares the fact for random cycles, loops and measures:
   8 rounds give no difference in 6,468,806 answers.
@@ -3108,7 +3108,7 @@ end
 - **Shown by:** "the measure of a `while` makes it end, and a call in it is a call of the method" in [QuestionTest.jl](../../test/QuestionTest.jl); "a `while` declares
   that it ends, with a measure that reads the variables" in [CheckerTest.jl](../../test/CheckerTest.jl); "a run at level 2 ends when the measure of a method or of a loop
   is not smaller, or below 0" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, two loops in one method, a loop in a call inside of a call, and
-  an exception that leaves a loop; and "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" in
+  an exception that leaves a loop; and "an executable checks the measures and the depth of a method, and the measure of a loop, at the safety level 2, with the names of its build" in
   [BuildTest.jl](../../test/BuildTest.jl). The comparisons `questions` and `conditions` have loops with right and with wrong measures.
 
 ## 140. A method declares that it gives the same result each time, and the run ends at the first step that can give another one

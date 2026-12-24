@@ -199,7 +199,8 @@ const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = expression 
 """
 Run `count` random programs of the whole language, each one with or without direct code, and compare each call with stock Julia. Also compare the
 selections of the methods of the families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, its machine code takes no memory, and stock Julia
-checks what the result and the objects of the arguments hold after each call. The calls that wait in stock Julia are never more than the depth that the compiler finds. After them, `count` programs of objects get this check too.
+checks what the result and the objects of the arguments hold after each call. The calls that wait in stock Julia are never more than the depth that the compiler finds. After them, `count` programs of objects get the check of the
+objects too, and a quarter as many programs with cycles of calls that of the depth.
 """
 function compare_language_programs(random, count)
     calls = different = no_winner = limited = selections = made_nothing = checked = kept = results = fresh = exact_depths = 0
@@ -237,8 +238,10 @@ function compare_language_programs(random, count)
         different += counts.different
     end
     objects = compare_kept_objects(random, count)
-    return (; calls, different = different + objects.different, no_winner, limited, selections, made_nothing, checked = checked + objects.checked,
-            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, exact_depths)
+    cycles = compare_call_depths(random, cld(count, 4))
+    return (; calls, different = different + objects.different + cycles.different, no_winner, limited, selections, made_nothing, checked = checked + objects.checked,
+            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, exact_depths = exact_depths + cycles.exact,
+            refused_calls = cycles.refused)
 end
 
 """

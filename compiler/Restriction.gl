@@ -377,7 +377,7 @@ function describe_restriction_break(checker::FunctionChecker, fact::Int)
             problem = "this `declares` says the opposite"
         end
     elseif value == FACT_DECLARED_YES && fact == FACT_ENDS
-        problem = "this call ends only by the measures of the cycle of calls, which are a promise"
+        problem = "this call ends only by the declarations of the cycle of calls, which are a promise"
     elseif has_method_step(step.kind)
         problem = combine_texts([describe_called_break(checker, summary, fact), describe_way(names, parts, fact)])
     elseif step.kind == STEP_STORE && fact == FACT_READS_ONLY
@@ -438,6 +438,17 @@ function find_declaration(names::TextTable, body::Node, fact::Int)::Node
         end
     end
     return found
+end
+
+# Whether a method says with a depth that it ends.
+function has_declared_depth(names::TextTable, body::Node)
+    return has_only_value(names, find_declaration(names, body, FACT_ENDS), DEPTH_WORD)
+end
+
+# The depth of the declaration, as it is in the tree: a number, or the name of a constant.
+function get_declared_depth(names::TextTable, body::Node)::Node
+    requires(has_declared_depth(names, body))
+    return get_argument(find_declaration(names, body, FACT_ENDS).children[1])
 end
 
 # What the call that is the cause does against a fact.

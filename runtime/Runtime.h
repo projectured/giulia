@@ -207,7 +207,8 @@ typedef struct {
 // How many words the machine has for the records of the measures. `compiler/LlvmHelper.gl` has the same number, which is a power of 2.
 #define MEASURE_GROUP_COUNT 64
 
-// The record of a call of a method with a measure, in the frame of the call. `compiler/LlvmHelper.gl` has the same type.
+// The record of a call of a method with a measure, in the frame of the call. For a method with a depth, the measure is how many calls of the method can
+// still wait, with this one. `compiler/LlvmHelper.gl` has the same type.
 typedef struct MeasureRecord {
     int64_t slot, measure;
     const struct MeasureRecord *outer;  // the record of the group before it
