@@ -9,20 +9,6 @@ get_program_parts(program) = Dict((thing, part) => get_version(program, thing, p
                                   for thing in keys(part == PART_CONTENT ? program.contents : Giulia.get_texts(program, part)))
 
 """
-The groups in which other definitions stand between a struct and a method that calls `new`. A file has the method inside its struct, so it does not say which ones, and
-a load can give the things of such a group other places.
-"""
-function find_split_groups(program)
-    owners, last_owners, groups = find_inner_methods(program), Dict{String,String}(), Set{String}()
-    for thing in sort!(collect(keys(program.places)); by = thing -> program.places[thing])
-        group, owner = Giulia.get_group(program, thing), get(owners, thing, thing)
-        owner == thing || get(last_owners, group, "") == owner || push!(groups, group)
-        last_owners[group] = owner
-    end
-    return groups
-end
-
-"""
 Load the files of one program as an edit of another one, and stop when this gives another program. `places` has places that other programs gave to things. Return
 the number of the files that were read.
 """
