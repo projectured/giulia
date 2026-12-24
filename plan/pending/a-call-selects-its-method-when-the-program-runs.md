@@ -2932,6 +2932,9 @@ What the language has for open values then does the work: a field by its name, a
   - *`iterate` of the language takes an array whose type of the elements only the run knows,* as `for` does. An own `iterate(items::Wrap{T}) where {T}` often gives the loop to the array in the struct with
     `iterate(items.values)`, and its general code stopped there. The tree of the language is the same one as for an exact array.
   - *The text of a stop names "a later part of step 4",* because part 3 does not bring `T(value)`, `string(T)`, `invoke` and a type parameter whose value is a tuple.
+  - *The names of the types that a run makes had no limit* (fault 62, found by the session "Giulia adversarial"). A method that gives `Two{T,T}(value, value)` in a loop makes a name that is two times as long in each step:
+    2.8 GB after 25 steps, outside of the memory limit of a run, so an executable could take the memory of the machine. Now all these names have at most 16 MB together, which is 256 bytes for each of the 65,536 types.
+    The number of 16 MB is a proposal of the assistant. The run counts the bytes before it writes a name. Stock Julia has no such limit. An instance makes no type, so it stops at the first one and answers the next request.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract

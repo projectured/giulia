@@ -519,6 +519,12 @@ end
             function read_open(value)
                 return read(hide(make(hide(value))))
             end
+            function make_again(value, count::Int)
+                for step in 1:count
+                    value = make(value)
+                end
+                return string(value isa Box)
+            end
             function main()
                 return nothing
             end
@@ -528,6 +534,7 @@ end
         @test first(send("set", "main"; input = make_text("", "", "") * others)) == 0
         @test first(send("start", "main", "work")) == 0
         @test contains(ask("read_open(1)"), "\\\"true true\\\"") && contains(ask("read_open(\"a\")"), refusal)
+        @test contains(ask("make_again(1, 60)"), refusal) && contains(ask("read_open(1)"), "\\\"true true\\\"")
         # A field more changes the value that a general code makes. `Box{String}` comes with the function that names it.
         @test first(send("set", "main"; input = make_text("\n    count::Int", ", 2", ", \" \", box.count") * "function read_text()\n    return read(hide(Box{String}(\"b\", 1)))\nend\n")) == 0
         @test first(send("update", "work")) == 0

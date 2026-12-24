@@ -49,6 +49,7 @@ typedef struct {
 
 static MadeType *made_types;            // the type with the number `SLOT_LIMIT + 1` has the place 0
 static int64_t made_count, ready_count, made_room;      // the types from `ready_count` on have no description yet
+static int64_t made_name_bytes;         // the size of the names of all made types
 
 // The table of the known types, by what stands in their braces. A place has a type number, or 0.
 static int64_t *known_types, known_room, known_count;
@@ -647,17 +648,20 @@ static void append_named_parts(TypeKey *bytes, Text *const *names, const MadeTyp
     }
 }
 
-static Text *write_made_name(Text **names, const MadeType *type);
+static Text *write_made_name(char **table, const MadeType *type);
+static void forget_new_types(char **table);
 
-static void name_made_parts(Text **names, const FormTypes *parts) {
+static void name_made_parts(char **table, const FormTypes *parts) {
+    Text **names = get_machine(table)->names;
     for (int64_t index = 0; index < parts->count; index++)
-        if (!names[parts->items[index].type]) names[parts->items[index].type] = write_made_name(names, get_made_type(parts->items[index].type));
+        if (!names[parts->items[index].type]) names[parts->items[index].type] = write_made_name(table, get_made_type(parts->items[index].type));
 }
 
 // Gives the members of a union the order that they have in the name and in the description.
-static void sort_members(Text **names, const MadeType *type) {
+static void sort_members(char **table, const MadeType *type) {
     if (!is_union(type)) return;
-    name_made_parts(names, &type->above);
+    Text **names = get_machine(table)->names;
+    name_made_parts(table, &type->above);
     FormType *members = type->above.items;
     for (int64_t index = 1; index < type->above.count; index++) {
         FormType member = members[index];
@@ -667,13 +671,25 @@ static void sort_members(Text **names, const MadeType *type) {
     }
 }
 
+// A type such as `Pair{T,T}` can have a name that is two times as long as that of `T`, so the names have a limit too. The parts of a new name have their names already.
+static void check_name_room(char **table, const FormTypes *parts) {
+    int64_t size = made_name_bytes;
+    for (int64_t index = 0; index < parts->count; index++) size += get_machine(table)->names[parts->items[index].type]->count;
+    if (size <= MADE_NAME_LIMIT) return;
+    forget_new_types(table);
+    snprintf(fault_text, sizeof fault_text, "the run made types whose names have more than %d MB", MADE_NAME_LIMIT >> 20);
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+}
+
 // The name that `get_julia_type_name` of the compiler gives a type.
-static Text *write_made_name(Text **names, const MadeType *type) {
+static Text *write_made_name(char **table, const MadeType *type) {
     check_stack();
-    sort_members(names, type);
+    Text **names = get_machine(table)->names;
+    sort_members(table, type);
     bool has_members = is_union(type), is_tuple = is_inline_tuple_kind(type->kind);
     const FormTypes *parts = has_members || type->is_open_tuple ? &type->above : is_tuple || type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
-    name_made_parts(names, parts);
+    name_made_parts(table, parts);
+    check_name_room(table, parts);
     TypeKey bytes = {0};
     if (type->kind == VALUE_NAMED_TUPLE) {
         append_name(&bytes, "@NamedTuple{", 12);
@@ -697,13 +713,14 @@ static Text *write_made_name(Text **names, const MadeType *type) {
     name->count = bytes.count;
     memcpy(name->bytes, bytes.words, bytes.count);
     free(bytes.words);
+    made_name_bytes += name->count;
     return name;
 }
 
 // The words of the description of a made type, in the order of `compute_description` of the compiler.
 static void write_description_words(char **table, int64_t number, const MadeType *type, TypeKey *words) {
     static TypeKey places, parts;
-    sort_members(get_machine(table)->names, type);
+    sort_members(table, type);
     places.count = parts.count = words->count = 0;
     int64_t size = 0, alignment = 1, kind = DESCRIPTION_STRUCT, count = type->fields.count;
     int64_t offsets[count > 0 ? count : 1];
@@ -805,11 +822,12 @@ static void check_program_type(char **table, MadeType *type, int64_t number) {
                  (long long)words.words[index], (long long)known[index]);
         stop_match(table, reason);
     }
-    Text *name = write_made_name(run->names, type);
+    Text *name = write_made_name(table, type);
     if (!has_text(run->names[number], name->bytes)) {
         snprintf(reason, sizeof reason, "the type %s, which has the name %s for the run process,", run->names[number]->bytes, name->bytes);
         stop_match(table, reason);
     }
+    made_name_bytes -= name->count;
     free(name);
     free(words.words);
     free_made_type(type);
@@ -841,6 +859,7 @@ static void forget_new_types(char **table) {
     while (made_count > ready_count) {
         int64_t type = SLOT_LIMIT + made_count--;
         free(table[type]);
+        if (run->names[type]) made_name_bytes -= run->names[type]->count;
         free(run->names[type]);
         table[type] = NULL;
         run->names[type] = NULL;
@@ -857,7 +876,7 @@ static void complete_new_types(char **table) {
     for (int64_t place = ready_count; place < made_count; place++) {
         int64_t type = SLOT_LIMIT + 1 + place;
         // The name of a type and the size of a struct can need those of a newer type.
-        if (!run->names[type]) run->names[type] = write_made_name(run->names, &made_types[place]);
+        if (!run->names[type]) run->names[type] = write_made_name(table, &made_types[place]);
         if (!table[type]) write_made_description(table, type);
         if (run->field_names) run->field_names[type] = run->field_names[made_types[place].forms_slot];
     }

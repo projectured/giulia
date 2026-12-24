@@ -597,6 +597,29 @@ const EMPTY_CALLS = [["$name(hide($value))" for name in ("read_empty", "read_arr
     @test contains(results[5], "broke `counted.count > 0` of `Counted`, with counted = Counted{Int64}(1, 0)")
 end
 
+# The name of `Two{T,T}` is two times as long as that of `T`, so a type that holds itself again in each step fills the memory with its name.
+@testset "the names of the types that a run makes have a limit" begin
+    text, runs = make_call_program("""
+        struct Two{A,B}
+            first::A
+            second::B
+        end
+        function make_two(value::T)::Any where {T}
+            return Two{T,T}(value, value)
+        end
+        function repeat_two(value, count::Int)
+            for step in 1:count
+                value = make_two(value)
+            end
+            return string(value isa Two)
+        end
+        """, ["repeat_two(1, $count)" for count in (19, 20, 60, 3)])
+    # The names of 19 types have 11.5 MB together, and the name of the next one has as many again.
+    largest, first_refused, long, small = run_calls(compile_program(text), runs)
+    @test (largest.text, small.text) == ("true", "true")
+    @test [(result.outcome, result.text) for result in (first_refused, long)] == fill((Giulia.stopped, "the run made types whose names have more than 16 MB"), 2)
+end
+
 @testset "the compiler finds the facts of each general code" begin
     @test find_missing_facts(MADE_TYPES, MADE_CALLS[1:7:end]) == []
     @test find_missing_facts(OTHER_WAYS, OTHER_CALLS[1:7:end]) == []
