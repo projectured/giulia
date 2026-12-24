@@ -1,0 +1,307 @@
+# The steps of a method that can break the condition of a struct, as `maintains(List, list -> list.count <= length(list.items))`: a call that makes a value
+# of the struct, an assignment to a field that the condition reads, and a change of an array that the condition reads. The run checks the condition after
+# such a step.
+#
+# An array belongs to the value that the method read it from, directly as `list.items` or through a variable, as after `items = list.items`. The compiler
+# does not follow an array that another method gives as its result, nor one that a tuple, a closure or another struct holds.
+
+# The slot of the condition of a struct, as `maintains(List)`.
+function get_condition_slot(names::TextTable, type::Int)
+    return get_slot!(names, NAME_MAINTAINS, [type])
+end
+
+# Whether a type is a struct with a condition.
+function has_struct_condition(checker::FunctionChecker, type::Int)
+    program = checker.program
+    if type == 0 || !is_layout_known(program, type) || is_tuple_type(program.names, type)
+        return false
+    end
+    return get_layout!(checker, type).has_condition
+end
+
+# The structs whose condition reads the field that a node names: the struct of the object, or for a use whose field the run finds each struct that the object
+# can be.
+function list_field_conditions(checker::FunctionChecker, node::Node)
+    program = checker.program
+    if node.kind != NODE_FIELD || node.type == 0 || node.children[1].type == 0
+        return Int[]
+    end
+    type = node.children[1].type
+    struct_type = find_field_struct(program, type)
+    if struct_type == 0
+        return ask_field_conditions(program, node.name, type)
+    elseif node.target != 0 && has_struct_condition(checker, struct_type) &&
+           is_condition_field(program, struct_type, get_layout!(checker, struct_type).field_names[node.target])
+        return [struct_type]
+    end
+    return Int[]
+end
+
+# Whether the condition of a struct reads a field of it. The value of the condition goes to no method, so each read of it names its field.
+function is_condition_field(program::Program, type::Int, field::Int)
+    if field == 0 || !ask_layout(program, type).has_condition
+        return false
+    end
+    tree = ask_tree(program, get_condition_slot(program.names, type))
+    return tree.kind == NODE_FUNCTION && reads_field(tree.children[3], tree.children[1].children[1].name, field)
+end
+
+# Whether a tree reads a field of the variable with a name.
+function reads_field(node::Node, variable::Int, field::Int)::Bool
+    if node.kind == NODE_FIELD && node.name == field && node.children[1].kind == NODE_NAME && node.children[1].name == variable
+        return true
+    end
+    for child in node.children
+        if reads_field(child, variable, field)
+            return true
+        end
+    end
+    return false
+end
+
+# Find the steps of a checked function that can break a condition. The function calls the condition of each one.
+function find_struct_steps!(checker::FunctionChecker)
+    if !checker.uses_condition || length(checker.error_nodes) > 0 || checker.obstacle != 0
+        return
+    end
+    held = Vector{Int}[]                     # for each variable, the reads of a field that can give its array, as places in `struct_reads`
+    for index in 1:length(checker.variables)
+        push!(held, Int[])
+    end
+    body = checker.tree.children[3]
+    is_changed = true
+    while is_changed
+        is_changed = add_variable_reads!(checker, held, body)
+    end
+    checker.shared_reads = list_shared_reads(held)
+    add_struct_steps!(checker, held, body)
+    for step in checker.struct_steps
+        condition = get_condition_slot(checker.program.names, step.type)
+        # As each caller, the function asks for the type of what it calls, so the condition finds its callers.
+        ask(checker.program, ASK_RESULT_TYPE, condition)
+        add_slot!(checker, condition)
+    end
+end
+
+# The reads whose arrays more than one variable can hold.
+function list_shared_reads(held::Vector{Vector{Int}})
+    seen = Int[]
+    shared = Int[]
+    for reads in held
+        for read in reads
+            if has_number(seen, read)
+                add_number!(shared, read)
+            end
+            add_number!(seen, read)
+        end
+    end
+    return shared
+end
+
+# The reads of a field with a condition that can give the array which an expression gives. A struct that can not change and that holds the array counts as the
+# array. The type of the expression has a question only after the search found a read: another expression can have the type of a closure of this function, and
+# the question about it asks for the check that runs now.
+function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node)::Vector{Int}
+    found = Int[]
+    if node.kind == NODE_NAME && node.target >= 1 && node.target <= length(held)
+        return held[node.target]
+    elseif node.kind == NODE_TYPED_VALUE
+        found = list_array_reads(checker, held, node.children[1])
+    elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)
+        found = copy(list_array_reads(checker, held, node.children[1]))
+        if length(list_field_conditions(checker, node)) > 0
+            add_number!(found, find_struct_read!(checker, node))
+        end
+    end
+    if length(found) > 0 && can_give_array(checker.program, node.type)
+        return found
+    end
+    return Int[]
+end
+
+# The place of a read of a field in the list of the checker.
+function find_struct_read!(checker::FunctionChecker, node::Node)
+    for index in 1:length(checker.struct_reads)
+        if checker.struct_reads[index].number == node.number
+            return index
+        end
+    end
+    push!(checker.struct_reads, node)
+    return length(checker.struct_reads)
+end
+
+# Whether a value of a type can be an array of a struct, or a struct that can not change and that holds the array.
+function can_give_array(program::Program, type::Int)
+    return type != 0 && can_change(program, type) && !is_other_object(program, type)
+end
+
+# Give each variable of a tree the reads of the arrays that it gets. Return whether a variable has a new read. The block of a closure has variables of its own.
+function add_variable_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node)::Bool
+    is_changed = false
+    if node.kind == NODE_CLOSURE
+        return false
+    elseif node.kind == NODE_ASSIGNMENT
+        target = node.children[1]
+        source = node.children[2]
+        if target.kind == NODE_NAME
+            is_changed = give_reads!(checker, held, node.target, list_array_reads(checker, held, source))
+        elseif target.kind == NODE_TUPLE
+            for index in 1:length(target.children)
+                part = source
+                if source.kind == NODE_TUPLE
+                    part = source.children[index]
+                end
+                if target.children[index].kind == NODE_NAME && give_reads!(checker, held, target.children[index].target, list_array_reads(checker, held, part))
+                    is_changed = true
+                end
+            end
+        end
+    elseif node.kind == NODE_FOR
+        found = list_array_reads(checker, held, node.children[1])
+        is_changed = give_reads!(checker, held, node.target, found)
+        if node.name == 0
+            for place in list_given_places(node)
+                if give_reads!(checker, held, place.target, found)
+                    is_changed = true
+                end
+            end
+        end
+    end
+    for child in node.children
+        if add_variable_reads!(checker, held, child)
+            is_changed = true
+        end
+    end
+    return is_changed
+end
+
+# Give a variable more reads. A variable that can hold no array has none.
+function give_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}, variable::Int, found::Vector{Int})
+    if variable < 1 || variable > length(held) || length(found) == 0 || checker.variable_types[variable] == 0 ||
+       !can_change(checker.program, checker.variable_types[variable])
+        return false
+    end
+    count = length(held[variable])
+    for read in found
+        add_number!(held[variable], read)
+    end
+    return length(held[variable]) > count
+end
+
+# Add the steps of a tree that can break a condition. A side statement of the method and a closure have none: the first only reads, and the second has its
+# own code.
+function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node)
+    if is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS || node.kind == NODE_CLOSURE
+        return
+    end
+    if node.kind == NODE_ASSIGNMENT
+        places = list_given_places(node)
+        for index in 1:length(places)
+            value = node.children[2]
+            if value.kind == NODE_TUPLE && node.children[1].kind == NODE_TUPLE
+                value = value.children[index]
+            end
+            add_place_step!(checker, held, node, places[index], value)
+        end
+    elseif calls_method(node) || node.kind == NODE_VALUE_CALL && node.name == 0
+        for index in 1:length(node.children)
+            add_array_steps!(checker, BREAK_GIVE, node, list_array_reads(checker, held, get_argument(node.children[index])), index)
+        end
+    elseif node.kind == NODE_CALL && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST)
+        add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[1]), 0)
+    elseif node.kind == NODE_CALL && node.type != 0 && (node.name == NAME_NEW || has_layout(checker.program, node.name)) && has_struct_condition(checker, node.type)
+        push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
+    elseif node.kind == NODE_C_CALL
+        for index in 4:length(node.children)
+            add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[index]), 0)
+        end
+    end
+    for child in node.children
+        add_struct_steps!(checker, held, child)
+    end
+end
+
+# An assignment gives a value to a place: a field, or an element of an array. The method of a struct for `stack[index] = value` gets the value as its second
+# argument.
+function add_place_step!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node, place::Node, value::Node)
+    if place.kind == NODE_FIELD
+        for type in list_field_conditions(checker, place)
+            push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
+        end
+    elseif place.kind == NODE_INDEX && calls_method(place)
+        add_array_steps!(checker, BREAK_GIVE, place, list_array_reads(checker, held, value), 2)
+    elseif place.kind == NODE_INDEX
+        add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, place.children[1]), 0)
+    end
+end
+
+# Add a step for each struct whose array the node changes or gives to a method.
+function add_array_steps!(checker::FunctionChecker, kind::Int, node::Node, reads::Vector{Int}, argument::Int)
+    types = Int[]
+    for read in reads
+        add_numbers!(types, list_field_conditions(checker, checker.struct_reads[read]))
+    end
+    for type in types
+        own_reads = Int[]
+        for read in reads
+            if has_number(list_field_conditions(checker, checker.struct_reads[read]), type)
+                push!(own_reads, read)
+            end
+        end
+        push!(checker.struct_steps, StructStep(kind, node.number, type, argument, own_reads))
+    end
+end
+
+# The reads whose array a step of the function itself changes. The run then always checks the condition of the value.
+function list_changed_reads(checker::FunctionChecker)
+    found = Int[]
+    for step in checker.struct_steps
+        if step.kind == BREAK_ARRAY
+            add_numbers!(found, step.reads)
+        end
+    end
+    return found
+end
+
+# The other reads whose array the function gives to a method. The facts of the method say whether it can change the array.
+function list_given_reads(checker::FunctionChecker)
+    found = Int[]
+    changed = list_changed_reads(checker)
+    for step in checker.struct_steps
+        if step.kind == BREAK_GIVE
+            for read in step.reads
+                if !has_number(changed, read)
+                    add_number!(found, read)
+                end
+            end
+        end
+    end
+    return found
+end
+
+# The reads that put a value into the list of the run.
+function list_touching_reads(checker::FunctionChecker)
+    found = list_changed_reads(checker)
+    add_numbers!(found, list_given_reads(checker))
+    return found
+end
+
+# Whether a function has a step that puts a value into the list of the run. A call that makes a value checks it at once.
+function touches_values(checker::FunctionChecker)
+    for step in checker.struct_steps
+        if step.kind != BREAK_MAKE
+            return true
+        end
+    end
+    return false
+end
+
+# Whether each step of a function that puts a value into the list gives an array to a method.
+function gives_only_arrays(checker::FunctionChecker)
+    for step in checker.struct_steps
+        if step.kind == BREAK_FIELD || step.kind == BREAK_ARRAY
+            return false
+        end
+    end
+    return true
+end

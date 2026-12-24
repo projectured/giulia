@@ -42,7 +42,7 @@ that runs a test closes the new number. A test and an instance also have an empt
 | `compare-test-runs` | keeps the start and the end of the text of the run in the program of now ([fault-report.md](fault-report.md)) |
 | `run-instance` | keeps the start and the end of the text of the request ([instance.md](instance.md#what-a-request-prints)) |
 | `run` | prints a line for the text ([below](#a-program-that-runs)) |
-| an executable | writes the text to the standard output ([executable.md](executable.md#the-output)) |
+| an executable | writes the text to the standard output, with a buffer when it is no terminal ([executable.md](executable.md#the-output)) |
 
 `KeptOutput` of [Runtime.h](../../../runtime/Runtime.h) holds the first 5,050 bytes and the last 4,950 bytes, in memory that a copy of the process shares. So a program can print
 without end, and the text of a run that crashed is still there. The server cuts a text of more than 10,000 bytes as it cuts the value of a request
@@ -54,7 +54,7 @@ The client finds the socket of the server beside its own file. It sends the argu
 ([Client.c](../../../runtime/Client.c)).
 
 - It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work. The file of `build` is its third word that is no
-  part of the options `--safety` and `--small`.
+  part of the options `--safety`, `--processor` and `--small`.
 - It reads its input only for `set`, for `evaluate` with the code `-`, and for `merge` with the option `-`, which can stand at each place after the two branches. In each other
   command, `-` is a name or a text.
 - The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.
@@ -71,6 +71,7 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
 - The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
   page without access ([A full stack](#a-full-stack)).
 - The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it.
+- A test has a clock of its own, which jumps in place of a sleep ([tasks.md](tasks.md#the-line)). The request says for each test whether it declares `outside_effect`, and such a test has the clocks of the system.
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
 - A function that breaks a limit stops, and the process continues after the call.
 
@@ -201,7 +202,7 @@ The store keeps the outcomes `passed` and `failed`. A kept result holds in each 
 have the same keys, the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
 name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other outcomes can come from the machine, so these tests run each time.
 Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
-test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that called a C
+test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that declares `outside_effect` runs each time, and the answer has the number of these tests in `outside_count`. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
 such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kept result also holds on another kind of processor, but not when C got or gave a float
 ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
@@ -231,6 +232,15 @@ function check(x::Int)                      "calls": [{"method": "check(Int)", "
   function before it, and so on until the start of the run.
 - **The run process knows no name.** It gives each call as two numbers: the slot of the method, and the place of the call among the calls of the method. The server asks the compiler for the expression
   only when it writes an answer (`ASK_CALL_NODES`).
+- **When each task waits for another one,** no throw is the cause, so the answer of `test` and `explain` has a list for each task in the field `tasks`: first the task of the test, and then the others, the oldest one
+  first. Of more than 20 tasks, it has the first 20, and `more_tasks` is the number of the others:
+
+  ```json
+  {"test": "test_two()", "outcome": "stopped", "reason": "each task waits for another one",
+   "tasks": [{"calls": [{"method": "test_two()", "expression": "wait(task)"}]},
+             {"calls": [{"method": "wait_in_task(Base.Condition)", "expression": "wait(condition)"}, …]}], "used": […]}
+  ```
+
 - **A long list.** Of more than 20 calls, the answer has the first 15 and the last 5, and `more_calls` is the number of the others. The walk goes over all of them, but the list holds only
   these 20, so it has one size and needs no memory of the program. It remembers what the table says
   about 1,024 places, so a recursion reads the table one time for each of its calls in the text.
@@ -312,6 +322,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
+| [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |

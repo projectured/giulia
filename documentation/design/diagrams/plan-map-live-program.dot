@@ -19,7 +19,7 @@ digraph plan_map_live_program {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  E3 [label="E3 · tests that\nrepeat exactly\n(in work)", group=E];
+  E3 [label="E3 · tests that\nrepeat exactly\n(2 of 6 parts done)", group=E];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];

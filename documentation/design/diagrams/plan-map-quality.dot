@@ -7,6 +7,7 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  F9 [label="Facts 9 · the invariant\nof a struct", group=F];
   R2 [label="Restrictions 2 · a set\non a function", group=R];
   F7 [label="Facts 7 · allocation", group=F];
   F8 [label="Facts 8 · a fresh result", group=F];
@@ -26,17 +27,17 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
+  CP1 [label="All processors 1 ·\nthe later search\n(done on a branch)", group=CP];
   R4 [label="Restrictions 4 · the sets of\na condition and a test\n(done on a branch)", group=R];
-  F9 [label="Facts 9 · the invariant\nof a struct\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CP1 [label="All processors 1 ·\nthe later search\n(in work)", group=CP];
   Y5 [label="Land on GitHub 5 · three\ndays of use (in work)", group=Y];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  F10 [label="Facts 10 · bounds\n(can start now)", group=F];
   CP4 [label="All processors 4 · one list\nfor the compile processes\n(can start now)", group=CP];
   R3 [label="Restrictions 3 · a function\nas an argument\n(can start now)", group=R];
   WH2 [label="Without a search 2 · the\nrelease at the end of a call\n(can start now)", group=WH];
@@ -51,13 +52,13 @@ digraph plan_map_quality {
   CP2 [label="All processors 2 · the probe\nof the divided check", group=CP];
   CP3 [label="All processors 3 ·\nthe divided check", group=CP];
   CP5 [label="All processors 5 ·\nthe real programs", group=CP];
-  F10 [label="Facts 10 · bounds", group=F];
   F11 [label="Facts 11 · no shared state", group=F];
   F12 [label="Facts 12 · proof", group=F];
   WH3 [label="Without a search 3 · \nthe arenas", group=WH];
   WH4 [label="Without a search 4 · \nthe wrappers", group=WH];
   WH5 [label="Without a search 5 · the\ntwo restrictions", group=WH];
   WH6 [label="Without a search 6 · \nthe proof", group=WH];
+  WH7 [label="Without a search 7 · \nthe open arenas", group=WH];
   S2 [label="Same answers 2 · the compiler\nnames all", group=S];
   S3 [label="Same answers 3 · the guard", group=S];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
@@ -94,6 +95,9 @@ digraph plan_map_quality {
   WH4 -> WH5;
   R1 -> WH5;
   WH5 -> WH6;
+  WH1 -> WH7;
+  F8 -> WH7;
+  CP3 -> WH7;
   B2 -> S2;
   G4 -> G5 -> G6 -> G7;
   PF1 -> PF2 -> PF3 -> PF4 -> PF5 -> PF6;

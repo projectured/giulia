@@ -2,6 +2,7 @@
 # the method (`runtime/WaitingCalls.c`), and an answer shows the method and the expression that the call is.
 
 const WAITING_CALL_LIMIT = 20                # as in `runtime/Runtime.h`
+const WAITING_TASK_LIMIT = 20                # as in `runtime/Runtime.h`
 
 # The innermost call is the first one. Of a list with more than `WAITING_CALL_LIMIT` calls, only the first 15 and the last 5 are here. `count` is the count of
 # all calls. The slots are names in the memory.
@@ -13,6 +14,17 @@ end
 
 function make_waiting_calls(count::Int)
     return WaitingCalls(count, Int[], Int[])
+end
+
+# The calls of the tasks of a run that ended because each task waits for another one: first the task that the run started with, and then the others, the oldest
+# one first. `calls` has at most `WAITING_TASK_LIMIT` tasks, and `count` is the count of all tasks. It is 0 for a run with another end.
+struct WaitingTasks
+    count::Int
+    calls::Vector{WaitingCalls}
+end
+
+function make_waiting_tasks(count::Int)
+    return WaitingTasks(count, WaitingCalls[])
 end
 
 # How many calls of a list with a count are in the answer of a run process.
@@ -32,6 +44,31 @@ function read_waiting_calls(slots::NumberMap, words::Vector{Int}, first::Int)
         push!(calls.places, words[first + 2 * index])
     end
     return calls
+end
+
+# How many numbers of an answer a list of calls has.
+function count_call_numbers(calls::WaitingCalls)
+    return 1 + 2 * length(calls.slots)
+end
+
+# Read the tasks from the numbers of an answer, from a place on: their count, and the calls of each one that the answer has.
+function read_waiting_tasks(slots::NumberMap, words::Vector{Int}, first::Int)
+    tasks = make_waiting_tasks(words[first])
+    place = first + 1
+    while length(tasks.calls) < tasks.count && length(tasks.calls) < WAITING_TASK_LIMIT
+        calls = read_waiting_calls(slots, words, place)
+        push!(tasks.calls, calls)
+        place = place + count_call_numbers(calls)
+    end
+    return tasks
+end
+
+function count_task_numbers(tasks::WaitingTasks)
+    count = 1
+    for calls in tasks.calls
+        count = count + count_call_numbers(calls)
+    end
+    return count
 end
 
 # The text of the expression that a call is, or "" for a call in the code of a tree that the compiler made, such as that of a method of default values.
@@ -73,5 +110,24 @@ function write_waiting_calls!(writer::JsonWriter, bound::BoundProgram, calls::Wa
     close_list!(writer)
     if calls.count > length(calls.slots)
         write_number_field!(writer, "more_calls", calls.count - length(calls.slots))
+    end
+end
+
+# Write the tasks that wait for each other, each one with its calls, and how many tasks the answer leaves out. A run with another end has no list.
+function write_waiting_tasks!(writer::JsonWriter, bound::BoundProgram, tasks::WaitingTasks)
+    if tasks.count == 0
+        return
+    end
+    write_key!(writer, "tasks")
+    open_list!(writer)
+    for calls in tasks.calls
+        start_value!(writer)
+        open_object!(writer)
+        write_waiting_calls!(writer, bound, calls)
+        close_object!(writer)
+    end
+    close_list!(writer)
+    if tasks.count > length(tasks.calls)
+        write_number_field!(writer, "more_tasks", tasks.count - length(tasks.calls))
     end
 end

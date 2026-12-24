@@ -19,20 +19,24 @@ function find_tuple_type!(checker::FunctionChecker, node::Node)
     return make_tuple_type(checker.program.names, types)
 end
 
-# The layout of a tuple type from those of its parts. The checker has the layouts of the closures of its method, and no question gives them yet.
+# The layout of a tuple type from those of its parts.
 function get_tuple_layout!(checker::FunctionChecker, type::Int)::Layout
     names = checker.program.names
     layout = make_layout(false)
     layout.field_names = list_layout_names(names, type)
+    layout.field_types = get_part_types(names, type)
+    add_checked_types!(checker, layout)
+    return layout
+end
+
+# Find the type of LLVM of a layout from the types of its fields. The checker has the layouts of the closures of its method, and no question gives them yet.
+function add_checked_types!(checker::FunctionChecker, layout::Layout)
     types = String[]
-    parts = get_part_types(names, type)
-    for index in 1:length(parts)
-        push!(layout.field_types, parts[index])
-        push!(types, get_llvm_type!(checker, parts[index]))
-        layout.has_data = layout.has_data || has_data(checker, parts[index])
+    for type in layout.field_types
+        push!(types, get_llvm_type!(checker, type))
+        layout.has_data = layout.has_data || has_data(checker, type)
     end
     layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
-    return layout
 end
 
 # ------------------------------------------------------------------------------------------------------------------- the parts of a tuple
@@ -59,9 +63,9 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
         add_check_error!(checker, node, "`()` has no part")
         return 0
     elseif index.kind != NODE_INTEGER
-        return find_common_type(parts)
+        return find_chosen_type(checker, parts)
     elseif index.name < 1 || index.name > length(parts)
-        add_check_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, types[1]), ", which has no part ",
+        add_sure_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, types[1]), ", which has no part ",
             make_number_text(index.name)]))
         return 0
     end
@@ -99,7 +103,7 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
         add_check_error!(checker, node, "`NamedTuple()` has no part")
         return 0
     elseif node.children[2].kind != NODE_SYMBOL
-        return find_common_type(parts)
+        return find_chosen_type(checker, parts)
     end
     place = find_part_place(names, type, node.children[2])
     if place == 0
@@ -123,7 +127,7 @@ end
 # The type of the variable of a `for` over the values of a node.
 function find_loop_type!(checker::FunctionChecker, values::Node)
     names = checker.program.names
-    type = find_value_type!(checker, values)
+    type = get_checked_type(checker, values, find_value_type!(checker, values))
     if type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)
     end
@@ -132,7 +136,7 @@ function find_loop_type!(checker::FunctionChecker, values::Node)
         add_check_error!(checker, values, "`()` has no part, so this loop never runs")
         return 0
     end
-    return find_common_type(parts)
+    return find_chosen_type(checker, parts)
 end
 
 # ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
@@ -170,7 +174,7 @@ end
 function check_taken_apart!(checker::FunctionChecker, node::Node)
     places = node.children[1].children
     source = node.children[2]
-    type = find_value_type!(checker, source)
+    type = get_checked_type(checker, source, find_value_type!(checker, source))
     types = find_taken_types!(checker, node, describe_value(checker, source), type, length(places))
     has_values = source.kind == NODE_TUPLE
     for index in 1:length(places)
@@ -178,7 +182,7 @@ function check_taken_apart!(checker::FunctionChecker, node::Node)
         if place.kind != NODE_NAME && has_values
             check_place_value!(checker, node, place, types[index], index)
         elseif place.kind == NODE_NAME && !is_unused_name(checker.program.names, place.name)
-            place.target = assign_variable!(checker, node, place.name, types[index], index)
+            place.target = assign_variable!(checker, node, place.name, hide_missing_type(checker, types[index]), index)
         end
     end
     if !has_values
@@ -327,8 +331,38 @@ function needs_tuple_test(program::Program, type::Int, method_type::Int)
     return !is_subtype(program, type, method_type) && can_hold_tuple(names, type) && can_meet(program, type, method_type)
 end
 
-# Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows. A written type of an `invoke` selects
-# itself. Return whether the call is not one.
+# Whether a method needs the whole type of a tuple at a place of a call. In Julia, `f((x, 1))` finds the type of the value of `x` for `f(pair::T) where {T}`. A code for
+# `T = Tuple{Any,Int}` does the same work only when nothing else names `T`: no other place, no limit, and neither the result nor the body.
+function needs_tuple_type(program::Program, method::Int, place::Int)
+    names = program.names
+    signature = ask_signature(program, method)
+    for index in 1:length(signature.parameters)
+        name = signature.parameters[index].name
+        if count_uses(names, signature.types[place], name, USE_AT_EACH_PLACE) == 0
+            continue
+        elseif signature.types[place] != name || has_slot_start(names, method, NEW_SLOT_START)
+            return true
+        end
+        count = 0
+        for type in signature.types
+            count = count + count_uses(names, type, name, USE_AT_EACH_PLACE)
+        end
+        for parameter in signature.parameters
+            count = count + count_uses(names, parameter.children[1].name, name, USE_AT_EACH_PLACE)
+        end
+        definition = method
+        if find_made_method(program, method) != 0
+            definition = find_made_method(program, method)
+        end
+        if count > 1 || find_parameter_use(names, ask_tree(program, definition), name).kind != NODE_NONE
+            return true
+        end
+    end
+    return false
+end
+
+# Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type
+# parameters. A written type of an `invoke` selects itself. Return whether the call is not one.
 function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     names = program.names
@@ -338,9 +372,17 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     end
     written = list_written_places(names, call)
     for method in find_possible_methods(program, call)
-        method_types = get_selecting_types(names, method)
+        method_types = get_method_types(program, get_positional_slot(names, method))
         for place in 1:length(types)
-            if !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
+            if names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) &&
+               needs_tuple_type(program, get_positional_slot(names, method), place)
+                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, get_positional_slot(names, method))), " for a value of the type ",
+                    get_text(names, types[place]), NOT_IN_RUN_YET]))
+                return false
+            elseif !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
+                if length(ask_signature(program, get_positional_slot(names, method)).parameters) > 0 && add_form_error!(checker, node, call)
+                    return false
+                end
                 add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
                     " fits ", get_text(names, get_shown_method(names, get_positional_slot(names, method))),
                     ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place), " with `isa ",
@@ -357,7 +399,7 @@ function selects_by_tuple(program::Program, name::Int)
     counts = Int[]
     tuple_counts = Int[]
     for method in list_methods(program, name)
-        types = get_slot_types(program.names, method)
+        types = find_limit_types(program, method)
         has_tuple = false
         for type in types
             has_tuple = has_tuple || names_tuple(program.names, type)
@@ -379,7 +421,7 @@ function find_tuple_method(program::Program, name::Int)
         return 0
     end
     for method in list_methods(program, name)
-        for type in get_slot_types(program.names, method)
+        for type in find_limit_types(program, method)
             if names_tuple(program.names, type)
                 return method
             end

@@ -20,13 +20,13 @@ digraph plan_map {
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  F [label="Facts of a method\n8 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  WH [label="Memory without a search\n1 of 6 steps\n(step 2 can start now)"];
+  F [label="Facts of a method\n9 of 12 steps\n(step 10 can start now)"];
+  WH [label="Memory without a search\n1 of 7 steps\n(step 2 can start now)"];
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 can start now)"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 can start now)"];
   N [label="Same answers in each store\n0 of 3 steps\n(step 1 can start now)"];

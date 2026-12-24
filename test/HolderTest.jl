@@ -69,6 +69,26 @@ function measure_largest_memory(action, server)
     return fetch(task), largest
 end
 
+"""
+What is wrong with the holders of a server that must have one holder with less than 50 MB: "" or, when the time is over, the processes under the server, each
+with its state, its memory in MB and the files of the store that it has open.
+"""
+function find_holder_fault(server)
+    wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50) && return ""
+    processes = list_process_tree(getpid(server))
+    return join(["$(length(processes)) processes"; map(describe_process, processes)], "; ")
+end
+
+function describe_process(process)
+    try
+        state = match(r"State:\s+(\S)", read("/proc/$(process.id)/status", String))[1]
+        files = [basename(file) for file in list_open_files(process.id) if contains(file, "store.sqlite")]
+        return join(["$(process.name) $(process.id) in $(process.parent)"; state; "$(read_own_memory(process.id)) MB"; files], ' ')
+    catch
+        return "$(process.name) $(process.id) ended"
+    end
+end
+
 "The program of a branch in the answer of `show`."
 read_program(send, branch) = parse(Int, match(r"^# program (\d+)", last(send("show", branch)))[1])
 
@@ -138,6 +158,25 @@ end
             @test wait_until(() -> has_one_holder(server))
             @test length(list_open_files(only(list_holders(server)))) == length(files)
             @test !any(file -> contains(file, "store.sqlite"), files)
+        end
+    end
+
+    # An edit with the text of `get_size` gives the method another tree until the field has its struct. Then the method has its old tree and its old answer again.
+    # The holder of main read the records of the method for this, and after it agent-a stores one more.
+    @testset "a holder finds an answer that another branch stored" begin
+        with_holders() do send, server, folder
+            size = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
+            step(value) = "function get_step()\n    return $value\nend\n"
+            for (command, input, count) in (("set main", size * step("1"), 1), ("branch agent-a main", "", 1), ("set main", size * "const AFTER = 1\n", 1),
+                                            ("set agent-a", step("1.5"), 2), ("set main", step("1.5"), 2))
+                @test (command, first(send(split(command)...; input))) == (command, 0)
+                # Each branch that got an edit has its holder, and no next one is on its way.
+                has_holders() = filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count)
+                @test (command, wait_until(has_holders)) == (command, true)
+            end
+            made_again = run_store_query(folder, """SELECT new.question % 64, text FROM records AS new JOIN records AS old ON old.question = new.question
+                AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number JOIN texts ON texts.number = new.question / 64""")
+            @test made_again == []
         end
     end
 
@@ -230,7 +269,7 @@ end
             # Each edit gives the store 100 new texts, and the server compiles only one new function.
             make_functions(limit) = join("function work_$index(x::Int)\n    return x + $(index + limit)\nend\n" for index in 1:100)
             foreach(limit -> send("set", "main"; input = make_functions(limit)), 1:15)
-            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+            @test find_holder_fault(server) == ""
         end
         # The server checks the program after each edit of a request by code, so each request leaves 100 texts of the code of the test.
         with_holders() do send, server, folder
@@ -238,11 +277,14 @@ end
             send("set", "main"; input = join(make_function(index, 0) for index in 1:200) *
                                         "function test_works()\n    return $(join(("work_$index(0)" for index in 1:200), " + ")) > 0\nend\n")
             send("start", "main", "work")
-            for limit in 1:5
+            foreach(1:10) do limit
                 answer = last(send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100)))
                 @test contains(answer, "\"edit\": {\"program\": ")
+                @test wait_until(() -> has_one_holder(server))
             end
-            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+            # Each edit takes about 21 MB. The next holder searches after 128 MB, when the two processes that share its memory end within 10 ms. On a busy machine
+            # they often end later, so only the memory after a pause has a limit: a holder without a request searches when it has 64 MB more than after its last search.
+            @test wait_until(() -> read_own_memory(only(list_holders(server))) < 100)
         end
     end
 
@@ -296,7 +338,8 @@ end
         with_holders() do send, server, folder
             send("show", "main")
             count_files() = length(list_open_files(getpid(server)))
-            @test wait_until(() -> !any(process -> process.name == "request", list_process_tree(getpid(server))))
+            # The server closes the files of a request after the process of the request ended. Then it watches only the process of the holder.
+            @test wait_until(() -> has_one_holder(server) && count(contains("pidfd"), list_open_files(getpid(server))) == 1)
             before = count_files()
             # Three bytes, and a header whose arguments do not come.
             for bytes in (UInt8[1, 2, 3], [collect(reinterpret(UInt8, [100, 3])); UInt8('s')])

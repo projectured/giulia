@@ -1095,7 +1095,7 @@ _Noreturn void run_instance(const char *code_path) {
     read_names(&program, STDIN_FILENO);
     prepare_calls(header[2]);
     output = map_output();
-    set_output(keep_request_output);
+    set_output(keep_request_output, NULL);
     has_backup = header[3] != 0;
     control = (int)header[4];
     listener = (int)header[5];

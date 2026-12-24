@@ -39,6 +39,7 @@ const DEFINED_NAME = r"^(?:mutable struct |struct |abstract type |const |functio
 "The name and the types of the arguments of a definition."
 function find_head(block)
     line = match(r"^(?!#).*"m, block).match
+    startswith(line, "maintains") && return String(split(line, ',')[1]) * ")"
     startswith(line, "keeps(") && return chopprefix(split(line, ',')[1], "keeps(") * " end"
     startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") || startswith(line, "abstract") ? 3 : 2])
     endswith(line, " end") && !contains(line, '(') && return chopprefix(line, "function ")
@@ -49,7 +50,8 @@ end
 
 "The text that `show` prints for some groups, without numbers. The line of a function with a method stands there only with a comment."
 function make_expected_text(groups)
-    methods = [split(head, '(')[1] for group in groups for head in map(find_head, group.blocks) if contains(head, '(')]
+    # The name of a method of a type in braces, such as `Box{T}(value)`, is the one of the type.
+    methods = [split(head, ('(', '{'))[1] for group in groups for head in map(find_head, group.blocks) if contains(head, '(')]
     has_method(name, number) = any(method -> drop_numbers(method) == name && (method == name || isempty(number) || method == name * number), methods)
     text = IOBuffer()
     for group in sort(groups; by = group -> group.name)
