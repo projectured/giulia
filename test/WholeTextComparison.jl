@@ -181,13 +181,12 @@ end
 set_whole(text, group = "") = bound -> Compiler.set_whole_text!(bound, text, group)
 
 """
-Whether an edit changes a program. The text shows a method that calls `new` inside its struct, also when another definition stands between the two in the order of the
-group. So the text put back can change the place of such a method, and no text.
+Whether an edit changes a program. The text shows a method that calls `new` inside its struct, also when it stands apart from it in the order of the group. So the text put
+back can change places in such a group, and no text.
 """
 function has_changes(program, edited)
-    return any(edited.changes) do (; thing, part)
-        part != PART_PLACE || !haskey(program.contents, thing) || !calls_new(get_definition_text(program, thing))
-    end
+    groups = find_split_groups(program)
+    return any(change -> change.part != PART_PLACE || !haskey(program.contents, change.thing) || !(Giulia.get_group(program, change.thing) in groups), edited.changes)
 end
 
 "The text of a program in both forms leads back to the same program, and the text of each group too."
