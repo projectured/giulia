@@ -490,6 +490,10 @@ result was 1,820 kB then.
    Built on 2026-12-25 in `keep_test_plan!` of [TestRun.gl](../../server/TestRun.gl). The proposals of the assistant in it:
    - The request makes the whole plan of the tests: which tests must run, and what they reach. The copy takes this plan, so no search runs two times. This removes the loss of the probe with 10 methods.
    - The next edit writes the new answers into the store. Nothing new was necessary for this, because the answers of a read go the same way.
+   - The answer about the version of a library of C can be only in the memory of the holder now, so `update_libraries!` compares it too. The test "a new version of a library of C runs the tests that
+     call it again" found this.
+   - `list_tests` reads only the start of the tree of each test, and `find_kept_result` makes one result and not two. Before, each edit of a program with 1,000 tests left 4.4 MB of garbage in the
+     holder. Now it leaves 2.6 MB, and 0.4 MB without the change. The holder removes it in a search when no request comes for 100 ms.
    - After a fault in the search, the memory counts as one from before a `collect`. So the copy for the tests, a commit of git that waits, and each later request open the program again.
 
    The same machine with other jobs, one version after the other, the median of 25 edits, the third edit after a load, the own memory of the holder and the size of the store after 30 edits:

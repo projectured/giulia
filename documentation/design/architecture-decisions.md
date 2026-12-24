@@ -1548,8 +1548,9 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that selects
   a method for a call, and the block of the methods of a name, are answers that only the tests ask for. In a program with 10,000 functions, where one function has 400
   methods, each edit computed them again and took 484 ms. With the search in the request, it takes 59 ms, on a machine with other jobs. With 10 methods, both ways take 13 ms.
-  The next edit writes these answers into the store, as it does with the answers of a read. The memory of the holder stays the same. **The owner** decided this
-  on 2026-12-24, after a probe. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
+  The next edit writes these answers into the store, as it does with the answers of a read. The garbage of the search stays in the next holder until it searches for free memory:
+  with 1,000 tests, each edit leaves 2.6 MB in place of 0.4 MB. So this search reads only the start of the tree of each test. **The owner** decided on 2026-12-24, after a probe,
+  that the request searches. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
   from before a `collect`, so no later request uses it.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two

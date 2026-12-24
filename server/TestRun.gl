@@ -156,19 +156,28 @@ function make_test_report()
     return TestReport(TestResult[], Int[], Int[], String[], Int[], TestChange[], Int[], Int[])
 end
 
-# The slots of the tests of a program. A test has no argument, also no keyword.
+# The slots of the tests of a program.
 function list_tests(program::Program)
     tests = Int[]
     for number in read_list(program.store.store, LIST_TESTS)
         slot = load_name!(program, number)
-        if ask(program, ASK_SOURCE, slot) != ""
-            tree = ask_tree(program, slot)
-            if tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
-                push!(tests, slot)
-            end
+        if is_test_slot(program, slot)
+            push!(tests, slot)
         end
     end
     return tests
+end
+
+# Whether the definition in a slot is a test: a function without an argument, also without a keyword, whose name starts with `test_`. Each edit asks this for each test,
+# so it reads only the start of the text of the tree: the function with its name, and the node of its arguments.
+function is_test_slot(program::Program, slot::Int)
+    if ask(program, ASK_SOURCE, slot) == "" || ask_tree_kind(program, slot) != NODE_FUNCTION
+        return false
+    end
+    reader = TextReader(ask(program, ASK_TREE, slot), 1)
+    name = read_node_start!(reader, program.names).name
+    read_node_start!(reader, program.names)
+    return get_byte(reader.text, reader.place) == NODE_END && ask(program, ASK_NAME_ROLE, name) == ROLE_TEST
 end
 
 # What a request finds before its tests run: a report with the tests that can not run and the kept results, the tests that must run, and the slots that these reach.
@@ -484,10 +493,9 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
-        return none
+        return make_no_result(test)
     end
     for run in find_runs(store, key)
         statement = prepare_query!(store, QUERY_RESULT, "SELECT outcome FROM results WHERE run = ? AND codes = ?")
@@ -512,7 +520,11 @@ function find_kept_result(program::Program, test::Int)
             return TestResult(test, outcome, 0, false, used, selections, inputs, String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
         end
     end
-    return none
+    return make_no_result(test)
+end
+
+function make_no_result(test::Int)
+    return TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
 end
 
 # A set of names that ran for a test, with the number of its row. The names are numbers of the store.
