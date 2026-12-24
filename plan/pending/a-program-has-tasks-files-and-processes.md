@@ -5,7 +5,7 @@
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
 > its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
 > ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is built: the owner approved its design on 2026-12-23,
-> and all its parts but the second half of part 2 are on `main` since 2026-12-24 ([section 21](#21-the-deterministic-tests-step-3)). This half, the files that stay open, is on the branch `open-files`. It is the last of five language plans for the port of the projectured editor.
+> and its parts came to `main` from 2026-12-24 on ([section 21](#21-the-deterministic-tests-step-3)). The last one is the second half of part 2, the files that stay open. The owner approved its land on 2026-12-24. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
