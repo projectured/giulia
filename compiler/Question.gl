@@ -54,9 +54,9 @@ const ASK_SIGNATURE = 45                     # the types of the arguments of a m
 const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
 const ASK_SHARED_FIELDS = 49                 # an input: the fields of a struct that another struct has too, which is an error: for each one a line with the field and
                                              # one with the other struct
-const ASK_SUBTYPES = 55                      # an input: the types whose definition names a type as the one above it, one in each line; for `Any`, only the abstract
-                                             # types without another one above them. The numbers from 50 to 54 are empty
-const KIND_COUNT = 55
+const ASK_SUBTYPES = 50                      # an input: the types whose definition names a type as the one above it, one in each line; for `Any`, only the abstract
+                                             # types without another one above them
+const KIND_COUNT = 50
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
