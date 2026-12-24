@@ -1543,10 +1543,11 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 
 **For the merge too: the name of a thrown tuple.** The night run found it with `instances`, seed 202612400200. A run that `throw((nothing, "a"))` ends has the exception `Tuple` in the answer, and Julia names the type `Tuple{Nothing, String}`. This step does
 not change it: `get_exception_name` of `compiler/Condition.gl` reads the name from the slot of the type, and the slot of a tuple in the place of an open type is only `Tuple`. The document of the language names this limit, but `is_same_exception` of
-`test/InstanceComparison.jl` does not know it. There are two ways, and the merge selects one:
+`test/InstanceComparison.jl` does not know it. There are two ways, and the assistant selected the first one:
 
-- [ ] The run gives the exact name. `make_type_mark` of `runtime/Print.c` makes it already for the text of a `MethodError`. The fault then needs one more text, from the run process to both servers, and the limit goes out of the document.
-- [ ] If this is not small, `is_same_exception` accepts `Tuple` for a type below `Tuple`, and `NamedTuple` for a type below `NamedTuple`, and for nothing else.
+- [x] `is_same_exception` accepts `Tuple` for a type below `Tuple`, and `NamedTuple` for a type below `NamedTuple`, and for nothing else. The comparison `language` has the same rule in `test/LanguageRun.jl`.
+- The other way is not small, so it stays out: the run gives the exact name, as `make_type_mark` of `runtime/Print.c` makes it for the text of a `MethodError`. It needs one more text in each fault, from the run process to both servers, and in the records of
+  the tests and of the instances.
 
 **The trial merges, in the night to 2026-12-24.** The local branch `own-show-merge-buffer` holds this step, `exact-types` and `buffer-and-native`. The decisions are of the assistant, and the real merge takes them over:
 
@@ -1568,6 +1569,16 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
 - `HolderTest` fails by chance on a busy machine, at a check of `exact-types` and at an older one.
 - `ReaderComparisonTest` needs the repair f5c5f238 of `exact-types`.
 - `CloneTest` uses 17.5 % of the budget, and one file can use 13 %. The new seed comes with the real merge.
+
+**The trial merges with 3eac233d and with `names-as-values`, in the morning of 2026-12-24.** 3eac233d holds `exact-types`, `buffer-and-native`, the sets `condition` and `test`, and the shorter tests of the compiler. All 70 local test files pass on this merge with
+35,177 checks, and so do 9 of the 10 files that only GitHub runs. `CloneTest` waits for the new seed. The real merge takes over these decisions of the assistant:
+
+- **The checks of the checker, of the names and of the reader are Giulia tests now,** in `test/CheckerTest.gl`, `test/NamesTest.gl` and `test/ReaderTest.gl`. `test/groups` has the three new files of the compiler, and the helper `show` in `test/LanguageText.gl` is `tell`.
+- **A field that only the language has gets a mark of its own.** A `MethodError` and an `InexactError` keep a part of the text of `showerror` in the field `text`. With the functions of `names-as-values`, `hasfield(MethodError, :text)` was `true`, and Julia says
+  `false`. Now no name finds the field, and `fieldcount` does not count it.
+- **`getfield`, `hasfield` and the other functions refuse an `IOBuffer` and an `IOContext`,** as a `Task`, because Julia has other fields there.
+- **The entries 159 to 162 of the machine and the helpers 93 to 99 are those of `names-as-values`,** and the helpers 101 to 104 those of this step. The entry 158 is empty.
+- **Two branches gave the number 5791 to a new group of the library.** The numbers of `library/output.gl` move behind those of `four-signs`, because this step lands last.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
