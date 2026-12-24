@@ -1626,7 +1626,8 @@ stop at the index 0 of the same text, and the comparison did not count a `Bounds
 
 **`SelfCompileTest` can use 4,500 MB too.** Its peak is 3,483 MB: the program of the compiler with 1,831 MB, its summaries with 848 MB, the answers of two edits with 351 MB, and Julia. All of it is free after the test.
 
-**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c and `four-signs` 6722322b now. The seed in git is still
+**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and
+`later-search` ebc2b78d now. The seed in git is still
 that of 6e7da2ef, so `CloneTest` and `SeedTest` are not valid until the new seed comes after the last merge. What the merges needed:
 
 - **`OPERATION_LAST_INDEX` has the number 39,** behind the comparisons, which end with `OPERATION_IS_LESS` = 38. No number is empty between them.
@@ -1634,12 +1635,15 @@ that of 6e7da2ef, so `CloneTest` and `SeedTest` are not valid until the new seed
 - **The two memory limits are one list.** `KeptAnswerTest` and `SelfCompileTest` can use 4,500 MB.
 - **Fourteen test files run only on GitHub:** `ReaderProgramTest` and the 13 of `main`, now with `BuildTest`, `ProfileTest` and `LanguageProgramTest`.
 - **The near test files:** 21 files pass with 2,940 checks, with the tests of the compiler in Giulia among them. They ran at 02c1f27a. The later commits changed only documents.
+- **The one walk of a build reads only the heads of the code texts.** `later-search` has `read_code_slots`, which reads the slots of a code and not its machine code, and `add_reached_slots!` uses it. On its base, a build of
+  the compiler without an edit needs 691 M instructions in place of 1,296 M. So the rows of the builds in the table above get new values, and the exact run after the last merge gives them.
+- **The near test files with `later-search`:** 13 files pass at ef540879 with 2,319 checks, with `BuildTest`, `HolderTest`, `CollectTest`, `QuestionTest`, `SmallFormTest` and `TestProgramTest` among them. The later commits changed only documents.
 
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
-- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c and `four-signs` 6722322b.
-- [ ] The merge with the last commits of `later-search` and of the small entries (b) and (c). `later-search` makes a build cheaper, so `server/Build.gl` and `server/TestRun.gl` need a look there.
+- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and `later-search` ebc2b78d.
+- [ ] The merge with the last commits of the small entries (b) and (c). `own-show` enters the queue only when `later-search` is on `main`.
 - [ ] After the last merge: the new seed, all test files, all random comparisons, and the exact measures against the table above.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
