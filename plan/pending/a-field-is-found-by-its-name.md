@@ -849,6 +849,8 @@ Written on 2026-12-24, with parts 1 to 3.
   The seed has 80 more functions and is 1.6 % larger. `CloneTest` needs 13.1 % of the budget.
 - **The times,** measured in turns against `9ba410bdb` on 2026-12-24, five turns with four processors, and each side ran only the group `executables`: the first build of the compiler needs 1.5 % more time, and the whole run 1.5 % more cycles and 1.0 % more
   instructions. A build after an edit needs 2.6 % more time. The seed is 1.6 % larger. A run of three groups at the same time showed 16 to 23 % for the first build, because this branch has one more part, the renames of a field, on the same four processors.
+- **The records,** 2026-12-24, from an exact run of the merge with `equal-and-hash` and `main`: 13 rows have a worse record and the rename of a field has its first one. Four rows are more than 2 % worse than on `main`: `load` 2.6 %, the seed
+  2.1 %, the memory of CompilerRounds 3.5 %, and the largest memory of the compile 6.7 %. The owner accepted them on 2026-12-24, and also the slower read in measure 3.
 - **Each test file ran after the last change of the source.** Two failed, and both faults were in the tests. The helper that gives a program to stock Julia could define a constructor before its struct, and Julia then drops the methods of the function, so the
   random edits of `LanguageServerTest` found a difference that is not in the language. The seed of `ProofTest` did not reach a start of the server again, so it has another one.
 - **The cell of "Done when" is a test** in `EmptyFieldTest`, compared with stock Julia: cells of the types `String`, `Int`, `Vector{Int}` and `Union{Nothing,String}`, with readers, a write that makes them invalid, and a computation that throws.
