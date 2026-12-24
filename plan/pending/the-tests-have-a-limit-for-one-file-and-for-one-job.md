@@ -1,7 +1,7 @@
 # The tests have a limit for one file and for one job
 
-> **Status (2026-12-24):** written after a discussion with the owner, **not approved yet**. No step starts before the owner approves this plan. Section 3 says what the owner decided, and which decisions are
-> proposals of the assistant.
+> **Status (2026-12-24):** approved by the owner on 2026-12-24, with 10 minutes of tests for each job. No step is done, and the steps go in their order. Step 2 starts on 2026-12-26 or later,
+> and step 4 needs a new word of the owner after the probe of step 3.
 
 ## 1. The goal
 
@@ -47,7 +47,7 @@ So a fourth of the machine time is not a test. In the tests, the random comparis
 | 1 | One test file has a limit, and one job on GitHub has a limit. There is no limit for the sum of all test files any more. | the owner, 2026-12-24, "Yes" to this question |
 | 2 | The limit of one file stays 13 % of the old budget, and `CloneTest` has 14 %. | the owner, 2026-12-22 and 2026-12-24 |
 
-The other decisions are proposals of the assistant.
+The owner approved the other decisions with the plan, on 2026-12-24. The question named P2, the 10 minutes for each job. The others are proposals of the assistant.
 
 | | Proposal | Rejected |
 |---|---|---|
