@@ -916,12 +916,24 @@ The callers count also through others, and with the tests. They are the callers 
   the source. In the rows with 798 and 1,103 callers, some new tests do not reach the function, so the search reads all callers: 24 and 62 µs for each one.
 - `still_open` needs about 15 µs for each open definition. So a merge of a function without callers holds the limit up to about 1,200 open definitions.
 
-**The proposal of the assistant: keep the code, and give measure 6 a limit that names its case.** The limit is then 20 ms for a definition without callers and with at most 1,000 open
-definitions. Measure 5 is the limit for each other case, because the time of a small merge contains the fields, and it holds in each row. The other ways:
+**Normal work reaches both cases.** The program of the compiler and the server shows it, with 5,006 definitions on `main` aa2bcbf3. The count comes from the texts in git, and not from a store:
 
-- *A faster search for `source_tests`.* It first goes up by the texts alone, which is a cheap step that finds too many callers. Then it goes down from each new test, and it reads the calls
-  only on the way to the merged definition. The gain is not measured, and it changes the server. It also helps measure 5, whose worst row is near its limit.
-- *The field `source_tests` only with an option.* The answer is then fast, but an agent does not see that a test of its new function stayed away.
+| | Definitions | The time of the field, from the numbers above |
+|---|---|---|
+| that a branch changed since it left `main`, in 46 branches | median 519, largest 1,063 | `still_open`: 8 and 16 ms |
+| that `main` changed in one day | 2,224 | `still_open`: 33 ms, for a small merge from `main` into a branch that is one day old |
+| that call the median definition, also through others | at most 1,271 | `source_tests`: 31 to 79 ms, when the source has a new test that does not reach the definition |
+
+The callers are counted by their names. Two functions with one name count as one, so the real number is smaller. It is not known.
+
+**The proposal of the assistant: the limit of 20 ms stays, and a later step repairs both fields.** The fault costs only time, and the answer is right. Measure 5 holds in each row with this
+time in it, so the repairs of the faults 10 and 11 need not wait. Step 5 then ends with measure 6 as a known fault. The later step has two parts:
+
+- *`source_tests`:* the search first goes up by the texts alone, which finds too many callers and reads no calls. Then it goes down from each new test, and it reads the calls only on the
+  way to the merged definition. The gain is not measured, so a probe comes first. This part also helps measure 5, whose worst row is near its limit.
+- *`still_open`:* the cause of the 15 µs for each definition is not known. The same probe finds it.
+
+A limit only for a function without callers would hide a normal case. The field `source_tests` only with an option would hide from an agent that a test of its new function stayed away.
 
 **The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it. The repairs 9 to 11
 have no exact run of their own yet.
