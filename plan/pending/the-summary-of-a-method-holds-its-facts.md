@@ -2273,6 +2273,12 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
     | `bytes-open`: 100,000,000 calls of a method with `makes` whose call selects its method | 0.435 s | 0.169 s | 2.57 times, 2.7 ns more for each call |
     | `makes-open`: the same method with `makes_nothing` | 0.432 s | 0.169 s | 2.55 times, 2.6 ns more for each call |
     | `bytes-copy`: 10,000,000 copies of an array of 100 numbers, whose bytes the declaration computes from its length | 0.414 s | 0.389 s | 1.07 times, 2.5 ns more for each call |
+  - **Measure 4 holds:** the machine code of the 388 functions of the language tests, which declare nothing, is the same text as at d838276b at each of the three levels.
+  - **The exact run** against d838276b, on which this branch stands. It found two costs that the step did not need, and both are corrected: the growth of an array did the work of a traced run too (`TextWork`, 3.1 % more
+    instructions, now 1.9 %), and the search for the cycles kept a set for each function of the program at each edit (2.1 % more, now 1.3 %).
+    - **An edit costs 0 to 1.3 % more instructions,** and a program 0 to 1.9 % more.
+    - **Three rows are more than 2 % worse,** because the source of the compiler is larger: the compiler as a file compiles its own source with 2.7 % more instructions and 2.5 % more memory, and `CompilerRounds` has 2.1 % more
+      instructions. For the source of an older commit it is 0.9 %.
   - **`questions` with 75 edits:** 6 rounds have no difference, and a process takes 4.3 GB at most. The second search gives the same depth and the same bytes for each method.
   - **93 random faults** in the 41 functions of this step. The tests found 72 at first, and 79 with the new tests. Two of the others were in conditions that no run needs, so the code does not have them any more. The 12 that no test finds:
     - 14, 15, 27, 30, 34, 35, 43, 50 and 86 change nothing: they compare with a number that no value has, or change a value that nothing reads there.
