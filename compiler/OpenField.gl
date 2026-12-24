@@ -86,10 +86,26 @@ function ask_field_conditions(program::Program, field::Int, type::Int)
     return found
 end
 
+# Whether a use whose object has an open type can find a field without a value. The use has a name and not the number of a field.
+function can_open_field_be_empty(program::Program, field::Int, type::Int)
+    if type == NAME_NAMED_TUPLE
+        return false
+    end
+    reader = TextReader(ask(program, ASK_FIELD, make_field_question(program.names, field, type)), 1)
+    for index in 1:3
+        read_field!(reader)
+    end
+    for index in 1:read_number_field!(reader)
+        read_field!(reader)
+    end
+    return read_number_field!(reader) == 1
+end
+
 # The answer of `ASK_FIELD`: the parts of a `FoundField`. For an open type, the structs whose condition reads the field follow, so a new condition reaches only
-# the uses of its fields. For a use with the number of a field, the name of now of this field follows, which the `FieldError` of the use holds. For an exact
-# type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when two fields of one type change their places, no code
-# changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names of the fields, which `fieldnames` reads.
+# the uses of its fields, and then whether one of its fields can be without a value. For a use with the number of a field, the name of now of this field follows,
+# which the `FieldError` of the use holds. For an exact type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when
+# two fields of one type change their places, no code changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names of the
+# fields, which `fieldnames` reads.
 function compute_field(program::Program, name::Int)
     names = program.names
     text = get_text(names, name)
@@ -126,8 +142,25 @@ function compute_field(program::Program, name::Int)
         for struct_type in conditions
             append_name_field!(bytes, program, struct_type)
         end
+        append_flag!(bytes, finds_empty_field(program, field, type))
     end
     return make_text(bytes)
+end
+
+# Whether a struct that a value of a type can be has a field with this name that a `new` leaves empty.
+function finds_empty_field(program::Program, field::Int, type::Int)
+    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+        if can_meet(program, struct_type, type)
+            for member in get_member_types(program.names, narrow_type(program, struct_type, type))
+                exact_type = fill_open_parts(program, member)
+                place = find_struct_field(program, get_text(program.names, field), exact_type).place
+                if place > ask_layout(program, exact_type).filled_count && can_be_empty(make_slot_checker(program, field), exact_type, place)
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 # The structs with a condition that reads the field with this name, among those that a value of a type can be. Their order does not depend on that of the

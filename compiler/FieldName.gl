@@ -25,6 +25,11 @@ function make_field_use(call::Node)
     return use
 end
 
+# Whether a node is an `isdefined` with a symbol in its text, such as `isdefined(label, :size)`.
+function asks_for_field(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_ISDEFINED && length(node.children) == 2 && node.children[2].kind == NODE_FIELD_NAME
+end
+
 # The use of a field that a node is or stands for, or the node itself.
 function get_field_use(node::Node)
     if node.kind == NODE_CALL && node.name == NAME_GETFIELD && length(node.children) == 2
@@ -522,11 +527,37 @@ function write_asked_type!(writer::LlvmWriter, node::Node, type::Int)
     return write_type_value!(writer, type)
 end
 
+# `isdefined(value, name)` for a struct with a field that can be empty. With a symbol in the text, the code compares the address in the field with 0. For a name that is
+# a value, the run process looks for the field and does this.
+function write_defined_question!(writer::LlvmWriter, node::Node, type::Int)
+    checker = writer.checker
+    object = write_value!(writer, node.children[1])
+    name = node.children[2]
+    if name.kind == NODE_FIELD_NAME && name.target == 0
+        return get_flag_text(has_named_field(checker.program, type, name))
+    elseif name.kind == NODE_FIELD_NAME && !can_be_empty(checker, type, name.target)
+        return get_flag_text(true)
+    elseif name.kind == NODE_FIELD_NAME
+        field_type = get_layout!(checker, type).field_types[name.target]
+        address = write_place_address!(writer, object, type, name.target)
+        value = add_value!(writer, ["load ", get_llvm_type!(checker, field_type), ", ptr ", address])
+        return add_value!(writer, write_address_test!(writer, value, field_type))
+    end
+    called = write_called_name!(writer, node)
+    note_node!(writer, node)
+    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_FIELDS), "(ptr %table, i64 ", called.slot, ", i64 ", make_number_text(FIELD_QUESTION_DEFINED),
+        ", ptr ", object, ", i64 ", called.symbol, ")"])
+    return add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+end
+
 # `hasfield`, `isdefined`, `fieldtype` and `fieldcount`. The text of the program gives the answer about a symbol and a type that the compiler knows.
 function write_field_question!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     program = checker.program
     type = get_asked_type(program, node)
+    if type != 0 && node.name == NAME_ISDEFINED && has_empty_field(checker, type)
+        return write_defined_question!(writer, node, type)
+    end
     asked = write_asked_type!(writer, node, type)
     if type != 0 && node.name == NAME_FIELDCOUNT
         return make_number_text(count_fields(program, type))

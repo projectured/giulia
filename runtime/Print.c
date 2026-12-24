@@ -127,7 +127,7 @@ static int64_t read_open_value(Printer *printer, const char *place, const char *
     return type;
 }
 
-// Whether the program did not write an element of an array yet: the first address in it is 0, as `isassigned` of Julia says.
+// Whether the program did not write an element of an array or a field yet: the first address in it is 0, as `isassigned` and `isdefined` of Julia say.
 static bool is_undefined(Printer *printer, int64_t type, const char *value) {
     const JuliaPart *part = get_part(printer, type);
     switch ((enum ValueKind)part->kind) {
@@ -297,7 +297,9 @@ static void show_struct(Printer *printer, int64_t type, const char *bytes, const
     if (!show_circular(printer, type, identity)) {
         push_shown(printer, type, identity);
         for (int64_t field = 0; field < part->count; field++) {
-            show(printer, get_field_type(part, field), bytes + get_field_offset(part, field), 0);
+            const char *place = bytes + get_field_offset(part, field);
+            if (is_undefined(printer, get_field_type(part, field), place)) put(printer, "#undef");
+            else show(printer, get_field_type(part, field), place, 0);
             if (field + 1 < part->count) put(printer, ", ");
         }
         printer->shown_count--;

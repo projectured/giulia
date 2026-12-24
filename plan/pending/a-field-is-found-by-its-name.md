@@ -647,7 +647,7 @@ Written on 2026-12-24 from the text of the branch `own-show`, the newest commit 
 | 2 | `add_field_steps!` in `Summary.gl` | the `UndefRefError` in the facts |
 | 3 | `add_struct_steps!` in `StructStep.gl` | a `new` with an empty field is a change and not a finished value |
 | 3 | the print of a struct in `LanguagePrint.gl` | the question that the print of an array asks before `#undef` |
-| 3 | `add_value` in `Comparison.c` | no change: it writes `#undef` for each address 0, also in a field, so the report of a failed test needs only a test |
+| 3 | `is_undefined` in `Comparison.c` | the address 0 in a struct or a tuple that lies in the field, so the report of a failed test writes `#undef` for the whole field |
 | 3 | `has_same_fields` in `Instance.gl` | a number that got larger counts as a changed struct |
 | 4 | `RandomProgram.jl` and the comparison `proof` | a `new` with fewer values |
 
@@ -656,14 +656,31 @@ The rule for a `struct` that can not change keeps `find_undefined_field` correct
 ### The parts
 
 Their number is fixed. They are step 7 of this plan, and they start on a branch of their own after step 3 is on `main`. Each part ends with its test files green and one commit.
+Parts 1 to 3 are one commit, because their tests ran together.
 
-- [ ] **Part 1: `new` with fewer values.** The check, the number in the layout, the 0 in the empty fields, and the error for a `struct` that can not change.
-- [ ] **Part 2: the read and `isdefined`.** The check at a known field, in an open use and in `getfield`, the reason of the run, and the facts. The tests have each row of the table of types, and also a field of the type `Task`, `WeakRef`
+- [x] **Part 1: `new` with fewer values.** The check, the number in the layout, the 0 in the empty fields, and the error for a `struct` that can not change.
+- [x] **Part 2: the read and `isdefined`.** The check at a known field, in an open use and in `getfield`, the reason of the run, and the facts. The tests have each row of the table of types, and also a field of the type `Task`, `WeakRef`
   and `Function`.
-- [ ] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
+- [x] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
 - [ ] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
   read it, because Julia gives any bits there.
 - [ ] **Part 5: the cost.** Measures 1 to 4, and the documents.
+
+### What the code showed
+
+Written on 2026-12-24, with parts 1 to 3.
+
+- **The fault carries the name of the field.** A check in the machine code gives the run the number of the type and the slot `field value`, so the reason names the field and the struct. A read of an element has no name there, and its reason
+  stays as it was. A program that throws an `UndefRefError` itself gets a third reason, which names no place.
+- **An open use always has the comparison,** as the design says. The answer of `ASK_FIELD` for an open type has one more part: whether a struct of the program can have an empty field of this name. Only the facts of the method use it, so a
+  program without such a struct keeps its facts.
+- **The type `DataType` was absent in `find_undefined`.** An open read of an element of `Vector{DataType}(undef, 1)` gave a broken value and no `UndefRefError`. This fault is older than this step, and it is repaired here with a test.
+- **`isdefined` with an object of a condition** counts as a read of the field, only with a name that stands in the text as a symbol. Each other form is an error of the condition.
+- **A `new` with an empty field makes the condition of the struct open,** as a write to a field does. The run checks it at the end of the inner method, or before the method gives the object to another one.
+- **The `result` of a task is no empty field.** A task whose code gives no value holds the address 0 there, and a program can pass this result on. So an open read tests only the fields of a struct of the program.
+- **The report of a failed test needed a change.** `is_undefined` in `Comparison.c` saw an address 0 only in the field itself, so an empty field that holds a struct gave `point.x: 0`. It now looks into a struct and a tuple, as the print does.
+- **Open point: a `mutable struct` that holds itself.** `mutable struct Node; next::Node; Node() = (node = new(); node.next = node); end` is possible in Julia, because `new()` leaves `next` empty. The language still gives the error
+  `Node holds itself`. The approved design does not speak of it. `Union{Nothing,Node}` works, and the editor has no such struct with an empty field that this step must accept.
 
 *Done when* a cell with the form of `ReactiveCell` runs in Giulia and gives the results of Julia: it starts without a value, gets one at its first computation, and answers `isdefined` before and after. It has a fixed type in place of `T`
 when the type parameters are not on `main` yet.

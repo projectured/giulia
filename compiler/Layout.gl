@@ -16,10 +16,11 @@ mutable struct Layout
     is_abstract::Bool                        # the layout of an abstract type, of a set of restrictions, of a name for a type or of a scoped value,
                                              # which only holds the errors
     has_condition::Bool                      # the program has a `maintains` for the struct
+    filled_count::Int                        # how many of the first fields always have a value: the least number of values that a `new` of the struct gives
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false)
+    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false, 0)
 end
 
 function is_layout_valid(layout::Layout)
@@ -98,8 +99,32 @@ function compute_layout(program::Program, name::Int)
         if length(types) == length(layout.field_types)
             layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
         end
+        layout.filled_count = count_filled_fields(program, tree, name)
     end
     return write_layout(program, layout)
+end
+
+# How many of the first fields of a struct always have a value: the least number of values that a call of `new` gives, as in Julia. A struct that can not change has
+# no empty field that holds an address (`check_empty_fields!`), so no read of its fields needs the number.
+function count_filled_fields(program::Program, tree::Node, name::Int)
+    names = program.names
+    count = length(get_fields(tree))
+    if tree.kind != NODE_MUTABLE_STRUCT
+        return count
+    end
+    family = get_type_name(names, name)
+    lists = [family]
+    if has_braces(names, name) || has_type_parameters(tree)
+        push!(lists, get_braces_list_name(names, family))
+    end
+    for list in lists
+        for method in read_lines(program, ask(program, ASK_METHODS, list))
+            if has_call_of_new(ask(program, ASK_TREE, method))
+                count = count_new_values(names, ask_tree(program, method), count)
+            end
+        end
+    end
+    return count
 end
 
 # A field belongs to one struct, because a use of it has only the number of the field. `shared_fields` is the answer of `ASK_SHARED_FIELDS` about the struct.
@@ -392,6 +417,7 @@ function write_layout(program::Program, layout::Layout)
     append_flag!(bytes, layout.has_data)
     append_flag!(bytes, layout.is_abstract)
     append_flag!(bytes, layout.has_condition)
+    append_number_field!(bytes, layout.filled_count)
     append_number_field!(bytes, length(layout.field_names))
     for index in 1:length(layout.field_names)
         append_name_field!(bytes, program, layout.field_names[index])
@@ -497,6 +523,7 @@ function read_layout_start!(reader::TextReader, program::Program)
     layout.has_data = read_number_field!(reader) == 1
     layout.is_abstract = read_number_field!(reader) == 1
     layout.has_condition = read_number_field!(reader) == 1
+    layout.filled_count = read_number_field!(reader)
     return layout
 end
 

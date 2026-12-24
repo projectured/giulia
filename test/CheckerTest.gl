@@ -4948,11 +4948,30 @@ function test_checker_finds_the_errors_of_inner_methods()
         make_valid_case(combine_texts([state, "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1)\nend"])),
         make_error_case(combine_texts([state, "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1, 2)\nend"]), "f()", 2,
                         "there is no State(Int, Int); State exists as State(Int)"),
-        make_error_case(combine_texts([state, "function State(position::Int)\n return new(position)\nend"]), "State(Int)", 2, "State has 2 fields, it gets 1 values"),
+        make_error_case(combine_texts([state, "function State(position::Int)\n return new(position, 0, 0)\nend"]), "State(Int)", 2, "State has 2 fields, it gets 3 values"),
         make_error_case(combine_texts([state, "function State(position::String)\n return new(position, 1)\nend"]), "State(String)", 2,
                         "field position needs Int, position gives String"),
         make_valid_case(combine_texts([state, "function State(position::Bool)\n return new(position, 1.0)\nend"])),
         make_error_case("function f()\n return new(1)\nend", "f()", 2, "`new` makes a value only in a method of a struct")]) == ""
+end
+
+# `new` can leave the last fields empty. In a struct that can not change, no such field can be or hold an address.
+function test_checker_takes_a_call_of_new_with_fewer_values()
+    label = "struct Label\n text::String\nend\n"
+    advice = " without a value, which only a `mutable struct` permits"
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([make_state_text(), "function State(position::Int)\n return new(position)\nend\nfunction State()\n return new()\nend"])),
+        make_valid_case("mutable struct Row\n size::Int\n text::String\n any\nend\nfunction Row()\n return new()\nend\nfunction Row(size::Int)\n return new(size)\nend"),
+        make_valid_case("mutable struct Slot{T}\n value::T\n text::String\nend\nfunction Slot{T}() where {T}\n return new{T}()\nend"),
+        make_error_case("struct Row\n size::Int\n text::String\n rate::Float64\nend\nfunction Row()\n return new()\nend", "Row()", 2,
+                        combine_texts(["`new` leaves the field text of Row", advice])),
+        make_valid_case("struct Row\n size::Int\n text::String\n rate::Float64\nend\nfunction Row()\n return new(1, \"a\")\nend"),
+        make_error_case(combine_texts([label, "struct Row\n size::Int\n label::Label\nend\nfunction Row()\n return new(1)\nend"]), "Row()", 2,
+                        combine_texts(["`new` leaves the field label of Row", advice])),
+        make_valid_case("struct Row\n size::Int\n count::Union{Nothing,Int}\nend\nfunction Row()\n return new(1)\nend"),
+        make_error_case("struct Row\n size::Int\n count::Union{Int,Float64}\nend\nfunction Row()\n return new(1)\nend", "Row()", 2,
+                        combine_texts(["`new` leaves the field count of Row", advice])),
+        make_error_case("mutable struct Row\n size::Int\n text::String\nend\nfunction f()\n return Row(1)\nend", "f()", 2, "Row has 2 fields, it gets 1 values")]) == ""
 end
 
 # `new` and the default constructor change a number into the type of its field, and each method that takes the values wins against this.

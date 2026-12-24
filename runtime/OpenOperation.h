@@ -697,10 +697,10 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
 
 // ------------------------------------------------------------------------------------------------------------------- arrays, texts and tuples
 
-// Whether an element of an array has no value yet: 0 or 1, or -1 for a type whose elements always have one. The first address in the element says it.
+// Whether an element of an array or a field has no value yet: 0 or 1, or -1 for a type whose values always have one. The first address in the value says it.
 static int find_undefined(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (holds_address(part) || part->kind == VALUE_SYMBOL) return *(char *const *)place == NULL;
+    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return *(char *const *)place == NULL;
     if (part->kind != VALUE_STRUCT && !is_inline_tuple_kind(part->kind)) return -1;
     for (int64_t index = 0; index < part->count; index++) {
         int found = find_undefined(table, part->fields[2 * index + 1], place + part->fields[2 * index]);

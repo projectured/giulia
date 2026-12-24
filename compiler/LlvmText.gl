@@ -2334,10 +2334,21 @@ function write_field!(writer::LlvmWriter, node::Node)
         if struct_type == NAME_WEAK_REFERENCE
             write_run_read_check!(writer, node)
         end
-        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
+        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
+        if can_be_empty(checker, struct_type, node.target)
+            write_field_check!(writer, node, value, struct_type)
+        end
+        return value
     end
     write_read_touch!(writer, node, object)
     return add_value!(writer, ["extractvalue ", layout.fields_type, " ", object, ", ", make_number_text(node.target - 1)])
+end
+
+# Write the check that a field of a struct has a value. The fault holds the type of the struct and the name of the field, for the reason of the run.
+function write_field_check!(writer::LlvmWriter, node::Node, value::String, struct_type::Int)
+    note_node!(writer, node)
+    condition = write_address_test!(writer, value, node.type)
+    write_check!(writer, condition, FAULT_UNDEFINED, get_type_number!(writer, struct_type), get_field_slot_number!(writer, node))
 end
 
 # End the run before a read of the value of a `WeakRef` when a declaration `same_result` is active, at the safety level 2. The second number of the
@@ -2394,7 +2405,18 @@ function write_open_field!(writer::LlvmWriter, node::Node, object::String)
         return write_converted!(writer, write_field_search!(writer, HELPER_READ_FIELD, node, object), NAME_ANY, node.type)
     end
     address = write_field_search!(writer, HELPER_FIND_FIELD, node, object)
-    return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
+    value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
+    if can_be_undefined(writer.checker, node.type)
+        # Only the run process knows the struct of the object, so it reads an empty field again and throws the `UndefRefError`.
+        is_full = add_value!(writer, write_address_test!(writer, value, node.type))
+        number = make_label_number!(writer)
+        add_line!(writer, ["br i1 ", is_full, ", label %full", number, ", label %empty", number])
+        add_label!(writer, "empty", number)
+        write_field_search!(writer, HELPER_READ_FIELD, node, object)
+        add_line!(writer, ["unreachable"])
+        add_label!(writer, "full", number)
+    end
+    return value
 end
 
 function write_open_field_store!(writer::LlvmWriter, node::Node, object::String, value::String)
@@ -2476,24 +2498,22 @@ end
 # Write the check that an element of an array has a value (`can_be_undefined`).
 function write_defined_check!(writer::LlvmWriter, value::String, type::Int)
     if can_be_undefined(writer.checker, type)
-        write_address_check!(writer, value, type)
+        write_check!(writer, write_address_test!(writer, value, type), FAULT_UNDEFINED, "0", "0")
     end
 end
 
-# Write the check of the first address in an element of a type that has one.
-function write_address_check!(writer::LlvmWriter, value::String, type::Int)
+# The parts of the comparison that tests whether an element or a field of a type has a value: its first address is not 0.
+function write_address_test!(writer::LlvmWriter, value::String, type::Int)::Vector{String}
     checker = writer.checker
     llvm_type = get_llvm_type!(checker, type)
     if llvm_type == "ptr"
-        write_check!(writer, ["icmp ne ptr ", value, ", null"], FAULT_UNDEFINED, "0", "0")
+        return ["icmp ne ptr ", value, ", null"]
     elseif type == NAME_SYMBOL
-        write_check!(writer, ["icmp ne i64 ", value, ", 0"], FAULT_UNDEFINED, "0", "0")
-    else
-        place = find_undefined_field(checker, type)
-        field = add_value!(writer, ["extractvalue ", llvm_type, " ", value, ", ", make_number_text(place - 1)])
-        layout = get_layout!(checker, type)
-        write_address_check!(writer, field, layout.field_types[place])
+        return ["icmp ne i64 ", value, ", 0"]
     end
+    place = find_undefined_field(checker, type)
+    field = add_value!(writer, ["extractvalue ", llvm_type, " ", value, ", ", make_number_text(place - 1)])
+    return write_address_test!(writer, field, get_layout!(checker, type).field_types[place])
 end
 
 # An array is the address of three numbers: the address of its elements, how many there are, and how many have room.
@@ -2753,26 +2773,44 @@ function add_call_line!(writer::LlvmWriter, node::Node, call::String)
     return "zeroinitializer"
 end
 
-# Make a value of a struct from its fields. A struct that can change gets memory of its own.
+# Make a value of a struct from its fields. A struct that can change gets memory of its own. The fields behind the last argument are empty.
 function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String})
     layout = get_layout!(writer.checker, node.type)
     type = layout.fields_type
+    values = copy(arguments)
+    first = length(arguments) + 1
+    for index in first:length(layout.field_types)
+        push!(values, write_empty_field!(writer, layout.field_types[index]))
+    end
     if layout.is_mutable
         object = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 ",
             get_size(type), ")"])
-        for index in 1:length(arguments)
+        for index in 1:length(values)
             address = add_value!(writer, ["getelementptr ", type, ", ptr ", object, ", i32 0, i32 ", make_number_text(index - 1)])
-            add_line!(writer, ["store ", arguments[index], ", ptr ", address])
+            add_line!(writer, ["store ", values[index], ", ptr ", address])
         end
-        write_made_check!(writer, node, object)
+        if !leaves_field_empty(layout, node)
+            write_made_check!(writer, node, object)
+        elseif writer.touch_mark != "" && has_struct_condition(writer.checker, node.type)
+            write_touch!(writer, node.type, object, false, 0)
+        end
         return object
     end
     value = "zeroinitializer"
-    for index in 1:length(arguments)
-        value = add_value!(writer, ["insertvalue ", type, " ", value, ", ", arguments[index], ", ", make_number_text(index - 1)])
+    for index in 1:length(values)
+        value = add_value!(writer, ["insertvalue ", type, " ", value, ", ", values[index], ", ", make_number_text(index - 1)])
     end
     write_made_check!(writer, node, value)
     return value
+end
+
+# What `new` writes into a field without a value, with its type of LLVM: the address 0 and the number 0, and `nothing` where a new array has it too.
+function write_empty_field!(writer::LlvmWriter, type::Int)
+    value = "zeroinitializer"
+    if holds_nothing_first(writer.checker, type)
+        value = write_empty_value!(writer, NAME_NOTHING_TYPE)
+    end
+    return combine_texts([get_llvm_type!(writer.checker, type), " ", value])
 end
 
 # The code that calls the function in the slot `index` of `called_slots` through the program table, or "" when the slot is that of a type or of a
