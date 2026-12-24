@@ -140,8 +140,10 @@ function simplify_head(part)
     part isa Expr || return part
     Meta.isexpr(part, :kw) && return simplify_head(part.args[1])
     Meta.isexpr(part, :macrocall, 3) && part.args[1] === Symbol("@NamedTuple") && return Expr(:curly, Symbol(NAMED_TUPLE_NAME), map(simplify_head, part.args[3].args)...)
-    return Expr(part.head, map(simplify_head, part.args)...)
+    return Expr(part.head, mapreduce(list_simple_parts, vcat, part.args; init = [])...)
 end
+# Julia writes the last types of a long tuple as `Vararg{Int, 5}` when they are equal.
+list_simple_parts(part) = Meta.isexpr(part, :curly, 3) && part.args[1] == :Vararg ? fill(simplify_head(part.args[2]), part.args[3]) : [simplify_head(part)]
 
 function read_definition(text)
     names = Compiler.make_program().names

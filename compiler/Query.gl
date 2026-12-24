@@ -131,9 +131,18 @@ function make_method_callers(program::Program, method::Int)
     return MethodCallers(method, list_code_slots(program, method), Int[])
 end
 
-# The slot of a method, and each slot that the compiler makes from the method. The trees and the result types of these slots read the tree of the method.
+# The slot of a method, and each slot that the compiler makes from the method. The trees and the result types of these slots read the tree of the method. A caller with
+# an error before its call asks for none of them, so the answers about the callers name the slots that only such callers reach.
 function list_code_slots(program::Program, method::Int)
     slots = [method]
+    for read in list_call_questions!(program, method)
+        for reader in load_readers!(program, read)
+            question = program.questions[reader]
+            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID
+                add_called_code!(slots, program, question.answer, method)
+            end
+        end
+    end
     place = 1
     while place <= length(slots)
         for reader in load_readers!(program, get_question!(program, ASK_TREE, slots[place]))
@@ -146,6 +155,19 @@ function list_code_slots(program::Program, method::Int)
         place = place + 1
     end
     return slots
+end
+
+# Add the slots that the compiler makes from a method and that the function with an answer about its body calls.
+function add_called_code!(slots::Vector{Int}, program::Program, answer::Int, method::Int)
+    text = get_answer_text!(program, answer)
+    if text == ""
+        return
+    end
+    for slot in read_reached_slots(program, text)
+        if has_made_tree(program.names, slot) && !has_number(slots, slot) && !is_closure_slot(program.names, slot) && find_made_method(program, slot) == method
+            push!(slots, slot)
+        end
+    end
 end
 
 # Note that the code of a slot calls one of the slots of a method. The code of a slot that the compiler makes from a definition does what the text of this

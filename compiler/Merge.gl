@@ -426,12 +426,7 @@ function choose_content!(merge::Merge, item::Int)
     elseif is_unchanged(merge, item, PART_CONTENT, source)
         return target
     elseif is_unchanged(merge, item, PART_CONTENT, target)
-        if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
-            push!(merge.emptied_things, item)
-            return target
-        end
-        push!(merge.taken_things, index)
-        return source
+        return take_source_content!(merge, item, source, target)
     elseif source != "" && target != "" && is_group_content(source)
         if has_comment(source) && !has_comment(target)
             return source
@@ -456,6 +451,18 @@ function choose_content!(merge::Merge, item::Int)
         if target != ""
             return target
         end
+    end
+    return take_source_content!(merge, item, source, target)
+end
+
+# The content of the source, for a thing that the target did not edit. A function, a struct or a group that the source deleted stays here, and
+# `remove_emptied_things!` then deletes it when nothing is in it.
+function take_source_content!(merge::Merge, item::Int, source::String, target::String)
+    index = merge.places[item]
+    thing = load_thing!(merge.bound, index)
+    if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
+        push!(merge.emptied_things, item)
+        return target
     end
     push!(merge.taken_things, index)
     return source

@@ -235,6 +235,19 @@ const NAMED_FORMS = """
         push!(tuples, (a = first[1], b = second[1]))
         return make_number_text(length(tuples))
     end
+    function count_names(tuple::NamedTuple)
+        return length(tuple)
+    end
+    function use_new_value(value::T) where {T}
+        made = (a = value, b = 3)
+        if made isa Tuple{NamedTuple,Int}
+            # No type gets here, so the call without a method is no error.
+            return make_number_text(count_names(made))
+        elseif made isa @NamedTuple{a::Int, b::Int}
+            return join_texts(["int", make_number_text(made.a + made.b)], " ")
+        end
+        return join_texts([name_of(made.a), make_number_text(count_names(made))], " ")
+    end
     """
 const NAMED_CALLS = ["use_part((a = 1,))", "use_part((a = \"x\",))", "use_part((a = Box{Int}(3),))", "use_parts((a = 1, b = 2))", "use_parts((a = \"x\", b = 1))",
                      "use_parts((b = 1, a = 2))", "use_parts((a = \"x\", b = \"y\"))", "use_whole((a = 1,))", "use_whole((a = \"x\", b = 2))", "use_elements([(a = 1,)])",
@@ -242,7 +255,8 @@ const NAMED_CALLS = ["use_part((a = 1,))", "use_part((a = \"x\",))", "use_part((
                      "use_inner((a = (\"x\", 2),))", "make_number_text(use_limit((a = Label(5),)))", "make_number_text(use_limit((a = 5,)))", "use_made(1, 2)", "use_made(\"x\", 2)",
                      "use_made(2, \"x\")", "use_made(Label(1), \"x\")", "use_typed(1)", "use_typed(\"x\")", "use_test((a = 1,), 2)", "use_test((a = \"x\",), 2)", "use_test(2, 2)",
                      "use_test((a = \"x\",), \"y\")", "use_keyword(1)", "use_keyword(\"x\")", "use_closure((a = 1,))", "use_closure((a = \"x\",))", "use_array([1], [2])",
-                     "use_array([\"a\"], [\"b\"])", "use_array([Label(1)], [Label(2)])", "count_array(Any[1], Any[\"b\"])", "count_array([(1, 2)], [(3, 4)])"]
+                     "use_array([\"a\"], [\"b\"])", "use_array([Label(1)], [Label(2)])", "count_array(Any[1], Any[\"b\"])", "count_array([(1, 2)], [(3, 4)])",
+                     "use_new_value(4)", "use_new_value(\"x\")"]
 
 # The value that a code calls, and the field that it reads, can have each type.
 const VALUE_FORMS = """

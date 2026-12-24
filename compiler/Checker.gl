@@ -1704,9 +1704,12 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     end
 end
 
-# A type that does not exist, or of which no value can exist, narrows nothing: the check of `isa` gives its error or its obstacle.
+# A type that does not exist, or of which no value can exist, narrows nothing: the check of `isa` gives its error or its obstacle. A hidden type stays hidden, because the
+# value can have a type for which the test never holds, and then an error behind the test is not sure.
 function set_tested_type!(checker::FunctionChecker, value::Node, test::Int, is_true::Bool)
     if value.kind != NODE_NAME || value.target == 0 || value.type == 0 || !can_have_values(checker, test)
+        return
+    elseif checker.has_unknown_types && value.type == get_hidden_type(checker.program.names)
         return
     end
     if is_true
@@ -2228,6 +2231,10 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     if node.kind == NODE_STOP
         check_stop!(checker, node)
         return 0
+    end
+    if !is_literal(node)
+        # An earlier check of the same tree gave the node a number that this check does not know.
+        node.target = 0
     end
     type = 0
     if is_literal(node)
