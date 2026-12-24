@@ -144,3 +144,46 @@ end
     @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` only reads, $memory"]
     @test find_messages("requires(call_system(:ftruncate, n, 0) == 0)\n") == ["a `requires` only reads, $outside"]
 end
+
+@testset "a run breaks a declaration at the calls of the system that the compiler names" begin
+    # The compiler does not know which function `action` is, so only the run can see the call.
+    values = [("open", "path, 0, 0"), ("openread", "path"), ("close", "99"), ("pread", "99, bytes, 0"), ("pwrite", "99, bytes, 0"), ("pwrite", "99, path, 0"), ("ftruncate", "99, 0"),
+              ("futimens", "99"), ("stat", "path, numbers"), ("lstat", "path, numbers"), ("fstat", "99, numbers"), ("getmode", "path"), ("getlinkmode", "path"), ("getsize", "path"),
+              ("scandir", "path, bytes"), ("readlink", "path, bytes"), ("realpath", "path, bytes"), ("getcwd", "bytes"), ("mkdir", "path, 448"), ("rmdir", "path"),
+              ("unlink", "path"), ("rename", "path, path"), ("symlink", "path, path"), ("chmod", "path, 448"), ("mkdtemp", "path, bytes"), ("getrandom", "bytes"), ("tempdir", "bytes")]
+    text = join("""
+        function call_$place(path::String)::String
+            bytes = Vector{UInt8}(undef, 100)
+            numbers = Vector{Int}(undef, 14)
+            return string(call_system(:$name, $arguments) != 1000000)
+        end
+        function quiet_$place(path::String)::String
+            return run_quietly(call_$place, path)
+        end
+        function equal_$place(path::String)::String
+            return run_equally(call_$place, path)
+        end
+        """ for (place, (name, arguments)) in enumerate(values)) * """
+        function run_quietly(action::Function, path::String)::String
+            declares(no_outside_effect)
+            return action(path)::String
+        end
+        function run_equally(action::Function, path::String)::String
+            declares(same_result)
+            return action(path)::String
+        end
+        """
+    program = compile_program(text; safety_level = 2)
+    # Here the compiler knows the function, and refuses it when it has an effect.
+    direct = join("function keep_$place(path::String)::String\n declares(no_outside_effect)\n return call_$place(path)\nend\n" for place in eachindex(values))
+    refused = Set(first.(find_errors(ask_about(text * direct))))
+    @test length(refused) == 12
+    for has_test_clock in (false, true)
+        # No path of the calls exists.
+        calls = ["$(kind)_$place" => "/tmp/giulia-test/none/XXXXXX" for kind in ("quiet", "equal") for place in eachindex(values)]
+        texts = [result.text for result in run_calls(program, calls; has_test_clock)]
+        broken(name, word) = "`$name(Function, String)` declares `$word`, and its run called the function `call_system`"
+        @test texts[1:end÷2] == ["keep_$place(String)" in refused ? broken("run_quietly", "no_outside_effect") : "true" for place in eachindex(values)]
+        @test unique(texts[end÷2+1:end]) == [broken("run_equally", "same_result")]
+    end
+end

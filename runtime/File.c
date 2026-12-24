@@ -169,6 +169,14 @@ bool is_question_call(int64_t call) {
     }
 }
 
+// Whether a call changes no file and no folder. `READING_CALLS` in `compiler/File.gl` has the same functions.
+static bool is_reading_call(int64_t call) {
+    switch (call) {
+        case CALL_CLOSE: case CALL_PREAD: case CALL_FSTAT: case CALL_GETRANDOM: case CALL_TEMPDIR: return true;
+        default: return is_question_call(call);
+    }
+}
+
 int64_t answer_question(int64_t call, const char *path, Array *array) {
     struct stat status;
     switch (call) {
@@ -197,8 +205,9 @@ int count_names(int64_t call) {
 // `first` and `second` are the texts and the arrays of the call in their order, and `number` and `other` are its numbers.
 int64_t call_system(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other) {
     const Machine *machine = (const Machine *)table[0];
-    // The word of a test is below 0. A test can use files, because the run process holds what it does with them.
-    if (machine->active_declaration > 0) check_outside_effect(table, "call_system");
+    // The word of a test is below 0. A test can use files, because the run process holds what it does with them. A method that declares `no_outside_effect` can read files.
+    int64_t declaration = machine->active_declaration;
+    if (declaration > 0 && (!is_reading_call(call) || declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT)) check_outside_effect(table, "call_system");
     int name_count = count_names(call);
     if ((name_count > 0 && has_zero(first)) || (name_count > 1 && has_zero(second))) return NAME_WITH_ZERO;
     if (machine->tasks->test_time && call_test_files) return call_test_files(table, call, first, second, number, other);
