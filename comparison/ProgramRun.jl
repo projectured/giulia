@@ -204,10 +204,12 @@ end
 "Run the start function in the instance."
 function run_in_instance(arguments, time_limit)
     code = "start_comparison_run([$(join(map(repr, arguments), ", "))])"
-    answer = send_request("evaluate", INSTANCE_NAME, code, "--time", string(ceil(Int, time_limit)))[2]
+    is_good, answer = send_request("evaluate", INSTANCE_NAME, code, "--time", string(ceil(Int, time_limit)))
+    outcome = read_text_field(answer, "outcome")
+    outcome === nothing && error("the instance gave no outcome, and the command $(is_good ? "passed" : "failed"): $answer")
     reason = something(read_text_field(answer, "reason"), "")
     # The answer is JSON, so it shows a byte that starts no character as U+FFFD, and a long reason without its middle. Such a call is not compared.
-    contains(reason, '\ufffd') || contains(reason, " bytes ⋯ ") ? (Giulia.time_over, "") : (getproperty(Giulia, Symbol(read_text_field(answer, "outcome"))), reason)
+    contains(reason, '\ufffd') || contains(reason, " bytes ⋯ ") ? (Giulia.time_over, "") : (getproperty(Giulia, Symbol(outcome)), reason)
 end
 
 "The text of a field of an answer in JSON, or `nothing`."

@@ -447,7 +447,7 @@ The folder [comparison/](../../comparison/compare.jl) compares Giulia with stock
 machine code:
 
 ```bash
-julia --project=comparison comparison/compare.jl                         # each kind with a few rounds: about 4 minutes with 2 cores, and 2.7 GB
+julia --project=comparison comparison/compare.jl                         # each kind with a few rounds: 4 to 6 minutes with 2 cores, and 3 GB
 julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one round of one kind
 julia --project=comparison comparison/compare.jl --time 2400             # each kind with as many rounds as end in its part of 2,400 s
 ```

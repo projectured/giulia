@@ -872,6 +872,10 @@ So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and
   | the code | a product with the constant 100 is a sum | 1 of 20 random programs is different |
   | the compiler | only the executable has another function `choose_instruction` | 18 of 20 random programs, and 1 chosen one, have another text for LLVM |
 
-
-- **All kinds** with their few rounds need about 4 min with 2 cores and 2.7 GB. A job of the night runs them for 40 minutes; this job is a proposal of the assistant.
+- **A fault of `main` that the comparison found on 2026-12-24,** with the seed 1005 of `library`: `evaluate` answers `a fault in the server: … the machine code has no function`. Three things
+  together make it. A program has a value of the type `P1{S1}`. An edit then takes `S1` away and keeps `P1`. A request then reads a field of a value of an open type, as in `value.x1`. For such a request
+  `list_struct_slots!` (`server/Instance.gl`) lists each struct type that the store ever had. It asks only `has_layout`, and `P1{S1}` still has a layout, with an error. But the description of the type asks `has_type`, and its
+  code is empty. The old type stays in the store, so each later request with such a field fails too. In a copy, the condition `has_type` in `list_struct_slots!` removes the fault for two programs of 15 lines and for the two
+  random programs. The correction is not in this part, because it changes the server and needs a test of its own.
+- **All kinds** with their few rounds need 4 to 6 min with 2 cores and 3 GB. A job of the night runs them for 40 minutes; this job is a proposal of the assistant.
 - **For the rest of part 7:** the definitions that `comparison/` takes from `CheckerTest.jl`, `CodeTest.jl`, `LanguageTest.jl` and `NamesTest.jl` move into `comparison/` when these files go away.
