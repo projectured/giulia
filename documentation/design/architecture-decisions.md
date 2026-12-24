@@ -4974,6 +4974,21 @@ system each time, and `flush` does nothing. Julia collects up to 32,768 bytes an
 - **Possible later: a buffer in the run process,** which knows each end of a run. It needs a new call of the system and no change of a program.
 - **Shown by:** [StreamTest.jl](../../test/StreamTest.jl), and the random comparison `files`.
 
+## 219. A constant can hold a struct that can not change
+
+**Built** in step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([Constant.gl](../../compiler/Constant.gl), [language.md](../package/compiler/language.md#a-constant-that-holds-a-struct)).
+**The owner** approved it on 2026-12-25 with the design of the step. `const stderr = StandardStream(2)` is the first use: Julia names such a value by a constant, so a program that names it needs no change.
+
+- **Nothing is stored.** The checker puts the call of the struct in the place of the name, as it puts a literal there. The code makes the value in place, and LLVM often needs no memory for it. So an update of a live program and an
+  instance find no old value, and a value never has the layout of an older struct.
+- **No program sees a difference,** because `===` compares two structs that can not change by their fields.
+- **The layout of the constant holds the errors of its definition.** Each use of a constant with an error waits for it.
+- **An edit of the constant** runs the tests again that use it, as with a literal.
+- **Rejected: a value that the program computes once, as in Julia.** It needs an order between the constants, a time for the computation, and a place that each process and each instance fills again.
+- **Rejected: a function without arguments,** as `stderr()`. Each program of Julia that names `stderr` would need a change.
+- **Cost:** a large struct in a constant makes its value at each use. No program has one.
+- **Shown by:** [StructConstantTest.jl](../../test/StructConstantTest.jl), against stock Julia and in both servers.
+
 ## Open decisions
 
 | Question | Used now |

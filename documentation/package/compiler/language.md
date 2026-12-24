@@ -23,6 +23,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a function without a method | `function name end` |
 | the restrictions of a function | `keeps(area, Algorithm, ends)`: the name of the function, then words of the language and names of sets. Each method of the function keeps them, also a later one and one with keywords ([below](#the-set-of-a-function)). The line takes the place of `function area end`. |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text. The value can also be a type, and the constant is then a name for this type, as `const Cell = Box{Any}`. |
+| a constant that holds a struct | `const RED = Color(255, 0, 0)`, where the values of the struct are literals, `nothing` or other such structs ([below](#a-constant-that-holds-a-struct)) |
 | a set of restrictions | `const Name = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets. It has no value: only a `keeps`, of a method or of a function, and another set can name it ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). |
 | a scoped value | `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, with the first value ([below](#scoped-values)) |
 
@@ -1069,6 +1070,27 @@ The parts of a tuple can have names. The type has the names and the types of the
   selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type stops the run when the value is one.
   In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
 
+## A constant that holds a struct
+
+```julia
+struct Pen
+    color::Color
+    width::Float64
+end
+
+const RED = Color(255, 0, 0)
+const PEN = Pen(Color(1, 2, 3), 2)
+```
+
+Each use of the name gives a value that is `===` to that of each other use, as in stock Julia ([decision 219](../../design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)).
+
+- **The struct can not change.** A `mutable struct` or an array in a constant would be a state that all runs share.
+- **Each value is a literal, `nothing` or another such struct.** The value names no other constant, and it calls no function.
+- **The call gives a value to each field.** A struct with a method of its own for these values is an error, because such a method can compute, and it can give another value each time.
+- **A struct with type parameters has its types in braces,** as in `const ONE = Box{Int}(1)`.
+- **A `maintains` of the struct holds** for the value of a constant too. Each use checks it.
+- **Not in the language yet:** a call of the constant, such as `COUNTER(5)` for a struct with a method `(counter::Counter)(number::Int)`. Give the constant to a variable, and call the variable.
+
 ## Scoped values
 
 A scoped value is the only state that a program has beside its arguments. A `with` gives it a value for the time of one call:
@@ -1681,6 +1703,9 @@ reach the method.
 | ``Julia calls `inv` for a written exponent below 0, and `inv` is not in the language`` | an own `^` with a written exponent such as `color ^ -1`. For a value of an open type, the message also has ``write the type of the value, such as `(x::Float64) ^ -1` `` |
 | ``` `length` takes a keyword only with a method of the program``` | a keyword in a call of a function of the language without an own method for the struct |
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value, or an assignment in parentheses, such as `const (LIMIT = 1)` |
+| ``Counter can change, and a constant holds a value that can not; …``, ``Shape is no struct, so a constant can not hold a value of it``, ``there is no type get_red`` | a constant with a call of a `mutable struct`, of a function or of an abstract type |
+| ``Color has a method of its own for these values, …``, ``write the types of Box in braces, as in `const NAME = Box{Int}(1)` `` | a constant with a call that is not the default constructor, or that leaves a type parameter open |
+| ``COUNTER is a constant, and only a variable can be called here; write `value = COUNTER` and call `value` `` | `COUNTER(5)`, where the struct of the constant has a method `(counter::Counter)(number::Int)` |
 | `` `restrictions(…)` stands only as the value of a constant`` | a set of restrictions at another place |
 | ``write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, …`` | another form of `maintains` at the top level, such as one without a condition, with two conditions or with a method |
 | ``a `maintains` names a struct of the program``, ``a `maintains` names a struct, Shape is an abstract type`` | a `maintains` for a type of the language, such as `Vector{Int}`, or for an abstract type |

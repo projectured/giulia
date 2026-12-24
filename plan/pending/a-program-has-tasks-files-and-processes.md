@@ -1503,6 +1503,16 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
 - [ ] **Part 1: the wait, the streams and the environment.** `:poll`, the constant with a struct, `stdout`, `stderr`, `stdin`, `devnull`, `ENV`, `withenv`, `homedir`, `getpid`.
   *Done when* each function has a test against stock Julia, a task that waits for `stdin` lets another task run, Ctrl-C ends the wait, and a test that reads `ENV` without the statement has an error at this step.
+  It has four pieces:
+  - [x] **The constant that holds a struct** ([decision 219](../../documentation/design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)). `compiler/Constant.gl` has the check, and puts the call in the place of the name at each use. So the code of a use is that
+    of a call written there: nothing is stored, and an instance needs no new state. The facts of the build:
+    - A constant with type parameters needs them in braces, as `Box{Int}(1)`, because no use says them.
+    - A name of a constant can not be called: `COUNTER(5)` gives an error, and `value = COUNTER` before it works.
+    - At the safety level 2, each use checks the `maintains` of the struct, as each call does.
+    - Tests: `test/StructConstantTest.jl` compares the value in each place with stock Julia, and has the errors and the servers. 31 texts for the readers of both sides.
+  - [ ] **The wait and the calls of the outside** in the run process and in the compiler.
+  - [ ] **The library:** the streams, `ENV`, `homedir` and `getpid`.
+  - [ ] **The proof:** the comparison with stock Julia, and the documents.
 - [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
 - [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.

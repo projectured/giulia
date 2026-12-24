@@ -2495,6 +2495,8 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         name = get_text(program.names, node.name)
         add_check_error!(checker, node, combine_texts([name, " is a scoped value; `", name, "[]` is its value"]))
         return 0
+    elseif is_struct_constant(constant)
+        return find_constant_value_type!(checker, node, constant)
     elseif is_type_name(constant)
         set_obstacle!(checker, node.name, node)
         return 0
@@ -4624,6 +4626,8 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
         else
             add_check_error!(checker, node, combine_texts([name, " is a name for ", get_text(checker.program.names, meaning), ", which a call can not have; write the type itself here"]))
         end
+    elseif length(methods) == 0 && is_struct_constant(ask_tree(checker.program, node.name))
+        add_check_error!(checker, node, combine_texts([name, " is a constant, and only a variable can be called here; write `value = ", name, "` and call `value`"]))
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
     elseif length(methods) == 0

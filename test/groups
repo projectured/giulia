@@ -45,6 +45,7 @@ compiler/Stop.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
+compiler/Constant.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
 compiler/CodeText.gl

@@ -6,6 +6,8 @@ Both readers give their trees as texts here, such as `(function f ((x Int)) Int 
 """
 module JuliaReader
 
+using Giulia: CompilerInJulia
+
 "The text holds something that is not in the language."
 struct NotInLanguageException <: Exception end
 
@@ -93,6 +95,16 @@ is_literal(value) = value isa Union{Int,Bool,String,Float64,Float32,Char} || is_
 is_scoped_value(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :ScopedValue || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue) &&
                          (is_literal(value.args[2]) || value.args[2] === :nothing)
 
+# The names that the language itself uses for a type or a function, so no struct of a program has one.
+const LANGUAGE_NAMES = Set(Symbol.(filter(!isempty, CompilerInJulia.make_names().texts[CompilerInJulia.FIRST_TYPE:CompilerInJulia.LAST_FUNCTION])))
+
+"Whether a value is a call such as `Color(1, Point(2, 3))`, whose values are literals, `nothing` or other such calls."
+function is_struct_call(value)
+    Meta.isexpr(value, :call) || return false
+    name = Meta.isexpr(value.args[1], :curly) ? value.args[1].args[1] : value.args[1]
+    return name isa Symbol && Base.isidentifier(name) && !(name in LANGUAGE_NAMES) && all(part -> is_literal(part) || part === :nothing || is_struct_call(part), value.args[2:end])
+end
+
 function describe_definition(expression)
     check(expression isa Expr)
     method = find_noinline_method(expression)
@@ -108,7 +120,7 @@ function describe_definition(expression)
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
         is_type = value isa Symbol || Meta.isexpr(value, :curly) || is_condition_type(value)
-        check(is_type || is_literal(value) || is_scoped_value(value))
+        check(is_type || is_literal(value) || is_scoped_value(value) || is_struct_call(value))
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
