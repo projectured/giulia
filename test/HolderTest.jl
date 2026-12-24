@@ -24,12 +24,13 @@ end
 """
 Call a function with a function that sends a command to a new server, the process of the server and the folder of its store. `holders` and `pause` are
 the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out. With `searches_seldom`, the server searches for
-free memory as the one of an agent, and not after each 100 values.
+free memory as the one of an agent, and not after each 100 values. `search_reserve` is the setting `GIULIA_SEARCH_RESERVE`.
 """
-function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false)
+function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false, search_reserve = nothing)
     memory_settings = searches_seldom ? [name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")] : []
     mktempdir() do folder
-        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause, memory_settings...)
+        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause,
+                         "GIULIA_SEARCH_RESERVE" => search_reserve, memory_settings...)
         try
             action((arguments...; input = "") -> send_command(folder, arguments...; input), server, folder)
         finally
@@ -52,6 +53,21 @@ list_open_files(process) = [something(tryreadlink("/proc/$process/fd/$file"), ""
 
 "The memory in MB that a process has and that no file has."
 read_own_memory(process) = parse(Int, match(r"RssAnon:\s+(\d+)", read("/proc/$process/status", String))[1]) ÷ 1024
+
+"The value of a function, and the largest memory in MB that a process under a server had while it ran."
+function measure_largest_memory(action, server)
+    task = Threads.@spawn action()
+    largest = 0
+    while !istaskdone(task)
+        for process in list_process_tree(getpid(server))
+            # A process can end before the read, and a process that ended has no memory.
+            found = match(r"VmHWM:\s+(\d+)", try read("/proc/$(process.id)/status", String) catch; "" end)
+            largest = max(largest, found === nothing ? 0 : parse(Int, found[1]) ÷ 1024)
+        end
+        sleep(0.005)
+    end
+    return fetch(task), largest
+end
 
 """
 What is wrong with the holders of a server that must have one holder with less than 50 MB: "" or, when the time is over, the processes under the server, each
@@ -148,19 +164,27 @@ end
     # An edit with the text of `get_size` gives the method another tree until the field has its struct. Then the method has its old tree and its old answer again.
     # The holder of main read the records of the method for this, and after it agent-a stores one more.
     @testset "a holder finds an answer that another branch stored" begin
-        with_holders() do send, server, folder
-            size = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
-            step(value) = "function get_step()\n    return $value\nend\n"
-            for (command, input, count) in (("set main", size * step("1"), 1), ("branch agent-a main", "", 1), ("set main", size * "const AFTER = 1\n", 1),
-                                            ("set agent-a", step("1.5"), 2), ("set main", step("1.5"), 2))
-                @test (command, first(send(split(command)...; input))) == (command, 0)
-                # Each branch that got an edit has its holder, and no next one is on its way.
-                has_holders() = filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count)
-                @test (command, wait_until(has_holders)) == (command, true)
+        size = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
+        step(value) = "function get_step()\n    return $value\nend\n"
+        # The number behind each command is the count of the branches that got an edit.
+        in_an_edit = [("set main", size * step("1"), 1), ("branch agent-a main", "", 1), ("set main", size * "const AFTER = 1\n", 1),
+                      ("set agent-a", step("1.5"), 2), ("set main", step("1.5"), 2)]
+        # `uses` checks a caller again when the function has two methods. Each holder computes the same answer for it, and the next edit of each branch keeps it.
+        other_method = "function get_step(scale::Int)\n    return scale\nend\n"
+        in_a_read = [("set main", size * step("1") * other_method, 1), ("branch agent-a main", "", 1), ("set agent-a", "const FIRST = 1\n", 2), ("uses main get_step()", "", 2),
+                     ("uses agent-a get_step()", "", 2), ("set agent-a", "const NEXT = 1\n", 2), ("set main", "const OTHER = 1\n", 2)]
+        for commands in (in_an_edit, in_a_read)
+            with_holders() do send, server, folder
+                for (command, input, count) in commands
+                    @test (command, first(send(split(command)...; input))) == (command, 0)
+                    # Each branch that got an edit has its holder, and no next one is on its way.
+                    has_holders() = filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count)
+                    @test (command, wait_until(has_holders)) == (command, true)
+                end
+                made_again = run_store_query(folder, """SELECT new.question % 64, text FROM records AS new JOIN records AS old ON old.question = new.question
+                    AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number JOIN texts ON texts.number = new.question / 64""")
+                @test made_again == []
             end
-            made_again = run_store_query(folder, """SELECT new.question % 64, text FROM records AS new JOIN records AS old ON old.question = new.question
-                AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number JOIN texts ON texts.number = new.question / 64""")
-            @test made_again == []
         end
     end
 
@@ -309,6 +333,39 @@ end
             foreach(_ -> push!(answers, String(read(start_request(folder, "list", "main", "position")))), 1:1000)
             @test length(answers) == 1 && list_holders(server) == [holder]
             @test wait_until(() -> read_own_memory(holder) < 120)
+        end
+    end
+
+    # With enough free memory in the machine, the process of a request takes 1 GB before its first search, and the search of another process starts after 256 MB.
+    @testset "a request searches late when the machine has the free memory, and its answer stays the same" begin
+        program = join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:4000)
+        results = map(("0", "100000000")) do search_reserve
+            with_holders(; searches_seldom = true, search_reserve, seed = 1) do send, server, folder
+                return measure_largest_memory(() -> send("set", "main"; input = program), server)
+            end
+        end
+        @test results[1][1] == results[2][1] && first(results[1][1]) == 0
+        @test results[1][2] > results[2][2] + 200
+    end
+
+    @testset "a search that asks the system for the free memory keeps the error number of the last call of C" begin
+        program = """
+            const RUNTIME = ""
+            const LIBC = "libc.so.6"
+
+            function test_error_number()
+                declares(outside_effect)
+                ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 0)
+                place = ccall((:__errno_location, LIBC), Int, ())
+                ccall((:memset, LIBC), Int, (Int, Int32, Int), place, Int32(17), 1)
+                GC.gc()
+                number = [0]
+                ccall((:memcpy, LIBC), Int, (Ptr{Int}, Int, Int), number, place, 4)
+                return number[1] == 17
+            end
+            """
+        with_holders() do send, server, folder
+            @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 1, \"outside_count\": 1, \"problems\": []")
         end
     end
 

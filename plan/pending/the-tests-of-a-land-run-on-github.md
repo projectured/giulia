@@ -250,3 +250,41 @@ The entry `queue/1182-waiting-calls` hung in the job of the comparisons `again` 
 **A check of `WorkersTest` failed by chance** in the entry `queue/1217-plain-tuples` on the same day. A process that crashes must end within 5 s there, and it did not. The runner
 of the tests did not switch off the report of a crash, which takes seconds on GitHub (section 15 of
 [the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md) has the same cause for an instance). Now it does, and the check has 8 s.
+
+## 16. What the night of 2026-12-24 changed
+
+The night made its rounds on cccc7295, with 37 kinds of comparisons and the report of the faults. The faults of Giulia that it found went to the sessions of these parts. The other
+differences were faults of the tests, and the branch `builds-comparison` corrects them:
+
+- **`agents` and `again` take an edit back that gives more than two tests no end.** Each later test waits for such tests, so a round reached its limit.
+- **`git-moves`, `proof`, `library`, `texts` and `instances`** expected something that Giulia does not promise, such as an exact first value after a `push!` of an open value.
+- **`--full` prints all that a round with a difference printed,** because the files of a runner go away.
+- **The report of the faults ends itself after 45 minutes,** as a comparison does, and each part of the compiler gets the same share of the time that is left.
+
+**The comparison `builds` compared little.** One edit broke the start function, and no later edit repaired it, so 267 of 1,200 edits led to a file. Now half of the edits give a
+function a new body with the same types, and an edit that breaks the start function goes back. So 338 of 360 edits lead to a file, in 140 s in place of 130 s on the same 4 cores. The
+memory of a process is up to 3,768 MB in place of 3,573 MB. The comparison finds a planted fault in the first round: a new block of code that lies over kept ones. A kind can
+now name the least mean of a count, and `builds` needs 10 files in a round.
+
+**One fault that the old comparison found is outside the new one.** Seed 202612240266 of `builds` gave the message "the machine code: there is no code" for a program with an error, in
+place of the message that names the error. An own `<` or `<=` has an error, and the program uses `>=` as a value. The new comparison takes a refused edit back and does not read its
+message. So the test of the repair has this program.
+
+**`store` and `forms` have a second job.** The faults of the server came from there: 8 differences in 500 rounds of `store` and `forms`, 1 in 260 rounds of `servers`, and none in 435
+rounds of `loads`, `git-merges` and `exchange`. So these three make 3,500, 330 and 500 rounds in place of 8,100, 700 and 1,100. The night has 40 jobs in place of 38 and needs about 1,650 minutes of
+work in place of 1,630.
+
+**An entry with all kinds lost three jobs at the limit of 15 minutes,** with no difference. Its 38 kinds shared eight jobs, and `times` in the workflow had old seconds for twelve
+kinds. Now `times` has the seconds of the runs of two days for 27 kinds, and the count of the jobs follows their sum: about 300 s for a job while eight jobs are enough, and about 450 s with
+more. All kinds need 14 jobs. The short comparison `builds` has 20 rounds in place of 24.
+
+**The check of each day makes up to four runs.** The second run of `main` gave 123.8 %, the third one 116.0 % and the fourth one 117.2 %. So when the second run is over the limit, the files run
+again, at most two times, until two runs differ by less than 1 point. It has 3 processes in place of 4: with 4 of them, the system ended processes because the 8 GB were full, and
+`FaultsTest` did not pass.
+
+**Two proposals wait for the word of the owner,** and nothing of them is built:
+
+- **An entry that contains the commit of a red entry must not enter again by itself.** Some branches merge the branch in front of them, to solve a conflict before the land. When the
+  entry in front is red, `land.sh` enters the ones behind it again without it, but such a branch brings the red code along. The tests of its own entry can miss
+  the fault, because it can name fewer comparisons. Until then, a session with such a branch enters only when the other branch is on `main`.
+- **A job whose branch `queue/*` is gone ends in its first step.** GitHub goes on with the run of a deleted branch, and the jobs take machines from the entries that wait.

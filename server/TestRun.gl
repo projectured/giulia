@@ -224,7 +224,7 @@ function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
     end
     index = 1
     while index <= length(list)
-        for called in read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots
+        for called in read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index]))
             if find_value(reached, called) == 0
                 set_value!(reached, called, 1)
                 push!(list, called)

@@ -80,3 +80,196 @@ end
         @test find_differences(text, ["run_one" => "a", "run_two" => "a", "run_numbers" => "a"]; is_direct) == []
     end
 end
+
+# The object of an index can be a variable or a call. A call runs one time, also when the index has an `end`.
+@testset "an `end` in an index of a value of an open type is the last index of this value" begin
+    text = """
+        struct Own
+            value::Int
+        end
+        struct Word <: AbstractString
+            value::String
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function choose(is_list::Bool)::Union{Vector{Int},String}
+            if is_list
+                return [1, 5]
+            end
+            return "abé"
+        end
+        function note_list(calls::Vector{Int}, values::Vector{Int})::Any
+            push!(calls, 1)
+            return values
+        end
+        mutable struct Place
+            value::Int
+        end
+        function note_exact_list(calls::Vector{Int}, values::Vector{Int})::Vector{Int}
+            push!(calls, 1)
+            return values
+        end
+        function note_place(calls::Vector{Int}, place::Place)::Any
+            push!(calls, 1)
+            return place
+        end
+        function note_exact_place(calls::Vector{Int}, place::Place)::Place
+            push!(calls, 1)
+            return place
+        end
+        function note_index(calls::Vector{Int}, index::Int)::Int
+            push!(calls, 2)
+            return index
+        end
+        function get_same(index::Int)::Int
+            return index
+        end
+        function make_list(count::Int)::Vector{Int}
+            list = Int[]
+            for number in 1:count
+                push!(list, number * 7)
+            end
+            return list
+        end
+        function run_variable(argument::String)
+            list, parts, word, named = hide([1, 2]), hide((1, 2, 7)), hide(argument), hide((first = 1, last = 9))
+            return string(list[end]::Int, " ", parts[end]::Int, " ", word[end]::Char, " ", named[end]::Int, " ", list[end - 1]::Int)
+        end
+        function run_call(argument::String)
+            return string(hide([1, 2])[end]::Int, " ", hide((1, 2, 7))[end]::Int, " ", hide(argument)[end]::Char, " ", hide((first = 1, last = 9))[end]::Int, " ",
+                          hide([1, 2, 3])[end - 1]::Int)
+        end
+        function run_union(argument::String)
+            return string(choose(true)[end]::Int, choose(false)[end]::Char)
+        end
+        function run_part_of_character(argument::String)
+            word = hide(String(copy(UInt8[65, 226, 130])))
+            return string(ncodeunits(string(word[end]::Char)))
+        end
+        function run_later_index(argument::String)
+            values = [10, 20, 30]
+            first, second = values[end], make_list(3)[end]
+            return string(first, " ", second, " ", hide([1, 2, 3, 4, 5])[end]::Int, " ", hide([6, 7])[end]::Int)
+        end
+        function run_loop(argument::String)
+            text = argument
+            for count in 1:3
+                text = string(text, " ", hide(make_list(count))[end]::Int)
+            end
+            return text
+        end
+        function run_inner(argument::String)
+            return string(hide([4, 5, 6])[get_same(end)]::Int, hide([4, 5, 6])[hide([1, 2])[end]]::Int, hide([4, 5, 6])[hide([1, 2, 3])[end - 1] + end - 3]::Int,
+                          (hide([[1, 2], [3, 4, 5]])[end]::Vector{Int})[end])
+        end
+        function run_read_one_time(argument::String)
+            calls = Int[]
+            last = note_list(calls, [1, 2, 3])[end]::Int
+            return string(length(calls), " ", last)
+        end
+        function run_write_one_time(argument::String)
+            calls, values = Int[], [1, 2, 3]
+            note_list(calls, values)[end] = 9
+            return string(length(calls), " ", values[2], " ", values[3])
+        end
+        function run_write_forms(argument::String)
+            calls, values, place = Int[], [1, 2, 3], Place(1)
+            note_exact_list(calls, values)[end] = 9
+            count = length(calls)
+            note_list(calls, values)[note_index(calls, 1)] = 8
+            note_exact_list(calls, values)[note_index(calls, end - 1)] = 7
+            note_list(calls, values)[note_index(calls, end - 1)] = values[end - 1] + 1
+            other_count = length(calls)
+            note_place(calls, place).value = 5
+            first = place.value
+            note_exact_place(calls, place).value = 6
+            return string(count, other_count, length(calls), " ", values[1], values[2], values[3], " ", first, place.value)
+        end
+        function run_write_inside(argument::String)
+            calls, values = Int[], [1, 2, 3]
+            note_place_list(calls, [Place(1), Place(2)])[end].value = length(calls)
+            lists = Any[[1, 2], values]
+            note_lists(calls, lists)[end][end] = 4
+            return string(length(calls), values[3])
+        end
+        function note_place_list(calls::Vector{Int}, places::Vector{Place})::Any
+            push!(calls, 1)
+            return places
+        end
+        function note_lists(calls::Vector{Int}, lists::Vector{Any})::Any
+            push!(calls, 1)
+            return lists
+        end
+        function run_write(argument::String)
+            values = [1, 2, 3]
+            list = hide(values)
+            list[end] = 9
+            hide(values)[end - 1] = 8
+            (hide(values)[end - 2], other) = (7, 6)
+            return string(values[1], values[2], values[3], other)
+        end
+        function add_last(count::Int, first::Int = make_list(count)[end]; other::Int = hide([first, 5])[end - 1]::Int, more::Int = make_list(other)[end] + make_list(count)[end])::Int
+            return first * 10000 + other * 1000 + more
+        end
+        function run_default(argument::String)
+            return string(add_last(1), " ", add_last(2, 3), " ", add_last(1; other = 2))
+        end
+        function give_last(count::Int)::Int
+            requires(make_list(count)[end] >= count)
+            provides(last -> last == make_list(count)[end] && last > make_list(count)[end - 1])
+            list = make_list(count)
+            return list[end]
+        end
+        function run_condition(argument::String)
+            return string(give_last(3))
+        end
+        function run_closure(argument::String)
+            get = count -> make_list(count)[end]
+            return string(get(4))
+        end
+        struct Shelf
+            size::Int
+        end
+        function Base.getindex(shelf::Shelf, index::Int)::Int
+            return index
+        end
+        function choose_shelf(is_list::Bool)::Union{Vector{Int},Shelf}
+            if is_list
+                return [1, 5]
+            end
+            return Shelf(2)
+        end
+        function run_shelf(argument::String)
+            return string(choose_shelf(true)[end], choose_shelf(false)[1], choose_shelf(false)[end])
+        end
+        function run_empty(argument::String)
+            return string(hide(Int[])[end]::Int)
+        end
+        function run_empty_text(argument::String)
+            return string(hide("")[end]::Char)
+        end
+        function run_symbol(argument::String)
+            return string(hide(:a)[end]::Int)
+        end
+        function run_nothing(argument::String)
+            return string(hide(nothing)[end]::Int)
+        end
+        function run_own(argument::String)
+            return string(hide(Own(1))[end]::Int)
+        end
+        function run_own_text(argument::String)
+            return string(hide(Word("a"))[end]::Char)
+        end
+        function run_number(argument::String)
+            return string(hide(5)[end]::Int)
+        end
+        """
+    calls = [String(found[1]) => "aé" for found in eachmatch(r"function (run_\w+)", text) if !(found[1] in ("run_own_text", "run_number"))]
+    for is_direct in (false, true)
+        @test find_differences(text, calls; is_direct) == []
+    end
+    @test [(result.outcome, result.text) for result in run_calls(compile_program(text), ["run_own_text" => "", "run_number" => ""])] ==
+          [(Giulia.stopped, "Giulia has no `lastindex` of `Word` yet, and Julia has one"),
+           (Giulia.stopped, "Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one")]
+end
