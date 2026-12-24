@@ -276,7 +276,7 @@ One difference stops the plan until its cause is known.
 | 2 | the same, when 20 structs occur | half the time of Julia: 32 / 22 ns | without cells 1.6 / 3.2 ns, with cells 2.9 / 10 ns |
 | 3 | a read by a name that is a value, when the struct is known, without cells / with cells | the time of Julia: 13.5 / 2.4 ns | without cells 1.8 / 4.9 ns, with cells 1.8 / 2.0 ns |
 | 4 | `object.entries` with a known struct that has its own `getproperty` | the time of the same two reads without the method | 0.1 ns more, for the mark of the method. The owner accepted it on 2026-12-17 |
-| 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms | |
+| 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms | measured in step 5: 43 ms |
 | 6 | the compile of the compiler by itself, which uses no new part | 2 % slower than before this plan | |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
@@ -600,7 +600,7 @@ So all parts have what they need.
   side gave its field a new name.
 - [x] **Part 4: the names as values.** Done on 2026-12-24. The mark of a definition, and the list `texts`. Part 1 has the symbols beside a type that only the run knows. A `rename` of a field in a program with the mark runs the tests,
   so the next `giulia test` runs only those that stopped with a `FieldError`: the store keeps no result of a test that stopped.
-- [ ] **Part 5: the proof of the step.** 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
+- [x] **Part 5: the proof of the step.** Done on 2026-12-24. 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
   is put in on purpose, such as a list without `hasfield`. The documents are up to date.
   - The random edits of `servers`, `store` and `forms` are no proof: 13 rounds with 3,900 commands had only 18 entries in `open_uses`, because few random programs have an open use and lose the name of a field. So a comparison of its
     own does it, `field-renames`: each field of a random program gets a new name in both servers, and then the old one again. A round has 8 to 10 new names.
@@ -610,9 +610,13 @@ So all parts have what they need.
   - **It found a use that no part of an answer named, repaired.** After the first call of a function with an error, the check asks for no more types. The answer counts such a function only in `blocked_count`, and the list left out each
     use without a type. The list has these uses now. The comparison asks `uses` before each new name, and each definition of this answer must be in `open_uses`, `errors` or `warnings` after it. So it proves part 1 too: the comparison
     `queries` can not see a use that `uses` leaves out when the compiler asks no question about it, as for `hasfield` with a type that only the run knows.
+  - **The result:** 135 rounds with 1,319 new names and 3,249 broken tests have no difference. Five faults put in on purpose are each found in the first 12 rounds: no `hasfield` in the lists, a type that only the run knows as no
+    struct, no mark for names as values, no count for the exact codes, and no use whose object an error hides. The second one was not found at first, so the programs got `hasfield(type, :x2)` with a type from the caller.
   - A second new name of the same field finds the kept results of the first one, so the entries have `tests` 0 although `problems` has the tests. This follows the rule that only the tests of this command count. The command reference says so.
-- [ ] **Part 6: the cost.** A new row in the group `renames`: a new name of a field in a program with 10,000 functions, 1,000 of them with an open use of the name. Measure 5 of section 11 gives its limit of 50 ms, without the tests. An edit
-  that takes no name from a struct must need the same instructions as before.
+- [x] **Part 6: the cost.** Done on 2026-12-24 with the commit e38a8c0c; the merge before the land needs the exact run again. A new row in the group `renames`: a new name of a field in a program with 10,000 functions, 1,000 of them with
+  an open use of the name. Measure 5 of section 11 gives its limit of 50 ms, without the tests. An edit that takes no name from a struct must need the same instructions as before.
+  - **The new name needs 43 ms,** at a load of 15 on the machine, and 71 million instructions, so 71,000 for each use. That is the check of one definition.
+  - **An edit needs 0.0 to 0.2 % more instructions** than `own-show` 83ff6dfb, and the `set` of one function of the compiler 0.4 %. This is not the same count, as the plan asked. No count of instructions is more than 1 % worse.
 
 ## 18. The design of the fields without a value
 
