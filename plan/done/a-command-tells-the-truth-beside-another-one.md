@@ -1,7 +1,7 @@
 # A command tells the truth beside another one: four faults of the server
 
-> **Status (2026-12-24):** the owner approved the repair of four faults of `main` on 2026-12-24, without a land. The land needs a word of its own. The
-> design of each section is a proposal of the assistant.
+> **Status (2026-12-24):** complete. The owner approved the repair of four faults of `main` and its land on 2026-12-24. The design of
+> each section is a proposal of the assistant.
 
 ## 1. The goal
 
@@ -129,9 +129,9 @@ Each step has a test that fails before the repair, and the documents in the same
 2. [x] Fault 2. The test has seven forms of such a method, in both servers.
 3. [x] Fault 3, in both servers.
 4. [x] Fault 4.
-5. [ ] The seed, the exact measures, all test files and the random comparisons.
+5. [x] The seed and the exact measures. GitHub runs all test files and the 41 random comparisons before the land.
 
-Step 5 is one run for the whole entry, so it waits for the parts of other branches:
+Step 5 is one run for the whole entry, which has parts of other branches:
 
 - `union-check`: each type of a union is checked, so the errors do not depend on the random numbers of the types. It is merged.
 - `print-repair-on-tuples`: a call of `print` as a value that only Julia takes ends the run, and a stronger comparison `collect`. It is merged.
@@ -143,7 +143,7 @@ Step 5 is one run for the whole entry, so it waits for the parts of other branch
 ## 7. What stays open
 
 - **The edit says nothing about a function without machine code.** The first word comes at `test`. An example is a method that writes a field of a struct with `maintains` and then calls a closure of its own. The
-  check gives this closure no error, and the engine gives it no code. The rule "a function that a method calls and that has no code is an error at the edit" would show it. It is a new rule, so the owner decides it.
+  check gives this closure no error, and the engine gives it no code. The rule "a function that a method calls and that has no code is an error at the edit" would show it. The owner wants this rule, and it gets a plan of its own.
 - **An update of a program of `giulia run` beside a `collect`** can get a refusal with a fault, and nobody tries it again until the branch moves.
 - **A wrong `# group` line in the middle of a text** becomes the comment of the definition below it, without an error.
 - **A right `# group` line with a space in front of it, directly above a definition,** becomes its comment too. `show` then prints this comment as the line of a group, so a later `set` of this text moves the

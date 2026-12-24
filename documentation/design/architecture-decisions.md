@@ -4808,7 +4808,7 @@ end
 
 ## 202. A request that gives a program to an instance gives it a row first
 
-**Built** in step 1 of [the plan](../../plan/pending/a-command-tells-the-truth-beside-another-one.md) ([Instance.gl](../../server/Instance.gl), [Collect.gl](../../server/Collect.gl)). **The owner** asked on 2026-12-24
+**Built** in step 1 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Instance.gl](../../server/Instance.gl), [Collect.gl](../../server/Collect.gl)). **The owner** asked on 2026-12-24
 for the repair. **The form is a proposal.**
 
 An instance is a process, and only this process knows its program. `collect` asks each instance and then deletes the other programs. A request can start an instance, give it another program, or copy it between
@@ -4827,7 +4827,7 @@ the question and the deletion. Without a rule, `collect` deletes the program tha
 
 ## 210. One function without machine code takes the result only from the tests that reach it
 
-**Built** in step 3 of [the plan](../../plan/pending/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
+**Built** in step 3 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
 answer on 2026-12-24: it names the function, only the tests that reach it have no result, and the good machine code stays.
 
 - **A copy writes each block when it is ready.** So the number of its blocks names the function with the fault, also when LLVM ends the process without a word. **Rejected:** a message before each function. It

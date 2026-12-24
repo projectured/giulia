@@ -6,7 +6,7 @@ This document shows how far each plan is, which steps are in work, which steps c
 state of 2026-12-24, 18:42. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 31 open plans in [plan/pending/](../../plan/pending/) have 171 steps: 74 are done and on `main`, and 97 are open. The port of the editor is a
-plan of another repository, with 6 more steps. The 14 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
+plan of another repository, with 6 more steps. The 15 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
 
