@@ -170,11 +170,11 @@ function wait_until_quiet!(server::CountedServer)
 end
 
 """
-The median of the times of a request, and the least of its instructions. The server can work on beside a request, for example when a holder searches for free
-memory. With 10,000 functions, a search costs 100 to 450 million instructions. So the least is the cost of the request alone.
+The median of the times of a request, and that of its instructions. The time decides whether the server handles its last events before a count or after it, and at a high load
+one count of five is up to 0.3 million lower than the others. So the least of the counts is a rare one.
 """
 make_request_results(name, samples::RequestSamples) =
-    [make_median_result(name, samples.times), make_least_result("$name, instructions", samples.instructions)]
+    [make_median_result(name, samples.times), make_median_result("$name, instructions", samples.instructions)]
 
 # The commands of an agent.
 
@@ -935,7 +935,7 @@ end
 function measure_work()
     folder = mktempdir()
     try
-        tests = measure_julia_command(joinpath("test", "runtests.jl"), "--processes", "8")
+        tests = measure_julia_command(joinpath("test", "runtests.jl"), "--part", "1/1", "--processes", "8")
         build = measure_julia_command("--threads", "auto", joinpath("server", "build.jl"), folder)
         return [MeasureResult("all test files in 8 processes", tests), MeasureResult("a build of the server into an empty folder", build)]
     finally

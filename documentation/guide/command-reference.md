@@ -4,7 +4,7 @@
 
 An agent works with a program through the command `giulia` of its store. This document lists each command, the form of its answer, and the rules
 of the edits by text. The server in Julia, which serves only the tests and the comparisons, answers in the same way, and it refuses
-`explain --facts`, `write-seed`, `build`, `branches`, `branch-settings`, the commands of the instances and the options `--safety` and `--message`.
+`explain --facts`, `profile`, `write-seed`, `build`, `branches`, `branch-settings`, the commands of the instances and the options `--safety` and `--message`.
 
 ## The list
 
@@ -25,11 +25,12 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>] [--all]` | gives the result of each test, and says what compiled and what ran |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
-| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
-| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; only the server in the language |
-| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
+| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass, and shows what the test printed |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; for a struct with a condition, also the steps of the methods that can break the condition; only the server in the language |
+| `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | says which methods need the time of a test, or of another function without arguments, and through which calls ([below](#the-profile-of-a-function)); only the server in the language |
+| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state, each text that the program prints, and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
-| `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
+| `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the field `value` has the value of the last expression, and `output` what the code printed; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
 | `giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]` | lets an instance and a copy of it change places, so the copy has the name from then on; first the code of `--before` runs in the instance, and then the code of `--then` in the copy; a fault changes no name. A copy can also take the place of an instance that ended |
 | `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
@@ -43,9 +44,10 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia branches` | gives the state of each branch: its program, its settings, the kept results of its tests, its newest commit and the commits that wait |
 | `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | shows the settings of a branch, or lets a git branch follow it ([below](#a-git-branch-that-follows)); `git=` takes the setting away |
+| `giulia branch-settings <branch> tests=no-worse\|all-pass` | says what the tests must show before the branch gets a new program ([below](#a-branch-whose-tests-must-pass)); `tests=` takes the setting away |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
-| `giulia build <branch> <function> <file> [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line; with `--small`, the file is smaller and has no names for a debugger |
+| `giulia build <branch> <function> <file> [--processor x86-64] [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line, for the processor of this machine; with `--processor x86-64`, it runs on each x86-64 processor; with `--small`, it is smaller and has no names for a debugger |
 
 ## The safety level
 
@@ -56,11 +58,11 @@ runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
 | Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, and when an exception leaves a method whose `throws_nothing` or `throws` does not have its type | the default of each run |
+| 2 | each condition, also the `maintains` of each struct | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when such a method, but not a test, reaches a `print`, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, when an exception leaves a method whose `throws_nothing` or `throws` does not have its type, and when a method that declares `makes_nothing` made a value and comes back | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 
-A condition has the level 1 for a `requires` and 2 for a `provides`, unless the text gives another one: `requires(is_sorted(values), 2)`. The checks
+A condition has the level 1 for a `requires` and 2 for a `provides`, unless the text gives another one: `requires(is_sorted(values), 2)`. The condition of a struct has the level 2. The checks
 of the language, such as an index outside of an array or a division by zero, run at each level. A test result is kept under the keys of the code that
 ran, so the results of two levels are apart. An instance keeps the level of its start, and `instances` shows it. A build below level 2 runs the tests
 at its level first, and its answer has their results under `tests`. An executable has the texts of the conditions and of the declarations that its
@@ -73,6 +75,19 @@ share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
 
+## The processor of an executable
+
+An executable has code for the processor of the machine that builds it. `--processor x86-64` makes code for each x86-64 processor. Use it for a file that other
+people get. `--processor native` is the same as no option. The option can stand at each place after the command.
+
+```
+$ giulia build main 'count_words(Vector{String})' count-words --processor x86-64
+{"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "x86-64"}
+```
+
+A file on a processor that does not have the instructions of its code ends with the exit code 1, and names what is missing
+([executable.md](../package/runtime/executable.md#the-processor)).
+
 ## A small executable
 
 An executable has the names of the C functions of its run process. A debugger and a profiler show these names, for example after a crash in a C library.
@@ -80,13 +95,19 @@ An executable has the names of the C functions of its run process. A debugger an
 
 ```
 $ giulia build main 'count_words(Vector{String})' count-words
-{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 12, "size": 154593, "libraries": ["libc.so.6"], "safety": 2}
+{"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 $ giulia build main 'count_words(Vector{String})' count-words --small
-{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 0, "size": 138209, "libraries": ["libc.so.6"], "safety": 2}
+{"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 0, "size": 204449, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
 
 Both files run the same code, and each run ends with the same lines. The option can stand at each place after the command.
 Do not use the command `strip` for this: it removes the program from the file. Only the server in the language builds an executable.
+
+## The tests that run each time
+
+`giulia test` runs only the tests without a kept result. A test that declares `outside_effect` has the clock of the machine and can reach what the store does not see, so it runs each time. The answer has the number of these tests
+after `passed`, when it is not 0: `{"passed": 31, "outside_count": 2, "problems": [], …}`. Each other test has a clock of its own
+([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 
 ## A test runs again
 
@@ -103,6 +124,23 @@ $ giulia test main --again test_round_price
 - **The answer has only the tests that ran again:** all tests of the branch, or the named ones. A name is that of `giulia explain`.
 - **The exit code is 0** when each of these tests passed and `changed` is empty.
 - **It compiles only the code that is missing.**
+
+## The profile of a function
+
+`giulia profile` runs a function until it has 1,000 samples, or for 10 s. `--time` gives another number of seconds, from 1 to 9999. The answer comes after about 2 s for a function that needs the processor all the time.
+
+```
+$ giulia profile main test_report
+{"program": 2, "function": "test_report()", "runs": 3170, "samples": 1000, "processor_ms": 1756, "waiting_ms": 7, "where": {"code": 99, …},
+ "methods": [{"method": "find_word(String, String)", "own": 97, "with_calls": 97}, …], "calls": [{"share": 97, "calls": [{"method": "find_word(String, String)"}, …]}, …]}
+```
+
+- **Look at `methods` first.** The method with the largest `own` needs the time itself. A method with a large `with_calls` and a small `own` calls it.
+- **Look at `calls` next.** It says which expression calls the slow method. Often the better change is there: fewer calls, and not a faster method.
+- **The function can end with a fault, or run without end.** The answer has the samples and the field `end`.
+- **It changes nothing in the store** but the code that it compiled. Each run is a new process, so a run sees no value of the run before it. A file that the function writes is written in each run.
+
+[profile.md](../package/runtime/profile.md) has the meaning of each field and the limits.
 
 ## An edit names the program that it was made from
 
@@ -134,14 +172,30 @@ giulia branches
 
 `branches` runs no test, so `without_result` counts the tests that `giulia test` must run first. `commit` is the newest commit that the store knows in the git branch.
 
+## A branch whose tests must pass
+
+`giulia branch-settings main tests=no-worse` lets the server run the tests before each move of `main`, and refuse the move when the edit breaks something
+([server.md](../package/server/server.md#a-branch-whose-tests-must-pass)).
+
+- **`no-worse`** refuses a test that does not pass now and passed before, a new test that does not pass, and a new error of a definition.
+- **`all-pass`** refuses each test that does not pass, and each error.
+
+```
+giulia merge agent-a main
+{"program": 12, "refused": {"setting": "tests=no-worse", "tests": ["test_wrap()"], "errors_in": []}, "changes": […], …, "tests": {"passed": 30, "problems": [{"test": "test_wrap()", …}], …}}
+```
+
+The branch keeps its program, which is `program` in the answer, and the exit code is 1. To find the fault, merge `main` into your own branch, which has the same fault then, and ask
+`giulia explain`. An edit that is stored names under `failed_before` and `errors_before` what did not pass before too, and under `removed_tests` the tests that went away.
+
 ## The answers
 
 An answer is JSON, but a whole program, a group and the help are text. A wrong command gives the help.
 
 | Exit code | When |
 | --- | --- |
-| 0 | the request is good. For an edit: the edit is stored, also when a test does not pass. For `test`: each test passes. |
-| 1 | something is wrong in the request or in the program |
+| 0 | the request is good. For an edit: the edit is stored, also when a test does not pass and the branch has no setting `tests`. For `test`: each test passes. |
+| 1 | something is wrong in the request or in the program, or the setting `tests` of the branch refused the edit |
 | 100 | there is no answer, for example because no server has the store open |
 
 A thing in a command is a name, such as `wrap`, `'wrap(Int)'` or `State.speed`. When more than one thing has the name, the answer lists them with
@@ -168,7 +222,7 @@ half is complete, and the others share the rest. A list that is not complete has
 | In place of | The answer has | In |
 | --- | --- | --- |
 | `callers` | `caller_count` | a change of a function whose result type changed |
-| `used`, `calls` | `used_count`, `call_count` | a problem of a test |
+| `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
 The edits of the code of an instance have the limit too. `evaluate` has no `--all`, and `test --all` and `compare --all` give the rest. A text that an agent
@@ -279,6 +333,7 @@ of an agent.
 | `test`, and the outcomes of a test | [runtime.md](../package/runtime/runtime.md#the-run-of-a-test) |
 | `explain` | [fault-report.md](../package/runtime/fault-report.md) |
 | `explain --facts` | [server.md](../package/server/server.md#the-facts-of-a-method) |
+| `profile` | [profile.md](../package/runtime/profile.md) |
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |

@@ -1,14 +1,17 @@
 # The kinds of types, and the rule of the subtypes. A type is open when its values can have more than one type: `Any`, an abstract type and a
 # union. Each other type is exact. A value of an open type is the address of a value with the number of its type before it.
 
+# Whether a type is an abstract type, or a type that leaves a type parameter open, such as `Box` and `Vector{<:Item}`.
 function is_abstract_type(program::Program, type::Int)
+    names = program.names
     if is_language_supertype(type)
         return true
-    elseif is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
-       is_function_type(program.names, type) || is_tuple_type(program.names, type)
+    elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_tuple_type(names, type)
         return false
+    elseif get_type_name(names, type) == NAME_VECTOR || is_unknown_type(names, type)
+        return true
     end
-    return ask_tree_kind(program, type) == NODE_ABSTRACT_TYPE
+    return ask_tree_kind(program, type) == NODE_ABSTRACT_TYPE || !has_braces(names, type) && takes_type_parts(program, type)
 end
 
 function is_open_type(program::Program, type::Int)
@@ -22,8 +25,10 @@ function needs_box(program::Program, type::Int)
 end
 
 # The abstract types above a type, from the next one up to `Any`, which is not in the list. The list ends before a name that is no abstract
-# type, and before a type that it already holds.
+# type, and before a type that it already holds. After a type with braces comes its name, which is above it: `Box`, `AbstractBox{Int}` and `AbstractBox` for `Box{Int}`.
+# A type that leaves a part open has an empty list, because no value has this type itself.
 function find_supertypes(program::Program, type::Int)
+    names = program.names
     found = Int[]
     if is_plain_type(type) || is_language_supertype(type)
         supertype = get_language_supertype(type)
@@ -32,30 +37,38 @@ function find_supertypes(program::Program, type::Int)
             supertype = get_language_supertype(supertype)
         end
         return found
-    elseif type == NAME_ANY || is_address_type(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
-           is_tuple_type(program.names, type)
-        if is_named_tuple_type(program.names, type)
+    elseif type == NAME_ANY || is_address_type(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type) ||
+           leaves_part_open(program, type)
+        if is_named_tuple_type(names, type)
             push!(found, NAME_NAMED_TUPLE)
         end
         return found
-    elseif is_function_type(program.names, type)
+    elseif is_function_type(names, type)
         push!(found, NAME_FUNCTION_TYPE)
         return found
+    end
+    if has_braces(names, type)
+        push!(found, get_type_family(names, type))
     end
     supertype = ask_supertype(program, type)
     while supertype != NAME_ANY && supertype != type && !has_number(found, supertype) && is_abstract_type(program, supertype)
         push!(found, supertype)
+        if has_braces(names, supertype) && !has_number(found, get_type_family(names, supertype))
+            push!(found, get_type_family(names, supertype))
+        end
         supertype = ask_supertype(program, supertype)
     end
     return found
 end
 
-# Whether each value of the type `type` is also a value of the type `other`. An array of one type is no array of another one, as in Julia. A tuple
-# is below another tuple when each part of it is.
+# Whether each value of the type `type` is also a value of the type `other`. An array of one type is no array of another one, as in Julia, and so it is for each
+# type in braces: `Box{Int}` is below `Box` and `Box{<:Any}`, and not below `Box{Any}`. A tuple is below another tuple when each part of it is.
 function is_subtype(program::Program, type::Int, other::Int)::Bool
     names = program.names
     if other == NAME_ANY || type == other
         return true
+    elseif is_unknown_type(names, type)
+        return is_subtype(program, get_unknown_limit(names, type), other)
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             if !is_subtype(program, member, other)
@@ -72,10 +85,13 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return false
     elseif is_tuple_type(names, type)
         return is_tuple_type(names, other) && is_tuple_subtype(program, type, other) || other == NAME_NAMED_TUPLE && is_named_tuple_type(names, type)
+    elseif is_function_type(names, type)
+        return other == NAME_FUNCTION_TYPE
     elseif is_plain_type(type) && !is_language_supertype(other)
         return false
     end
-    return has_number(find_supertypes(program, type), other)
+    above = find_type_above(program, fill_open_parts(program, type), get_type_name(names, other))
+    return above != 0 && fits_type_parts(program, above, other)
 end
 
 # The type of numbers to which a value of the type `found` changes in a place of the type `type`, as `convert` of Julia does, or 0 when it does not change.
@@ -101,7 +117,23 @@ end
 
 # Whether a place of a type takes a value of the type `found`, which can change there.
 function fits_place(program::Program, found::Int, type::Int)
-    return can_take(program, type, found) || find_placed_type(program, found, type) != 0
+    return can_take(program, type, found) || find_placed_type(program, found, type) != 0 || needs_run_change(program, found, type)
+end
+
+# Whether only the run knows if a value of the open type `found` fits a place of a type, or changes there as `convert` of Julia does. For an open type of which
+# no value fits, this is false, and the place does not take it.
+function needs_run_change(program::Program, found::Int, type::Int)
+    if found == 0 || type == 0 || !is_open_type(program, found) || can_take(program, type, found)
+        return false
+    elseif can_meet(program, found, type)
+        return true
+    end
+    for number in FIRST_TYPE:NAME_BOOL
+        if can_meet(program, found, number) && find_placed_type(program, number, type) != 0
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the fields of a struct take values of some types, one for each field.
@@ -152,8 +184,8 @@ function holds_only(program::Program, type::Int, above::Int)
     return true
 end
 
-# The type of a value of the type `type` where `isa test` holds, for two types that can meet. Two types that are no unions meet only when one is
-# below the other, and the lower one has the values of both, or when they are tuples whose parts meet.
+# The type of a value of the type `type` where `isa test` holds, for two types that can meet. For two types that are no unions, one is below the other, and
+# the lower one has the values of both, or they are tuples whose parts meet, or types with braces that share values.
 function narrow_type(program::Program, type::Int, test::Int)::Int
     if is_subtype(program, type, test)
         return type
@@ -166,7 +198,7 @@ function narrow_type(program::Program, type::Int, test::Int)::Int
             elseif is_subtype(program, other, member)
                 push!(members, other)
             elseif can_meet(program, member, other)
-                push!(members, narrow_tuple_type(program, member, other))
+                push!(members, find_shared_type(program, member, other))
             end
         end
     end

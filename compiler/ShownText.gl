@@ -6,7 +6,8 @@ function get_exact_name(bound::BoundProgram, index::Int)::String
     thing = load_thing!(bound, index)
     if thing.kind == NODE_FUNCTION
         slot = get_text(bound.program.names, thing.slot)
-        return combine_texts([get_exact_name(bound, thing.owner), write_names(bound, get_text_part(slot, find_byte(slot, 40), ncodeunits(slot)))])
+        types = get_text_part(slot, find_byte(slot, 40), ncodeunits(slot))
+        return show_value_slots(combine_texts([get_exact_name(bound, thing.owner), write_names(bound, types)]))
     end
     name = get_thing_name(bound, index)
     if is_language_thing(thing)
@@ -141,7 +142,9 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
             thing = get_thing!(bound, name)
             shown = get_number!(names, get_shown_name(bound, thing))
             is_defined = use.role == USE_OWNER || use.role == USE_MEMBER
-            is_hidden = !is_defined && use.role != USE_FIELD && has_number(variables, shown) ||
+            # A type parameter hides also the name of the method before the braces, as in `T₃{T}(value)`.
+            is_before_braces = use.role == USE_OWNER && has_name_braces(use.node)
+            is_hidden = (!is_defined || is_before_braces) && use.role != USE_FIELD && has_number(variables, shown) ||
                         use.role == USE_RESTRICTION && is_restriction_word(get_text(names, shown))
             if is_hidden || is_defined && is_for_file || use.role == USE_FIELD && has_number(unfit, use.node.number)
                 shown = get_number!(names, get_exact_name(bound, thing))
@@ -214,9 +217,14 @@ end
 
 # The name of the function that a call of a slot means for an agent. A slot that the compiler makes, such as `select f(T)`, `default f(Int)` and
 # `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type, and `first DEPTH` gives the first value
-# of the scoped value `DEPTH`.
-function get_called_name(slot::String)
-    name = get_text_part(slot, 1, find_slot_byte(slot, 40) - 1)
+# of the scoped value `DEPTH`. The slot `Box{#1}(Any) where {Int}` is a call of `Box{Int}`.
+function get_called_name(program::Program, slot::Int)
+    called = find_exact_called_type(program, slot)
+    if called != 0
+        return get_text(program.names, called)
+    end
+    text = get_text(program.names, slot)
+    name = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
     for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
         if starts_with(name, start)
             return get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))
@@ -225,13 +233,55 @@ function get_called_name(slot::String)
     return name
 end
 
+# A call as an agent reads it. `arguments` are the printed values in their parentheses: `wrap(5)`, and `AtLeast(3)(5)` for the call of a value, which is the first one.
+function show_call(program::Program, slot::Int, arguments::String)
+    name = get_called_name(program, slot)
+    if name != "::"
+        return combine_texts([name, arguments])
+    end
+    last = find_first_value_end(arguments)
+    rest = last + 1
+    if get_byte(arguments, rest) == 44
+        rest = rest + 2
+    end
+    return combine_texts([get_text_part(arguments, 2, last), "(", get_text_part(arguments, rest, ncodeunits(arguments))])
+end
+
+# The last byte of the first value in a printed list such as `(AtLeast(3), 5)`. A parenthesis and a comma in a text or in a character end no value.
+function find_first_value_end(arguments::String)
+    depth = 0
+    quote_byte = 0
+    index = 2
+    while index < ncodeunits(arguments)
+        byte = get_byte(arguments, index)
+        if quote_byte != 0 && byte == 92
+            index = index + 1
+        elseif quote_byte != 0
+            if byte == quote_byte
+                quote_byte = 0
+            end
+        elseif byte == 34 || byte == 39
+            quote_byte = byte
+        elseif byte == 40 || byte == 91 || byte == 123
+            depth = depth + 1
+        elseif byte == 41 || byte == 93 || byte == 125
+            depth = depth - 1
+        elseif byte == 44 && depth == 0
+            return index - 1
+        end
+        index = index + 1
+    end
+    return ncodeunits(arguments) - 1
+end
+
 # The thing that the compiler has in a slot, or 0.
 function find_slot_thing(bound::BoundProgram, slot::Int)
     name = find_function_name(bound.program, slot)
     if name == 0
-        return find_known_thing!(bound, slot)
+        return find_known_thing!(bound, get_shown_slot(bound.program.names, slot))
     end
-    owner = find_known_thing!(bound, name)
+    # A method of `Box{T}` belongs to the struct `Box`.
+    owner = find_known_thing!(bound, get_type_name(bound.program.names, name))
     if owner != 0
         for index in load_members!(bound, owner)
             if load_thing!(bound, index).slot == slot
@@ -252,10 +302,10 @@ function find_code_thing(bound::BoundProgram, slot::Int)
     return find_slot_thing(bound, definition)
 end
 
-# Whether the text of a group has a thing. The line of a function without a comment says nothing that its methods do not say.
+# Whether the text of a group has a thing. The line of a function without a comment and without a set says nothing that its methods do not say.
 function has_shown_text(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
-    return thing.kind != NODE_FUNCTION_NAME || length(load_members!(bound, index)) == 0 || find_byte(thing.content, 35) != 0
+    return thing.kind != NODE_FUNCTION_NAME || length(load_members!(bound, index)) == 0 || has_function_text(thing)
 end
 
 # The comment in the content of a group, without its signs. The last line of the content has the number of the group.

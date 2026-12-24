@@ -1,0 +1,300 @@
+# The answers of the compiler about requests: the variables that a request gets and gives back, its value, its errors, and its layout. This
+# program has no LLVM, so `RequestTest.jl` compiles the code of each request.
+
+# The helpers
+
+# A request and what the compiler says about it, as `describe_request` writes it.
+struct RequestCase
+    code::String
+    answer::String
+end
+
+# A program without a store, with the definitions of a text that the reader accepts.
+function make_program_of_text(text::String)::Program
+    program = make_program()
+    reading = read_definitions(text, program.names)
+    for index in 1:length(reading.definitions)
+        set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+    end
+    update_program!(program)
+    return program
+end
+
+# The answer of the compiler to a question about a text.
+function get_answer_of(program::Program, kind::Int, text::String)::String
+    name = get_number!(program.names, text)
+    find_answer!(program, get_question!(program, kind, name))
+    return ask(program, kind, name)
+end
+
+# The program of the requests.
+function make_request_program_text()::String
+    return make_lines([
+        "struct Point",
+        "    x::Int",
+        "    y::Int",
+        "end",
+        "mutable struct Table",
+        "    rows::Vector{Int}",
+        "    name::String",
+        "end",
+        "function make_table(count::Int)",
+        "    rows = Int[]",
+        "    for index in 1:count",
+        "        push!(rows, index)",
+        "    end",
+        "    return Table(rows, \"t\")",
+        "end",
+        "function sum_rows(table::Table)",
+        "    total = 0",
+        "    for row in table.rows",
+        "        total = total + row",
+        "    end",
+        "    return total",
+        "end",
+        "function add_row!(table::Table, row::Int)",
+        "    push!(table.rows, row)",
+        "end",
+        "function split_total(total::Int)",
+        "    return (total, \"t\", Point(total, 1))",
+        "end"])
+end
+
+# The variables of the instance, which each request can use.
+function make_request_variables()::Vector{String}
+    return ["table", "total", "point"]
+end
+
+function get_request_answer(program::Program, code::String)::RequestAnswer
+    text = make_request_text(make_request_variables(), ["Table", "Int", "Point"], code)
+    return read_request_answer(program, get_answer_of(program, ASK_REQUEST, text))
+end
+
+function join_or_dash(texts::Vector{String})::String
+    if length(texts) == 0
+        return "-"
+    end
+    return join_texts(texts, ", ")
+end
+
+# What the compiler says about a request: each error as `line: message`, or the variables that it gets, the type of its value, and the variables
+# that it gives back with their types.
+function describe_request(program::Program, code::String)::String
+    answer = get_request_answer(program, code)
+    if length(answer.error_lines) > 0
+        errors = String[]
+        for index in 1:length(answer.error_lines)
+            push!(errors, combine_texts([make_number_text(answer.error_lines[index]), ": ", answer.error_messages[index]]))
+        end
+        return join_texts(errors, "\n")
+    end
+    variables = make_request_variables()
+    arguments = String[]
+    for argument in answer.arguments
+        push!(arguments, variables[argument])
+    end
+    value = "none"
+    if answer.value_type != 0
+        value = get_text(program.names, answer.value_type)
+    end
+    results = String[]
+    for index in 1:length(answer.result_names)
+        push!(results, combine_texts([get_text(program.names, answer.result_names[index]), "::", get_text(program.names, answer.result_types[index])]))
+    end
+    return combine_texts(["arguments: ", join_or_dash(arguments), "; value: ", value, "; results: ", join_or_dash(results)])
+end
+
+# The first request whose answer is not the expected one, with this answer, or "".
+function find_wrong_request(cases::Vector{RequestCase})::String
+    program = make_program_of_text(make_request_program_text())
+    for case in cases
+        answer = describe_request(program, case.code)
+        if answer != case.answer
+            return combine_texts([case.code, " gives ", answer])
+        end
+    end
+    return ""
+end
+
+function describe_numbers(numbers::Vector{Int})::String
+    texts = String[]
+    for number in numbers
+        push!(texts, make_number_text(number))
+    end
+    return join_texts(texts, " ")
+end
+
+# The places and the sizes of the blocks of a request: the arguments, the value, the flags and the results.
+function describe_request_layout(program::Program, code::String)::String
+    layout = get_request_answer(program, code).layout
+    return combine_texts(["argument offsets ", describe_numbers(layout.argument_offsets), "; argument sizes ", describe_numbers(layout.argument_sizes),
+                          "; argument size ", make_number_text(layout.argument_size), "; value size ", make_number_text(layout.value_size),
+                          "; flag offsets ", describe_numbers(layout.flag_offsets), "; result offsets ", describe_numbers(layout.result_offsets),
+                          "; result sizes ", describe_numbers(layout.result_sizes), "; result size ", make_number_text(layout.result_size)])
+end
+
+# The request gives a value of the type, and its code reaches the slot of this type, whose description the print reads.
+function has_value_slot(program::Program, code::String, type::String)::Bool
+    answer = get_request_answer(program, code)
+    if answer.value_type == 0 || get_text(program.names, answer.value_type) != type
+        return false
+    end
+    slot = combine_texts(["type ", type])
+    for number in read_code(program, answer.code).slots
+        if get_text(program.names, number) == slot
+            return true
+        end
+    end
+    return false
+end
+
+# The tests
+
+function test_request_gives_its_value_and_its_variables()
+    return find_wrong_request([
+        RequestCase("sum_rows(table)", "arguments: table; value: Int; results: -"),
+        RequestCase("total = sum_rows(table)", "arguments: table; value: Int; results: total::Int"),
+        RequestCase("total = total + 1", "arguments: total; value: Int; results: total::Int"),
+        RequestCase("x = 1\nx", "arguments: -; value: Int; results: x::Int"),
+        RequestCase("table.name = \"u\"", "arguments: table; value: String; results: -"),
+        RequestCase("point", "arguments: point; value: Point; results: -")]) == ""
+end
+
+# A first assignment at the top level gives a variable another type.
+function test_request_gives_a_variable_another_type_with_a_first_assignment()
+    return find_wrong_request([
+        RequestCase("total = \"a\"", "arguments: -; value: String; results: total::String"),
+        RequestCase("if total > 0\n    total = \"a\"\nend", "2: total is Int, the value gives String")]) == ""
+end
+
+# A value that is taken apart gives a variable each part, and the request gives the whole value.
+function test_request_gives_a_variable_each_part_of_a_value()
+    return find_wrong_request([
+        RequestCase("count, name = split_total(total)", "arguments: total; value: Tuple{Int,String,Point}; results: count::Int, name::String")]) == ""
+end
+
+# The variables get their values from the left to the right, and a place that is no variable reads its variables at its turn.
+function test_request_takes_a_value_apart_from_the_left_to_the_right()
+    return find_wrong_request([
+        RequestCase("table.rows[total], total = 2, 3", "arguments: table, total; value: Tuple{Int,Int}; results: total::Int"),
+        RequestCase("table.rows[total], total = 2, \"a\"", "1: total is Int, the value gives String"),
+        RequestCase("total, table.rows[total] = 2, 7", "arguments: table; value: Tuple{Int,Int}; results: total::Int")]) == ""
+end
+
+# A right side that is no tuple with a part for each place gives an element its value after the last part.
+function test_request_takes_another_right_side_apart()
+    return find_wrong_request([
+        RequestCase("table.rows[total], total = (6, 7, 8)", "arguments: table, total; value: Tuple{Int,Int,Int}; results: total::Int"),
+        RequestCase("table.rows[total], total = table.rows", "arguments: table; value: Vector{Int}; results: total::Int")]) == ""
+end
+
+# A statement without a value gives the request none.
+function test_request_without_a_value_gives_none()
+    return find_wrong_request([
+        RequestCase("if total > 0\n    total = 2\nend", "arguments: total; value: none; results: total::Int"),
+        RequestCase("for index in 1:3\n    last = index\nend", "arguments: -; value: none; results: -"),
+        RequestCase("add_row!(table, 5)", "arguments: table; value: none; results: -")]) == ""
+end
+
+# A request that ends with a throw, or whose each path ends with `error`, gives no value.
+function test_request_that_ends_with_a_throw_gives_none()
+    return find_wrong_request([
+        RequestCase("throw(total)", "arguments: total; value: none; results: -"),
+        RequestCase("x = total\nerror(\"no\")", "arguments: total; value: none; results: x::Int")]) == ""
+end
+
+# A variable that the request assigns outside its loops belongs to the request, as in the REPL of Julia.
+function test_request_keeps_a_variable_that_it_assigns_outside_its_loops()
+    return find_wrong_request([
+        RequestCase("if total > 0\n    for index in 1:1\n        y = 5\n    end\nelse\n    y = 7\nend", "arguments: total; value: none; results: y::Int")]) == ""
+end
+
+# A `catch` with the name of a variable of the instance gives this variable the exception, as in the REPL of Julia.
+function test_request_catch_gives_a_variable_the_exception()
+    return find_wrong_request([
+        RequestCase("try\n    error(\"a\")\ncatch total\nend", "arguments: total; value: none; results: total::Any"),
+        RequestCase("try\n    total = 2\ncatch exception\n    other = exception\nend", "arguments: total; value: none; results: total::Int")]) == ""
+end
+
+function test_request_return_ends_the_request_with_its_value()
+    return find_wrong_request([
+        RequestCase("if total > 0\n    return 1\nend\n2", "arguments: total; value: Int; results: -"),
+        RequestCase("if total > 0\n    return 1\nend\n\"a\"", "4: the request gives Int on one path and String on another, and a value has one type")]) == ""
+end
+
+function test_request_errors_name_their_line()
+    return find_wrong_request([
+        RequestCase("x + 1", "1: there is no variable or constant x"),
+        RequestCase("return 5\ntotal", "2: `total`: this can never run, because no path before it continues"),
+        RequestCase("end", "1: `end` has no start"),
+        RequestCase("", "1: the request holds no code"),
+        RequestCase("total\n1", "1: `total`: nothing uses this value; write `return` before it, or give it to a variable")]) == ""
+end
+
+function test_request_gives_the_layout_of_its_blocks()
+    code = "total = point.x\npoint = Point(total, 2)\nflag = true\ntotal"
+    program = make_program_of_text(make_request_program_text())
+    return describe_request(program, code) == "arguments: point; value: Int; results: point::Point, total::Int, flag::Bool" &&
+           describe_request_layout(program, code) ==
+           "argument offsets 0; argument sizes 16; argument size 16; value size 8; flag offsets 8 9 10; result offsets 16 32 40; result sizes 16 8 1; result size 41"
+end
+
+# A tuple has the memory of a struct with the same types.
+function test_request_gives_a_tuple_the_layout_of_a_struct()
+    program = make_program_of_text(make_request_program_text())
+    layout = get_request_answer(program, "pair = (true, total, UInt8(1), ())").layout
+    return layout.value_size == 24 && describe_numbers(layout.result_offsets) == "32" && describe_numbers(layout.result_sizes) == "24"
+end
+
+function test_request_code_reaches_the_slot_of_the_type_of_its_value()
+    program = make_program_of_text(make_request_program_text())
+    return has_value_slot(program, "point", "Point") && has_value_slot(program, "table", "Table") &&
+           has_value_slot(program, "typeof(total)", "DataType") && has_value_slot(program, "x = nothing\nx", "Nothing") &&
+           has_value_slot(program, "values = Any[]\npush!(values, point)\nvalues[1]", "Any") &&
+           describe_request(program, "x = nothing\n1") == "arguments: -; value: Int; results: x::Nothing"
+end
+
+# Stock Julia runs each request as a function, with these types for its value and for its variables. `RequestTest.jl` asks Julia again.
+function test_request_gives_the_types_of_julia()
+    return find_wrong_request([
+        RequestCase("sum_rows(table)", "arguments: table; value: Int; results: -"),
+        RequestCase("total = sum_rows(table)", "arguments: table; value: Int; results: total::Int"),
+        RequestCase("total = total + 1", "arguments: total; value: Int; results: total::Int"),
+        RequestCase("x = 1\nx", "arguments: -; value: Int; results: x::Int"),
+        RequestCase("table.name = \"u\"", "arguments: table; value: String; results: -"),
+        RequestCase("point", "arguments: point; value: Point; results: -"),
+        RequestCase("total = \"a\"", "arguments: -; value: String; results: total::String"),
+        RequestCase("if total > 0\n    total = 2\nend", "arguments: total; value: none; results: total::Int"),
+        RequestCase("for index in 1:3\n    last = index\nend", "arguments: -; value: none; results: -"),
+        RequestCase("add_row!(table, 5)", "arguments: table; value: none; results: -"),
+        RequestCase("if total > 0\n    return 1\nend\n2", "arguments: total; value: Int; results: -"),
+        RequestCase("total = point.x\npoint = Point(total, 2)\nflag = true\ntotal", "arguments: point; value: Int; results: point::Point, total::Int, flag::Bool"),
+        RequestCase("rows = table.rows\nrows[1]", "arguments: table; value: Int; results: rows::Vector{Int}"),
+        RequestCase("name = table.name\nname", "arguments: table; value: String; results: name::String"),
+        RequestCase("total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "arguments: table; value: Int; results: total::Int"),
+        RequestCase("flag = total > 3 && true\nflag", "arguments: total; value: Bool; results: flag::Bool"),
+        RequestCase("table.rows", "arguments: table; value: Vector{Int}; results: -"),
+        RequestCase("copy(table.rows)", "arguments: table; value: Vector{Int}; results: -"),
+        RequestCase("length(table.rows) + total", "arguments: table, total; value: Int; results: -"),
+        RequestCase("Point(1, 2).y", "arguments: -; value: Int; results: -"),
+        RequestCase("[point, point]", "arguments: point; value: Vector{Point}; results: -"),
+        RequestCase("Int[]", "arguments: -; value: Vector{Int}; results: -"),
+        RequestCase("table = make_table(2)\ntable.rows", "arguments: -; value: Vector{Int}; results: table::Table"),
+        RequestCase("typeof(total)", "arguments: total; value: DataType; results: -"),
+        RequestCase("x = nothing\nx", "arguments: -; value: Nothing; results: x::Nothing"),
+        RequestCase("\"\$total: \$(point.x)\"", "arguments: total, point; value: String; results: -"),
+        RequestCase("text = string(total, 'a')\n\"\$text\$text\"", "arguments: total; value: String; results: text::String"),
+        RequestCase("(point, 1)", "arguments: point; value: Tuple{Point,Int}; results: -"),
+        RequestCase("()", "arguments: -; value: Tuple{}; results: -"),
+        RequestCase("pair = (total, table)\npair[2].rows", "arguments: table, total; value: Vector{Int}; results: pair::Tuple{Int,Table}"),
+        RequestCase("count, name = split_total(total)", "arguments: total; value: Tuple{Int,String,Point}; results: count::Int, name::String"),
+        RequestCase("count, name = 1, \"a\"\nname", "arguments: -; value: String; results: count::Int, name::String"),
+        RequestCase("first, total, point = split_total(5)\npoint", "arguments: -; value: Point; results: first::Int, total::String, point::Point"),
+        RequestCase("table.rows[total - 5], total = total, 2\ntotal", "arguments: table, total; value: Int; results: total::Int"),
+        RequestCase("total, table.rows[total] = 2, 7\ntotal", "arguments: table; value: Int; results: total::Int"),
+        RequestCase("first, _ = table.rows\nfirst", "arguments: table; value: Int; results: first::Int"),
+        RequestCase("for (index, name) in [(1, \"a\")]\n    total = index\nend", "arguments: total; value: none; results: total::Int"),
+        RequestCase("[(1, point), (2, point)]", "arguments: point; value: Vector{Tuple{Int,Point}}; results: -"),
+        RequestCase("((1, total), \"a\")[1]", "arguments: total; value: Tuple{Int,Int}; results: -"),
+        RequestCase("typeof((1, total))", "arguments: total; value: DataType; results: -")]) == ""
+end

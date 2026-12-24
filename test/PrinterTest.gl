@@ -1,0 +1,1057 @@
+# The printer writes a definition as a text. The reader makes the same tree and the same notes of this text, and the printer then writes the
+# same bytes.
+
+# The texts
+
+# A text with each form of a comment, of a space and of a new line.
+function make_written_text()::String
+    return make_lines([
+        "#= The motion",
+        "   of one body. =#",
+        "",
+        "#Its place.",
+        "",
+        "# Its two parts.",
+        "mutable   struct State   # one body",
+        "   position::Int;speed::Int # in one step",
+        "   # more to come",
+        "end # State",
+        "const LIMIT=1_000 #= the last",
+        " place =#",
+        "const START = 007",
+        "",
+        "const NAMES = \"a\\t\\rb\\\$",
+        "c\" # a comment",
+        "# Back to the start.",
+        "function wrap( position :: Int )::Int # the next place",
+        "  # First the small ones.",
+        "",
+        "  #   Then the others.",
+        "  if position<LIMIT#a",
+        "     size = get_state(position).position # the first",
+        "     #=b=#",
+        "     return size\t# unchanged",
+        "     # nothing else",
+        "  elseif (position == LIMIT) # b",
+        "     #",
+        "  else # the rest",
+        "     if position > 2",
+        "        position = position*(2+ # two",
+        "           START); position = -1",
+        "     end # inner",
+        "  end",
+        "  if position > 5",
+        "     position = 5",
+        "  else",
+        "     # why not",
+        "     if (position > 4) && true; position = 3 # three",
+        "     end",
+        "  end",
+        "",
+        "  if position > 6",
+        "  else",
+        "     # nothing to do",
+        "  end",
+        "  for index in (1:(position + 1)) # each one",
+        "     # up to the first",
+        "     break # out",
+        "  end",
+        "  # The last loop.",
+        "  while ((position < 5) == true) || (IS_ON || false) || (IS_OFF && true) # not long",
+        "     position = position+1",
+        "     # one more",
+        "  end",
+        "  return (position+(1 - 2))-(2-3) & 1",
+        "end"])
+end
+
+# The print of `make_written_text`.
+function make_printed_text()::String
+    return make_lines([
+        "# The motion",
+        "# of one body.",
+        "",
+        "# Its place.",
+        "#",
+        "# Its two parts.",
+        "mutable struct State                         # one body",
+        "    position::Int",
+        "    speed::Int                               # in one step",
+        "    # more to come",
+        "    # State",
+        "end",
+        "",
+        "const LIMIT = 1_000                          # the last place",
+        "const START = 007",
+        "const NAMES = \"a\\t\\rb\\\$\\nc\"                  # a comment",
+        "",
+        "# Back to the start.",
+        "function wrap(position::Int)::Int            # the next place",
+        "    # First the small ones.",
+        "    #",
+        "    #   Then the others.",
+        "    if position < LIMIT                      # a",
+        "        size = get_state(position).position  # the first",
+        "        # b",
+        "        return size                          # unchanged",
+        "        # nothing else",
+        "    elseif position == LIMIT                 # b",
+        "    else                                     # the rest",
+        "        if position > 2",
+        "            # two",
+        "            position = position * (2 + START)",
+        "            position = -1",
+        "            # inner",
+        "        end",
+        "    end",
+        "    if position > 5",
+        "        position = 5",
+        "    else",
+        "        # why not",
+        "        if position > 4 && true",
+        "            position = 3                     # three",
+        "        end",
+        "    end",
+        "    if position > 6",
+        "    else",
+        "        # nothing to do",
+        "    end",
+        "    for index in 1:(position + 1)            # each one",
+        "        # up to the first",
+        "        break                                # out",
+        "    end",
+        "    # The last loop.",
+        "    while (position < 5) == true || (IS_ON || false) || IS_OFF && true # not long",
+        "        position = position + 1",
+        "        # one more",
+        "    end",
+        "    return position + (1 - 2) - ((2 - 3) & 1)",
+        "end"])
+end
+
+# The print of each definition of `make_written_text` alone.
+function make_printed_definitions()::String
+    return make_lines([
+        "# The motion",
+        "# of one body.",
+        "",
+        "# Its place.",
+        "#",
+        "# Its two parts.",
+        "mutable struct State                         # one body",
+        "    position::Int",
+        "    speed::Int                               # in one step",
+        "    # more to come",
+        "    # State",
+        "end",
+        "",
+        "const LIMIT = 1_000                          # the last place",
+        "",
+        "const START = 007",
+        "",
+        "const NAMES = \"a\\t\\rb\\\$\\nc\"                  # a comment",
+        "",
+        "# Back to the start.",
+        "function wrap(position::Int)::Int            # the next place",
+        "    # First the small ones.",
+        "    #",
+        "    #   Then the others.",
+        "    if position < LIMIT                      # a",
+        "        size = get_state(position).position  # the first",
+        "        # b",
+        "        return size                          # unchanged",
+        "        # nothing else",
+        "    elseif position == LIMIT                 # b",
+        "    else                                     # the rest",
+        "        if position > 2",
+        "            # two",
+        "            position = position * (2 + START)",
+        "            position = -1",
+        "            # inner",
+        "        end",
+        "    end",
+        "    if position > 5",
+        "        position = 5",
+        "    else",
+        "        # why not",
+        "        if position > 4 && true",
+        "            position = 3                     # three",
+        "        end",
+        "    end",
+        "    if position > 6",
+        "    else",
+        "        # nothing to do",
+        "    end",
+        "    for index in 1:(position + 1)            # each one",
+        "        # up to the first",
+        "        break                                # out",
+        "    end",
+        "    # The last loop.",
+        "    while (position < 5) == true || (IS_ON || false) || IS_OFF && true # not long",
+        "        position = position + 1",
+        "        # one more",
+        "    end",
+        "    return position + (1 - 2) - ((2 - 3) & 1)",
+        "end"])
+end
+
+# One definition for each way to break a line.
+function make_long_text()::String
+    return make_lines([
+        "function f(first_argument::Vector{Int}, second_argument::Vector{Int}, third_argument::Vector{Vector{String}})::Vector{Int}",
+        "    if first_argument[1] == 1 && second_argument[1] == 2 || first_argument[1] == 3 || second_argument[1] == 4 || length(third_argument) == 5",
+        "        return f(first_argument, [1, 2, 3], [[\"one\", \"two\", \"three\"], [\"four\", \"five\"], [third_argument[1][length(first_argument)]]])",
+        "    end",
+        "    first_argument[second_argument[length(second_argument) - 1] * 1000 + 7] = second_argument[length(second_argument) - 1] + length(third_argument)",
+        "    value = ccall((:a_name_of_a_function, LIBRARY), Int, (Int, Ptr{UInt8}, Int), first_argument[1], third_argument[1][1], second_argument[length(second_argument)])",
+        "    return make_numbers(\"The first line of a long text is here.\\nThe second line of this long text is here.\\nAnd the last one.\")",
+        "end"])
+end
+
+# The print of `make_long_text`.
+function make_broken_text()::String
+    return make_lines([
+        "function f(first_argument::Vector{Int}, second_argument::Vector{Int},",
+        "           third_argument::Vector{Vector{String}})::Vector{Int}",
+        "    if first_argument[1] == 1 && second_argument[1] == 2 || first_argument[1] == 3 ||",
+        "       second_argument[1] == 4 || length(third_argument) == 5",
+        "        return f(first_argument, [1, 2, 3],",
+        "                 [[\"one\", \"two\", \"three\"], [\"four\", \"five\"],",
+        "                  [third_argument[1][length(first_argument)]]])",
+        "    end",
+        "    first_argument[second_argument[length(second_argument) - 1] * 1000 + 7] =",
+        "            second_argument[length(second_argument) - 1] + length(third_argument)",
+        "    value = ccall((:a_name_of_a_function, LIBRARY), Int, (Int, Ptr{UInt8}, Int), first_argument[1],",
+        "                  third_argument[1][1], second_argument[length(second_argument)])",
+        "    return make_numbers(\"The first line of a long text is here.",
+        "The second line of this long text is here.",
+        "And the last one.\")",
+        "end"])
+end
+
+# Closures with comments in each place.
+function make_written_closures()::String
+    return make_lines([
+        "function f(a, b)",
+        "    # above",
+        "    x = map(function (y) # first head",
+        "          # in the first",
+        "          return y end, #= between =# a, function (z) # second head",
+        "          # in the second",
+        "          return z end) # behind",
+        "    g(x) = x # short",
+        "    h(x) = begin f(x) # head of h",
+        "        return x end # last of h",
+        "    map(a) do y; return y; end # one value",
+        "    long_name_of_a_function(a, b, function (first_argument::Vector{Int}, second_argument::Vector{Int}, third::Int) f(a) end)",
+        "    a[1].size > 100 && long_name_of_a_function(a, b, \"a long text that needs much room\") do first, second; f(a) end",
+        "    return nothing",
+        "end"])
+end
+
+# The print of `make_written_closures`: the closure that a call gets first goes behind its other values.
+function make_printed_closures()::String
+    return make_lines([
+        "function f(a, b)",
+        "    # above",
+        "    # between",
+        "    x = map(a, function (z)                  # second head",
+        "        # in the second",
+        "        return z",
+        "    end) do y                                # first head",
+        "        # in the first",
+        "        return y",
+        "    end                                      # behind",
+        "    g(x) = x                                 # short",
+        "    function h(x)",
+        "        f(x)                                 # head of h",
+        "        return x                             # last of h",
+        "    end",
+        "    map(y -> y, a)                           # one value",
+        "    long_name_of_a_function(a, b, function (first_argument::Vector{Int},",
+        "                                            second_argument::Vector{Int}, third::Int)",
+        "        f(a)",
+        "    end)",
+        "    a[1].size > 100 && long_name_of_a_function(a, b, \"a long text that needs much room\") do first,",
+        "            second",
+        "        f(a)",
+        "    end",
+        "    return nothing",
+        "end"])
+end
+
+# Each form of a text, of a letter with a number, of a loop with a step and of an array with a count of elements.
+function make_written_forms()::String
+    return make_lines([
+        "const HELP = \"\"\"",
+        "      Use it so:",
+        "",
+        "          open FILE",
+        "      \"\"\"",
+        "const ESCAPE = \"\\x1b[0m\\u00e9\" # reset",
+        "const LETTER = '\\x41'",
+        "function f(a::Vector{Int})",
+        "  for i in 10:-1:1 g(a[ end ], a[end-i]) end",
+        "  for i in (1):(2+3):length( a )",
+        "    g(Int[ 1,2 ], Vector{Int}( undef,i+1 )) end",
+        "  write_text(\"\"\"one \"line\" here\"\"\", \"\"\"",
+        "  first",
+        "    second",
+        "  \"\"\", 1)",
+        "  a[1] == 1 && return \"\"\"",
+        "     a",
+        "",
+        "     b\"\"\"",
+        "  return \"plain\\ttab\"",
+        "end"])
+end
+
+# The print of `make_written_forms`.
+function make_printed_forms()::String
+    return make_lines([
+        "const HELP = \"\"\"",
+        "    Use it so:",
+        "",
+        "        open FILE",
+        "    \"\"\"",
+        "const ESCAPE = \"\\x1b[0m\\u00e9\"               # reset",
+        "const LETTER = '\\x41'",
+        "",
+        "function f(a::Vector{Int})",
+        "    for i in 10:-1:1",
+        "        g(a[end], a[end - i])",
+        "    end",
+        "    for i in 1:(2 + 3):length(a)",
+        "        g(Int[1, 2], Vector{Int}(undef, i + 1))",
+        "    end",
+        "    write_text(\"\"\"one \"line\" here\"\"\", \"\"\"",
+        "        first",
+        "          second",
+        "        \"\"\", 1)",
+        "    a[1] == 1 && return \"\"\"",
+        "        a",
+        "",
+        "        b\"\"\"",
+        "    return \"plain\\ttab\"",
+        "end"])
+end
+
+# The printer gives these back as they are, or in the form after them.
+function make_expressions()::Vector{PrintedText}
+    return [
+        PrintedText("f(+, a)", "f(+, a)"),
+        PrintedText("f((-), (*))", "f(-, *)"),
+        PrintedText("(+)", "+"),
+        PrintedText("(+).a", "(+).a"),
+        PrintedText("(+)[1]", "(+)[1]"),
+        PrintedText("(+) === f", "(+) === f"),
+        PrintedText("a == (==)", "a == (==)"),
+        PrintedText("!(+)", "!(+)"),
+        PrintedText("-(!)", "-(!)"),
+        PrintedText("[+, -]", "[+, -]"),
+        PrintedText("[(-)]", "[-]"),
+        PrintedText("(+, 1)", "(+, 1)"),
+        PrintedText("x -> +", "x -> +"),
+        PrintedText("f(a; b = >>>)", "f(a; b = >>>)"),
+        PrintedText("(+)::Function", "(+)::Function"),
+        PrintedText("(+)(a, b)", "a + b"),
+        PrintedText("(-)(a)", "-a"),
+        PrintedText("(!)(a)", "!a"),
+        PrintedText("f(<)(a)", "f(<)(a)"),
+        PrintedText("f(a; b = 1)", "f(a; b = 1)"),
+        PrintedText("f(a, b = 1)", "f(a; b = 1)"),
+        PrintedText("f(a; b)", "f(a; b)"),
+        PrintedText("f(a; b = b)", "f(a; b)"),
+        PrintedText("f(; b = 1, c = d)", "f(; b = 1, c = d)"),
+        PrintedText("(a + b) * c", "(a + b) * c"),
+        PrintedText("a + b * c", "a + b * c"),
+        PrintedText("a - (b - c)", "a - (b - c)"),
+        PrintedText("a - b - c", "a - b - c"),
+        PrintedText("a + b - c", "a + b - c"),
+        PrintedText("(a || b) || c", "(a || b) || c"),
+        PrintedText("a || b || c", "a || b || c"),
+        PrintedText("a || (b || c)", "a || b || c"),
+        PrintedText("a || (b || c) || d", "a || (b || c) || d"),
+        PrintedText("a || ((b || c) || d)", "a || (b || c) || d"),
+        PrintedText("a && b || c && d", "a && b || c && d"),
+        PrintedText("a && (b || c)", "a && (b || c)"),
+        PrintedText("(a == b) == c", "(a == b) == c"),
+        PrintedText("a == (b == c)", "a == (b == c)"),
+        PrintedText("a + 1 == b * 2", "a + 1 == b * 2"),
+        PrintedText("a == b && !c", "a == b && !c"),
+        PrintedText("!(a && b)", "!(a && b)"),
+        PrintedText("!(a == b)", "!(a == b)"),
+        PrintedText("!a.b", "!a.b"),
+        PrintedText("(!a).b", "(!a).b"),
+        PrintedText("!!a", "!!a"),
+        PrintedText("!f(a)", "!f(a)"),
+        PrintedText("(a + b).c", "(a + b).c"),
+        PrintedText("(a + b)[c]", "(a + b)[c]"),
+        PrintedText("f(a).b[c].d", "f(a).b[c].d"),
+        PrintedText("A(1).b", "A(1).b"),
+        PrintedText("(-1).a", "(-1).a"),
+        PrintedText("(5).a", "(5).a"),
+        PrintedText("(true).a", "(true).a"),
+        PrintedText("(\"a\").b", "(\"a\").b"),
+        PrintedText("-1 + -2", "-1 + -2"),
+        PrintedText("a - -1", "a - -1"),
+        PrintedText("(a & 1) == 0", "(a & 1) == 0"),
+        PrintedText("a & b & c", "a & b & c"),
+        PrintedText("a & (b & c)", "a & (b & c)"),
+        PrintedText("(a | b) & c", "(a | b) & c"),
+        PrintedText("a | (b & c)", "a | (b & c)"),
+        PrintedText("(a << 1) + b", "(a << 1) + b"),
+        PrintedText("(!a) ^ 2", "(!a) ^ 2"),
+        PrintedText("!a ^ 2", "!(a ^ 2)"),
+        PrintedText("(!!a) ^ 2", "(!!a) ^ 2"),
+        PrintedText("a ^ (!b) ^ c", "a ^ (!b) ^ c"),
+        PrintedText("a ^ !b", "a ^ !b"),
+        PrintedText("-(!a) ^ 2", "-((!a) ^ 2)"),
+        PrintedText("(-a) ^ 2", "(-a) ^ 2"),
+        PrintedText("(!a) * b", "!a * b"),
+        PrintedText("[a, b -c]", "[a, b - c]"),
+        PrintedText("[a, b\n -c, -a]", "[a, b - c, -a]"),
+        PrintedText("a << (b + 1)", "a << (b + 1)"),
+        PrintedText("(a >>> 1) * 2", "(a >>> 1) * 2"),
+        PrintedText("xor(a, b) & 1", "xor(a, b) & 1"),
+        PrintedText("[a, b][1]", "[a, b][1]"),
+        PrintedText("Int[][1]", "Int[][1]"),
+        PrintedText("a[b[1] + 1]", "a[b[1] + 1]"),
+        PrintedText("ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, ()).a"),
+        PrintedText("ccall((:f, L), Int, (Int,), a)", "ccall((:f, L), Int, (Int,), a)"),
+        PrintedText("ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)", "ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)"),
+        PrintedText("==(a)", "==(a)"),
+        PrintedText("f(==(a), b)", "f(==(a), b)"),
+        PrintedText("==(a)(b)", "==(a)(b)"),
+        PrintedText("!=(a).b", "!=(a).b"),
+        PrintedText("<(a)[b]", "<(a)[b]"),
+        PrintedText("<=(a)::Function", "<=(a)::Function"),
+        PrintedText("!(==(a))", "!(==(a))"),
+        PrintedText("!(>(a)(b))", "!(>(a)(b))"),
+        PrintedText("!(>=(a).b)", "!(>=(a).b)"),
+        PrintedText("!(!(==(a)))", "!!(==(a))"),
+        PrintedText("-(==(a))", "-(==(a))"),
+        PrintedText("-(==(a)(b))", "-(==(a)(b))"),
+        PrintedText("==(a) == b", "==(a) == b"),
+        PrintedText("a == ==(b)", "a == ==(b)"),
+        PrintedText("a == (==(b))", "a == ==(b)"),
+        PrintedText("a & ==(b)", "a & ==(b)"),
+        PrintedText("a:(==(b))", "a:(==(b))"),
+        PrintedText("(<(a)):b", "(<(a)):b"),
+        PrintedText("a:(<(b)(1)):c", "a:(<(b)(1)):c"),
+        PrintedText("==(==)", "==(==)"),
+        PrintedText("==(-a)", "==(-a)"),
+        PrintedText("==(a + b)", "==(a + b)"),
+        PrintedText("==((a, b))", "==((a, b))"),
+        PrintedText("[==(a), <(b)]", "[==(a), <(b)]"),
+        PrintedText("(==(a), 1)", "(==(a), 1)"),
+        PrintedText("x -> ==(x)", "x -> ==(x)"),
+        PrintedText("==(x -> x)", "==(x -> x)"),
+        PrintedText("==(a) || b", "==(a) || b"),
+        PrintedText("\"\$(==(a))\"", "\"\$(==(a))\""),
+        PrintedText("a.b.c", "a.b.c"),
+        PrintedText("((a))", "a"),
+        PrintedText("(a * b) + c", "a * b + c"),
+        PrintedText("+(a, b, c)", "a + b + c"),
+        PrintedText("Vector{ Int }[]", "Vector{Int}[]"),
+        PrintedText("x -> x", "x -> x"),
+        PrintedText("(x)->x", "x -> x"),
+        PrintedText("(x::Int) -> x", "(x::Int) -> x"),
+        PrintedText("x::Int -> x", "(x::Int) -> x"),
+        PrintedText("() -> 1", "() -> 1"),
+        PrintedText("(::Int, y) -> y", "(::Int, y) -> y"),
+        PrintedText("x -> y -> x + y", "x -> y -> x + y"),
+        PrintedText("f(x -> x, 1)", "f(x -> x, 1)"),
+        PrintedText("[x -> x, y -> y]", "[x -> x, y -> y]"),
+        PrintedText("(x -> x)(1)", "(x -> x)(1)"),
+        PrintedText("(x -> x).a", "(x -> x).a"),
+        PrintedText("a + (x -> x)", "a + (x -> x)"),
+        PrintedText("!(x -> x)", "!(x -> x)"),
+        PrintedText("-(x -> x)", "-(x -> x)"),
+        PrintedText("f(1; a = x -> x)", "f(1; a = x -> x)"),
+        PrintedText("function (x) return x end", "x -> x"),
+        PrintedText("x -> begin return x end", "x -> x"),
+        PrintedText("f(() -> push!(a, 1))", "f(() -> push!(a, 1))"),
+        PrintedText("f(() -> a.b = 1)", "f(() -> (a.b = 1))"),
+        PrintedText("f(x -> x || error(\"a\"), 1)", "f(x -> x || error(\"a\"), 1)"),
+        PrintedText("f(x -> x && (a.b = 1), 1)", "f(x -> x && (a.b = 1), 1)"),
+        PrintedText("a[end]", "a[end]"),
+        PrintedText("a[end - 1]", "a[end - 1]"),
+        PrintedText("a[f(b[end], end)]", "a[f(b[end], end)]"),
+        PrintedText("a[f(\"\$(end)\")]", "a[f(\"\$(end)\")]"),
+        PrintedText("a[end][end]", "a[end][end]"),
+        PrintedText("Int[1, 2]", "Int[1, 2]"),
+        PrintedText("Vector{Int}[a, b]", "Vector{Int}[a, b]"),
+        PrintedText("Vector{Int}(undef, a + 1)", "Vector{Int}(undef, a + 1)"),
+        PrintedText("\"\\x41\"", "\"\\x41\""),
+        PrintedText("\"\\u00E9\"", "\"\\u00E9\""),
+        PrintedText("\"\\x41\$a\\u00E9\$(a)\"", "\"\\x41\$(a)\\u00E9\$a\""),
+        PrintedText("\"\$a\\x41\"", "\"\$(a)\\x41\""),
+        PrintedText("'\\u00e9'", "'\\u00e9'"),
+        PrintedText("\"\"\"a \"b\" c\"\"\"", "\"\"\"a \"b\" c\"\"\""),
+        # The new line after the last quotes is no part of the text.
+        PrintedText("f(\"\"\"a\"\"\"\n, b)", "f(\"\"\"a\"\"\", b)"),
+        PrintedText("f(\"\\x41\"\n, '\\x41'\n)", "f(\"\\x41\", '\\x41')"),
+        PrintedText("a.b(1)", "a.b(1)"),
+        PrintedText("f(1)(2)", "f(1)(2)"),
+        PrintedText("a[1](2)", "a[1](2)"),
+        PrintedText("(a + b)(1)", "(a + b)(1)"),
+        PrintedText("f(a)::Int", "f(a)::Int"),
+        PrintedText("a::Int", "a::Int"),
+        PrintedText("(a::Int)::Int", "(a::Int)::Int"),
+        PrintedText("(-1)::Int", "(-1)::Int"),
+        PrintedText("-1::Int", "(-1)::Int"),
+        PrintedText("-a::Int", "-a::Int"),
+        PrintedText("!f(a)::Bool", "!f(a)::Bool"),
+        PrintedText("(a + b)::Int", "(a + b)::Int"),
+        PrintedText("(a::Int).b", "(a::Int).b"),
+        PrintedText("a::Int ^ 2", "a::Int ^ 2"),
+        PrintedText("f(a)::Vector{Int} == b", "f(a)::Vector{Int} == b"),
+        PrintedText("(x -> x)::Function", "(x -> x)::Function"),
+        # A name in a text has parentheses when the next byte can belong to a name, and each other value always has them. A value stays in its line.
+        PrintedText("\"\$a\"", "\"\$a\""),
+        PrintedText("\"\$(a)\"", "\"\$a\""),
+        PrintedText("\"\$(a)b\"", "\"\$(a)b\""),
+        PrintedText("\"\$(a)_\$(a)1\$(a)!\$(a)é\"", "\"\$(a)_\$(a)1\$(a)!\$(a)é\""),
+        PrintedText("\"\$(a) \$(a).b\$(a)[1]\$(a)(1)\"", "\"\$a \$a.b\$a[1]\$a(1)\""),
+        PrintedText("\"\$a!=1\"", "\"\$(a)!=1\""),
+        PrintedText("\"\$(a.b)\$(a[1])\$( a+1 )\"", "\"\$(a.b)\$(a[1])\$(a + 1)\""),
+        PrintedText("\"\$(\"a\")\"", "\"\$(\"a\")\""),
+        PrintedText("\"\$(\"\$(\"\$a\")\")\"", "\"\$(\"\$(\"\$a\")\")\""),
+        PrintedText("\"\\\$\$a\\n\\\"\"", "\"\\\$\$a\\n\\\"\""),
+        PrintedText("\"\$(-1)\$(1_000)\$(1.50)\$(:a)\$('b')\$(true)\$nothing\"", "\"\$(-1)\$(1_000)\$(1.50)\$(:a)\$('b')\$(true)\$nothing\""),
+        PrintedText("\"\$(f(a,\n b))\n\"", "\"\$(f(a, b))\\n\""),
+        PrintedText("string(a,b)", "string(a, b)"),
+        PrintedText("(\"\$a\").b", "(\"\$a\").b"),
+        PrintedText("\"\$(x->x)\"", "\"\$(x -> x)\""),
+        # A call without a value stays a statement, so its closure is no `x -> f(x)`.
+        PrintedText("f(x -> begin f(x) end, 1)", "f(1) do x\n        f(x)\n    end"),
+        PrintedText("f(1, function (x) f(x) end)", "f(1, function (x)\n        f(x)\n    end)")]
+end
+
+# The tests
+
+function test_printer_gives_each_comment_space_and_line_its_place()
+    return print_text(make_written_text()) == make_printed_text()
+end
+
+function test_printer_gives_each_expression_its_form()
+    return find_wrong_expression(make_expressions()) == ""
+end
+
+function test_printer_writes_each_definition_alone_as_in_the_whole_text()
+    return combine_texts(["# The motion\n# of one body.\n\n", print_each_definition(make_written_text())]) == make_printed_definitions()
+end
+
+function test_printer_breaks_a_line_only_when_it_is_longer_than_the_limit()
+    return find_wrong_limits(99) == "" && find_wrong_limits(100) == "" && find_wrong_limits(101) == "" && find_wrong_limits(102) == "" &&
+           find_wrong_limits(103) == ""
+end
+
+function test_printer_breaks_each_long_line()
+    return print_text(make_long_text()) == make_broken_text()
+end
+
+function test_printer_moves_a_comment_behind_end_into_the_block()
+    return print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
+           "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
+end
+
+function test_printer_gives_a_constant_with_a_comment_an_empty_line()
+    return print_text("# only\nconst A = 1\n# two\nconst B = 2") ==
+           "# only\nconst A = 1\n\n# two\nconst B = 2\n"
+end
+
+# A comment stands behind the last statement before it in its line. One that starts in the last line of another comment belongs to the same
+# statement.
+function test_printer_puts_a_comment_behind_the_last_statement_before_it()
+    return print_text(combine_texts(["function f(a)\n a = 1 #= one =# #= and\n more =# ; a = 2; a = 3 # three\n # four\n a = 4 #= 4 =#; ",
+                                     "return a #= last =# end"])) ==
+           make_lines(["function f(a)",
+                       "    a = 1                                    # one and more",
+                       "    a = 2",
+                       "    a = 3                                    # three",
+                       "    # four",
+                       "    a = 4                                    # 4",
+                       "    return a                                 # last",
+                       "end"])
+end
+
+function test_printer_puts_the_keywords_behind_a_semicolon()
+    return print_text("function g(a::Int, b = 2;c::Int=3, d)\n return a\nend") ==
+           "function g(a::Int, b = 2; c::Int = 3, d)\n    return a\nend\n"
+end
+
+# The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`.
+function test_printer_writes_the_types_of_the_language_for_the_names_of_c()
+    return print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
+           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+end
+
+# `@noinline` stands in the line of its `function`.
+function test_printer_keeps_noinline_in_the_line_of_its_function()
+    marked = "# why no caller copies it\n@noinline function f(a::Int)::Int\n    return a\nend\n"
+    return print_text(marked) == marked &&
+           print_text("@noinline function f(a::T) where T # one\n return a end") ==
+           "@noinline function f(a::T) where {T}         # one\n    return a\nend\n" &&
+           print_text("@noinline   function f(a::Int) # one\n return a end") ==
+           "@noinline function f(a::Int)                 # one\n    return a\nend\n"
+end
+
+# A condition is a statement at the start of the body.
+function test_printer_writes_the_conditions_in_their_form()
+    return print_text("function f(a::Int) requires(a>0); provides( r->r>a ) ; return a+1 end") ==
+           "function f(a::Int)\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
+end
+
+# A level that is not the default is a second argument.
+function test_printer_writes_a_level_only_when_it_is_not_the_default()
+    return print_text("function f(a::Int) requires(a>0,2); requires(a>1,1); provides(r->r>a,1); provides(a>0,2); return a+1 end") ==
+           "function f(a::Int)\n    requires(a > 0, 2)\n    requires(a > 1)\n    provides(r -> r > a, 1)\n    provides(a > 0)\n    return a + 1\nend\n"
+end
+
+# A value without a name stands before each value with a name.
+function test_printer_writes_the_declarations_in_their_form()
+    return print_text("function f(a::Int) declares( terminates,decreases=a+1 ) ; declares(pure); return a+1 end") ==
+           "function f(a::Int)\n    declares(terminates, decreases = a + 1)\n    declares(pure)\n    return a + 1\nend\n"
+end
+
+function test_printer_writes_a_declaration_of_writes_in_its_form()
+    return print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
+           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+end
+
+# A condition keeps its comments.
+function test_printer_keeps_the_comments_of_the_conditions()
+    text = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
+    return print_text(text) == text
+end
+
+# A `declares` stands after the conditions, with its comments.
+function test_printer_keeps_the_comments_of_the_declarations()
+    text = "function f(a::Int)::Int\n    requires(a > 0)\n    # why it ends\n    declares(terminates, decreases = a + 1, bound = 2)\n    declares(pure)\n    return a + 1\nend\n"
+    return print_text(text) == text
+end
+
+function test_printer_keeps_a_declaration_of_writes()
+    text = "function f(counter::Counter, a::Int)\n    declares(writes, counter, Counter.total)\n    declares(terminates, a + 1, decreases = a)\n    return a\nend\n"
+    return print_text(text) == text
+end
+
+# A `keeps` is a statement after the declarations, with its comments, and a set of restrictions is the value of a constant.
+function test_printer_keeps_a_keeps_and_the_sets_of_restrictions()
+    kept = make_lines([
+        "# the smaller language",
+        "const Algorithm = restrictions(no_outside_effect, ends) # of a sort",
+        "const Query = restrictions(Algorithm, reads_only)",
+        "",
+        "function f(a::Int)",
+        "    declares(pure)",
+        "    # why",
+        "    keeps(Query, ends)                       # both",
+        "    return a",
+        "end"])
+    return print_text(kept) == kept
+end
+
+# The line of a function with its set.
+function test_printer_writes_the_line_of_a_function_with_its_set()
+    line = "# The size of a shape.\nkeeps(area, Algorithm, ends)                 # both\n\nfunction area(a::Int)\n    return a\nend\n"
+    return print_text(line) == line && print_text("keeps( area,A,\n ends ) # both") == "keeps(area, A, ends)                         # both\n"
+end
+
+function test_printer_writes_a_keeps_and_a_set_of_restrictions_in_their_form()
+    return print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
+           "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
+end
+
+function test_printer_breaks_a_long_set_of_restrictions()
+    names = make_numbered_texts("SetOfRestrictions", "", 9)
+    printed = print_text(combine_texts(["const A = restrictions(", names, ")\nfunction f()\n keeps(", names, ")\n return 1\nend"]))
+    return !has_line_longer_than(printed, 160)
+end
+
+# A text keeps its form, and the lines of a long one get the spaces of their place. A letter that can not stand in quotes gets its number.
+function test_printer_keeps_the_form_of_a_text()
+    return print_text(make_written_forms()) == make_printed_forms() && print_text(make_printed_forms()) == make_printed_forms()
+end
+
+function test_printer_keeps_each_form_of_a_closure()
+    return print_text(make_closure_program()) == make_closure_program()
+end
+
+function test_printer_keeps_each_form_of_a_tuple()
+    return print_text(make_tuple_program()) == make_tuple_program()
+end
+
+function test_printer_keeps_each_form_of_a_task()
+    return print_text(make_task_program()) == make_task_program()
+end
+
+# The condition of a struct is a definition of its own, with its comments.
+function test_printer_keeps_the_condition_of_a_struct()
+    return print_text(make_maintained_program()) == make_maintained_program()
+end
+
+function test_printer_writes_the_condition_of_a_struct_in_its_form()
+    return print_text("maintains( List,(list,)->list.count<=length( list.items ) );struct List;count::Int;end") ==
+           "maintains(List, list -> list.count <= length(list.items))\n\nstruct List\n    count::Int\nend\n"
+end
+
+function test_printer_breaks_a_long_condition_of_a_struct()
+    start = "maintains(List, list -> list.count > 1 && list.count > 2 && list.count > 3 && list.count > 4 &&"
+    stop = "list.count > 5 && list.count > 6 && list.count > 7)"
+    return print_text(combine_texts([start, " ", stop])) == combine_texts([start, "\n                        ", stop, "\n"])
+end
+
+function test_printer_keeps_each_form_of_a_tuple_with_names()
+    return print_text(make_named_tuple_program()) == make_named_tuple_program()
+end
+
+# A part whose value is the variable with its name makes the form with a `;`, and a part without a type has the type `Any`.
+function test_printer_writes_the_parts_of_a_tuple_with_names_in_one_form()
+    return print_text("function f(a, b)\n(;a=1, b=2); (;a); (a=a,); (a=a, b=1); (;a=1,); (a=b, b=b); (;); return (a=1, ).x\nend") ==
+           "function f(a, b)\n    (a = 1, b = 2)\n    (; a)\n    (; a)\n    (; a, b = 1)\n    (a = 1,)\n    (; a = b, b)\n    (;)\n    return (a = 1,).x\nend\n"
+end
+
+function test_printer_writes_the_type_of_a_tuple_with_names_in_one_form()
+    return print_text("function f(x::@NamedTuple{a ::Int , b::Any, c, })\nreturn @NamedTuple{ }[]\nend") ==
+           "function f(x::@NamedTuple{a::Int,b,c})\n    return @NamedTuple{}[]\nend\n"
+end
+
+# Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
+function test_printer_writes_the_parentheses_of_values_only_where_they_are_needed()
+    return print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
+           "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
+end
+
+# The closure that a call gets first goes behind its other values.
+function test_printer_keeps_the_comments_in_the_block_of_a_closure()
+    return print_text(make_written_closures()) == make_printed_closures()
+end
+
+# Type parameters stand behind the result type, and in the braces behind the name of a type.
+function test_printer_keeps_a_method_with_type_parameters()
+    generic = make_lines([
+        "function find(x::T, ::Type{S}; y::Val{:a})::Union{Nothing,T} where {T, S<:Vector{<:T}} # why",
+        "    return new{T,S}(x, Box{S}[], Val{-1}())",
+        "end"])
+    return print_text(generic) == generic
+end
+
+function test_printer_writes_a_method_of_the_call_of_a_value_in_one_form()
+    text = "function(limit::AtLeast)( value::Int,more::Int=2;k::Int )::Bool\n return value>=limit.bound;end; @noinline function (::Box{ Int })( )\n return 1;end"
+    return print_text(text) ==
+           "function (limit::AtLeast)(value::Int, more::Int = 2; k::Int)::Bool\n    return value >= limit.bound\nend\n\n@noinline function (::Box{Int})()\n    return 1\nend\n"
+end
+
+function test_printer_writes_the_type_parameters_in_one_form()
+    return print_text("function Base.:(==)(x::Box{ T },y::Box{S}) where T where S<:Item\n return x.value==y.value;end") ==
+           "function Base.:(==)(x::Box{T}, y::Box{S}) where {S<:Item, T}\n    return x.value == y.value\nend\n" &&
+           print_text("mutable struct Pair{K,V <: Item}<:Base{K , V}; first::K ; end; abstract type Base{K,V<:Any}end;const Cell=Box{ Any }") ==
+           "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
+end
+
+function test_printer_keeps_a_method_of_a_type_in_braces()
+    made = "@noinline function Box{Vector{T},S}(x::T; y::Int = 1)::Box{T,S} where {T<:Item, S} # why\n    return new(x)\nend\n"
+    return print_text(made) == made &&
+           print_text("function Box{ T , Int }( x ) where T\n return x;end") == "function Box{T,Int}(x) where {T}\n    return x\nend\n"
+end
+
+# A long signature with type parameters has a place for a new line, and no line is too long. Each test takes a part of the counts of
+# arguments, because the time of a test is 1 s.
+function test_printer_breaks_a_long_signature_with_type_parameters()
+    return find_long_signature_fault(1, 6, false) == ""
+end
+
+function test_printer_breaks_a_longer_signature_with_type_parameters()
+    return find_long_signature_fault(7, 12, false) == ""
+end
+
+function test_printer_breaks_a_long_signature_of_a_method_of_a_type_in_braces()
+    return find_long_signature_fault(1, 6, true) == ""
+end
+
+function test_printer_breaks_a_longer_signature_of_a_method_of_a_type_in_braces()
+    return find_long_signature_fault(7, 12, true) == ""
+end
+
+function make_long_tuple_type()::String
+    return "Tuple{S2,Union{Nothing,S2},Vector{Tuple{Int,Ptr{Nothing}}},S3}"
+end
+
+# The first line of a value beside two names is too long, so the value starts a new line.
+function test_printer_starts_a_new_line_before_a_long_value_beside_two_names()
+    type = make_long_tuple_type()
+    return print_text(combine_texts(["function f()\n first_name, second_name = (length(", type, "[]), 1)\n return first_name\nend"])) ==
+           combine_texts(["function f()\n    first_name, second_name =\n            (length(", type, "[]), 1)\n    return first_name\nend\n"])
+end
+
+# What is wrong with a signature of the function `name` whose arguments have long default values, or "". The last value of the first one has
+# each length from 1 to 5.
+function find_long_default_fault(name::String)::String
+    for last in ["C", "C1", "C10", "C100", "C1000"]
+        text = combine_texts(["function ", name, "(a::Tuple{Int,Ptr{Ptr{Float64}},Int} = (C1000, Ptr{Ptr{Float64}}(C_NULL), length(values), ", last,
+                              "), b::Vector{Tuple{Vector{Int},", make_long_tuple_type(), "}} = [S1(), S2()])\n return a\nend"])
+        fault = find_printer_fault(text)
+        if fault != ""
+            return combine_texts([fault, ": ", text])
+        end
+    end
+    return ""
+end
+
+# Each argument that does not fit starts a new line, also when the one before it ends in the column of the first argument.
+function test_printer_breaks_each_long_argument_of_a_short_name()
+    return combine_texts([find_long_default_fault("f"), find_long_default_fault("f1")]) == ""
+end
+
+function test_printer_breaks_each_long_argument_of_a_longer_name()
+    return combine_texts([find_long_default_fault("f10"), find_long_default_fault("f100"), find_long_default_fault("f1000")]) == ""
+end
+
+# The first place for a new line can be far behind the `:` of a range. Each test takes a part of the sizes of the name in it.
+function test_printer_breaks_a_range_with_a_short_name()
+    return find_far_range_fault(1, 30) == ""
+end
+
+function test_printer_breaks_a_range_with_a_long_name()
+    return find_far_range_fault(31, 60) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_written_text()
+    return find_printer_fault(make_written_text()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_long_text()
+    return find_printer_fault(make_long_text()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_written_closures()
+    return find_printer_fault(make_written_closures()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_closure_program()
+    return find_printer_fault(make_closure_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_tuple_program()
+    return find_printer_fault(make_tuple_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_task_program()
+    return find_printer_fault(make_task_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_maintained_program()
+    return find_printer_fault(make_maintained_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_named_tuple_program()
+    return find_printer_fault(make_named_tuple_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_type_parameter_program()
+    return find_printer_fault(make_type_parameter_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_joined_text_program()
+    return find_printer_fault(make_joined_text_program()) == ""
+end
+
+# Each piece in each place of `make_places`: the reader accepts the print of each text that it accepts, and gives the same definitions. Each
+# place has its own test, because the time of a test is 1 s. A test also checks the smallest number of texts of its place that the reader accepts.
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_1()
+    check = check_place(1)
+    return check.fault == "" && check.accepted >= 288
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_2()
+    check = check_place(2)
+    return check.fault == "" && check.accepted >= 199
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_3()
+    check = check_place(3)
+    return check.fault == "" && check.accepted >= 0
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_4()
+    check = check_place(4)
+    return check.fault == "" && check.accepted >= 430
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_5()
+    check = check_place(5)
+    return check.fault == "" && check.accepted >= 15
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_6()
+    check = check_place(6)
+    return check.fault == "" && check.accepted >= 195
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_7()
+    check = check_place(7)
+    return check.fault == "" && check.accepted >= 184
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_8()
+    check = check_place(8)
+    return check.fault == "" && check.accepted >= 77
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_9()
+    check = check_place(9)
+    return check.fault == "" && check.accepted >= 36
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_10()
+    check = check_place(10)
+    return check.fault == "" && check.accepted >= 476
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_11()
+    check = check_place(11)
+    return check.fault == "" && check.accepted >= 58
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_12()
+    check = check_place(12)
+    return check.fault == "" && check.accepted >= 50
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_13()
+    check = check_place(13)
+    return check.fault == "" && check.accepted >= 39
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_14()
+    check = check_place(14)
+    return check.fault == "" && check.accepted >= 446
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_15()
+    check = check_place(15)
+    return check.fault == "" && check.accepted >= 443
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_16()
+    check = check_place(16)
+    return check.fault == "" && check.accepted >= 9
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_17()
+    check = check_place(17)
+    return check.fault == "" && check.accepted >= 170
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_18()
+    check = check_place(18)
+    return check.fault == "" && check.accepted >= 171
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_19()
+    check = check_place(19)
+    return check.fault == "" && check.accepted >= 443
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_20()
+    check = check_place(20)
+    return check.fault == "" && check.accepted >= 503
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_21()
+    check = check_place(21)
+    return check.fault == "" && check.accepted >= 11
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_22()
+    check = check_place(22)
+    return check.fault == "" && check.accepted >= 191
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_23()
+    check = check_place(23)
+    return check.fault == "" && check.accepted >= 159
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_24()
+    check = check_place(24)
+    return check.fault == "" && check.accepted >= 418
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_25()
+    check = check_place(25)
+    return check.fault == "" && check.accepted >= 141
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_26()
+    check = check_place(26)
+    return check.fault == "" && check.accepted >= 480
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_27()
+    check = check_place(27)
+    return check.fault == "" && check.accepted >= 244
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_28()
+    check = check_place(28)
+    return check.fault == "" && check.accepted >= 510
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_29()
+    check = check_place(29)
+    return check.fault == "" && check.accepted >= 537
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_30()
+    check = check_place(30)
+    return check.fault == "" && check.accepted >= 89
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_31()
+    check = check_place(31)
+    return check.fault == "" && check.accepted >= 504
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_32()
+    check = check_place(32)
+    return check.fault == "" && check.accepted >= 40
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_33()
+    check = check_place(33)
+    return check.fault == "" && check.accepted >= 432
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_34()
+    check = check_place(34)
+    return check.fault == "" && check.accepted >= 116
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_35()
+    check = check_place(35)
+    return check.fault == "" && check.accepted >= 527
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_36()
+    check = check_place(36)
+    return check.fault == "" && check.accepted >= 9
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_37()
+    check = check_place(37)
+    return check.fault == "" && check.accepted >= 11
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_38()
+    check = check_place(38)
+    return check.fault == "" && check.accepted >= 11
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_39()
+    check = check_place(39)
+    return check.fault == "" && check.accepted >= 423
+end

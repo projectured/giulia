@@ -92,7 +92,7 @@ An agent that changes the compiler with `giulia set` is step 7 of
 
 ### GR-BOUNDED-TESTS
 
-The tests of the system stay short while the system grows. An agent waits at most 60 s for all test files and at most 30 s for the random
+The tests of the system stay short while the system grows. An agent waits at most 60 s for the test files that run on its machine and at most 30 s for the random
 comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files for each land, and the heavy random work
 each night. So a land does not wait for free cores of the machine of the agents. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
 framework becoming so big and slow that the development cycle becomes slow". The plans are
@@ -198,6 +198,8 @@ a condition is data of the store, a field of a thing, and that a method has it.
   ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
   compiler refuses one that can change a value that existed before it or the memory of the run, or that can have an effect outside of the program
   ([decision 105](../design/architecture-decisions.md#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)).
+  These are the restrictions of the set `condition`, which a method can keep too
+  ([decision 186](../design/architecture-decisions.md#186-a-condition-and-a-test-keep-a-set-of-the-language)).
   A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
@@ -231,6 +233,9 @@ compare Giulia with stock Julia for eleven kinds of work, and the run of the tim
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
 In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
 need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
+`giulia profile` says which methods of a program need its time ([decision 166](../design/architecture-decisions.md#166-a-profile-is-a-walk-over-the-calls-that-wait-after-each-millisecond)). The owner chose this
+command on 2026-12-23. The memory, an executable and the server are open, by steps 3 and 4 of
+[a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md).
 
 ### GR-KEPT-GAIN
 
@@ -243,8 +248,8 @@ The exact run before each land keeps the exact numbers. The run of the times of 
 
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
 2026-12-16. A program can call C functions with numbers, addresses, arrays and texts, and with the types `Ptr{T}` and the names of the types of C, such as
-`Cint`. A read and a write of the memory of C are open, by steps 3 and 4 of [a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code
-that calls a function of Giulia, and structs that C takes by value, are open too.
+`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. `Ref` is open, by step 4 of
+[a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code that calls a function of Giulia, and structs that C takes by value, are open too.
 
 ### GR-EXECUTABLE
 

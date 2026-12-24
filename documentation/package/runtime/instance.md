@@ -53,6 +53,21 @@ and the request, and a second request waits for the first one.
 
 A request holds no definition. A new function or struct goes into the branch with `set`, and `update` gives it to the instance.
 
+## What a request prints
+
+The field `output` of the answer has the text of each `print` and `println` of the request, also of the functions that it calls:
+
+```json
+{"outcome": "passed", "output": "line 1\nline 2\n", "value": "2", …}
+```
+
+- **A request that prints nothing** has no field `output`.
+- **A request that stops, crashes or runs too long** has the field too. The instance keeps the text in memory that it shares with its backup, so the backup sends it
+  when the process of the request ended.
+- **The bound** is that of a value: a text of more than 10,000 bytes shows its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes.
+- **The text is that of the program.** No name in it gets another form, and a byte that starts no UTF-8 character becomes U+FFFD, because the answer is JSON.
+- **A test shows its output in a request,** such as `giulia evaluate work 'test_steps()'`. The answers of `set` and `test` do not show it, because a kept result has none.
+
 ## A request takes effect completely, or not at all
 
 Before the code runs, the instance makes a copy of itself, the *backup*, which waits on a pipe
@@ -90,6 +105,22 @@ such an instance with all its variables.
 `giulia start <branch> <name> --safety <level>` makes an instance whose code has the checks of the conditions of this safety level
 ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)). The instance keeps the level as a number of its start
 message and of its state, so each `evaluate` and `update` compiles at this level, and `instances` shows it in the field `safety`.
+
+## The tasks of a request
+
+A request ends with its first task. When another task of it can still run or wait then, the request fails, and the reason has the number of these tasks:
+
+```text
+push!(tasks, @async sleep(60))     {"outcome": "stopped", "reason": "1 task of the request did not end", …}
+```
+
+- **Why:** a task between two requests has no process that runs it, and a variable could hold a task that never ends. So a request waits for its tasks, and calls `close(timer)` for a timer with an interval.
+  Tasks that run between the requests are step 6 of [the plan of the tasks](../../../plan/pending/a-program-has-tasks-files-and-processes.md#10-background-tasks-in-an-instance).
+- **A task that nobody can wake** does not count. When a task did not end, the instance searches its memory, and such a task goes away.
+- **A task that no request started,** such as the value of `Task(f)`, stays in a variable, and a later request can start it. An update treats its function as each other closure. With scoped values of a `with`, it
+  counts as a task that did not end, because its values are those of the request.
+- **Without a backup,** a value that the failed request changed can hold such a task. Its `state` is then `:failed`, and its `exception` is `InterruptException()`.
+- **The task of the request** itself, which `current_task()` gives, is `:done` in the next request.
 
 ## Where a request differs from the REPL of Julia
 
@@ -129,7 +160,8 @@ branch, and the instance belongs to this branch from then on. An update changes 
 1. The copy of the holder asks the instance for its program and for the types of its variables. When the branch has no newer program, the
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
-   an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
+   an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. A struct that is not
+   below this type in the newer program changed too, so a variable of the type `Shape` refuses an update that takes `Box` away from `Shape`. The list
    `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, `pair[2]` in a tuple or `size.width` in a tuple with names, and the struct.
    A tuple of the type `NamedTuple` can have each struct and each function as a part. A variable that can hold a function that the newer program
    does not have also refuses the update. A place can hold a function when its type is that of the function, `Function`, `NamedTuple` or `Any`, and
@@ -142,17 +174,27 @@ branch, and the instance belongs to this branch from then on. An update changes 
    because make_cells(Scale, Int) has an error`.
 3. The instance runs a search, so no value of a changed struct stays that no variable holds.
 4. The instance refuses the update while C keeps the address of one of its values.
-5. Else the instance takes the number of the new program and its branch, and the next request uses the new code.
+5. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
+   example because a struct has another supertype. The next request uses the new code. An `isa` reads the supertypes in the description, also when
+   the request does not name the struct of the value.
 6. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
    new branch on its control socket, so the next requests go to the holder of this branch.
 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
 
 **A function that a variable holds** always has the code of the program of now. The request `cell.compute(4)` does not say which function the field
-holds, so the instance keeps a list of the types of functions that the code of its requests reached, and its state has this list. A request adds its functions to
-the list only when a variable that it uses or gives back can hold a function. When a variable of a request can hold a function, the request also brings the code of
-these functions, which costs nothing for each other request. A request is refused when one of these functions has an error: `a variable of the request can hold
-typeof(triple), and triple(Int) has an error`.
+holds, so the instance keeps a list of the types that a variable can hold in a place of an open type: the types of functions and the structs of the program that
+the code of its requests reached. Its state has this list. The server names the new ones with each request: those that a variable of the request, or a value that it
+gives back, can hold. When a variable of a request can hold a function, the request also brings the code of these functions, which costs nothing for each other
+request. A request is refused when one of these functions has an error: `a variable of the request can hold typeof(triple), and triple(Int) has an error`.
+
+**A function with an error** stops each request whose code reaches it, also through other functions, or through a struct whose call has the error. The answer names
+the definition: `the request can not run, because compute_total(Vector{Item}) has an error`. The variables stay as they are, and other requests run.
+
+**A struct with a method of its call** ([language.md](../compiler/language.md#a-struct-that-is-a-function)) is a function too. So a request that can hold the struct in such a place brings the description of the struct, with the
+calls that the program of now has. The first method of a struct that a variable holds already works after the next update, and a method that is gone throws a
+`MethodError`. The state of the instance says for each struct of its list whether the description in the process has calls. A struct that has none, there and in the
+program of now, brings nothing.
 
 ## A closure in a request
 
@@ -298,6 +340,7 @@ An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables th
 | the memory | one region with at most 4 GB |
 | the processor time of a request, with the print of its value | 10 s, or 1 to 3600 s with `evaluate --time` |
 | the value in an answer | the whole print up to 10,000 bytes; else its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes. The server cuts the print after it shows the names of now |
+| the output in an answer | as the value |
 | the print that the instance sends | its first and its last 55,022 bytes, with the long numbers of things, and how often it wrote each name of a type |
 | requests that wait for one instance | 8 connections |
 | the life | until `stop`, until the branch is deleted, until the server stops, or one hour after the last request (`GIULIA_INSTANCE_PAUSE`). A copy has no such hour |
@@ -312,7 +355,8 @@ of these files when it starts. So each file has a row at each time, also when th
 
 | Test | What it checks |
 | --- | --- |
-| [RequestTest.jl](../../../test/RequestTest.jl) | a request as a function: the variables that it reads and gives, and its errors |
+| [RequestTest.gl](../../../test/RequestTest.gl) | a request as a function: the variables that it reads and gives, its layout, and its errors |
+| [RequestTest.jl](../../../test/RequestTest.jl) | the machine code of each request, and its types against stock Julia |
 | [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup and the copy at each of the 24 test points, the searches, the update, the questions and the word |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands through the server in the language |
 | [InstanceComparisonTest.jl](../../../test/InstanceComparisonTest.jl) | a small round of the comparison `instances`: random requests with edits, crashes and kills, against the REPL of Julia |
@@ -326,7 +370,7 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - The server keeps a row of 344 bytes for each instance that ended while a copy of it lives, or a copy of this copy.
-- An instance has one thread and no background tasks
+- An instance has one thread. A task of a request ends with its request, because an instance has no background tasks
   ([decision 60](../../design/architecture-decisions.md#60-an-instance-keeps-its-background-tasks) is planned).
 - When the copy of the holder dies after its word `KEEP`, the edit is in the branch, but the answer of the request is lost. The agent gets "a
   fault in the server: the process of the request ended with …". The number of the program in `show` tells whether the edit took effect.

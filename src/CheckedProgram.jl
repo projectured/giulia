@@ -1,7 +1,7 @@
 # A program with the keys of its functions, and the text for LLVM of each function.
 
 """
-A program with the check of each definition and the key of each valid function. `records` says which record the last answer about each
+A program with the check of each definition and the key of the code of each valid function. `records` says which record the last answer about each
 definition has: for a function, the answer with its code, which also read the answer with its check. `made_callers` are the functions that need a slot
 without a definition: a C function, the description of a type, or a slot behind a call with values of open types. The programs of one chain of edits share `questions`, which has the last of them.
 """
@@ -42,12 +42,12 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
             checked.keys[slot] = previous.keys[slot]
         else
             check = checked.checks[slot] = make_check(questions, slot)
-            has_key(check) && (checked.keys[slot] = compute_function_key(questions, slot))
+            add_key!(checked.keys, questions, slot, check)
         end
         isempty(get_made_slots(checked.checks, (slot,))) || push!(checked.made_callers, slot)
     end
     for slot in add_made_checks!(checked.checks, questions, checked.made_callers)
-        has_key(checked.checks[slot]) && (checked.keys[slot] = compute_function_key(questions, slot))
+        add_key!(checked.keys, questions, slot, checked.checks[slot])
     end
     set_size_limit!(questions)
     return checked
@@ -61,7 +61,7 @@ compute_key(text::String) = bytes2hex(sha256(join((BLOCK_SOURCE, get_llvm_versio
 "The text for LLVM of the function in a slot, and the slots whose numbers it needs. `kind` says which code of the function."
 function get_llvm_text(questions::Questions, slot::String, kind::Int = Compiler.ASK_CODE)
     (; program) = questions
-    is_c_slot(slot) && update_library!(questions, slot)
+    is_c_slot(slot) && !(slot in MEMORY_SLOTS) && update_library!(questions, slot)
     number = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     Compiler.find_answer!(program, number)
     code = Compiler.read_code(program, program.answers.texts[program.questions[number].answer])
@@ -95,6 +95,12 @@ depends_only_on_arguments(checked::CheckedProgram, slot::String) = !is_c_slot(sl
     Compiler.is_c_function_pure(program, Compiler.get_number!(program.names, slot))
 end
 
+"Whether a method declares `outside_effect`. A test that does has the clocks of the system, and it runs each time."
+declares_outside_effect(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    Compiler.declares_outside_effect(program, Compiler.get_number!(program.names, slot))
+end
+
 "Whether a library of C has another version than at the check of the program. An agent can build a library and change no definition."
 function has_new_library(checked::CheckedProgram)
     slots = filter(is_c_slot, get_made_slots(checked.checks, checked.made_callers))
@@ -105,18 +111,28 @@ function has_new_library(checked::CheckedProgram)
     end
 end
 
-compute_function_key(questions::Questions, slot::String, kind::Int = Compiler.ASK_CODE) =
-    ((text, slots) = get_llvm_text(questions, slot, kind); compute_key(string(text, join(slots, '\n'))))
+compute_function_key(questions::Questions, slot::String, kind::Int = Compiler.ASK_CODE) = compute_code_key(get_llvm_text(questions, slot, kind)...)
+
+compute_code_key(text::String, slots::Vector{String}) = compute_key(string(text, join(slots, '\n')))
 
 "The key of each valid function of a program."
 compute_keys(program::Program, checks::Dict{String,Check}) = @lock COMPILER_LOCK begin
     is_last = isassigned(LAST_CHECKS) && first(LAST_CHECKS[]) === checks
     questions = is_last ? last(LAST_CHECKS[]) : make_checked_program(program).questions
-    Dict(slot => compute_function_key(questions, slot) for (slot, check) in checks if has_key(check))
+    function_keys = Dict{String,String}()
+    foreach(((slot, check),) -> add_key!(function_keys, questions, slot, check), checks)
+    return function_keys
 end
 
-"Whether a slot has code, so that the code has a key: a function without an error."
-has_key(check::Check) = check isa FunctionCheck && is_valid(check)
+"""
+Put the key of the code of a slot into `keys`. A function with an error has no code. A method with type parameters has none either, because only its exact
+codes run, and each one has a slot of its own.
+"""
+function add_key!(keys::Dict{String,String}, questions::Questions, slot::String, check::Check)
+    check isa FunctionCheck && is_valid(check) || return
+    text, slots = get_llvm_text(questions, slot)
+    isempty(text) || (keys[slot] = compute_code_key(text, slots))
+end
 
 "The questions of a program. Another program of its chain can have them now, so they get this one again."
 use_questions!(checked::CheckedProgram) = use_program!(checked.questions, checked.program)

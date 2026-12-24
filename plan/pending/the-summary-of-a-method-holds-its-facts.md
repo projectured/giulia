@@ -2,9 +2,9 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Step 1 is on `main` since 2026-12-21 (8ff44b4), and step 2 is in work on the branch `facts`. The plan adds no fact to
-> the list of the owner. The decisions
-> that section 2 marks as proposals are the assistant's, and the owner approved them with the plan.
+> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and steps 7 to 9 since
+> 2026-12-23, with the word of the owner for the land and for each worse record of more than 2 %. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
+> assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
 
@@ -251,12 +251,13 @@ plan comes last.
 - [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `facts`, with the four parts of
   [section 20](#20-step-6-the-design-in-the-work).* The kinds of faults are types of exceptions. Measure 3 does not hold for the smallest method. Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
-- [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
+- [x] **Step 7: fact 6, allocation and references.** *Done 2026-12-23, on `main`, with the four parts of
+  [section 21](#21-step-7-the-design-in-the-work).* Value: fact 11 needs it. Cost: small, from the summary of step 4.
   *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
-- [ ] **Step 8: fact 11, a fresh result.** Value: the memory plans need it. Cost: the objects of made values.
+- [x] **Step 8: fact 11, a fresh result.** *Done 2026-12-23, on `main`, in [section 22](#22-step-8-the-design-in-the-work).* Value: the memory plans need it. Cost: the objects of made values.
   *Done when* the fact is exact for the methods of the compiler that make and give back an array or a struct, as `copy` does, and a count says how
   many methods are `unknown` because their made values are one object.
-- [ ] **Step 9: fact 9, an invariant of a struct.** Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
+- [x] **Step 9: fact 9, an invariant of a struct.** *Done 2026-12-23, on `main`, in [section 23](#23-step-9-the-design-in-the-work).* Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
 - [ ] **Step 10: fact 7, bounds.** Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
@@ -1633,3 +1634,486 @@ must be under a type of the list of this test. It also gets methods that declare
   `load` of 10,000 functions needs 0.8 % more than on `main`, an edit of 100 definitions 0.2 %, and `giulia` has one more page of 4,096 bytes for the checks
   of level 2. **New records with these limits: the owner, 2026-12-22:** 13 % for the compiler as a file on its own source, 2 % for each of the last three rows,
   and 10 % for each other row, whose reason is the larger source of the compiler. The largest of these other rows is 9.2 % worse.
+
+## 21. Step 7: the design in the work
+
+Fact 6 says whether a call of a method makes a value, and which arguments something still holds after the call. The design below is **a proposal** of the assistant, inside
+section 8. Step 7 has four parts. **That each place that makes a value gets an object of its own in this step, and not in step 8: the owner, 2026-12-22.** The rejected
+way keeps one object for all made values, and step 8 must then build "keeps a reference" again.
+
+```julia
+function add_total!(totals::Vector{Int}, items::Vector{Int})   # fact 6: makes a value, because `push!` can grow the array; keeps nothing
+    sum = 0
+    for item in items
+        sum = sum + item
+    end
+    push!(totals, sum)
+end
+
+function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})   # fact 6: `groups` keeps `group`
+    push!(groups, group)
+end
+
+function count_long(texts::Vector{String})                     # fact 6: makes no value, keeps nothing
+    ...
+end
+```
+
+**Part 1: an object for each place that makes a value.**
+
+- **The problem:** the summary has one object for all values that a method makes, and it does not follow texts. So two arrays that a method made are one array for the compiler. Of the
+  301 loops of the compiler whose array the body can change, 148 are there only for this reason, and their methods are not known to end. The probe of
+  the plan of the memory without a search (branch `memory-without-a-search`, 2026-12-22) found the same limit from another side: the summary of today shows the end of no value, and with an
+  object for each place it shows the end of 56 to 73 % of the bytes.
+- **The change:** each array, each new struct, each `copy`, and each call with a new result has an object of its own. An object is a bit of one number, as now. The
+  arguments of the method come first, then their parts, and then the places in the order of the steps. The last bit stands for each place that has no bit of its own, which is less
+  exact and never wrong. A count on 2026-12-22 says that this is enough: of the 1,415 functions of the compiler, the largest needs 40 of the 63 bits, and the median 6.
+- **An object of a place stands for each value that the place makes.** Two passes of a loop make two arrays at one place. So a write of an array and a loop over an array of the
+  same place can still be one array, and a place inside of a loop is not exact.
+- **A text is an object too,** because a text needs memory and something can keep it. No write changes it, so the facts 1 and 2 do not read it.
+- **Section 8 leaves this decision to step 8.** The probe gave the measure that step 8 waited for. With the old object, step 7 builds "keeps a reference" one time, and step 8 builds it again.
+- [x] **The objects of the values that a write can change: done 2026-12-22.** `list_made_objects` gives each step that makes values its object, and the summary needs no
+  change, because the arguments keep their bits. **The result:** of the 301 loops of the compiler whose array the body can change, 232 are left, and 81 of them
+  are over one made object, in place of 148. But only 6 more methods are known to end, 416 of 1,419 in place of 410. The other methods have a second cause: a call whose
+  method the program selects when it runs (540), a cycle of calls (301), or a `while` without a measure (103). The program needs 63 objects or fewer in each method except one,
+  `write_measure_start!` with 71.
+- **Two faults of the facts, found with this work, and corrected in it.** Each of them gave "the method ends: yes" for a method that does not end, and
+  they are on `main` since step 4:
+  - A value inside of the new result of a call was no object. So for `lists = make_lists()` and `inner = lists[1]`, a loop over `inner` that adds to `inner` had
+    no array that its body changes. The new values of a call are now one object, which can hold itself.
+  - Two arguments can be one object. After `first.items = items`, a read of `second.items` can give `items`, and the solution did not know it. So the changes of a method also
+    missed an argument. A write into one argument now counts for each argument that can hold another object.
+- [x] **Texts are objects too: done 2026-12-22.** The local facts say from the types of the arguments which objects can hold another one, and which ones a write can change. So a
+  text of an argument is never a changed object, also beside a page in a `Vector{Any}`. The local facts of the compiler have 22,195 steps in place of 19,091, and the time of the
+  summaries stays the same, 0.29 s. Four methods need more than the 63 objects.
+
+**Part 2: the data of fact 6.** Two facts, because one can be a yes and the other a no, and they have different uses:
+
+- **"Makes no value"** is a no when a step can make one: an array, a struct that can change, a `copy`, a `push!`, a text that is made, a value in a box for a place of an open type, and
+  each function of the machine that takes memory. A call of a method with a no makes it a no. The cause is the first such step.
+- **"Keeps no reference"** is a no with its data: for each argument, whether the result, another argument, or a C function can hold an object of it after the call. `explain` shows them, as
+  "`groups` keeps `group`". The summary has the part about the result (`given` and `held`). The part about the other arguments is new.
+- [x] **Done 2026-12-22.** `explain --facts` shows `makes_nothing` and `keeps_nothing`, and `ASK_MAKES_NOTHING` and `ASK_KEEPS_NOTHING` are their questions. Of the 1,438 methods of
+  the compiler, 365 make nothing and 748 keep nothing, and neither fact is unknown for one of them. The time of the summaries goes from 0.29 s to 0.33 s.
+- **Both facts speak about a call that comes back: a proposal of the work.** A `BoundsError` holds the array, so with the exception as a keeper almost no method with an array keeps
+  nothing. An exception that leaves a call can hold each object that the call reaches, which is the rule of a `catch` already.
+- **What a call puts into its arguments is now exact.** The summary has a list of keepers, and the caller reads it. Before, each changed object could hold everything that the call reaches. So
+  `reset_both!(holder, items)` of the tests changes one object less.
+
+**Part 3: the declaration and the check at level 2.** `declares(makes_nothing)`, for a call that selects its method when the program runs. The machine compares the memory that the run took before and after the
+call. As P6 says, a declared yes counts for `explain` and for fact 7, and never for a use of the memory: the summary keeps "yes by the declaration" apart from a yes of the compiler.
+"Keeps no reference" has no declaration, because a check needs a search of the memory at each end of a call.
+
+- [x] **Done 2026-12-22.** The compiler gives a declared method an error at the first step that can make a value, and a warning when it finds the yes itself. The run of level 2 ends at
+  the end of a method that made a value, in a normal run, a traced run, an instance and an executable. [Decision 160](../../documentation/design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)
+  has the design.
+- **The machine counts the bytes that the run took, and not a place in its room: a decision of the work.** `GC.gc()` in the method moves the room without a new value, so a comparison of the
+  place ends the run of a correct method. The new number only grows.
+- **A value that only an exception needs does not count: a decision of the work.** Part 2 counted it, and a declaration made this limit an error in a correct method. No count of the
+  compiler source changes by this rule: its methods with such a value also make another one.
+- **A caller of a method that declares gets a yes that rests on a promise: a decision of the work, from P6.** With a plain yes in the caller, fact 11 would trust the
+  declaration one call later. The part "promises" of a summary comes from the restrictions, and all facts share it.
+- **What the check found at once:** a call that selects its method gives its result in a box when the methods that can fit give different result types. A method that only throws is
+  such a method, unless it has a written result type.
+
+**Part 4: the proof and the measures.** `questions` compares both facts. In `conditions` and `language`, a method with "makes no value" must leave the count of the memory as it was, and an object of
+an argument that nothing keeps must have no other holder at the end of the call, which a search of the memory shows. Then measures 1 to 4. Part 1 gives its own number: how many of the 1,005
+functions of the compiler that are not known to end now get a yes.
+
+- [x] **Done 2026-12-23.** Each of the three comparisons has the two facts, and no round of them has a difference.
+- **`questions` compares both facts.** A random function can declare `makes_nothing`, select its method without a box, and let a field keep an array. The counts have
+  each value: yes, no, and a yes that comes from a declaration.
+- **`language` proves "makes no value".** Each method for which the compiler finds a yes gets the declaration, about 150 in a round of 20 programs. A run then ends
+  when the method made a value, and its outcome differs from stock Julia.
+- **`conditions` has a declaration that is right for one test and wrong for another one,** at the three levels. Stock Julia does not check it, so the comparison knows itself
+  which method makes a value.
+- **Stock Julia proves "keeps nothing", and not a search of the memory: a decision of the work.** Before a call, the check writes down which objects each argument reaches. After it, the result
+  and each old object can hold only what the summary says. So the check compares the whole answer, who keeps what, and not only the yes. A search in the run process sees only that
+  a value has some holder. It would also need the machine code of each program, and this check needs none.
+  [KeptObjects.jl](../../test/KeptObjects.jl) has it.
+- **The programs of `language` put almost no object of one argument into another one:** 7 of 171 functions, and no call of 3 rounds. So the check has programs of its own: functions that put objects
+  into each other, call each other in cycles, and get one object for two arguments. In a round of 20 of them, about 130 objects of an argument are held by another
+  argument after a call and not before it.
+- **Faults on purpose show that the proof works.** 12 faults in the rules of "who keeps what" are all found by 40 programs. Of 16 faults in "makes a value", the random programs find 7, in 5 to
+  30 programs each. They did not find the other 9 in 60 to 150 programs, because a random method with such a step, for example `Symbol(text)` or a box in a field, most often makes another value
+  too. The test "a method makes no value
+  when no step of it takes memory for one" has a method for each way.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.688 s, the local facts 0.233 s and the summaries 0.279 s, the median of 3 rounds. This is 0.74 times the time of
+  the check, against 0.60 times after step 6, and 0.42 times its memory, against 0.33 times. `answers_differ 0` in three orders.
+- **Measure 2 holds:** its test in `QuestionTest` passes.
+- **Measure 3 holds for a method with work of its own, and does not hold for the smallest method:**
+
+  | Program | Level 2 | Level 0 | Ratio, and the cost of a call |
+  |---|---|---|---|
+  | `makes-small`: 200,000,000 calls of a method with `makes_nothing` that reads one number of an array | 0.554 s | 0.120 s | 4.61 times, 2.2 ns more for each call |
+  | `makes-open`: 100,000,000 calls of a method with `makes_nothing` whose call selects its method | 1.697 s | 1.495 s | 1.14 times, 2.0 ns more for each call |
+
+  The two calls of `count_memory` are the cost. Only the second program needs the declaration, because the compiler finds the yes of the first one itself. **A proposal, not a decision of
+  the owner:** the limit for this fact is a cost, as for the facts 1 to 3: at most 3 ns for each call.
+- **Measure 4 holds:** the machine code of the 210 functions of the language tests, which declare nothing, is the same text as before step 7 at each of the three levels.
+- **The number of part 1:** 424 of the 1,450 functions of the compiler are known to end, against 410 of 1,419 before. The objects of the made values do not help the others: each of them has a call that
+  selects its method when the program runs (556), a cycle of calls (311), a `while` without a measure (103), or a `for` whose array the body can change (56) as its first cause.
+- **The comparison `language` takes 22 % more time,** 47.7 s in place of 39.1 s for 6 rounds, so a night has 500 rounds in place of 600.
+
+**The closures, which came to `main` in the meantime.** A closure is a new way to make a value and to keep one, so the merge of 2026-12-23 gave the two facts rules for it:
+
+- A variable that a closure shares with its method lies in a box, and the method makes the box: "makes nothing" is a no. The closure itself needs no memory, until a place of
+  the type `Function` gives it a box.
+- A closure that writes a shared variable has the box as a keeper in its summary. So the caller knows what the box holds, and not only that it can hold everything that the call reaches.
+- **An object that can hold no other one is no keeper.** Without this rule, a method that put two arrays into one shared variable had a no for "keeps nothing", but no keeper.
+- The random programs of objects have four functions with closures, and 6 more faults on purpose, one for each new rule, are all found by 40 programs. `ClosureTest` runs its programs with both proofs too.
+
+**The tuples, which came to `main` after them.** A tuple is a part of its place and needs no memory. The merge gave the fact "makes nothing" the places where it does:
+
+- A tuple in a place of an open type lies in memory. A part of an exact type gets a box in a place such as `Tuple{Int,Any}`, also when the tuple comes out of an open place.
+- `pair[index]` with an index that only the run knows, and a loop over a tuple, put a tuple whose parts have more than one type into memory.
+- **Two wrong answers "yes" came out:** a loop variable with an open type, because the body gives it values of other types, and a tuple behind a test such as `value isa Tuple{Int,Any}`.
+  The run of level 2 found the second one, but only in a program written for it.
+- **So the fact has a second proof, a proposal:** the machine code of a method shows each step that takes memory. `find_memory_differences` compares it with the fact, in both directions. It
+  needs no run, so it covers each method of a program: the 1,724 methods of the compiler in 1.3 s, and 1,500 random programs. No difference stays. `TupleTest`, `ClosureTest`,
+  `QuestionTest` and the comparison `language` use it. **The rejected way:** more programs for the run of level 2, which finds a fault only when a call reaches it.
+- The check showed one place where the fact was less exact than it can be: an `error("no field " * name)` after a loop with a `return`. The rule for a value that only an exception needs now starts after the
+  last statement that can jump, and not only in a block without a jump.
+- 40 faults on purpose, one for each place of a rule, are all found: 37 by the machine code, and 3 by the assertions of `QuestionTest`. Two rules said nothing new, and went away.
+
+## 22. Step 8: the design in the work
+
+Fact 11 says whether the result of a call is new, and whether the caller has the only reference to it. The design below is **a proposal** of the assistant, inside section 8. This fact
+has no declaration, so step 8 has three parts.
+
+```julia
+function copy_items(items::Vector{Int})::Vector{Int}          # fresh: a new array, and nothing else holds it
+    return copy(items)
+end
+function add_item!(list::List, name::String)::Item            # not fresh: `list` holds the item too
+    item = Item(name)
+    push!(list.items, item)
+    return item
+end
+function get_name(kind::Int)::String                          # not fresh: a written text is a part of the program, and each call gives the same one
+    return "item"
+end
+function make_chain(count::Int)::Node                         # unknown: a node holds the node of the pass before, and all of them come from one place
+    node = Node(0, nothing)
+    for number in 1:count
+        node = Node(number, node)
+    end
+    return node
+end
+```
+
+**What "fresh" says.** After a call that comes back, each object to which the place of the result refers is new, and there is no other reference to it. So the caller can free these objects.
+
+- **The object itself, and not what it holds.** The items of `copy_items(lists)` can be old ones. The fact "keeps nothing" says which ones.
+- **A tuple and a struct that can not change need no memory of their own.** So `return (copy(items), count)` is fresh when the copy is, and `return (items, items)` is not. In a place of an open
+  type, such a value lies in a box, and the box is then the object. **The rejected way** asks only about the tuple itself. The answer is then always yes, and it says nothing about the arrays.
+- **A result without an object is a yes,** such as an `Int` or `nothing`: the caller has nothing to free. So `Union{Item,Nothing}` can be fresh.
+- **An address that C can keep is another reference,** as for fact 6.
+
+**The three values.** A no has the step that shows it: the result can be an object of an argument or a part of the program, or something else can hold it. The fact is unknown when one object of the
+summary stands for more than one value of the run, and the compiler can not tell them apart, as in `make_chain`. It is unknown too when nothing is known about a called method.
+
+**Part 1: the objects that the summary does not have yet.** Done 2026-12-23.
+
+- **A written text** and the name of a constant with a text are no objects today, because no fact needed them. The method now has one object for all of them.
+- **A box.** `cell::Any = 5` makes a box, and two places of an open type can then hold this one box. Today the value of an `Int` has no object. Each place that makes a box now has one.
+- **The result of a call.** All new values of a call are one object today, which can hold itself. So `return make_items(3)` could never be fresh. The result now has an object, its parts have one when
+  it is a tuple or a struct that can not change, and all other new values of the call have a third one. When the result of the called method is not fresh, the three can hold each other, as today.
+
+**Part 2: the fact.** Done 2026-12-23. The summary says for the result: whether it can be a new object, and whether this object is fresh. The caller reads both. `ASK_FRESH_RESULT` is the question, and `explain --facts`
+shows `fresh_result` with its cause. The statement `declares(fresh_result)` is an error with the reason, because the owner decided that this fact is computed or proved, and never only declared.
+
+**Part 3: the proof and the measures.** Done 2026-12-23.
+
+- **Stock Julia proves a yes,** with the check of step 7: after each call, the objects of the result are no old ones and no written texts, and the only reference to each of them is the result.
+- `questions` compares the fact, and faults on purpose show that the proof works.
+- Then measures 1, 2 and 4, and the count of the step: how many methods of the compiler are unknown only because their made values are one object.
+
+**What the work changed in the design. Each point is a proposal.**
+
+- **The objects of a call are made only when its summary needs them.** Three objects for each call gave 19 methods of the compiler more than 63 objects, which is the limit of a summary. Now 6 methods
+  have more, and the median is 8. All values after the limit share one object, and the answer stays careful: with one object for all values of each method, 82 rounds of random programs found no wrong yes.
+- **Which values share the last object depends on the order of the solution.** So in a cycle of calls, the answer for one of these methods can be less exact in one order than in another one, and never wrong. The
+  compiler solves a cycle in the order of the texts of its methods, so a kept answer and a new one are the same. The probe `fact-costs.jl` compares three orders for each method of the compiler: 1 of 2,108
+  methods differs, `compute_description(Program, Int)`, for this reason. The probe checks the reason, and it stops at each other difference.
+- **Each possible result is checked alone.** A call gives one of them, so one possible result does not hold another one: `return inner` on one path and `return outer[1]` on the other path is fresh.
+- **A circle of objects gives an unknown, and not a no,** because the object stands for more than one value there.
+- **A called method whose objects come from its declaration makes each new value that the call reaches unknown.** Without this rule a wrong `declares(reads_only)` in a called method led to a wrong yes.
+- **A value that a `catch` gets is a no.** The steps do not follow a thrown value, so it can be each object of the method.
+- **`WeakRef` counts as a reference.** A caller that frees the value would leave an address without a value in it.
+- **The proof counts references in stock Julia,** and does not change the result after the call, as section 8 had it. A change shows a second reference only when the program reads it later. The count shows
+  each one at once, and it also works for a text, which can not change.
+
+**The results.**
+
+- **Of the 1,751 methods of the compiler, 625 give an object:** 378 results are fresh, 242 are not, and 5 are unknown, 3 of them by their own steps. So the made values that share one object cost almost nothing.
+- **A limit that stays:** about ten methods of the parser get a no that is too careful. A call such as `parse_value!(parser)` puts new values into its argument and gives a new value that holds other ones,
+  and the two groups share one object in the caller. One more object needs new data in each summary, so it waits for a use that needs it.
+- **The proof:** stock Julia checked 24,000 fresh results in 12 rounds of `language`, and found no difference. `questions` and `conditions` found none.
+- **32 faults on purpose,** one for each rule. The first tests and random programs found 23. Five of the others showed a gap in the tests, and each has a method in the tests now. Three rules said nothing new
+  and went away; one of them gave a wrong no for `(nothing, true)` in a place `Tuple{Any,Bool}`. The last fault, that a call with unknown keepers makes no new values, changes no answer, because such a call
+  makes each value that it reaches unknown already. So an assertion finds 28 of the 29 rules that stay.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.911 s, the local facts 0.357 s and the summaries 0.531 s, the median of 3 rounds on a machine with other work. This is 0.97 times the
+  time of the check, against 0.88 times before step 8 in the same run, and 0.47 times its memory, against 0.44 times. `answers_differ 0` in three orders.
+- **Measure 2 holds:** its test in `QuestionTest` passes.
+- **Measure 4 holds:** the machine code of the 293 functions of the language tests is the same text as before step 8 at each of the three levels.
+- **The comparison `language` takes the same time:** 58 s and 60 s for 3 rounds, against 60 s and 54 s before step 8.
+
+**The merge with the restrictions, the exact types, the closures and the scoped values.** Each point is a decision of the work.
+
+- **One function says where a value goes to its place.** The fact "exact types" and the fact "makes nothing" both ask whether a value gets a box there, so `place_value!` answers both. Before the merge each
+  fact had its own search for these places, and the searches could differ.
+- **The three facts are words of a `keeps`:** `makes_nothing`, `keeps_nothing` and `fresh_result`. The plan of the restrictions says that each fact of a method is such a word. No new check of a run is
+  needed, because the compiler shows the fact without a promise.
+- **The first value of a scoped value is a call for both facts.** The method of the first value makes the value, so a read that needs a box for it calls this method. Before, "exact types" said yes there.
+- **A method with an error in its arguments gets no check of its conditions.** The names of the conditions have no types then.
+- **The three questions are in a chain,** as the other facts, so the check of a `keeps` can wait for them.
+- **A type without a layout counts as one that can hold an object.** The slot of `h(i::Vector{P}) where {P}` has the type `Vector`, which has no layout, and a condition can call this method. The random
+  merges found that the compiler stopped there with an index error.
+
+**The merge with `measures` (84fc481f), for the land of steps 7 and 8 together.** Each point is a decision of the work.
+
+- **The new forms of the language have the memory facts too.** `"$name: $count"`, `string(count)`, `Vector{T}(undef, count)` and `Float64[1, 2]` make a value, and their result is fresh. A tuple with
+  names is a part of its place, as each other tuple. The text of one text is this text, so `"$name"` makes nothing.
+- **An open use of a field makes a value only when the run needs a box for it.** `item.size` gives a number of its own type when each struct with this field has an `Int` there. When the fields have different
+  types, the run process gives the value as one of an open type, and the fact is a no only when one of these fields needs a box. **Rejected: a no for each open use,** because `item.next` of a tree with
+  an open type of its nodes makes nothing.
+- **A part of a tuple with names that the run finds by its name always counts,** because the tuple goes to the run process as a value of an open type.
+- **`exact types` and the memory facts still share `place_value!`,** so the checks of `measures` for a value that changes its type of number stand beside it.
+- **The merge with 0f0b83c8 changed one rule:** the code now reads a field with a tuple type such as `Tuple{Any,Int}`, which the run finds by its name, as a value of an open type. So this read always makes
+  a box, and the fact says so. Before the correction, `makes_nothing` was a wrong yes there. `QuestionTest` has a method for it.
+- **A fault of this merge, corrected:** the compiler had a new number for `makes_nothing`, and `runtime/Runtime.h` kept the old one, so `giulia run` gave the wrong reason for a broken `makes_nothing`.
+  `NamesTest` now compares each constant that `Runtime.h` and the compiler share, and `ProgramRunTest` runs such a program.
+
+## 23. Step 9: the design in the work
+
+Fact 9 says what each value of a struct keeps, such as `count <= length(items)`. **The form and the word are the decision of the owner (2026-12-23).** Everything else below is **a proposal** of the
+assistant, inside section 8.
+
+```julia
+mutable struct List
+    items::Vector{Int}
+    count::Int
+end
+maintains(List, list -> list.count <= length(list.items))
+
+function add!(list::List, item::Int)
+    list.count = list.count + 1          # broken here, which only this method can see
+    push!(list.items, item)              # true again
+end
+
+function drop_all!(list::List)
+    list.items = Int[]                   # a run at level 2 ends at the end of this method: `drop_all!(List)` leaves a `List` that breaks
+end                                      # `list.count <= length(list.items)`
+```
+
+**What the condition means: each value of the struct that a method gets or gives keeps it.** So it is one more `requires` and one more `provides` of each method with such a value.
+
+- A method can break the condition only between its own steps. Before it calls a method that can get a value of the struct, and at its end, the condition is true again.
+- A constructor call gives a value that keeps the condition, or the run ends there.
+- So each method can rely on the condition of each value that it gets, and a proof of stage 4 can use it. The method that breaks it is always the one that the run names.
+- **Rejected: the condition counts only at the end of a method.** Then a helper can get a broken value, and no method can rely on the condition. **The owner decided this on 2026-12-23: "stop the run when a broken list is given".**
+
+**The condition is a definition of its own, as a method of a function of the language.** `maintains(List, list -> ...)` is the method `maintains(List)`, as `Base.length(stack::Stack)` is the method
+`length(Stack)` ([decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). Its argument is the
+name before the `->`, and its result is the condition.
+
+- So the store, the merge, `uses`, `rename`, `move` and the files of git need no new form, and the condition has its own check, its own facts and its own code.
+- An edit of the condition does not change the struct, so no reader of the fields starts again. Two branches that change a field and the condition have no conflict.
+- **Rejected: a part of the thing of the struct,** as section 8 had it. The store needs a new form for it, and each reader of a struct reads again after an edit of the condition.
+- A struct has one condition, and `&&` joins more of them. A second `maintains` for one struct is an error of the text, as a second method with the same types is.
+
+**The rule of the condition.** It gives a `Bool`, it only reads, it has no effect outside, and it ends, as each condition. It also reads only what the struct holds itself: its fields, and the
+arrays in them. A condition about another object, as `list.owner.is_open`, is an error, because a method can change this object without the list.
+
+**Which methods can break it.** A method that calls the constructor, that assigns a field that the condition reads, or that changes an array that a value of the struct can hold. `explain` of the struct
+names each of them.
+
+**The work has four parts.**
+
+- [x] **Part 1: the text.** The word, the reader, the printer, the binder, the shown and the saved text, and the check that it gives a `Bool`.
+- [x] **Part 2: the rule of the condition.** It only reads, it ends, and it reads only what the struct holds.
+- [x] **Part 3: the methods that can break it,** in the summary and in `explain`.
+- [x] **Part 4: the check at level 2,** in a normal run, a traced run, an instance and an executable. Then the check in stock Julia, the random programs, the measures 1, 3 and 4, the documents and the decision.
+
+**What part 1 found.** The store, the merge, the queries and the files of git needed one change: the load of a file must know that a line `maintains(` starts a method. The random edits, merges, queries and
+whole texts write such definitions now, and they found no fault in them. They found one fault of step 7, which stopped the compiler (the last point of section 22).
+
+- **A `maintains` can stand before its struct,** as each definition. The reader checks the name only for a type of the language, and the checker says that an abstract type is no struct.
+- **A condition holds no closure,** as a `requires`. **Rejected:** a closure that reads only the value. A function of its own says the same, and the rule stays one rule for all conditions.
+- **The name of the value is a part of the condition.** When one branch changes the name and the other one the condition, the two conflict, as two bodies of a method do.
+
+**The rule of the condition in detail (part 2).** All points are proposals of the assistant.
+
+- **The condition does not give the value itself to a method.** `is_good(list)` is an error, and `is_good(list.items, list.count)` is right. The method would get a value whose condition is not checked yet, and at
+  level 2 its own check of this value would call the condition again, without an end.
+- **The value holds its fields and its arrays, with the arrays and the structs that can not change in them, at each depth.** So the rows of a table, as `table.rows[1][2]`, belong to it. **A struct that can change is
+  another object,** and a value of an open type can be one. The condition can compare such an object with `===` and test it with `isa`, because this does not read it. An array of such objects can give its length and
+  its items, but no method gets it. **Rejected:** only the arrays in the fields. Then a table can not say that its rows have one length.
+- **The condition gives the same result each time,** so it reads no scoped value, and each method that it calls gives the same result each time, by the fact or by a `declares(same_result)`. Else a condition that
+  was true can be false later, without a step that changes the value.
+
+**The steps that can break the condition (parts 3 and 4).** All points are proposals of the assistant. A method breaks the condition of a struct only with a step of its own. The three kinds of steps are:
+
+```julia
+function add!(list::List, item::Int)
+    push!(list.items, item)                       # it changes an array that the condition reads, and that the method read out of the list
+    list.count = list.count + 1                   # it assigns a field that the condition reads
+end
+
+make_list() = List(Int[], 0)                      # it makes a value
+```
+
+- **An array belongs to the value that the method read it from,** directly as `list.items`, or through a variable as `items = list.items`. The third kind of step changes such an array itself, or gives it to a method
+  that can change it. The method that gets only the array has no such step, because it does not know the list. So the fault names the method that has the list.
+- **What the compiler does not follow:** an array that two values share, one that a method gives as its result, and one that a tuple, a closure or another struct holds. A check at level 2 is a test and no proof, so
+  this is a limit of the check. A proof of stage 4 needs more, and must say "unknown" for a struct with such an array.
+- **The layout of a struct says that the struct has a condition.** Each reader of the struct already reads the layout, so a program without a `maintains` asks nothing more. A new condition starts the readers of the
+  struct again, and an edit of the condition does not. **Rejected:** a question of its own for each struct that a method uses.
+- **The facts of a method count the check.** A step that can break the condition calls the condition, and it can throw a `ConditionError`, as a `provides` does. So a condition that calls a method that makes a value of
+  the struct is in a circle, and the compiler says that it can not say that the condition ends.
+
+**What part 3 found.** `explain main List --facts` gives the condition with each step that can break it, and `explain main add! --facts` gives the steps of one method
+([server.md](../../documentation/package/server/server.md#the-steps-that-can-break-the-condition-of-a-struct)). All points are proposals of the assistant.
+
+- **A call that gets an array of the struct is a step only when the called method can change the array.** The local facts name the call and the array, and the summary decides it (`runs_step`), because only the summary
+  knows the called methods. So a call of a method that only reads costs no check.
+- **The condition always gives a `Bool`, so the question about its result type does not check its body.** Else a condition that calls a method that makes a value of the struct waits for itself, and the message is about
+  result types and not about the condition. **The result for the user:** a condition with an error blocks no other method. The methods that can break it have their own check, as the callers of a method with a written
+  result type.
+- **The condition itself has no step for an array of its value,** because it only reads.
+- **The check of a function asks no question about the type of its own closure.** The answer waits for this check. So the search finds the struct of an array first, and looks at the type of the expression after that.
+- **The list of the callers of a condition is larger than the list of the steps.** `delete main maintains(List)` also names a method that gives an array of the list to a method that only reads, because the called slots
+  come from the check of the body, before the facts.
+
+**The check at level 2 (part 4).** All points are proposals of the assistant, but the check before a call is a decision of the owner (2026-12-23).
+
+- **The end of a method checks each value that the method touched,** before the `provides`. Before a call of a method whose arguments can hold a value of the struct, the run checks them too. A call that gets only a part, as
+  `list.items`, does not. A call that makes a value of the struct checks it at once.
+- **The run stops only when the method gives the value that it broke** (built on 2026-12-23). The value can lie inside an argument, as the list in `show(program)`. So the check has two parts: the condition of each touched
+  value, and for a broken one a walk through the arguments. **Rejected:** a stop at each call while a value is broken. Then a method could not call `length_of(other)` between two steps. **Rejected:** only an argument that is
+  the value itself. The called method can reach a broken value through another one. **Rejected:** the walk first. It costs a walk at each call, and a program holds much.
+- **The condition of a value that the method does not give can throw,** as `queue.items[queue.first] > 0` does. So this check has a handler of its own, and the exception goes no further. For a given value the condition runs a second
+  time without the handler. The bytes of an exception that the handler took do not count for `makes_nothing`, because the method did not throw it.
+- **Each value has one check after each touch, not one at each call.** The mark of a method has a second number, and only entries after it need a check. **Rejected:** a check of each touched value at each call. A loop over 100,000 lists would
+  then need 5,000,000,000 checks. An array can change after the read that touched the value, as `items = list.items; show(list); pop!(items)`. So the frame keeps the number of the entry for each read of an array. When two
+  variables can hold arrays of one read, it keeps the smallest number.
+- **An entry has a number of its own for the whole run.** Before this part, a new entry got the number of the newest entry plus 1. After the run took equal entries out, a called method could then give its value a number that its
+  own check did not read.
+- **A `ConditionError` can hold a broken value,** and the walk does not look into it. The random programs showed the need: `describe(exception)` in a `catch` got the same fault again.
+- **After a `catch` in the method itself, the value waits for its check again.** The method can go on, so its end checks the value a second time.
+- **The run writes each touched value into a list of the machine,** before the step. An entry has the value, the slot of its condition, the method, and an address in the frame of the method. The frames of the methods that
+  a method called lie below this address, so the end of a method takes its own entries and those that such a call left. **Rejected:** one hidden variable for each step in the text. A loop can touch many lists, one after another, and all of
+  them must keep the condition only at the end. **Rejected:** a check directly after each step, because `push!` and the new count are two steps.
+- **An entry names its condition by the slot `open maintains(List)`,** which takes the value as a pointer. The compiler has this kind of slot for a call that selects its method. **Rejected:** one call that selects the
+  condition for each value. Then an error in one condition blocks each test that touches a value with another condition.
+- **A value that the method touches again is not a second time in the list** when it is one of the last entries. When the list is full, the run first takes out the values that are there two times, and only then makes the
+  list longer. A struct that can not change has its bytes in the list, so the check makes no value in the memory of the program.
+- **A call that gets an array and only reads it has no check.** The code comes from the check of the body, and the facts come from the code. So the code reads the answer from a constant with a flag for each such read of an array, and
+  the constant comes from a new question after the facts, `ASK_CHANGED_READS`. **Rejected:** a check after each such call. It costs a run of the condition for a method that only reads, and a value that was broken before
+  gives this method the fault.
+- **A `catch` checks what the methods that the exception left touched,** because the values can still be in use. Their entries have an address in a frame that the exception left, as a record of a measure has. The fault
+  names the method that the exception left. An exception that leaves the program needs no check. So a `catch` around a call that can break a condition can throw a `ConditionError`, and the facts say so.
+- **The method writes the entry when it reads the array from the value,** and only when this read reaches a step that changes the array. So `items = list.items` writes the entry for `push!(items, 1)`, also through a tuple or
+  a `for`. **Rejected:** a hidden variable beside each variable that keeps the value of the array, with an entry just before the step. It needs a copy in each assignment, tuple and `for`, and it saves only a check of a value
+  whose step did not run.
+- **The summary has the exceptions of such a late check:** the types that the check of a value can throw which a call left. Each `try` with a `catch` around the call can throw them.
+- **The fault is a `ConditionError` with the kind `:maintains`.** Its first number is the slot of the method and the slot of the condition, so it needs no order of the conditions. Its reason is: `add!(List, Int)` broke `list.count <= length(list.items)` of `List`, with list = `List([1], 2)`.
+- **At level 1 and 0 there is no check,** and the code of a program without a `maintains` stays the same at each level. At level 2, a method that can break a condition has no copies in its callers, as a method with a
+  record in its frame.
+
+- **A method and a `catch` check only the values that are newer than their own start.** Each entry has a number, and a method keeps the number of the newest entry at its start, as a `try` does in its handler. An
+  exception that goes through a `finally` leaves its values in the list while the `finally` runs. **Rejected:** only the addresses of the frames. Then it depends on the size of the frames whether a method that the
+  `finally` calls checks these values too. **Rejected:** a check at the start of the `finally`. It hides the first error of a run behind a `ConditionError`, also when nobody takes the exception.
+- **The run names a broken value one time.** The tests found that a loop can leave many equal entries of one value, and each outer `catch` got the same fault again. Now a throw takes note of the check that it ends, and
+  the equal entries that it leaves need no check.
+- **No second check in stock Julia.** The random programs have a model in stock Julia, which the generator makes together with the text. **Rejected:** a check that `add_condition_checks` writes into each program for
+  stock Julia. It needs the search for the steps a second time, and the source of the compiler has no `maintains` that would use it.
+
+**The tests of part 4.** [StructCheckTest.jl](../../test/StructCheckTest.jl) has 55 steps in one program, with and without copies, and with a search for free memory at each value and at each check of the code. It
+compares the runs below level 2 with stock Julia. `ExplanationTest`, `InstanceCommandTest` and `BuildTest` have the reason in a test run, in a traced run, in a request and in an executable. The comparison `structs` runs random
+programs against the model.
+
+**The merge with `fresh-result` (2026-12-23).** The fields that the run finds came to this branch with it, so a step can now go through a use as `value.count = 5` with `value::Any`. All points are proposals of the assistant.
+
+- **Such a step counts for each struct whose condition reads a field with this name,** and that a value of the type can be. The code asks the value for its type, and only a value of such a struct goes into the list.
+  **Rejected:** no check for these uses. Then a method with `Any` breaks a condition and no run says so.
+- **The answer of `ASK_FIELD` about an open type names these structs,** so a new condition starts the uses of its fields again, and no other method.
+- **A type with one struct, as `Union{Nothing, List}`, is no open use.** The code tests the value for this struct before it touches it.
+- **The tests:** 13 more steps in `StructCheckTest`, 7 in `QuestionTest`, a method with open uses in the random edits, and in the comparison `structs` a list that has the type `Any` in half of the functions.
+
+**What the random programs of part 4 found.** The comparison `structs` had differences, and all of them came from its model. The run was right each time.
+
+- **The run makes the text of a fault at its end,** after each `finally`, as stock Julia does for an exception that nobody takes. So the text shows the broken value as the `finally` left it.
+- **A call whose method the run selects makes the facts of its method unknown.** Then each array of a value that the method gives to another method counts as changed, and the value goes into the list also for a method
+  that only reads. This is one more check and never a wrong one, but the run can name another broken value first. A `catch` that calls `describe(exception)` is such a method.
+
+**The measures of part 4.** Each limit is a proposal of the assistant.
+
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.66 s, the local facts 0.21 s and the summaries 0.85 s, the median of 3 rounds. This is 1.6 times the time of the check, and the limit is 3 times.
+- **Measure 4 holds:** the machine code of the 386 functions that the language tests of both branches have is the same text at each of the three levels, also after the merge with the tasks.
+- **Measure 3 holds for a method that only reads or that makes a value, and does not hold for the smallest method that touches a value:**
+
+  | Program | Level 2 | Level 0 | Difference |
+  | --- | --- | --- | --- |
+  | `keeps-read`: 100,000,000 calls of a method that gives the array to a method that only reads | 0.173 s | 0.175 s | none |
+  | `keeps-made`: 200,000,000 calls of a method that makes a struct that can not change | 0.116 s | 0.116 s | none |
+  | `keeps-field`: 100,000,000 calls of a method that assigns a field | 0.674 s | 0.066 s | 6.1 ns more for each call |
+  | `keeps-array`: 100,000,000 calls of a method that changes an element of the array | 0.679 s | 0.081 s | 6.0 ns more for each call |
+  | `keeps-loop`: 100,000,000 assignments of a field in one loop | 0.233 s | 0.001 s | 2.3 ns more for each assignment |
+  | `keeps-given`: 100,000,000 calls of a method that assigns a field and then gives the list to another method | 1.394 s | 0.176 s | 12.2 ns more for each call, for two checks |
+
+  A touched value goes into the list of the run, and the end of the method calls the condition. The condition of `keeps-made` is always true there, and the code generator can see it, so another program can pay the run of its
+  condition. The limit for this fact is a cost, as for the other facts: at most 10 ns for each check of a value, and the run of the
+  condition. The other facts have at most 3 ns, because their checks read one word.
+
+- **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
+  text can hold its result. It is a task of its own, which does not touch the conditions of a struct.
+
+**The merge with the tasks (a4e879ee, 2026-12-23).** All points are proposals of the assistant.
+
+- **Each task has its own list of touched values.** The end of a method takes its values from the end of the list, and two tasks end their methods in any order. The machine holds the list of the task that runs, and a
+  switch changes it. **Rejected:** one list with the number of the task in each entry, because then each check walks over the entries of all tasks.
+- **The numbers of the entries stay common to the run,** so a mark in a frame needs no change at a switch.
+- **When an exception leaves the function of a task, the run checks the values of the task as a `catch` does.** The calls of the task are gone, and another task can still use the values. A broken value gives the task a
+  `ConditionError` in place of its exception. **Rejected:** no check, as for an exception that leaves the program, because here the program goes on.
+- **A wait with a broken value has no check, and the start of a task neither.** This is a limit of the check, and [decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)
+  has the reasons. A task that nobody can wake never ends its method, so its values have no check either.
+- **The message can show the value after another task changed it,** because the run makes the text of a fault at its end.
+- **The tests:** 17 steps in `StructCheckTest`, in which two tasks touch lists and stacks and wait between two steps, with and without copies, and with a search for free memory at each value and at each check of the code.
+- **Fault trials:** 15 faults, one after another in the check, the switch and the search, each make `StructCheckTest` fail: 11 in the check before a call, and 4 with tasks (a switch that keeps the list, a search that leaves
+  out the list of a waiting task or of the first task, and a task that fails without a check).
+- **The test of the kept answers needed more memory than its limit** (3,600 MB against 3,500 MB), because each edit adds up to 80 MB to the kept questions of a round. So it frees the memory of a round at its end, and it
+  has shorter rounds. The merge with the sets of functions below has the last form.
+
+**The merge with the operations on open values (805b3988, 2026-12-23).** All points are proposals of the assistant.
+
+- **An operation such as `push!(value.items, 1)` with `value::Any` is a call of the slot `select push!(Any, Int)`.** The facts of this slot say that it changes the array, so the step needed no new rule.
+- **An operation that only the language can compute is no call for the check before a call.** Else `push!(lists, list)` with `lists::Any` ends a run in which the same line with a typed array goes on. When the program has a
+  method that can take the values, and for each comparison, the check stays.
+- **A `return` in the condition is an error now,** as `maintains(List, list -> return list.count > 0)`. The random programs of the comparison `reader` found that the reader took it and the model did not. A condition
+  is an expression, and a `provides` refuses the `return` too.
+- **The tests:** 7 more steps of a method that changes an array of an open value, and 3 of a method that gives a broken list to an operation, in `StructCheckTest`.
+
+**The merge with the sets of functions (acaecc88, 2026-12-23).** All points are proposals of the assistant.
+
+- **The set of a function counts for the check of an array.** `measure(list.items, unit)` with `unit::Any` selects its method in the run, so the compiler does not know whether the call changes the array, and the end of
+  the method checks the condition. With `keeps(measure, reads_only)` outside of a function, each method of `measure` only reads, so this check goes away. It needed no new rule, because the question about the changed
+  arrays reads the summary of the call. `StructCheckTest` has both cases.
+- **`keeps(maintains, reads_only)` is an error,** as each other use of the name `maintains`.
+- **The test of the kept answers has eight rounds of 10 edits, and a round starts with one of its programs.** Each merge changes the random programs, and three times the counts of the cases or the memory did not fit any
+  more. Before, the first edits of a round worked on an empty program. Now each eight rounds that follow each other in a measure of 20 rounds have all cases. The memory of one round of the 20 was over the limit of
+  3,500 MB, and the eight rounds of the test need 3,209 MB. A Julia process with the compiler needs 2,400 MB of this before the first question.
+
+**The cost in the exact measures (2026-12-23).** The share of step 9 is the difference between an exact run of this branch and one of `function-restrictions` abce2b39, which it holds.
+
+- **13 rows are more than 2 % worse.** Most of them follow the source of the compiler, which has 3.5 % more lines: the first build (+5.1 %), a build without an edit (+4.3 %) and after one (+3.9 %), the machine code (+5.1 %)
+  and the size (+4.6 %) of the compiler as a file, and the functions of the first build (1,967 to 2,044).
+- **The largest row is the compiler as a file, which compiles its own source: +10.3 %.** Both compilers on both sources show its three parts: the larger source needs 3.9 % more instructions, and the changed compiler 0.7 %
+  more on the same source. The rest is one more search for free memory, because the run crosses the limit at which the next search starts. The largest memory is 3.0 % smaller for the same reason.
+- **The first entry on GitHub was red in `servers`, `store`, `loads` and `queries`.** The random programs of these kinds showed three gaps. A function with a step that can break a condition did not ask for the result type of the
+  condition, so the server in the language did not find this caller. `uses` gave no line for such a step. And the check of a condition that names an abstract type did not note the uses of fields with a number, so the saved text lost the
+  number. Each one has a test now. These kinds did not run here on the merged code before the entry, and the list of the entry found it.
+- **The seed in git is 4.4 % larger,** with 3,851 functions in place of 3,728. This has the share of the other changes since the last seed too, and nobody measured the shares apart.
+- **Trials with wrong code:** 17 faults, one after another, each make `StructCheckTest` fail. Two of them are new: a check before an operation of the language, and a call that selects its method and does not take `reads_only`
+  from the set of its function.

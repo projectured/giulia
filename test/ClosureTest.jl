@@ -1,6 +1,6 @@
 # Closures, functions as values, the call of a value, and the type of a value, compared with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageRun", "LanguageText")
 
 const CLOSURE_TEXT = TEXT_FUNCTIONS * """
     abstract type Shape end
@@ -816,6 +816,18 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         value = find_function(text)::Shape
         return show(width(value))
     end
+    # The method reads its own closures from arrays.
+    function run_arrays(text::String)
+        limit = ncodeunits(text)
+        tests = [value::Int -> value < limit]
+        push!(tests, tests[1])
+        pairs = [(() -> text, limit)]
+        shown = show(tests[2](2))
+        for (give, count) in pairs
+            shown = join_texts([shown, give(), show(count)], " ")
+        end
+        return shown
+    end
     function run_catch(text::String)
         try
             f = find_function(text)
@@ -945,10 +957,176 @@ const OPERATION_TEXT = TEXT_FUNCTIONS * """
     end
     """
 
+const OPERATION_CALLS = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
+
 @testset "closures with the own methods of an operation" begin
-    calls = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
     for copy_limit in (Compiler.COPY_LIMIT, 0)
-        @test find_differences(OPERATION_TEXT, calls; copy_limit) == []
+        @test find_differences(OPERATION_TEXT, OPERATION_CALLS; copy_limit) == []
+    end
+end
+
+@testset "a method with closures makes and keeps only what its summary says" begin
+    for (text, calls, least) in ((CLOSURE_TEXT, make_value_slots(), 15), (OPERATION_TEXT, OPERATION_CALLS, 8))
+        program = ask_about(text)
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
+        declared_text, declared = declare_made_nothing(program, text)
+        @test find_differences(declared_text, calls; safety_level = 2, change = add_kept_check) == []
+        @test unique(check.faults) == []
+        @test find_memory_differences(program) == []
+        @test declared >= least && sum(values(check.calls)) >= 5 * least
+    end
+end
+
+# Functions around a block. The block of the tests gives a value for the text "" and none for each other text.
+const PASSED_TEXT = TEXT_FUNCTIONS * """
+    mutable struct Door
+        entries::Int
+        lines::Vector{String}
+    end
+    struct Room
+        door::Door
+        action::Function
+    end
+    abstract type Way end
+    struct Short <: Way
+    end
+    struct Long <: Way
+        count::Int
+    end
+    const DEPTH = ScopedValue(0)
+
+    function pass_through(action::Function, door::Door)
+        door.entries = door.entries + 1
+        try
+            return action()
+        finally
+            door.entries = door.entries - 1
+        end
+    end
+    function pass_twice(action::Function, door::Door)
+        return pass_through(() -> pass_through(action, door), door)
+    end
+    function pass_deeper(action::Function, door::Door, depth::Int = 3; is_noted::Bool = true)::Any
+        if is_noted
+            push!(door.lines, "at")
+        end
+        if depth == 0
+            return action()
+        end
+        return pass_deeper(action, door, depth - 1; is_noted)
+    end
+    function pass_scoped(action::Function, door::Door)
+        return with(action, DEPTH => DEPTH[] + 1)
+    end
+    function pass_caught(action::Function, door::Door)
+        try
+            error("a problem")
+        catch
+            return pass_through(action, door)
+        end
+    end
+    function pass_checked(action::Function, door::Door)
+        provides(door.entries == 0)
+        return action()
+    end
+    function pass_way(action::Function, door::Door, way::Short)
+        return action()
+    end
+    function pass_way(action::Function, door::Door, way::Long)::Any
+        if way.count > 0
+            return pass_way(action, door, Long(way.count - 1))
+        end
+        return pass_through(action, door)
+    end
+    function pass_invoked(action::Function, door::Door)
+        return invoke(pass_through, Tuple{Function, Door}, action, door)
+    end
+    function Base.getindex(room::Room, place::Int)
+        return pass_through(room.action, room.door)
+    end
+    function Base.:+(room::Room, place::Int)
+        return room[place]
+    end
+
+    function make_block(door::Door, text::String)
+        if text == ""
+            return () -> 5
+        end
+        return () -> push!(door.lines, text)
+    end
+    function find_way(text::String)::Way
+        if ncodeunits(text) == 1
+            return Short()
+        end
+        return Long(ncodeunits(text))
+    end
+    function describe_door(door::Door)
+        return make_number_text(length(door.lines) * 100 + door.entries * 10 + DEPTH[])
+    end
+    # CALLS
+    """
+const PASSED_CALLS = ["pass_through(block, door)", "pass_twice(block, door)", "pass_deeper(block, door)", "pass_deeper(block, door, 1; is_noted = false)",
+                      "pass_scoped(block, door)", "pass_caught(block, door)", "pass_checked(block, door)", "pass_way(block, door, find_way(text))",
+                      "pass_invoked(block, door)", "Room(door, block)[1]", "Room(door, block) + 1", "with(() -> pass_through(block, door), DEPTH => 2)",
+                      "(() -> pass_through(block, door))()", "function_of(block)(door)"]
+
+"The functions of the tests: `run_1` does not use the value of the first call, and `use_1` uses it."
+function make_passed_text()
+    text = replace(PASSED_TEXT, "# CALLS" => """
+        function function_of(action::Function)
+            return door::Door -> pass_through(action, door)
+        end
+        # CALLS""")
+    return join([text; [startswith(call, "Room") ? "" : """
+        function run_$index(text::String)
+            door = Door(0, String[])
+            block = make_block(door, text)
+            $call
+            return describe_door(door)
+        end
+        """ for (index, call) in enumerate(PASSED_CALLS)]; ["""
+        function use_$index(text::String)
+            door = Door(0, String[])
+            block = make_block(door, text)
+            value = $call
+            if value isa Int
+                return make_number_text(value)
+            end
+            return "another value"
+        end
+        """ for (index, call) in enumerate(PASSED_CALLS)]])
+end
+
+@testset "a function passes on that a block gave no value" begin
+    text = make_passed_text()
+    runs = [name for name in ("run_$index" for index in eachindex(PASSED_CALLS)) if occursin("function $name(", text)]
+    uses = ["use_$index" for index in eachindex(PASSED_CALLS)]
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        # Nobody uses the value, or the block gives one.
+        @test find_differences(text, [[name => argument for name in runs for argument in ("", "a", "abc")]; [name => "" for name in uses]]; settings...) == []
+        program = compile_program(text; settings...)
+        results = run_calls(program, [name => argument for name in uses for argument in ("a", "abc")])
+        @test unique(result.text for result in results) == ["the called function gives no value, and the place of its call needs one"]
+    end
+
+    @testset "a condition that names the result uses the value" begin
+        program = compile_program(TEXT_FUNCTIONS * """
+            function pass_checked(action::Function)
+                provides(result -> result isa Int)
+                return action()
+            end
+            function run_checked(text::String)
+                lines = String[]
+                if text == ""
+                    pass_checked(() -> 5)
+                else
+                    pass_checked(() -> push!(lines, text))
+                end
+                return "done"
+            end
+            """)
+        @test [result.text for result in run_calls(program, ["run_checked" => "", "run_checked" => "a"])] ==
+              ["done", "the called function gives no value, and the place of its call needs one"]
     end
 end
 

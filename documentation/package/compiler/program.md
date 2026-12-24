@@ -20,7 +20,7 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
 | declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. A value without a name is a use as each other one: `declares(writes, var"#1", var"~h7c2p9x4ab".var"~t5w8n3k6ye")` names the first argument, and a field with its struct by their numbers. Only a method has it. |
-| keeps | the restrictions that a method keeps, as one statement after the lines of `declares`: words of the language, and sets by their long numbers, as in `keeps(var"~d6r1m8b3zu", reads_only)`. Only a method has it. |
+| keeps | the restrictions that a method keeps, as one statement after the lines of `declares`: words of the language, and sets by their long numbers, as in `keeps(var"~d6r1m8b3zu", reads_only)`. A method has it, and the line of a function. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
@@ -38,6 +38,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   [decision 121](../../design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing),
   [decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
   So the checker and the uses see one definition, and a merge takes a new body, a new condition and a new declaration together.
+- **The line of a function is a definition with two parts:** the content `function area end`, and the side part `keeps` with the set of the function. An agent reads and writes the two as
+  `keeps(area, Algorithm)`. The compiler has the line in a slot of its own, `keeps area`, so a caller that only reads the name `area` does not read the set.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
   the field. The number stays when the object gets another type, and then the use has an error. A use whose object can be of more than one struct keeps its name:
   it is an *open use*. It gets its number when the compiler knows the struct of its object after a later edit.
@@ -66,6 +68,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   edit can change it. So two branches that write different methods of `length` have no conflict
   ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
   A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
+- **The condition of a struct,** `maintains(List, list -> …)`, is a method of the function `maintains` of the language, with one argument of the type of the struct. So it is a thing of its own beside the
+  struct: it has its own place and comment, `move` and `delete` take it alone, and a new condition is no edit of the struct. Two branches that write a condition for one struct have a conflict.
+  The methods that can break the condition are its callers, so `show` names them, and `uses` gives the lines of their steps.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key
@@ -117,8 +122,12 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one deleted a thing, the other one wrote a new use of it | the use has an error | the same |
 | both moved a thing, or changed the comment of a group | the version of the second branch holds | refused |
 | one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
-| one deleted a function or a group, the other one put something into it | it stays | refused |
+| one deleted a function, a struct or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
+| both did this for one use, and each side has another thing with the name | refused | refused |
+
+A method that comes into a program without its struct or its function brings this owner back. The owner comes with all that its text names: a struct with the
+names of its fields, and both with the names of the things that they use. A used thing itself stays deleted, and the use has an error.
 
 The source of a merge can have a thing with the small number of another thing of the target, because the two came from two stores. This is never a
 conflict: the thing of the source gets a new small number ([Merge.gl](../../../compiler/Merge.gl)).
@@ -135,19 +144,24 @@ the full merge, and so are the answer and the decision of a conflict.
 | `'wrap(Int)'`, a method | this method |
 | `State`, a struct | the struct with its fields and its methods |
 | `LIMIT`, a constant | the constant |
-| `motion.gl`, a group | all that stands in it: its comment, its methods, and its structs with their fields |
+| `motion.gl`, a group | all that stands in it in one of the two programs: its comment, its methods, and its structs with their fields |
 | `State.speed`, a field | nothing: a field comes only with its struct, so the command is refused |
 
 - **A name means what it means in the source.** The members come from both programs, so the merge also deletes a method that the source deleted. When the
   source deleted the thing itself, the name means the thing of the target, and the merge deletes it there. The command is refused when the source never had it.
 - **The function, the struct and the group of a definition come too** when the target does not have them. The function brings no other method, and the
   group nothing else.
+- **A method that one side deleted and wrote again** has the same types and another number. When the merge looks at one of the two methods, it looks at the other
+  one too. So the new method comes and the old one goes away, as in a full merge, and the answer has one result for both. The same holds when an open name gets its thing
+  in the merge, and only then the two methods have the same types.
 - **What a definition uses does not come,** but the answer names it. A name that means nothing in the target gives an error in the definition, as after a delete.
   The error has the name that the thing has in the source. `--with-used` brings these things too.
 - **A later merge starts from what came.** The new program notes that `wrap` was made from the program of `alice`. So the next merge of the two, or
   of another branch that took the same version, asks no question about `wrap` that an agent decided already. The same holds in the store of another clone, because the file
   `origins` says this in git ([git.md](../server/git.md#where-a-definition-came-from)).
-- **Small merges and then a full merge** give the program that one full merge gives with the same decisions, in any order.
+- **Small merges and then a full merge** give the program that one full merge gives with the same decisions, in any order. Only the questions can differ, because
+  an open name gets its thing as soon as one thing has the name. After a small merge brought this thing, a later merge can have one question less. Or it asks which of
+  two things the use means, when the source has another one.
 - **A definition that already has all edits of the source** changes nothing. The program stays when the source has no version of a named definition that is
   new since the start of its merge. Otherwise the server writes a program also when no part changed, because it notes the new start of the next merge.
 
@@ -176,7 +190,7 @@ $ giulia merge alice main --only wrap scale
 | `only` | what occurred to each named definition: `from alice`, `main has a newer version`, `the same in both`, `from both` for a definition with parts of each side, `from the text` of the request, `alice deleted it`, `main deleted it`, or `removed` by the request. With `--known`, the field is not there. |
 | `missing` | what a merged definition uses, and the source has, and the target does not. For a call, it is the method that the source selects. It is the whole function when no method fits the call, or when the target has another version of the definition with the call. |
 | `with_used` | the number of definitions that `--with-used` would bring |
-| `differ` | what a merged definition uses, and both programs have in two versions |
+| `differ` | what a merged definition uses, and both programs have in two versions. A method with the same types under another number is such a version too, and it is not in `missing`. |
 | `source_tests` | the tests of the source that call a merged definition, also through others, and that the target does not have |
 | `new_methods`, `deleted` | only with `--known`: the new methods of functions that both programs have, and the definitions of the target that the source deleted. They did not come, and `--only` brings them. |
 | `still_open` | the number of definitions that a full merge would still change or ask about. A group or a field with a new name counts too. |
@@ -196,6 +210,10 @@ the struct. `--only State` does. An answer with conflicts has none of these fiel
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A merge can ask a question about an open name that is not necessary. It loses no edit then:
+  - Both sides wrote the same text, and the name is open on one side only. The conflict then shows two equal texts.
+  - One side deleted a definition. The other side has its old text, but a name in it became open, because an agent deleted the thing and wrote the text again.
+  - An open name got its thing, and later this thing got another name. No program says which name the thing had before, so the merge takes the use for an edit.
 - A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
   deletes the struct in the target first, and merges again.
 - The files for git say from which program a definition came only when git has this program or an older one of its branch

@@ -324,7 +324,7 @@ function measure_selection_memory()
     mktempdir() do folder
         with_new_server(folder; seed = 1) do send
             answer = send_checked(send, "set", "main"; input = make_memory_program(folder))
-            contains(answer, "\"passed\": 2, \"problems\": [], \"blocked\": []") || error("a test did not pass: $(last(answer, 1000))")
+            contains(answer, "\"passed\": 2, \"outside_count\": 2, \"problems\": [], \"blocked\": []") || error("a test did not pass: $(last(answer, 1000))")
         end
         # The digits are in the opposite order.
         many, one = (parse(Int, reverse(read(joinpath(folder, name), String))) for name in ("many", "one"))

@@ -1,16 +1,10 @@
-# The random comparisons of the executables: a file gives the result of the code of the tests, and a build with kept code gives the bytes of a build that
-# compiles all again.
+# The random comparisons of the executables: a file gives the result of the code of the tests, it prints what stock Julia prints, and a build with kept code
+# gives the bytes of a build that compiles all again.
 
 load_helpers("LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
 
 # The start function of each random program: it calls `run_<k>` with a text and writes the result.
 const START_RUN = """
-    const OUTPUT_LIBC = "libc.so.6"
-
-    function write_output(text::String)
-        return ccall((:write, OUTPUT_LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
-    end
-
     function start_run(arguments::Vector{String})::Int
         text = ""
         if arguments[1] == "1"
@@ -20,7 +14,7 @@ const START_RUN = """
         else
             text = run_3(arguments[2])
         end
-        write_output(text)
+        print(text)
         return 0
     end
     """
@@ -28,8 +22,11 @@ const START_RUN = """
 const START_FUNCTION = "start_run(Vector{String})"
 const CALL_ARGUMENTS = ["", "héllo"]
 
-"A random program with its start function and the text functions that it uses. The first comment of the text functions is that of the group."
-make_started_program(random) = "# group main.gl\n" * TEXT_FUNCTIONS * first(make_language_program(random)) * START_RUN
+"A random program with the text functions that it uses. The first comment of the text functions is that of the group."
+make_program_text(random) = "# group main.gl\n" * TEXT_FUNCTIONS * first(make_language_program(random))
+
+"A random program with its start function."
+make_started_program(random) = make_program_text(random) * START_RUN
 
 "The number of the program in the answer of an edit."
 read_edit_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
@@ -42,40 +39,55 @@ function run_executable(path, arguments...)
 end
 
 """
-What the file `name` must give for a call that gave `result` with the code of the tests, or `nothing` for an end that has no counterpart in a file. A file
-names itself in each line of a fault, and then the program.
+What the file `name` must give for a call that gave `result` with the code of the tests and printed `printed`, or `nothing` for an end that has no
+counterpart in a file. A file names itself in each line of a fault, and then the program.
 """
-function find_expected_end(result::CallResult, name, program, branch)
+function find_expected_end(result::CallResult, printed, name, program, branch)
     origin = "$name: made from program $program of $branch\n"
-    result.outcome == Giulia.passed && return (0, result.text, "")
-    result.outcome == Giulia.stopped && return (1, "", "$name: $(result.text)\n" * origin)
+    result.outcome == Giulia.passed && return (0, printed * result.text, "")
+    result.outcome == Giulia.stopped && return (1, printed, "$name: $(result.text)\n" * origin)
     result.outcome == Giulia.stack_full && return (1, "", "$name: the stack is full\n" * origin)
     return nothing
 end
 
-# An end of a call, with the two methods of each selection that stops in the order of their texts. The code of the tests and the file order them by other names.
-sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(found[3]))
+# An end of a call, with the two methods of each selection that stops and the types of each union in the order of their texts. The code of the tests and the file order them by other names.
+sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(sort_unions(found[3])))
+
+"""
+What stock Julia prints in a call that gave `result` with the code of the tests. When the two results differ, it is what the file printed: the comparison
+`language` compares the results, and a full stack has another depth in Julia.
+"""
+function find_printed(julia_module, name, argument, result::CallResult, output)
+    result.outcome in (Giulia.passed, Giulia.stopped) || return output
+    take_printed()
+    expected = run_in_julia(julia_module, name, argument)
+    printed = take_printed()
+    return is_same(expected, result) ? printed : result.outcome == Giulia.passed ? chopsuffix(output, result.text) : output
+end
 
 """
 Build a file for `count` random programs, and run each `run_<k>` with each argument through it and with the code of the tests. Return how many calls ended
-alike, how many differ, and how many stopped at the memory, whose limit differs. With the variable `GIULIA_EXECUTABLES`, write each file into this folder,
+alike, how many differ, how many stopped at the memory, whose limit differs, and how many printed. What a file prints comes from stock Julia. With the variable `GIULIA_EXECUTABLES`, write each file into this folder,
 with a line in `<round>.calls` for each call, and its output and error output in files of their own. Each round has its own list, because a file that
 two processes open with `"a"` can lose a line: Julia goes to its end once, and does not use `O_APPEND`.
 """
 function compare_executables(random, count)
-    calls = different = memory = 0
+    calls = different = memory = printing = 0
     folder_of_files = get(ENV, "GIULIA_EXECUTABLES", "")
     round = rand(random, UInt32)
     mktempdir() do folder
         with_new_server(folder) do send
             for index in 1:count
-                text = make_started_program(random)
+                program_text = make_program_text(random)
+                text = program_text * START_RUN
                 branch = "p$index"
                 send("branch", branch, "main")
                 code, answer = send("set", branch; input = text)
                 name_of_file = "$round-$index"
                 path = joinpath(folder, name_of_file)
-                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path))
+                # Each second file has the code for each x86-64 processor, and also each file that another machine can run later.
+                processor = iseven(index) || !isempty(folder_of_files) ? "x86-64" : "native"
+                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path, "--processor", processor))
                 if code != 0
                     println("The edit or the build of a program failed: $answer\nin the program:\n$text\n")
                     different += 1
@@ -86,14 +98,19 @@ function compare_executables(random, count)
                 compiled = compile_program(text)
                 program_calls = [("run_$run", argument) for run in 1:3 for argument in CALL_ARGUMENTS]
                 results = run_calls(compiled, program_calls)
+                julia_module = define_in_julia(program_text; is_interpreted = true)
                 for ((name, argument), result) in zip(program_calls, results)
                     calls += 1
                     found = run_executable(path, name[end:end], argument)
                     if result.outcome == Giulia.stopped && startswith(result.text, "the run used ")
                         memory += 1
-                    elseif sort_end_methods(found) != sort_end_methods(find_expected_end(result, name_of_file, program, branch))
+                        continue
+                    end
+                    printed = find_printed(julia_module, name, argument, result, found[2])
+                    printing += !isempty(printed)
+                    if sort_end_methods(found) != sort_end_methods(find_expected_end(result, printed, name_of_file, program, branch))
                         different += 1
-                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nthe file: $(repr(found))\nin the program:\n$text\n")
+                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file: $(repr(found))\nin the program:\n$text\n")
                     elseif !isempty(folder_of_files)
                         call = "$name_of_file-$(name[end])-$(findfirst(==(argument), CALL_ARGUMENTS))"
                         write(joinpath(folder_of_files, "$call.output"), found[2])
@@ -106,7 +123,7 @@ function compare_executables(random, count)
             end
         end
     end
-    return (; calls, different, memory)
+    return (; calls, different, memory, printing)
 end
 
 "The definitions of a program by their slots, as texts."

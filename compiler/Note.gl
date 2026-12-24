@@ -78,7 +78,7 @@ end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
-    if is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE ||
+    if is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE ||
        node.kind == NODE_TRY || node.kind == NODE_CLOSURE && !has_short_text(reader, node)
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
@@ -93,12 +93,15 @@ function has_short_text(reader::NoteReader, closure::Node)
     return length(block.children) > 0 && block.last == closure.last || get_text_part(reader.text, closure.last - 2, closure.last) != "end"
 end
 
-# The place after the last comment in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`.
+# The place after the last comment before `limit` in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`. The comments are in
+# the order of the text, so no comment after the first one at `limit` or behind it can count.
 function find_line_stop(reader::NoteReader, last::Int, limit::Int)
     stop = last
     for index in reader.next:length(reader.comments)
         comment = reader.comments[index]
-        if comment.first >= stop && comment.first < limit && !has_new_line(reader.text, stop, comment.first)
+        if comment.first >= limit
+            return stop
+        elseif comment.first >= stop && !has_new_line(reader.text, stop, comment.first)
             stop = comment.last + 1
         end
     end

@@ -1,0 +1,554 @@
+diff --git a/compiler/CodeText.gl b/compiler/CodeText.gl
+index 75bcacf2..d7d5911f 100644
+--- a/compiler/CodeText.gl
++++ b/compiler/CodeText.gl
+@@ -113,13 +113,47 @@ function finish_module!(writer::ModuleWriter)
+     requires(length(writer.callers) == length(writer.slots))
+     provides(result -> result != "" || writer.program.needed != 0)
+     program = writer.program
++    setting = ask(program, ASK_SETTING, get_number!(program.names, "copy limit"))
++    if program.needed != 0
++        return ""
++    end
++    copied = Int[]
++    if setting != "" && ncodeunits(setting) > 3
++        # PROBE: the copies hold their own copies, and LLVM selects which ones it puts in place.
++        asked = Int[]
++        has_new = true
++        while has_new
++            has_new = false
++            place = 2
++            while place <= length(writer.slots)
++                if writer.callers[place] != "" && !has_number(asked, place) && writer.slots[place] != writer.slots[1]
++                    push!(asked, place)
++                    has_new = true
++                    copy_text = ask(program, ASK_COPY, writer.slots[place])
++                    if program.needed != 0
++                        return ""
++                    elseif copy_text != ""
++                        add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", " #0 ")
++                        push!(copied, place)
++                    end
++                end
++                place = place + 1
++            end
++        end
++        for place in 2:length(writer.slots)
++            if !has_number(copied, place)
++                add_caller!(writer, place)
++            end
++        end
++        add_helpers!(writer)
++        return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
++    end
+     called = Int[]                           # the places of the slots that the first function calls
+     for place in 2:length(writer.slots)
+         if writer.callers[place] != ""
+             push!(called, place)
+         end
+     end
+-    copied = Int[]
+     for place in called
+         copy_text = ask(program, ASK_COPY, writer.slots[place])
+         if program.needed != 0
+diff --git a/compiler/LlvmHelper.gl b/compiler/LlvmHelper.gl
+index 94e0cba4..12a79970 100644
+--- a/compiler/LlvmHelper.gl
++++ b/compiler/LlvmHelper.gl
+@@ -71,7 +71,7 @@
+ # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
+ # each page of it, so that a full stack always reaches the pages without access at its end.
+ # Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame.
+-const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
++const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n!0 = !{!\"giulia\"}\n!1 = !{!\"array\", !0, i64 0}\n!2 = !{!\"element\", !0, i64 0}\n!3 = !{!\"field\", !0, i64 0}\n!4 = !{!\"machine\", !0, i64 0}\n!5 = !{!1, !1, i64 0}\n!6 = !{!2, !2, i64 0}\n!7 = !{!3, !3, i64 0}\n!8 = !{!4, !4, i64 0}\n!9 = !{!\"branch_weights\", i32 1, i32 1023}\n"
+ 
+ # Why a run ended. `runtime/Runtime.h` has the same numbers.
+ const FAULT_ERROR = 1                        # `error(text)`
+@@ -357,7 +357,7 @@ end
+ # LLVM from holding the number in a register, so a 0 that the run process writes reaches the next check.
+ function write_count_down_helper()
+     return combine_texts(["define internal void @count_down(ptr %table) alwaysinline #0 {
+-  %machine = load ptr, ptr %table
++  %machine = load ptr, ptr %table, !tbaa !8
+   %word = getelementptr i64, ptr %machine, i64 24
+   %count = load atomic i64, ptr %word monotonic, align 8
+   %rest = sub i64 %count, 1
+@@ -407,10 +407,10 @@ end
+ # Each piece of memory starts at a multiple of 8.
+ function write_allocate_helper()
+     return combine_texts(["define internal ptr @allocate(ptr %table, i64 %size) alwaysinline #0 {
+-  %machine = load ptr, ptr %table
+-  %next = load ptr, ptr %machine
++  %machine = load ptr, ptr %table, !tbaa !8
++  %next = load ptr, ptr %machine, !tbaa !8
+   %end_address = getelementptr ptr, ptr %machine, i64 1
+-  %end = load ptr, ptr %end_address
++  %end = load ptr, ptr %end_address, !tbaa !8
+   %large = add i64 %size, 7
+   %rounded = and i64 %large, -8
+   %after = getelementptr i8, ptr %next, i64 %rounded
+@@ -420,7 +420,7 @@ full:
+ ", read_machine(4), "  %memory = call ptr %f(ptr %table, i64 %rounded)
+   ret ptr %memory
+ free:
+-  store ptr %after, ptr %machine
++  store ptr %after, ptr %machine, !tbaa !8
+   ret ptr %next
+ }
+ "])
+@@ -431,7 +431,7 @@ function write_make_object_helper()
+     return "define internal ptr @make_object(ptr %table, i64 %type, i64 %size) alwaysinline #0 {
+   %large = add i64 %size, 8
+   %memory = call ptr @allocate(ptr %table, i64 %large)
+-  store i64 %type, ptr %memory
++  store i64 %type, ptr %memory, !tbaa !8
+   %object = getelementptr i8, ptr %memory, i64 8
+   ret ptr %object
+ }
+@@ -446,16 +446,16 @@ function write_make_array_helper()
+   %block_size = add i64 %elements_size, 16
+   %block = call ptr @allocate(ptr %table, i64 %block_size)
+   %block_type = sub i64 0, %type
+-  store i64 %block_type, ptr %block
++  store i64 %block_type, ptr %block, !tbaa !8
+   %room_place = getelementptr i64, ptr %block, i64 1
+-  store i64 %count, ptr %room_place
++  store i64 %count, ptr %room_place, !tbaa !8
+   %elements = getelementptr i64, ptr %block, i64 2
+   %array = call ptr @make_object(ptr %table, i64 %type, i64 24)
+-  store ptr %elements, ptr %array
++  store ptr %elements, ptr %array, !tbaa !5
+   %count_address = getelementptr i64, ptr %array, i64 1
+-  store i64 %count, ptr %count_address
++  store i64 %count, ptr %count_address, !tbaa !5
+   %room_address = getelementptr i64, ptr %array, i64 2
+-  store i64 %count, ptr %room_address
++  store i64 %count, ptr %room_address, !tbaa !5
+   ret ptr %array
+ }
+ "
+@@ -465,9 +465,9 @@ end
+ function write_add_element_helper()
+     return combine_texts(["define internal i64 @add_element(ptr %table, ptr %array, i64 %size) alwaysinline #0 {
+   %count_address = getelementptr i64, ptr %array, i64 1
+-  %count = load i64, ptr %count_address
++  %count = load i64, ptr %count_address, !tbaa !5
+   %room_address = getelementptr i64, ptr %array, i64 2
+-  %room = load i64, ptr %room_address
++  %room = load i64, ptr %room_address, !tbaa !5
+   %is_full = icmp eq i64 %count, %room
+   br i1 %is_full, label %full, label %free
+ full:
+@@ -475,7 +475,7 @@ full:
+   br label %free
+ free:
+   %new_count = add i64 %count, 1
+-  store i64 %new_count, ptr %count_address
++  store i64 %new_count, ptr %count_address, !tbaa !5
+   ret i64 %count
+ }
+ "])
+@@ -485,11 +485,11 @@ end
+ function write_remove_element_helper()
+     return combine_texts(["define internal i64 @remove_element(ptr %table, ptr %array) alwaysinline #0 {
+   %count_address = getelementptr i64, ptr %array, i64 1
+-  %count = load i64, ptr %count_address
++  %count = load i64, ptr %count_address, !tbaa !5
+   %is_good = icmp ne i64 %count, 0
+   call void @check(ptr %table, i1 %is_good, i64 ", make_number_text(FAULT_EMPTY_ARRAY), ", i64 0, i64 0)
+   %place = sub i64 %count, 1
+-  store i64 %place, ptr %count_address
++  store i64 %place, ptr %count_address, !tbaa !5
+   ret i64 %place
+ }
+ "])
+diff --git a/compiler/LlvmOperation.gl b/compiler/LlvmOperation.gl
+index ceef740c..034105b2 100644
+--- a/compiler/LlvmOperation.gl
++++ b/compiler/LlvmOperation.gl
+@@ -731,9 +731,9 @@ function write_push!(writer::LlvmWriter, node::Node)
+     value = write_converted!(writer, write_value!(writer, node.children[2]), node.children[2].type, element_type)
+     type = get_llvm_type!(writer.checker, element_type)
+     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ADD_ELEMENT), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
+-    elements = add_value!(writer, ["load ptr, ptr ", array])
++    elements = add_value!(writer, ["load ptr, ptr ", array, ", !tbaa !5"])
+     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
+-    add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
++    add_line!(writer, ["store ", type, " ", value, ", ptr ", address, ", !tbaa !6"])
+     if writer.is_traced
+         note_write!(writer, node.children[1].type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
+     end
+@@ -746,9 +746,9 @@ function write_pop!(writer::LlvmWriter, node::Node)
+     note_node!(writer, node)
+     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_REMOVE_ELEMENT), "(ptr %table, ptr ", array, ")"])
+     note_write!(writer, node.children[1].type, array, "0")
+-    elements = add_value!(writer, ["load ptr, ptr ", array])
++    elements = add_value!(writer, ["load ptr, ptr ", array, ", !tbaa !5"])
+     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
+-    return add_value!(writer, ["load ", type, ", ptr ", address])
++    return add_value!(writer, ["load ", type, ", ptr ", address, ", !tbaa !6"])
+ end
+ 
+ # The machine keeps a fixed value at its place, so C can keep its address. `free_address!` of a value that is not fixed ends the run.
+diff --git a/compiler/LlvmText.gl b/compiler/LlvmText.gl
+index 8e62466f..075459bc 100644
+--- a/compiler/LlvmText.gl
++++ b/compiler/LlvmText.gl
+@@ -139,6 +139,8 @@ end
+ # The memory of the variables, which LLVM turns into registers. A variable without a type is one of code that never runs.
+ function write_variable_memory!(writer::LlvmWriter)
+     checker = writer.checker
++    add_line!(writer, ["%passes = alloca i64"])
++    add_line!(writer, ["store i64 ", make_number_text(CHECK_PASSES), ", ptr %passes"])
+     for index in 1:length(checker.variables)
+         if checker.variable_types[index] != 0
+             add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
+@@ -931,7 +933,7 @@ function write_box!(writer::LlvmWriter, value::String, type::Int)::String
+     box = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ", get_type_number!(writer, type), ", i64 ",
+         get_size(llvm_type), ")"])
+     if has_data(checker, type)
+-        add_line!(writer, ["store ", llvm_type, " ", value, ", ptr ", box])
++        add_line!(writer, ["store ", llvm_type, " ", value, ", ptr ", box, ", !tbaa !7"])
+     end
+     return box
+ end
+@@ -944,7 +946,7 @@ function write_unbox!(writer::LlvmWriter, value::String, type::Int)::String
+     elseif !needs_box(checker.program, type)
+         return value
+     end
+-    return add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", value])
++    return add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", value, ", !tbaa !7"])
+ end
+ 
+ # `nothing` in a place of an open type is the address of a constant of the function, with the number of the type `Nothing` before it.
+@@ -1096,14 +1098,14 @@ function write_assignment!(writer::LlvmWriter, node::Node)
+         object = write_value!(writer, target.children[1])
+         address = write_field_address!(writer, target, object)
+         value = write_value!(writer, source)
+-        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address])
++        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address, ", !tbaa !7"])
+         note_write!(writer, target.children[1].type, object, make_number_text(target.target))
+     else
+         value = write_value!(writer, source)
+         array = write_value!(writer, target.children[1])
+         index = write_value!(writer, target.children[2])
+         address = write_element_address!(writer, target, array, index)
+-        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address])
++        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address, ", !tbaa !6"])
+         note_write!(writer, target.children[1].type, array, index)
+     end
+     return value
+@@ -1142,7 +1144,6 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
+     add_label!(writer, "block", number)
+     add_line!(writer, ["br label %loop", number])
+     add_label!(writer, "loop", number)
+-    left = add_value!(writer, ["phi i64 [ ", make_number_text(CHECK_PASSES), ", %block", number, " ], [ ", next, ", %step", number, " ]"])
+     if !is_endless(node)
+         condition = write_value!(writer, node.children[1])
+         add_line!(writer, ["br i1 ", condition, ", label %body", number, ", label %end", number])
+@@ -1153,10 +1154,15 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
+     end
+     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+     add_label!(writer, "step", number)
++    left = add_value!(writer, ["load i64, ptr %passes"])
+     add_line!(writer, [next, " = sub i64 ", left, ", 1"])
++    add_line!(writer, ["store i64 ", next, ", ptr %passes"])
+     is_full = add_value!(writer, ["icmp eq i64 ", next, ", 0"])
+-    add_line!(writer, ["br i1 ", is_full, ", label %check", number, ", label %loop", number])
+-    write_block_check!(writer, number)
++    add_line!(writer, ["br i1 ", is_full, ", label %check", number, ", label %loop", number, ", !prof !9"])
++    add_label!(writer, "check", number)
++    add_line!(writer, ["store i64 ", make_number_text(CHECK_PASSES), ", ptr %passes"])
++    add_line!(writer, ["call void ", use_helper!(writer, HELPER_COUNT_DOWN), "(ptr %table)"])
++    add_line!(writer, ["br label %loop", number])
+     if is_endless(node)
+         return false
+     end
+@@ -1526,9 +1532,9 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
+     has_pass = add_value!(writer, ["icmp ult i64 ", index, ", ", bound])
+     add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %after", number])
+     add_label!(writer, "body", number)
+-    elements = add_value!(writer, ["load ptr, ptr ", values])
++    elements = add_value!(writer, ["load ptr, ptr ", values, ", !tbaa !5"])
+     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
+-    element = add_value!(writer, ["load ", type, ", ptr ", address])
++    element = add_value!(writer, ["load ", type, ", ptr ", address, ", !tbaa !6"])
+     add_line!(writer, ["store ", type, " ", element, ", ptr ", get_variable(node.target)])
+     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+     add_label!(writer, "step", number)
+@@ -1584,7 +1590,7 @@ function write_value!(writer::LlvmWriter, node::Node)::String
+             return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CHARACTER), "(ptr %table, ptr ", array, ", i64 ", index, ")"])
+         end
+         address = write_element_address!(writer, node, array, index)
+-        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
++        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, ", !tbaa !6"])
+     elseif node.kind == NODE_ARRAY
+         return write_array!(writer, node)
+     elseif node.kind == NODE_EMPTY_ARRAY
+@@ -1681,7 +1687,7 @@ function write_field!(writer::LlvmWriter, node::Node)
+     object = write_value!(writer, node.children[1])
+     if layout.is_mutable
+         address = write_field_address!(writer, node, object)
+-        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
++        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, ", !tbaa !7"])
+     end
+     return add_value!(writer, ["extractvalue ", layout.fields_type, " ", object, ", ", make_number_text(node.target - 1)])
+ end
+@@ -1697,7 +1703,7 @@ function write_element_address!(writer::LlvmWriter, node::Node, array::String, i
+     count = write_length!(writer, array)
+     note_node!(writer, node)
+     write_index_check!(writer, index, count, FAULT_INDEX, array)
+-    elements = add_value!(writer, ["load ptr, ptr ", array])
++    elements = add_value!(writer, ["load ptr, ptr ", array, ", !tbaa !5"])
+     place = add_value!(writer, ["sub i64 ", index, ", 1"])
+     return add_value!(writer, ["getelementptr ", get_value_type(writer, node), ", ptr ", elements, ", i64 ", place])
+ end
+@@ -1705,7 +1711,7 @@ end
+ # An array is the address of three numbers: the address of its elements, how many there are, and how many have room.
+ function write_length!(writer::LlvmWriter, array::String)
+     address = add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"])
+-    return add_value!(writer, ["load i64, ptr ", address])
++    return add_value!(writer, ["load i64, ptr ", address, ", !tbaa !5"])
+ end
+ 
+ # The size of a value in an array, as a constant that LLVM computes.
+@@ -1725,10 +1731,10 @@ function write_array!(writer::LlvmWriter, node::Node)
+     count = make_number_text(length(values))
+     array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_ARRAY), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 ", count,
+         ", i64 ", get_size(type), ")"])
+-    elements = add_value!(writer, ["load ptr, ptr ", array])
++    elements = add_value!(writer, ["load ptr, ptr ", array, ", !tbaa !5"])
+     for index in 1:length(values)
+         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", make_number_text(index - 1)])
+-        add_line!(writer, ["store ", type, " ", values[index], ", ptr ", address])
++        add_line!(writer, ["store ", type, " ", values[index], ", ptr ", address, ", !tbaa !6"])
+     end
+     return array
+ end
+diff --git a/compiler/SelectionCode.gl b/compiler/SelectionCode.gl
+index 0ee38aa3..d50b03c6 100644
+--- a/compiler/SelectionCode.gl
++++ b/compiler/SelectionCode.gl
+@@ -114,7 +114,6 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
+         return ""
+     end
+     writer = make_slot_writer(checker, is_traced)
+-    methods = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
+     llvm_result = get_result_type(checker, result)
+     pointers = String[]
+     for type in types
+@@ -126,6 +125,14 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
+         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
+     end
+     write_slot_mark!(writer)
++    callers = [""]
++    if !is_traced
++        callers = write_direct_calls!(writer, call, types, result, llvm_result)
++        if writer.label == "done"
++            return write_slot_module(program, slot, checker, writer, llvm_result, pointers, callers, is_traced)
++        end
++    end
++    methods = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
+     count = make_number_text(length(types))
+     keys = add_value!(writer, ["alloca [", count, " x i64]"])
+     for index in 1:length(types)
+@@ -165,7 +172,115 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
+         write_call_end!(writer)
+         add_line!(writer, ["ret ", llvm_result, " ", value])
+     end
+-    return write_slot_module(program, slot, checker, writer, llvm_result, pointers, [""], is_traced)
++    return write_slot_module(program, slot, checker, writer, llvm_result, pointers, callers, is_traced)
++end
++
++# PROBE: calls each method that wins for one list of exact types, or the only method, without the run process.
++function write_direct_calls!(writer::LlvmWriter, call::Int, types::Vector{Int}, result::Int, llvm_result::String)
++    checker = writer.checker
++    program = checker.program
++    names = program.names
++    possible = find_possible_methods(program, call)
++    chosen = Int[]
++    is_only = length(possible) == 1 && fits_types(program, types, get_slot_types(names, possible[1]))
++    for method in possible
++        method_result = find_known_result_type(program, method)
++        if method_result == 0 || (method_result != result && !is_open_type(program, result)) || !can_have_call(checker, get_slot_types(names, method), method_result)
++            continue
++        end
++        if is_only
++            push!(chosen, method)
++            continue
++        end
++        method_types = get_slot_types(names, method)
++        list = Int[]
++        for index in 1:length(types)
++            if is_open_type(program, types[index])
++                push!(list, method_types[index])
++            else
++                push!(list, types[index])
++            end
++        end
++        if !has_open_type(program, list)
++            best = list_best_methods(program, get_slot!(names, find_function_name(program, call), list))
++            if length(best) == 1 && best[1] == method
++                push!(chosen, method)
++            end
++        end
++    end
++    for method in chosen
++        add_slot!(checker, method)
++    end
++    keys = String[]
++    for index in 1:length(types)
++        if is_open_type(program, types[index]) && !is_only && length(chosen) > 0
++            header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(index), ", i64 -8"])
++            word = add_value!(writer, ["load i64, ptr ", header])
++            push!(keys, add_value!(writer, ["and i64 ", word, ", 4294967295"]))
++        else
++            push!(keys, "")
++        end
++    end
++    callers = String[]
++    for method in chosen
++        method_types = get_slot_types(names, method)
++        number = make_label_number!(writer)
++        if !is_only
++            fits = "true"
++            for index in 1:length(types)
++                if keys[index] != ""
++                    type = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, method_types[index])))])
++                    is_type = add_value!(writer, ["icmp eq i64 ", keys[index], ", ", type])
++                    fits = add_value!(writer, ["and i1 ", fits, ", ", is_type])
++                end
++            end
++            add_line!(writer, ["br i1 ", fits, ", label %direct", number, ", label %other", number])
++            add_label!(writer, "direct", number)
++        end
++        method_result = find_known_result_type(program, method)
++        target = make_number_text(add_slot!(checker, method))
++        llvm_types = String[]
++        arguments = UInt8[]
++        append_text!(arguments, "(ptr %table")
++        for index in 1:length(types)
++            llvm_type = get_llvm_type!(checker, method_types[index])
++            value = write_unbox!(writer, combine_texts(["%a", make_number_text(index)]), method_types[index])
++            push!(llvm_types, llvm_type)
++            append_text!(arguments, combine_texts([", ", llvm_type, " ", value]))
++        end
++        append_text!(arguments, ")")
++        code = combine_texts([" @f\$", target, make_text(arguments)])
++        given = get_result_type(checker, method_result)
++        if llvm_result == "void"
++            add_line!(writer, ["call ", given, code])
++            add_line!(writer, ["ret void"])
++        elseif given == "void"
++            add_line!(writer, ["call void", code])
++            add_line!(writer, ["ret ptr ", write_nothing!(writer)])
++        else
++            value = add_value!(writer, ["call ", given, code])
++            if is_open_type(program, result)
++                value = write_box!(writer, value, method_result)
++            end
++            add_line!(writer, ["ret ", llvm_result, " ", value])
++        end
++        slot_number = combine_texts(["\$", target])
++        entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", slot_number, "\n  %f = load ptr, ptr %e\n"])
++        method_call = UInt8[]
++        append_text!(method_call, combine_texts([given, " %f(ptr %table"]))
++        append_arguments!(method_call, llvm_types)
++        append_text!(method_call, ")")
++        push!(callers, write_caller_function(given, slot_number, llvm_types, entry, make_text(method_call)))
++        if is_only
++            writer.label = "done"
++        else
++            add_label!(writer, "other", number)
++        end
++    end
++    if length(callers) == 0
++        push!(callers, "")
++    end
++    return callers
+ end
+ 
+ # Tell the machine the end of the call, in traced code.
+diff --git a/runtime/Machine.c b/runtime/Machine.c
+index 576a8924..5b98d118 100644
+--- a/runtime/Machine.c
++++ b/runtime/Machine.c
+@@ -1765,7 +1765,11 @@ static void correct_pointers(char **table) {
+ }
+ 
+ // The bytes after which a search starts outside of the tests: 256 MB, or a quarter of a smaller region, so that a move finds free pages.
+-static int64_t get_search_size(void) { return (int64_t)memory.size / 4 < SEARCH_SIZE ? (int64_t)memory.size / 4 : SEARCH_SIZE; }
++static int64_t get_search_size(void) {
++    static int64_t probe;
++    if (!probe) probe = getenv("PROBE_SEARCH") ? atoll(getenv("PROBE_SEARCH")) << 20 : SEARCH_SIZE;
++    return (int64_t)memory.size / 4 < probe ? (int64_t)memory.size / 4 : probe;
++}
+ 
+ // Gives the system back each free page that the run wrote, beyond the `room` bytes that the run can take until the next search. These stay,
+ // because a clear costs less than a new page from the system.
+@@ -1810,6 +1814,12 @@ static __attribute__((noinline)) void search_pages(char **table) {
+             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
+     }
+     int64_t live = free_pages(), room = live > get_search_size() ? live : get_search_size();
++    if (getenv("PROBE_FACTOR")) {
++        room = live * atoll(getenv("PROBE_FACTOR"));
++        if (room > SEARCH_SIZE) room = SEARCH_SIZE;
++        if (room < get_search_size()) room = get_search_size();
++        if (room < live) room = live;
++    }
+     give_back_pages(room);
+     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
+     memory.since = 0;
+diff --git a/server/Code.gl b/server/Code.gl
+index 37daec0b..92e2b861 100644
+--- a/server/Code.gl
++++ b/server/Code.gl
+@@ -33,6 +33,9 @@ end
+ 
+ # The code for each x86-64 processor, which a seed has.
+ function get_general_target(store::Store)
++    if get_environment("PROBE_NATIVE") != ""
++        return get_local_target(store)
++    end
+     return CodeTarget(store.general_machine, make_general_processor())
+ end
+ 
+diff --git a/server/Llvm.gl b/server/Llvm.gl
+index cb9603b4..65126618 100644
+--- a/server/Llvm.gl
++++ b/server/Llvm.gl
+@@ -94,12 +94,20 @@ function make_code_machine(processor::Processor)
+     return CodeMachine(machine, ccall((:LLVMCreateTargetDataLayout, LLVM), Int, (Int,), machine))
+ end
+ 
++function get_probe_passes()
++    passes = get_environment("PROBE_PASSES")
++    if passes == ""
++        return "verify,default<O2>"
++    end
++    return passes
++end
++
+ # Compile a text for LLVM to an object file, and return the bytes of the file.
+ function compile_llvm_text(text::String, code_machine::CodeMachine)
+     context = ccall((:LLVMContextCreate, LLVM), Int, ())
+     options = ccall((:LLVMCreatePassBuilderOptions, LLVM), Int, ())
+     llvm_module = parse_llvm_text(context, text, code_machine)
+-    failure = ccall((:LLVMRunPasses, LLVM), Int, (Int, Ptr{UInt8}, Int, Int), llvm_module, "verify,default<O2>", code_machine.machine, options)
++    failure = ccall((:LLVMRunPasses, LLVM), Int, (Int, Ptr{UInt8}, Int, Int), llvm_module, get_probe_passes(), code_machine.machine, options)
+     if failure != 0
+         error(combine_texts(["LLVM: ", take_llvm_message!(ccall((:LLVMGetErrorMessage, LLVM), Int, (Int,), failure))]))
+     end
+diff --git a/test/MeasurePrograms.jl b/test/MeasurePrograms.jl
+index e8500f6a..aa0939f7 100644
+--- a/test/MeasurePrograms.jl
++++ b/test/MeasurePrograms.jl
+@@ -51,7 +51,7 @@ the shared parts and the file of the program.
+ function make_measure_text(program::MeasureProgram)
+     read_measure_file(file) = read(joinpath(MEASURE_FOLDER, file), String)
+     compiler = !program.is_compiler ? "" :
+-        join(("# group $file.gl\n" * read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in CompilerInJulia.FILES), "\n") *
++        join(("# group $file.gl\n" * read(joinpath(get(ENV, "PROBE_COMPILER", CompilerInJulia.FOLDER), "$file.gl"), String) for file in CompilerInJulia.FILES), "\n") *
+         "\n# group compile.gl\n\n" * COMPILE_TEXT * "\n"
+     return compiler * "# group Rounds.gl\n" * read_measure_file("Rounds.gl") * "\n# group $(program.file)\n" * read_measure_file(program.file)
+ end

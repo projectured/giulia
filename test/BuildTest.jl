@@ -1,6 +1,6 @@
 # `giulia build`: a file that runs a function of a program on a system without Giulia.
 
-load_helpers("NewServerUse", "ExecutableComparison")
+load_helpers("NewServerUse", "InstanceUse", "ExecutableComparison")
 
 # Prints the number of the words of a file.
 const COUNT_WORDS = """
@@ -65,6 +65,17 @@ const NOTES = "one two  three\nfour\n\n five six seven eight nine ten eleven twe
 
 "Give the number of a field of the JSON of an answer."
 read_number_field(answer, name) = parse(Int, match(Regex("\"$name\": (\\d+)"), answer)[1])
+
+"""
+The instruction sets of LLVM that a program without a word about them can not get, because each x86-64 processor has them, because they come together with a
+set of the table of `Processor.c`, or because LLVM uses them only for a call that names the instruction.
+"""
+const UNUSED_INSTRUCTION_SETS = split("""
+    64bit cmov cx8 fxsr mmx sse sse2 crc32
+    avx10.1 ccmp cf jmpabs ndd nf ppx push2pop2 zu
+    amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
+    movdir64b movdiri movrs mwaitx pconfig pku prefetchi prfchw ptwrite raoint rdpid rdpru rdrnd rdseed rtm serialize sgx sha512 shstk sm3 sm4 tsxldtrk uintr
+    usermsr waitpkg wbnoinvd widekl xsave xsavec xsaveopt xsaves""")
 
 "The C library and its loader, which each program of Linux needs."
 const C_LIBRARY_FILES = ["/lib/x86_64-linux-gnu/libc.so.6", "/lib64/ld-linux-x86-64.so.2"]
@@ -310,6 +321,81 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(`$path one sizes`) == (23, "", "")
                 code, output, errors = run_file(`$path one text`)
                 @test (code, output) == (1, "") && startswith(errors, "count-kinds: a value of String has no field size\n")
+                # The call has code of its own in an executable, and `collect` keeps it too.
+                @test first(send("collect")) == 0
+                code, answer = send("build", "main", "count_kinds(Vector{String})", path)
+                @test code == 0 && read_number_field(answer, "compiled") == 0
+            end
+        end
+    end
+
+    @testset "Ctrl-C stops an executable with an exception that a `catch` can take, and a second one ends the process" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function say(text::String)
+                ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+                return nothing
+            end
+            function compute(number::Int)       # a loop without calls
+                while number >= 0
+                    number = xor(number, 1)
+                end
+                return number
+            end
+            function count_calls(depth::Int)::Int
+                depth == 0 && return 1
+                return count_calls(depth - 1) + count_calls(depth - 1)
+            end
+            function run_mode(arguments::Vector{String})::Int
+                say("ready\\n")
+                if arguments[1] == "loop"
+                    return compute(1)
+                elseif arguments[1] == "calls"
+                    return count_calls(60)
+                elseif arguments[1] == "finally"
+                    try
+                        return 3
+                    finally
+                        compute(1)
+                    end
+                end
+                try
+                    arguments[1] == "caught calls" && return count_calls(60)
+                    if arguments[1] == "caught sleep"
+                        wait(@async sleep(3600))
+                    end
+                    return compute(1)
+                catch exception
+                    exception isa InterruptException && return 7
+                end
+                return 0
+            end
+            """
+        # Start the program, press Ctrl-C when it says that it is ready, and press it again as long as the program runs when `is_repeated`.
+        function press(path, mode; is_repeated = false)
+            errors = IOBuffer()
+            process = open(pipeline(ignorestatus(`$path $mode`); stderr = errors))
+            readline(process)
+            kill(process, Base.SIGINT)
+            limit = time() + 60
+            while is_repeated && process_running(process) && time() < limit
+                sleep(0.02)
+                kill(process, Base.SIGINT)
+            end
+            wait(process)
+            return (process.termsignal != 0 ? -process.termsignal : process.exitcode, first(split(String(take!(errors)), '\n')))
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "run-mode")
+                @test first(send("build", "main", "run_mode(Vector{String})", path)) == 0
+                # A signal can come between the read and the write of the word of a check, so each mode runs many times.
+                for mode in ("caught loop", "caught calls", "caught sleep"), _ in 1:20
+                    @test (mode, press(path, mode)) == (mode, (7, ""))
+                end
+                @test press(path, "loop") == press(path, "calls") == (1, "run-mode: InterruptException()")
+                @test press(path, "finally"; is_repeated = true) == (-Base.SIGINT, "")
             end
         end
     end
@@ -360,6 +446,63 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     code, output, errors = run_file(`$path $name`)
                     @test (code, output) == (1, "") && startswith(errors, "call-all: $reason\n")
                 end
+            end
+        end
+    end
+
+    @testset "an executable calls structs that are functions, and names them in the reason of its end" begin
+        program = """
+            abstract type Step end
+            struct Add <: Step
+                count::Int
+            end
+            struct Times <: Step
+                count::Int
+            end
+            function (add::Add)(value::Int)
+                return value + add.count
+            end
+            function (times::Times)(value::Int)
+                requires(value < 100)
+                return value * times.count
+            end
+            function find_step(name::String)::Any
+                if name == "add"
+                    return Add(3)
+                elseif name == "times"
+                    return Times(5)
+                elseif name == "closure"
+                    return value -> value::Int + 1
+                end
+                return name
+            end
+            function call_all(arguments::Vector{String})::Int
+                total = 1
+                steps = Step[]
+                for name in arguments
+                    step = find_step(name)
+                    total = step(total)::Int
+                    if step isa Step
+                        push!(steps, step)
+                    end
+                end
+                for step in steps
+                    total = step(total)
+                end
+                return total
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "call-all")
+                @test first(send("build", "main", "call_all(Vector{String})", path)) == 0
+                # The total is 1, 4, 20 and 21 for the names, and then 24 and 120 for the kept steps.
+                @test run_file(`$path add times closure`) == (120, "", "")
+                code, output, errors = run_file(`$path none`)
+                @test (code, output) == (1, "") && startswith(errors, "call-all: no method fits the call of a value of the type String, which is no function\n")
+                code, output, errors = run_file(`$path add times times times`)
+                @test (code, output) == (1, "") && contains(errors, "value < 100") && contains(errors, "(::Times)(Int)") && !contains(errors, "::(")
             end
         end
     end
@@ -544,6 +687,25 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     return 9
                 end
             end
+            function read_numbers(source::Fixed)
+                return source.number
+            end
+            function read_numbers(source::Source)
+                return length([source_number(source), 1])
+            end
+            function source_number(source::Source)
+                return 2
+            end
+            function read_only(source::Source)
+                declares(makes_nothing)
+                return read_numbers(source)
+            end
+            function show_made(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(5))
+                return read_only(sources[length(arguments) + 1])
+            end
             function show_count(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -560,7 +722,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return sum_sources(sources)
             end
             """
-        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)
@@ -579,6 +741,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     @test run_file(`$path $arguments`) ==
                           (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
                 end
+                path = joinpath(folder, "made-2")
+                @test first(send("build", "main", "show_made(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `makes_nothing`, and its run made a value\nmade-2: made from program 2 of main\n")
                 # A `catch` takes the exception that the declaration names, and the other one ends the run.
                 path = joinpath(folder, "division-2")
                 @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
@@ -777,7 +943,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # these headers in the first 64 bytes.
                 loaded = read_word(small_process, length(small_process) - 64 + 24)
                 @test findall(whole_process[1:loaded] .!= small_process[1:loaded]) ⊆ [41:48; 61:64]
-                @test loaded + 2200 > length(small_process) > loaded
+                @test loaded + 2300 > length(small_process) > loaded
                 @test occursin("run_executable", String(copy(whole_process))) && !occursin("run_executable", String(copy(small_process)))
                 # The tools for a file of Linux, such as a debugger, open the file, and they find its code.
                 if Sys.which("objdump") === nothing
@@ -803,6 +969,90 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test read(build("again", "main", start, "FILE")) == read(whole)
                 code, answer = send("build", "main", start, joinpath(folder, "unknown"), "--smaller")
                 @test code == 1 && startswith(answer, "usage:") && !ispath(joinpath(folder, "unknown"))
+            end
+        end
+    end
+
+    @testset "a build makes code for the processor of this machine, and with --processor x86-64 for each one" begin
+        # LLVM uses vector instructions for both loops, so the code depends on the processor.
+        program = """
+            function add_numbers(numbers::Vector{Int})::Int
+                total = 0
+                for index in 1:length(numbers)
+                    total = total + numbers[index] * numbers[index]
+                end
+                return total
+            end
+
+            function scale_values!(values::Vector{Float64}, factor::Float64)
+                for index in 1:length(values)
+                    values[index] = values[index] * factor + 0.1
+                end
+            end
+
+            function test_numbers()
+                return add_numbers([1, 2, 3]) == 14
+            end
+
+            function show_sums(arguments::Vector{String})
+                numbers = Int[]
+                values = Float64[]
+                for number in 1:1000
+                    push!(numbers, number)
+                    push!(values, 1.0 / Float64(number))
+                end
+                scale_values!(values, 3.7)
+                total = 0.0
+                for index in 1:length(values)
+                    total = total + values[index]
+                end
+                println(add_numbers(numbers), " ", total)
+            end
+            """
+        start = "show_sums(Vector{String})"
+        # The place of the word with the instruction sets that the code of a file can use, from the start of the file.
+        find_set_word(bytes) = only(reinterpret(Int64, bytes[end-15:end-8])) + 11 * 8
+        read_sets(bytes) = only(reinterpret(Int64, bytes[find_set_word(bytes)+1:find_set_word(bytes)+8]))
+        read_source_line(bytes, head) = match(Regex("\n$head (.*)\n"), String(copy(bytes)))[1]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_json(send, "set", "main"; input = program)["tests"]["passed"] == 1
+                function build(name, options...)
+                    path = joinpath(mkpath(joinpath(folder, name)), "show-sums")
+                    answer = ask_json(send, "build", "main", start, path, options...)
+                    return path, read(path), answer
+                end
+                native, native_bytes, native_answer = build("native")
+                general, general_bytes, general_answer = build("general", "--processor", "x86-64")
+                @test native_answer["processor"] == read_source_line(native_bytes, "processor") != "x86-64"
+                @test general_answer["processor"] == read_source_line(general_bytes, "processor") == "x86-64"
+                # The test of the program made the code of `add_numbers` for this machine, and only a build for this machine uses it again.
+                @test native_answer["compiled"] < native_answer["functions"] == general_answer["functions"] == general_answer["compiled"]
+                @test read_sets(general_bytes) == 0 != read_sets(native_bytes)
+                @test run_file(`$native`) == run_file(`$general`) == (0, "333833500 127.69624218403634\n", "")
+                # The option can stand at each place, and the client still makes a whole path.
+                @test build("named", "--processor", "native")[2] == native_bytes
+                cd(folder) do
+                    @test first(send("build", "--processor", "x86-64", "main", "--small", start, "relative")) == 0
+                end
+                @test read_source_line(read(joinpath(folder, "relative")), "processor") == "x86-64"
+                for options in (["--processor", "i486"], ["--processor"], ["--processor", "native", "--processor", "native"])
+                    code, answer = send("build", "main", start, joinpath(folder, "wrong"), options...)
+                    @test code == 1 && contains(answer, "the option --processor takes native or x86-64") && !ispath(joinpath(folder, "wrong"))
+                end
+                # The file names each instruction set that LLVM can use here. A set that is new in LLVM needs a place in the table or in the list of this test.
+                sets = [found[1] for found in eachmatch(r"^    \{\"([^\"]+)\", "m, read(joinpath(@__DIR__, "..", "runtime", "Processor.c"), String))]
+                own = Set(sets[index] for index in eachindex(sets) if read_sets(native_bytes) >> (index - 1) & 1 == 1)
+                known = split(last(Giulia.get_processor()), ',')
+                @test own == Set(name[2:end] for name in known if name[1] == '+' && name[2:end] in sets)
+                @test filter(name -> name[1] == '+' && !(name[2:end] in sets) && !(name[2:end] in UNUSED_INSTRUCTION_SETS), known) == []
+                # No processor has all instruction sets, because some are only of Intel and others only of AMD.
+                other = joinpath(mkpath(joinpath(folder, "other")), "show-sums")
+                cp(native, other)
+                open(file -> (seek(file, find_set_word(native_bytes)); write(file, Int64(2)^length(sets) - 1)), other, "r+")
+                code, output, errors = run_file(`$other`)
+                @test code == 1 && output == ""
+                @test occursin(r"^show-sums: this processor does not have ([a-z0-9.]+, )*fma4.*; `giulia build` with `--processor x86-64` makes a file for each x86-64 processor\n", errors)
             end
         end
     end
@@ -872,6 +1122,54 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             @test run_file(`$(paths[1]) x`) == (1, "", "share: `make_share(Int)` broke its `share.part <= 100`, with share = Share(500)\nshare: made from program 2 of main\n")
             # A struct without fields has no value in memory, and the reason has its print.
             @test run_file(`$(paths[1]) x y`) == (1, "", "share: `make_mark(Int)` broke its `count < 2`, with mark = Mark()\nshare: made from program 2 of main\n")
+        end
+    end
+
+    @testset "an executable names the condition of a struct that a method, a closure or a call of the struct breaks" begin
+        program = """
+            struct Mark
+                number::Int
+            end
+            mutable struct List
+                items::Vector{Mark}
+                count::Int
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            maintains(Mark, mark -> mark.number < 9)
+            function add!(list::List; number::Int = 1)
+                list.count = list.count + number
+                return list.count
+            end
+            function drop_later!(list::List)
+                drop = () -> pop!(list.items)
+                drop()
+                return list.count
+            end
+            function show_list(arguments::Vector{String})::Int
+                list = List([Mark(1), Mark(2)], 2)
+                if length(arguments) == 1
+                    return add!(list; number = 3)
+                elseif length(arguments) == 2
+                    return drop_later!(list)
+                elseif length(arguments) == 3
+                    return Mark(9).number
+                end
+                return list.count
+            end
+            """
+        in_list(method, value) = "list: `$method` broke `list.count <= length(list.items)` of `List`, with list = List($value)\nlist: made from program 2 of main\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                build(level) = first(send("build", "main", "show_list(Vector{String})", joinpath(folder, "list"), "--safety", level))
+                @test build("2") == 0
+                path = joinpath(folder, "list")
+                @test run_file(`$path`) == (2, "", "")
+                @test run_file(`$path a`) == (1, "", in_list("add!(List)", "Mark[Mark(1), Mark(2)], 5"))
+                @test run_file(`$path a b`) == (1, "", in_list("closure 1 of drop_later!(List)()", "Mark[Mark(1)], 2"))
+                @test run_file(`$path a b c`) == (1, "", "list: `show_list(Vector{String})` broke `mark.number < 9` of `Mark`, with mark = Mark(9)\nlist: made from program 2 of main\n")
+                @test build("1") == 0 && run_file(`$path a`) == (5, "", "") && run_file(`$path a b c`) == (9, "", "")
+            end
         end
     end
 
@@ -1015,6 +1313,47 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    # Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a search starts
+    # after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has
+    # a number of its own, so the exit code says that no search changed one of them.
+    @testset "the limit of a search follows the values that live" begin
+        program = """
+            function run_blocks(arguments::Vector{String})::Int
+                kept = 10 * (Int(codeunit(arguments[1], 1)) - 48)
+                block = UInt8[]
+                for index in 1:100000
+                    push!(block, UInt8(1))
+                end
+                blocks = Vector{UInt8}[]
+                for index in 1:1700
+                    made = copy(block)
+                    made[100000] = UInt8(rem(index, 100))
+                    if index <= kept
+                        push!(blocks, made)
+                    end
+                end
+                for index in 1:length(blocks)
+                    if blocks[index][1] != UInt8(1) || blocks[index][100000] != UInt8(rem(index, 100))
+                        return 1
+                    end
+                end
+                return length(blocks)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path, report = joinpath(folder, "blocks"), joinpath(folder, "searches")
+                @test first(send("build", "main", "run_blocks(Vector{String})", path)) == 0
+                normal_start = (name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+                for tens in (0, 1, 9)
+                    @test run_file(addenv(`$path $tens`, normal_start..., "GIULIA_SEARCH_REPORT" => report)) == (10 * tens, "", "")
+                end
+                @test [match(r"^searches (\d+) ", line)[1] for line in eachline(report)] == ["3", "3", "0"]
+            end
+        end
+    end
+
     @testset "collect keeps the general code of each function of a branch, and the code that calls a start function" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -1050,6 +1389,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         mktempdir() do folder
             with_open_server(folder) do server, send
                 @test send("build", "main", "count_words(Vector{String})", joinpath(folder, "count")) ==
+                      send("build", "main", "count_words(Vector{String})", joinpath(folder, "count"), "--processor", "x86-64", "--small") ==
                       (1, "{\"error\": \"only the server in the language builds an executable\"}\n")
             end
         end

@@ -127,6 +127,10 @@ struct SelectionEdit
     blocked::Vector{String}
 end
 
+"The descriptions of the types that a program can need for an operation with a value of an open type, and that no other call of `make_item_program` needs."
+const LANGUAGE_TYPE_SLOTS = ["type $name" for name in ("AbstractChar", "AbstractFloat", "AbstractString", "Char", "Float32", "Float64", "Int16", "Int32", "Int8", "String",
+                                                       "Symbol", "UInt16", "UInt32", "UInt64", "UInt8", "Unsigned")]
+
 "The edits of section 10 of the plan that need no closure, for the program with `caller_count` callers of each kind. A name with `#` is one for each caller."
 function list_selection_edits(caller_count)
     expand(names) = sort!(String[replace(name, '#' => index) for name in names for index in 1:('#' in name ? caller_count : 1)])
@@ -144,14 +148,18 @@ function list_selection_edits(caller_count)
                       ["is_wide(Icon)"], none, none, none),
         SelectionEdit("a method for a type that a general method served", "1 / 1 / 100", "", "function is_wide(item::Label)\n    return false\nend\n",
                       ["is_wide(Label)"], ["is_wide(Label)", "open is_wide(Label)", "methods is_wide(Item)"], ["test_is_wide_#()"], none),
-        # `+` and `<` take no value of two types, so each caller has an error.
+        # `+` and `<` take a value of two types, so no caller has an error. Their blocks need the descriptions of the types that the language computes with.
         SelectionEdit("a new method gives another type than the others", "402 / 402 / 300", "", IMAGE_WITHOUT_WIDTH,
-                      ["width(Image)"; "is_wide(Item)"; "add_width_#(Item)"; "ask_is_wide_#(Item)"; "get_row_width_#(Row)"; open_tests], none, none, open_tests),
-        # The result has two types now, so the call of `width` gives a box, and each method gets an entry that makes one.
+                      ["width(Image)", "is_wide(Item)", "add_width_#(Item)", "get_row_width_#(Row)"],
+                      ["is_wide(Item)"; "open is_wide(Item)"; "add_width_#(Item)"; "test_add_width_#()"; "get_row_width_#(Row)"; "test_row_width_#()"; "width(Image)";
+                       "boxed width(Image)"; "boxed width(Label)"; "boxed width(Icon)"; "select width(Item)"; "methods width(Item)"; "type Image"; "type Nothing";
+                       "select +(Union{Nothing,Int}, Int)"; "select <(Int, Union{Nothing,Int})"; LANGUAGE_TYPE_SLOTS], open_tests, none),
+        # The result has two types now, so the call of `width` gives a box, and each method gets an entry that makes one. The edit before made the entries of the
+        # two old methods and the block of the call.
         SelectionEdit("the same, when each caller tests the type", "", make_testing_callers(caller_count), IMAGE_WITHOUT_WIDTH,
                       ["width(Image)", "is_wide(Item)", "add_width_#(Item)", "get_row_width_#(Row)"],
-                      ["is_wide(Item)", "add_width_#(Item)", "get_row_width_#(Row)", "width(Image)", "boxed width(Image)", "boxed width(Label)",
-                       "boxed width(Icon)", "select width(Item)", "methods width(Item)", "type Image", "type Nothing"], open_tests, none),
+                      ["is_wide(Item)", "add_width_#(Item)", "get_row_width_#(Row)", "width(Image)", "boxed width(Image)", "methods width(Item)", "type Image"],
+                      open_tests, none),
         # The error is in the new method alone, and each test that can reach it waits for its repair.
         SelectionEdit("the same, when the function promises its type", "1 / 1 / 0", DECLARED_WIDTHS, replace(IMAGE_WITHOUT_WIDTH, "(item::Image)" => "(item::Image)::Int"),
                       ["width(Image)"], none, none, open_tests)]

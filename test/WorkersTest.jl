@@ -161,6 +161,8 @@ read_group(path) = parse(Int, read(path * ".group", String))
             path = joinpath(folder, "pieces.jl")
             write(path, """
                 include($(repr(joinpath(@__DIR__, "Workers.jl"))))
+                # The command looks at the memory of a process after 0.1 s, and later on a full machine, so no process ends before that.
+                sleep(0.5)
                 for piece in ARGS
                     println("this is ", piece)
                     piece == "2" && unsafe_store!(Ptr{Int}(8), 1)
@@ -184,9 +186,25 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "at the end of the time, only the pieces that ended have a result" begin
+        # The piece 3 does not end. The pieces 4 to 6 did not start.
+        script = """for piece; do [ \$piece = 3 ] && sleep 1000; echo "$(RESULT_MARK)\$piece: the text of \$piece"; done"""
+        results = PieceResult[]
+        seconds = @elapsed process_results = run_pieces(result -> push!(results, result), pieces -> `sh -c $script sh $pieces`, 1:6; process_count = 1, piece_count = 4,
+                                                        time_limit = 60, memory_limit = 2^30, end_time = time() + 3)
+        @test [(result.name, result.text, result.fault) for result in results] == [("1", "the text of 1", ""), ("2", "the text of 2", "")]
+        @test [result.fault for result in process_results] == [ENDED_BY_TIME] && seconds < 30
+    end
+
     @testset "the parts of the files have each file one time" begin
         @test select_part(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"] && select_part(TEST_FILES, "1/1") == TEST_FILES
-        @test sort!(reduce(vcat, [select_part(TEST_FILES, "$number/3") for number in 1:3])) == sort(TEST_FILES)
+        @test sort!(reduce(vcat, [choose_files(String[], "$number/3") for number in 1:3])) == sort(TEST_FILES)
+    end
+
+    @testset "a run without a name and a part leaves some files to GitHub" begin
+        @test choose_files(String[], "") == LOCAL_FILES && issetequal([LOCAL_FILES; FILES_ONLY_ON_GITHUB], TEST_FILES)
+        @test length(LOCAL_FILES) + length(FILES_ONLY_ON_GITHUB) == length(TEST_FILES)
+        @test choose_files(["CloneTest", "NamesTest"], "") == ["CloneTest", "NamesTest"] && choose_files(["CloneTest", "NamesTest"], "2/2") == ["NamesTest"]
     end
 
     @testset "the command finds the files that use the server" begin
@@ -205,6 +223,9 @@ read_group(path) = parse(Int, read(path * ".group", String))
                is_over = false)
         @test describe_budget(make_results([0.5, 0.3, 0.25])) ==
               (; share = "105.0 %", lines = ["the test files are over the budget. The files with the largest cost: File1 50.0 %, File2 30.0 %, File3 25.0 %"], is_over = true)
+        # The files that only GitHub runs do not count, and the run says the share of all files too.
+        @test describe_budget([make_results([0.4, 0.3]); make_result("CloneTest", BUDGET ÷ 2)]) ==
+              (; share = "70.0 %", lines = ["with the files that only GitHub runs: 120.0 % of the budget"], is_over = false)
         @test describe_budget([make_result("File1", 10^9), make_result("File2", nothing)]) ==
               (; share = nothing, lines = ["this machine can not count instructions, so the command checks no budget"], is_over = false)
         small = run_job(Job("small", `true`); time_limit = 10, memory_limit = 2^30, instruction_limit = 10^9)

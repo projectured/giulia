@@ -162,9 +162,68 @@ function make_shared_tree(names::TextTable, type::Int)
     return make_node(NODE_MUTABLE_STRUCT, type, children)
 end
 
+# The start of the slot of a method of the call of a value: `::(AtLeast, Int)` for `function (limit::AtLeast)(value::Int)`. The type of the value is the first one.
+const VALUE_SLOT_START = "::("
+
+# A text in which each slot of a method of the call of a value is as Julia writes it: `(::AtLeast)(Int)` for `::(AtLeast, Int)`. The `::` of a keyword or of a value
+# stands behind a name, so it starts no slot.
+function show_value_slots(text::String)::String
+    index = 1
+    while index <= ncodeunits(text) && !has_text_at(text, index, VALUE_SLOT_START)
+        index = index + 1
+    end
+    if index > ncodeunits(text)
+        return text
+    end
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(text)
+        last = 0
+        if has_text_at(text, index, VALUE_SLOT_START) && (index == 1 || !can_end_value(get_byte(text, index - 1)))
+            last = find_called_type_end(text, index + ncodeunits(VALUE_SLOT_START))
+        end
+        if last == 0
+            append_byte!(bytes, get_byte(text, index))
+            index = index + 1
+        else
+            append_text!(bytes, "(::")
+            append_text!(bytes, show_value_slots(get_text_part(text, index + ncodeunits(VALUE_SLOT_START), last)))
+            append_text!(bytes, ")(")
+            index = last + 1
+            if peek_byte(text, index) == 44
+                index = index + 2
+            end
+        end
+    end
+    return make_text(bytes)
+end
+
+# Whether a byte can be the last one of a name or of another value before a `::`.
+function can_end_value(byte::Int)
+    return is_name_start(byte) || is_digit(byte) || byte == 33 || byte == 41 || byte == 93 || byte == 125
+end
+
+# The last byte of the first type in the slot of a method of a value, or 0 when the text is no slot.
+function find_called_type_end(text::String, first::Int)
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 59 || byte == 41)
+            return index - 1
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return 0
+end
+
 # A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure {1, f(Int)}`, `closure 1 of a request` for a closure of a
-# request, `typeof(width)` for `Typeof {width}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`.
+# request, `typeof(width)` for `Typeof {width}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`. Each slot of a method of a value is as
+# Julia writes it.
 function show_function_types(text::String)
+    text = show_value_slots(text)
     if find_byte(text, 123) == 0
         return text
     end
@@ -223,10 +282,12 @@ end
 # The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Function end`, `abstract type Exception end`, an abstract type above
 # the types of the language, such as `abstract type Real <: Number end`, and a struct for each exception type with the fields of Julia, such as
 # `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
-# `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
-# `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
+# `ConditionError`: `kind` is `:requires` when the caller is wrong, `:provides` when the method is wrong and `:maintains` when a method leaves a value that breaks the condition of
+# its struct. `value` is this value, or what the method gave, or `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
+# A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
+# `runtime/Runtime.h`, each one with 8 bytes. A `TaskFailedException` holds the task that failed.
 function make_defined_type_tree(names::TextTable, name::Int)
     if name == NAME_WEAK_REFERENCE
         fields = Node[]
@@ -235,6 +296,22 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_BACKTRACE
         fields = Node[]
         add_field!(fields, names, "calls", get_vector_type(names, NAME_INT))
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_TASK
+        fields = Node[]
+        add_field!(fields, names, "state", NAME_SYMBOL)
+        for field in ["result", "exception", "backtrace", "code", "first", "last", "next", "holder", "given"]
+            add_field!(fields, names, field, NAME_ANY)
+        end
+        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record",
+                      "random1", "random2", "random3", "random4", "random5"]
+            add_field!(fields, names, field, NAME_INT)
+        end
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_CONDITION
+        fields = Node[]
+        add_field!(fields, names, "first", NAME_ANY)
+        add_field!(fields, names, "last", NAME_ANY)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
@@ -258,7 +335,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_DOMAIN_ERROR
         add_field!(children, names, "val", NAME_ANY)
         add_field!(children, names, "msg", NAME_STRING)
-    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR
+    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR || name == NAME_OVERFLOW_ERROR
         add_field!(children, names, "msg", NAME_STRING)
     elseif name == NAME_METHOD_ERROR
         add_field!(children, names, "f", NAME_STRING)
@@ -275,6 +352,8 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "kind", NAME_SYMBOL)
         add_field!(children, names, "value", NAME_ANY)
         add_field!(children, names, "condition", NAME_INT)
+    elseif name == NAME_TASK_FAILED_EXCEPTION
+        add_field!(children, names, "task", NAME_TASK)
     elseif name == NAME_TYPE_ERROR
         add_field!(children, names, "func", NAME_SYMBOL)
         add_field!(children, names, "context", make_union_type(names, [NAME_STRING, NAME_SYMBOL]))
@@ -288,17 +367,23 @@ function add_field!(children::Vector{Node}, names::TextTable, field::String, typ
     push!(children, make_node(NODE_TYPED_NAME, get_number!(names, field), [make_node(NODE_NAME, type, Node[])]))
 end
 
+const TASK_FIELD_COUNT = 3                    # the first fields of a `Task`, which a program can read: `state`, `result` and `exception`
+
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
 # which names the condition by the slot of its method. The field of the value of `catch_backtrace()` names each call by the slot of its method. Two stores
-# give a method different slots, so no program sees these numbers.
+# give a method different slots, so no program sees these numbers. Of a `Task`, the first field is shown, which is its state, and of a `Base.Condition` none.
 function count_shown_fields(type::Int, count::Int)
     if type == NAME_CONDITION_ERROR || type == NAME_BACKTRACE
         return count - 1
+    elseif type == NAME_TASK
+        return 1
+    elseif type == NAME_CONDITION
+        return 0
     end
     return count
 end
 
-# Why a program can not use a field of an exception, or "". Some fields of Julia hold a tuple or a function, which the language does not
+# Why a program can not use a field of a type of the language, or "". Some fields of Julia hold a tuple or a function, which the language does not
 # have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason. A `TypeError` of an `invoke` has
 # the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
@@ -312,6 +397,10 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: it names the broken condition for the reason of the run"
     elseif type == NAME_BACKTRACE
         return "is not for a program: it names the calls by numbers of the store"
+    elseif type == NAME_TASK && field != "state" && field != "result" && field != "exception"
+        return "is not for a program: the fields that a program can read are `state`, `result` and `exception`"
+    elseif type == NAME_CONDITION
+        return "is not for a program: it holds the tasks that wait"
     end
     return ""
 end
@@ -435,8 +524,10 @@ function is_basic_type(type::Int)
     return type >= FIRST_TYPE && type <= NAME_STRING
 end
 
+# Whether a type is that of the arrays with one type of elements. `Vector{<:Item}` is the type of more than one, so it is an open type.
 function is_vector_type(names::TextTable, type::Int)
-    return starts_with(get_text(names, type), "Vector{")
+    text = get_text(names, type)
+    return starts_with(text, "Vector{") && get_byte(text, 8) != 60
 end
 
 function is_union_type(names::TextTable, type::Int)
@@ -589,6 +680,8 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
                 collect_named_types!(found, names, part)
             end
         end
+    elseif is_unknown_type(names, type)
+        collect_named_types!(found, names, get_unknown_limit(names, type))
     elseif (type < FIRST_TYPE || type > LAST_TYPE) && !is_function_type(names, type) && !has_number(found, type)
         push!(found, type)
     end
@@ -607,5 +700,23 @@ function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::In
     for part in get_type_arguments(names, type)
         push!(parts, replace_named_type(names, part, from, to))
     end
-    return make_braces_type(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
+    return add_type_arguments(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
+end
+
+# A type with more types in its braces: `Slot{Int,String}` for `Slot{Int}` and `String`, which is `Bin{String}` with `const Bin = Slot{Int}`. A type with a limit in
+# its braces takes no more types. The result is then no type of the program, and its definition gets an error.
+function add_type_arguments(names::TextTable, type::Int, arguments::Vector{Int})
+    if !has_braces(names, type)
+        return make_braces_type(names, type, arguments)
+    end
+    parts = get_type_arguments(names, type)
+    for part in parts
+        if is_limit(names, part)
+            return make_braces_type(names, type, arguments)
+        end
+    end
+    for argument in arguments
+        push!(parts, argument)
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
 end

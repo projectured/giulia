@@ -1,8 +1,9 @@
 # A function keeps a set of restrictions
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Step 1 is
-> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). The steps 2 to 4 are open, and
-> each one needs the word of the owner before it starts.
+> **Status (2026-12-24):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Step 1 is
+> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). Step 2 is done
+> too: a function keeps a set, and a call that selects its method relies on it ([section 18](#18-step-2-as-designed)). Step 4 is done
+> ([section 19](#19-step-4-as-designed)): the two sets of the language have their one rule. Step 3 is open, and it waits for part 2 of the closures.
 
 ## 1. The goal
 
@@ -225,11 +226,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
   *Done when* each word has a test with an edit that breaks it, in the method itself and in a callee, a promise in the reach gives an error, and two methods that
   call each other can not keep `ends`.
-- [ ] **Step 2: a set on a function.** It needs step 1. The part `keeps` of a function, the facts of a call that selects its method, and the edges of the cycles.
+- [x] **Step 2: a set on a function.** **Done on 2026-12-23, [section 18](#18-step-2-as-designed).** It needs step 1. The part `keeps` of a function, the facts of a call that selects its method, and the edges of the cycles.
   *Done when* a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`.
 - [ ] **Step 3: a function as an argument.** It needs step 2 and part 2 of the closures.
   *Done when* each rule of section 8 has a test, and the two cases for `ends` are refused.
-- [ ] **Step 4: the sets `condition` and `test`.** It needs step 1, and it can come before step 3.
+- [x] **Step 4: the sets `condition` and `test`.** **Done on 2026-12-24, [section 19](#19-step-4-as-designed).** It needs step 1, and it can come before step 3.
   *Done when* the two old rules are gone from the compiler, and each program of the tests has the errors that it had before.
 
 ## 11. The proof and the measures
@@ -399,3 +400,190 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
   passes this limit pays this search one time.
 - **One query reads the side parts of a method.** The part `keeps` made the read of a stored method one query longer, and the `load` of a commit and `compare` needed 2 % to 4 % more. Now
   one query gives the versions of the `requires`, the `provides`, the `declares` and the `keeps`, and the same commands need 3 % to 6 % less than before the step.
+
+## 18. Step 2, as designed
+
+Written on 2026-12-23, before the code. The points are decisions of the assistant inside the approved plan. The step has five parts, and this list does not grow.
+
+**The set of a function is its line.** Each function has a content of its own today, `function area end`, with a place in a group. The line `keeps(area, Algorithm)` is this line with a set:
+
+| Point | Decision |
+|---|---|
+| The text | `keeps(area, Algorithm)` is a definition of the function `area`, as `function area end` is. A text has one of the two for a function. A comment above it is the comment of the function. |
+| The tree | a `NODE_FUNCTION_NAME` with one child, a `NODE_KEEPS` |
+| The thing | the content stays `function area end`, and the part `keeps` has the set. So a merge, `compare`, `uses` and a rename of a set need no new code, and the store needs no new form. |
+| The place | the line stands in one group, at the place of the function. A group shows it always, as a line with a comment. |
+| An edit | a text with `function area end` takes the set away, and a new method does not. A whole text without the line takes the set away, as it takes the comment away. |
+| The compiler | the definition stands in a slot of its own, `keeps area`. A caller of `area` reads its name and not this slot, so a new set runs the check of no caller again. |
+| Refused | a set of a function of the language, such as `length`, because it is no part of a program; and a set of a struct, as section 6 says |
+
+**The rule.** The set of a method has the words of its `keeps` and those of its function. The local facts of a method hold both, so the summary and the rule need no other
+place. The error names what brought the word: "`no_outside_effect` of `Algorithm`, which the function `area` keeps". An error in the line itself stands at the line, and it is the obstacle of each
+method. A method with keywords has the set of its function too.
+
+**A call that selects its method.** The summary of the slot `select area(Shape)` is unknown today. Now four words of the set of `area` are a yes in it: `no_outside_effect`,
+`reads_only`, `same_result` and `ends`. The other words are none:
+
+- **`exact_types`:** the call itself is the step that breaks it (section 7).
+- **`throws_nothing`:** the selection can find no method that fits, or two without a winner, and this is an exception
+  ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). Section 7 did not say this. A method that
+  needs the word tests the value with `isa` first.
+- **`makes_nothing`, `keeps_nothing` and `fresh_result`:** steps 6 to 8 of the facts brought these words after the design. The call can put its result into a box, which is a new value. The two
+  others are facts about objects: a caller needs to know which objects the result and the arguments hold, and a word does not say it. So a method that needs one of the three tests the value
+  with `isa` first. A later step can pass on `keeps_nothing` and `fresh_result` for a function that also keeps `reads_only`.
+
+**The cycles.** When the set of `area` has `ends`, a caller has a call of `select area(Shape)` in the graph, and this slot calls each method of `area`. A new method changes the answer of this slot alone,
+so each caller keeps its answer. Without `ends` in the set, the call is unknown for `ends` in any case, so the graph stays as it is and costs nothing.
+
+**The cost of a program without a set.** The local facts of a method ask one more input, the text of the slot `keeps area`. The rows of the guard for `load` and for an edit measure it.
+
+- [x] **Part 1:** the text: the reader, the printer, the parts of the thing, the line in a group, a whole text, and the load from git.
+  A whole text that takes the line away reports `changed area` and not `bound area`, also for a line with only a comment.
+- [x] **Part 2:** the check of the line, and the rule of a method with the set of its function.
+  A call can leave out an argument with a default value. The code of this call is made by the compiler, and a call that selects its method can reach it. So the rule
+  also looks at each default value: "…, and in the default value of `count`, …". The own `keeps` of a method has this rule too, so there is one rule.
+- [x] **Part 3:** the call that selects its method, and the cycles.
+  The slot in the graph of the calls calls each method that the run can select for the types of the call, and not each method of the function: then a call whose types can not
+  come back to the caller is in no cycle.
+  The check of a caller read the list of the methods, because it looks for two methods without a winner, so a new method ran it again, also without a set. This search has its own
+  answer now, `ASK_SELECTION` of the slot `select f(T)`, so a new method runs the check of a caller again only when the result type or the warning changes.
+- [x] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
+  Four places did not know the line of a function: the errors in the answer of an edit, the merge of a set with an open name, the tests that wait for a method behind a call that
+  selects, and the named definitions of a small merge. Stock Julia reads the line as `function area end`.
+- [x] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.
+  - [x] *The comparisons.* The random texts give functions sets, so eleven kinds of comparisons test them. The rounds had no difference at the end: `questions` 5 rounds, with 1,152
+    facts of calls that select their method; `merges` 20 rounds, with 2,789 merges; `conditions` 3 rounds, with 52 sets of functions; `queries` 60 rounds; and `binder`,
+    `loads`, `texts`, `servers`, `store`, `exchange` and `small-merges`.
+  - [x] *One fault that they found.* One branch deletes a function, and the other one changes its set. The conflict showed the line `function area end` without its set, so an agent that took this
+    side lost the set. Now the conflict shows the whole line, and MergeTest has the case.
+  - [x] *One gap in a comparison.* The comparison `texts` reads a text without the compiler, and it did not know the line of a function with a set: it took two lines with one set for one
+    definition, and it did not see the number in the line. GitHub found it with 9 of 200 rounds. The compiler was right, and WholeTextTest has both cases.
+  - [x] *One message.* A condition that calls a function through a selection did not say why the call can not end. Now the message names the word that the function can keep: "the function
+    `area` can keep `ends` too".
+  - [x] *The documents:* the language reference, the design documents, and [decision 167](../../documentation/design/architecture-decisions.md).
+  - [x] *The cost, with a trial seed that is not in git.* Measured on 2026-12-23 at 882b3152 against `main` a5459ec6 on the same machine, and two times for the rows of the compiler. The
+    source of the compiler has 1.2 % more functions, and this gives most of the rows. A program without a set pays for one more input of each function.
+
+    | Row | Against `main` | Against the record |
+    |---|---|---|
+    | the largest memory of the compiler for its own source | +5.1 % | +4.4 % |
+    | the store after an edit of 10,000 functions | +2.2 % | +2.1 % |
+    | the `set` of an edit in the program of the compiler | +0.9 % | +3.0 % |
+    | the instructions of `CompilerRounds` | +1.8 % | +1.8 % |
+    | the `load` of 10,000 functions into an empty store | +1.5 % | +1.7 % |
+    | the first build of the compiler | +1.3 % | +1.1 % |
+    | the machine code of the compiler | +1.1 % | +1.6 % |
+    | the `load` of one more commit | -4.5 % | -4.5 % |
+
+    The largest memory moves in jumps, because a search for free memory starts after each 256 MB. For one and the same source, the compiler of `main` and the one of this branch need
+    the same: 381.9 MB and 382.9 MB.
+
+    The store grows by about 120 bytes for each function, one time and not with each edit: it keeps the name of the slot `keeps area` and who reads it, also for a function without a set.
+    So a set that comes later runs the check of the methods of this function again. A store with 2,000 functions without a set has 2,000 of these names.
+  - [x] *The records,* after the last merge of `main`. The owner approved the land and the push on 2026-12-23, with a limit for three rows: 8 % for the largest memory of the compiler, 3 % for
+    the store, and 4 % for the `set` of an edit in the program of the compiler. When a row goes over its limit, or another row gets more than 2 % worse, the owner decides again.
+
+    The exact run at 2fcdfafa, on the merge with `main` ff37c531 and with `print-parts`, against the records there:
+
+    | Row | Against the record |
+    |---|---|
+    | the first `load` of 10,000 functions into an empty store | +3.4 % |
+    | the store after an edit of 10,000 functions | +2.3 % |
+    | the largest memory of the compiler for its own source | +1.8 % |
+    | the first build of the compiler | +1.6 % |
+    | the machine code of the compiler | +1.4 % |
+    | the instructions of `CompilerRounds` | +1.2 % |
+    | the `list` of 10,000 functions | +1.1 % |
+    | the `set` of an edit in the program of the compiler | +0.5 % |
+    | the `load` of one more commit | -4.1 % |
+
+    The `load` into an empty store has a jump at 10,000 functions. Against the base alone, this branch gives 1.7 % at 7,000 functions, 1.4 % at 8,500, 3.1 % at 10,000, 1.4 % at 11,500 and
+    2.0 % at 13,000. The check of a method asks one time whether its function has a set, and the store keeps this question.
+    **The owner accepted this row on 2026-12-23,** up to 4 %.
+    **The other way, not taken:** all methods share one question for the whole program. Then the first set in a program checks each method again.
+
+    The `list` was 2.2 % worse at first, because it compared the set of each function with an empty text. Now it reads the length of the text.
+  - [x] *No seed of its own.* The seed in git comes from `open-operations`, and the branch of the conditions of a struct, which lands next, makes a new one. A clone starts with the seed in
+    git, and `CloneTest` needs 12.4 % of the budget of the tests, with a limit of 13 %.
+  - [x] *The merges before the land.* `main` got the words `makes_nothing`, `keeps_nothing` and `fresh_result`, and a call that selects its method does not keep them (section 18, "A call that
+    selects its method"). The kept answers of the compiler have eight short rounds with random programs in place of two long ones, because the sets of functions changed these programs.
+
+**Done when, with its tests.** "a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`": both are in
+QuestionTest.
+
+**What stays outside.** A method with keywords can not have a `keeps` of its own yet. The set of its function holds for it.
+
+## 19. Step 4, as designed
+
+Written on 2026-12-23, before the code. The points are decisions of the assistant inside the approved plan. The step has four parts, and this list does not grow. The branch stands on the branch of
+the condition of a struct, because that branch changes the same rules.
+
+**The two sets of the language.** They are words of the language, as `ends` is one, so a program can not give one of these names to a set of its own.
+
+| Set | Its restrictions | Who keeps it without a word in the text |
+|---|---|---|
+| `condition` | `reads_only`, `no_outside_effect`, `ends` | the expression of a `requires`, of a `provides` and of a measure; that of a `maintains`, which keeps `same_result` too |
+| `test` | `no_outside_effect` | a test without `declares(outside_effect)` |
+
+- **A method names them as each other set:** `keeps(condition)`, `keeps(area, condition)` for a function, and `restrictions(condition, exact_types)`. A caller then relies on the words of the set.
+- **Who keeps a set without a word accepts a promise,** as section 9 says. A `keeps` in the text does not, also in a test.
+- **A test can print, and `keeps(test)` can not.** The run process takes the text of a test, so a print is no fault of a test. But a set stands for its words, and a method that prints does not have
+  `no_outside_effect`. Rejected: a tenth fact, "no effect but a print", which each summary would hold for this one word.
+
+**One rule for both.** The rule of the restrictions checks a method today: it reads the value of each fact, and an error names the word, the set, and the way to the cause. Now it also checks
+
+- **an expression,** which has no slot. Its local facts have the variables that it reads as arguments, and the same solution and the same summary as those of a method give its values. The way to the cause
+  starts at the step of the expression, and goes on through the summaries of the called methods;
+- **a test,** by the question about its one fact.
+
+The rule of a condition with its messages goes away, and so does the half of the rule of a declaration that looks at a test. The rule of a `declares` stays, and so does the rule that a `maintains` reads only
+what its struct holds, which is no fact of a method.
+
+**The messages** have the form of the rule, and name the user in place of the method:
+
+| Before | Now |
+|---|---|
+| ``a `requires` only reads, add_zero!(Vector{Int}) can change values`` | ``a `requires` keeps `reads_only` of `condition`, and this call can change values: in add_zero!(Vector{Int}), `push!` changes a value`` |
+| ``a `requires` ends, and the compiler can not say that walk(Int) ends`` | ``a `requires` keeps `ends` of `condition`, and the compiler can not say that this call ends: in walk(Int), a `while` has no known last pass`` |
+| ``say() can have an effect outside of the program, and a test has none unless it declares `outside_effect` `` | ``a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in say(), …`` |
+
+- **What helps is in the message.** A call about which the compiler knows nothing names the word that the called method can declare, because a promise counts here. A call that selects its method names the word
+  that its function can keep, and this holds for a `keeps` in the text too.
+- **One step has one error.** A call can break three words of `condition`. The error then names the first one, and a word that a step breaks for sure comes before one that is only unknown. The old rule did the same.
+- **One word has one error in an expression,** at its first step, as for a method. The old rule had one for each step. So the second of two such calls in one `requires` gets its error after the first one is right.
+
+**The proof.** The two old rules are in the compiler of `main`. So the old and the new compiler check the same random programs, and each method must have an error in both or in none, at the same line for the first one.
+The random comparisons get the two words.
+
+- [x] **Part 1:** the two words, in a `keeps`, in the line of a function and in a set.
+- [x] **Part 2:** the rule for an expression: conditions, measures and the condition of a struct.
+  A call can change an argument and the memory of the run, and the error of a condition named both. The one rule names both too now, also for a method with a `keeps`. When the way to the cause ends at
+  a call that selects its method, the message names two ways out for a condition: the set of the function, or a `declares` of the called method.
+- [x] **Part 3:** the rule for a test.
+  Only a sure effect breaks the set of a test, as before. A call about which the compiler can not say it has no error, because the run of level 2 stops at the effect. A `keeps` in the test asks for
+  more, and it then gives the one error of the step. The rule asks the question about the one fact and not the summary, so a change of another fact of the test does not run the rule again.
+- [x] **Part 4:** the proof against the old rules, the random comparisons, the documents, and the measures.
+  - [x] The proof. The compiler of part 1, which has the two words and both old rules, and the compiler of now checked the same 6,000 random programs: 41,140 methods with a fault, of which about 31,500 break a
+    rule of a condition, a measure or a test. It found one fault of the new rule: a call about which nothing is known hid a sure change that stands before it. The error of the sure change comes first now.
+    After the repair, 3,000 programs had an error of the same methods, at the same line for the first one, but for two kinds. A called method that keeps `condition` and breaks it has its error
+    alone now, because its caller relies on its word (one method). And a print that stands before a C function in one condition of more than one line gets its error after the other one is right,
+    because a print is the weaker effect (one method).
+  - [x] The random programs of the comparisons `binder`, `conditions`, `questions` and `texts` have the two words. These four and `again`, `language`, `library`, `loads`, `merges`,
+    `operations`, `queries`, `servers` and `structs` give no difference. The
+    model of a set took the new message of a condition for the one of a `keeps`, because both have the word "keeps". It reads the start of the message now.
+  - [x] The documents: decision 186, the sets in [language.md](../../documentation/package/compiler/language.md#the-sets-of-the-language), the rows of the messages, the questions, and the agent guide.
+  - [x] A first run of the exact measures: no count of instructions grows by more than 1.3 %. The compiler has 10 functions more (0.5 %), and a build without an edit needs 0.9 % more. The two are over
+    the step of their row.
+  - [x] All 37 kinds of comparisons on the branch, on 2026-12-24, each with the rounds of the short run of GitHub and the seeds from 730000 on. Three seeds have a difference: 730003 and 730007 of
+    `forms`, and 730012 of `printer`. `main` has the same three differences without this step.
+  - [x] Two repairs of comparisons. The model of `structs` counts the elements of an array at the end of the run, as the run does, so a `finally` that adds an element changes the number in the message.
+    And `conditions` writes the type of its lists of words, because `intersect` of Julia 1.14.0-rc1 fails for lists of different types
+    ([JuliaLang/julia#65994](https://github.com/JuliaLang/julia/issues/65994), repaired for the next version).
+  - [x] A trial of the last merge, with the exact types and the tests of the compiler in Giulia. The new checks stand in `CheckerTest.gl` and `QuestionTest.gl` there, and 15 of 16 test files pass.
+    `CloneTest` needs 13.8 % of the budget with the seed of `main`, over its limit of 13 %, and 11.5 % with a new seed. So the last merge measures it again, and gets a new seed when it is over the limit.
+  - [x] The last merge, with the exact types, `--processor`, and the tests of the compiler in Giulia: 13 test files, the comparisons `binder`, `conditions`, `forms`, `proof`, `questions`,
+    `servers`, `store` and `structs`, and the seeds 730003 and 730007 of `forms`, which are good now. The seed 740005 of `forms` has a difference that the base has too: the server in Julia names
+    one conflict too many in the answer of a `merge`, for the name of a struct that one side does not have. The branch `small-merge-later` repairs it. The merge has a new seed for a clone:
+    `CloneTest` needs 13.8 % of the budget without it and 11.5 % with it.
+  - [x] The exact measures of the last merge against those of its base: no count of instructions grows by more than 0.5 %, and the machine code of the compiler gets 0.2 % smaller. `CompilerRounds` needs 1.4 %
+    fewer instructions. The memory of `Fannkuch` jumps between 2,252 and 3,072 kB from run to run, on `main` too.

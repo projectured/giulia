@@ -36,9 +36,22 @@ that its variables reach live in each next run ([instance.md](instance.md)). A s
 
 ## When a search starts
 
- In `allocate`, so only where the program makes a value: when the run took 256 MB of pages since the last search, or as many
-as were alive after it when this is more, and when no free page is left. In a region smaller than 1 GB, a quarter of the region takes the place of the
-256 MB, so a move finds free pages. A run that needs less than 256 MB has no search. A program can also start a search with `GC.gc()`, as in Julia.
+ In `allocate`, so only where the program makes a value: when the run took a limit of bytes since the last search, and when no free page
+is left. The limit follows the values that live after the last search (`compute_search_size`,
+[decision 162](../../design/architecture-decisions.md#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb)):
+
+| Bytes that live after the last search | The next search starts after |
+|---|---|
+| up to 2 MB, and before the first search | 64 MB |
+| 2 MB to 8 MB | 32 times as many |
+| 8 MB to 256 MB | 256 MB |
+| more | as many as live |
+
+In a small region, a quarter of the region is the largest limit, so a move finds free pages. A run that needs less than 64 MB has no search.
+
+The first search after 64 MB is for the runs with few live values. It gives up as soon as it finds that more than 2 MB live, 1/32 of the new bytes: it then changes
+nothing, and the next search starts when the run took 256 MB. That one goes to its end. So a run with many live values does not pay for an early search that would
+give almost nothing back. A program can also start a search with `GC.gc()`, as in Julia.
 In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
 ([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)). With a setting of the tests, a
 search also starts at a check of the code ([the settings of the tests](#the-settings-of-the-tests)).
@@ -48,7 +61,8 @@ search also starts at a check of the code ([the settings of the tests](#the-sett
 The search (`search_memory`) first clears 16 KB of the stack below its frame. Its frames lie where a function that returned had its frames, and an
 old address there would keep a dead value alive.
 
-1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. In an instance,
+1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. The stack of another task counts
+   only when a value that lives names this task ([tasks.md](tasks.md#the-search-for-free-memory)). In an instance,
    it also reads the words of the variables. The value of each `with` that waits counts as such a word. A word counts
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
@@ -160,7 +174,7 @@ line to this file at its end:
 searches 14 longest_ns 1873201
 ```
 
-The line has the count of the searches of the process, and the time of the longest one. The time goes from the start of `search_memory` to its end. The
+The line has the count of the searches of the process, without those that gave up, and the time of the longest one of all. The time goes from the start of `search_memory` to its end. The
 output, the error output and the exit code stay as they are, and a run that breaks writes the line too. When the process can not write the file, it
 says so on the error output. A program that starts another executable gives it the variable, so the file then has a line for each of them. Without the
 variable, the process reads no clock and writes nothing. The group `programs` of [run-measures.jl](../../../test/run-measures.jl) reads the report for
@@ -175,6 +189,10 @@ the rows "longest search for free memory".
 | `objectid(value)` | gives a number: from the contents of a value that can not change, and from the run at the first ask for a value that can change. The number stays when the value moves ([decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). A value of an open type has the number that it has with its exact type ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). |
 | `fix_address!(value)`, `free_address!(value)` | keeps a value alive and at its place while C holds its address in a way that the compiler does not see ([machine-code.md](../compiler/machine-code.md#what-belongs-to-the-code)) |
 
+The memory of C is no part of the region. A search follows no address of C, so an address in the memory of C or in a variable keeps no value alive. A
+program that writes the address of its own array there needs `fix_address!`. A value that `unsafe_load` or `unsafe_string` gives is a copy in the region
+([language.md](../compiler/language.md#the-expressions)).
+
 A run that takes more memory than its region has ends with the outcome `stopped`, and the reason gives the bytes.
 
 ## Limits of today
@@ -188,7 +206,7 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 - `WeakKeyDict` is part 5 of step 4 of the plan.
 - A value stays fixed only until the end of its run, because the memory of the run ends then.
 - A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into.
-- The search runs in the thread of the program. A run has one thread.
+- The search runs in the thread of the program. A run has one thread, which its tasks share.
 - A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
   address in such a page, the search goes through the values of the page from its start.
 - Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. Step 4 has its part 1:

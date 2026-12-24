@@ -1,7 +1,7 @@
 # Tuples with a known number of parts: their types, their values, the places that get their parts, and the same tuples in the places of open types. Each run is
 # compared with stock Julia, also where it ends with an error.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageRun", "LanguageText")
 
 const TUPLE_FUNCTIONS = TEXT_FUNCTIONS * """
     struct Point
@@ -980,6 +980,89 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
     for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(OPEN_TUPLES, make_calls(OPEN_TUPLES); copy_limit) == []
     end
+end
+
+# The ways of a tuple into memory that need no box of the whole tuple in the text of the method, and a loop whose variable gets values of other types.
+const MEMORY_OF_TUPLES = TUPLE_FUNCTIONS * """
+    function read_tested(value)
+        if value isa Tuple{Int,Any}
+            return value[1]
+        end
+        return 0
+    end
+    function read_exact(value)
+        if value isa Tuple{Int,Int}
+            return value[1]
+        end
+        return 0
+    end
+    function widen(value::Int)::Tuple{Int,Any}
+        return (1, value)
+    end
+    function widen_text(value::String)::Tuple{Int,Any}
+        return (1, value)
+    end
+    function count_changed(values::Vector{Int})
+        count = 0
+        for value in values
+            count = count + value
+            value = nothing
+        end
+        return count
+    end
+    function count_changed_parts(values::Vector{Tuple{Int,String}})
+        count = 0
+        for (value, text) in values
+            count = count + value
+            value = nothing
+        end
+        return count
+    end
+    function limit(index::Int, last::Int)
+        if index > last
+            return last
+        end
+        return index
+    end
+    function choose(index::Int)
+        return (1, 2, 3)[index]
+    end
+    function choose_mixed(index::Int)
+        return (1, "a")[index] isa Int
+    end
+    function count_mixed()
+        count = 0
+        for part in (1, "a")
+            count = count + 1
+        end
+        return count
+    end
+    function run_all(text::String)
+        size = ncodeunits(text) + 1
+        count = read_tested(hide((size, 2))) + read_exact(hide((size, 2))) + widen(size)[1] + widen_text(text)[1] + count_changed([1, 2, size])
+        count = count + count_changed_parts([(size, text), (3, text)]) + choose(limit(size, 3)) + count_mixed()
+        return show((count, choose_mixed(limit(size, 2))))
+    end
+    """
+
+@testset "a method with tuples makes and keeps only what its summary says" begin
+    # Julia writes this type with `Vararg{Int64, 5}`.
+    @test describe_exact_type(Tuple{String,Int,Int,Int,Int,Int}) == "Tuple{String,Int,Int,Int,Int,Int}"
+    declared_methods = 0
+    for text in (KNOWN_TUPLES, TUPLES_AND_OTHERS, OPEN_TUPLES, MEMORY_OF_TUPLES)
+        program = ask_about(text)
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
+        declared_text, declared = declare_made_nothing(program, text)
+        @test find_differences(declared_text, make_calls(text); safety_level = 2, change = add_kept_check) == []
+        @test unique(check.faults) == []
+        @test find_memory_differences(program) == []
+        declared_methods += declared
+    end
+    println(declared_methods)
+    makes_nothing(slot) = Compiler.read_fact_value(get_answer(ask_about(MEMORY_OF_TUPLES), Compiler.ASK_MAKES_NOTHING, slot)) == Compiler.FACT_YES
+    @test makes_nothing.(["read_exact(Any)", "widen_text(String)", "choose(Int)"]) == [true, true, true]
+    @test makes_nothing.(["read_tested(Any)", "widen(Int)", "count_changed(Vector{Int})", "count_changed_parts(Vector{Tuple{Int,String}})", "choose_mixed(Int)", "count_mixed()"]) ==
+          fill(false, 6)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the keywords and `invoke`

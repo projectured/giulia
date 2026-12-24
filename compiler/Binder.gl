@@ -436,14 +436,14 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     end
     index = owner
     if tree.kind == NODE_FUNCTION
-        index = find_method!(edit, owner, find_slot(names, tree))
+        index = find_method!(edit, owner, tree)
     elseif is_struct(tree)
         check_fields!(bound, tree)
     end
     if bound.fault != ""
         return 0
     elseif has_number(bound.given_things, index)
-        refuse!(bound, combine_texts(["the text defines ", get_text(names, definition.slot), " two times"]))
+        refuse!(bound, combine_texts(["the text defines ", get_text(names, get_shown_slot(names, definition.slot)), " two times"]))
         return 0
     end
     push!(bound.given_things, index)
@@ -451,10 +451,11 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     return index
 end
 
-# The method of a function with a slot. A new one goes into the group that the request names, or beside its function. A function of the language has no
-# place, so its method goes to the other new things.
-function find_method!(edit::TextEdit, owner::Int, slot::Int)
+# The method of a function with the slot of a tree. A new one goes into the group that the request names, or beside its function, and a method of the call of
+# a struct beside this struct. A function of the language has no place, so each other method of it goes to the other new things.
+function find_method!(edit::TextEdit, owner::Int, tree::Node)
     bound = edit.bound
+    slot = find_slot(bound.program.names, tree)
     for index in load_members!(bound, owner)
         method = load_thing!(bound, index)
         if method.slot == slot
@@ -463,13 +464,33 @@ function find_method!(edit::TextEdit, owner::Int, slot::Int)
     end
     index = get_thing!(bound, make_thing_number!(bound))
     group = edit.group
-    if is_language_thing(load_thing!(bound, owner))
+    if is_value_method(tree) && !edit.is_group_named
+        group = find_called_group(bound, slot)
+    end
+    if is_value_method(tree) && group != 0
+        add_to_group!(edit, index, group)
+        return index
+    elseif is_language_thing(load_thing!(bound, owner))
         group = get_new_group!(edit)
     elseif !edit.is_group_named
         group = load_thing!(bound, owner).group
     end
     add_to_group!(edit, index, group)
     return index
+end
+
+# The group of the struct or of the abstract type in the slot of a method of its call, or 0 when the program does not have this type.
+function find_called_group(bound::BoundProgram, slot::Int)
+    names = bound.program.names
+    type = get_slot_types(names, slot)[1]
+    if has_braces(names, type)
+        type = get_type_family(names, type)
+    end
+    index = find_known_thing!(bound, type)
+    if index == 0
+        return 0
+    end
+    return load_thing!(bound, index).group
 end
 
 # The number of a field that a struct defines. Without a number, it is the field of this struct with this name, or a new one.
@@ -601,20 +622,10 @@ end
 
 # The method in a slot, or 0 for a slot without a definition.
 function find_slot_method(bound::BoundProgram, slot::Int)
-    name = find_function_name(bound.program, slot)
-    if name == 0 || is_made_slot(bound.program.names, slot)
+    if find_function_name(bound.program, slot) == 0 || is_made_slot(bound.program.names, slot)
         return 0
     end
-    owner = find_known_thing!(bound, name)
-    if owner != 0
-        for member in load_members!(bound, owner)
-            thing = load_thing!(bound, member)
-            if thing.kind == NODE_FUNCTION && thing.slot == slot
-                return member
-            end
-        end
-    end
-    return 0
+    return find_slot_thing(bound, slot)
 end
 
 # Bind the uses of fields in some methods whose object has a type with exactly one field of this name. An open use, whose object can be of more

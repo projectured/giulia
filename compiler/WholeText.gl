@@ -182,7 +182,7 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------- a whole text
 
-# Where the line of a function goes. It is not in a whole text when it has no comment and the function has a method.
+# Where the line of a function goes. It is not in a whole text when it has no comment and no set, and the function has a method.
 const LINE_FOLLOWS = 0                       # directly before the first method
 const LINE_STAYS = 1                         # it stays where it is, because it did not stand before the first method
 const LINE_PLACED = 2                        # the text has it, or it has its new place
@@ -239,8 +239,10 @@ function set_whole_text!(bound::BoundProgram, text::String, group_name::String)
     end
     for index in 1:length(bound.things)
         thing = load_thing!(bound, index)
-        if thing.kind == NODE_FUNCTION_NAME && is_covered(whole, index) && get_entry(whole.lines, index) != LINE_PLACED && find_byte(thing.content, 35) != 0
+        if thing.kind == NODE_FUNCTION_NAME && is_covered(whole, index) && get_entry(whole.lines, index) != LINE_PLACED && has_function_text(thing)
             set_content!(bound, index, make_function_line(bound, index))
+            # The text says this change, as it says the content of the things that it names.
+            push!(bound.given_things, index)
         end
     end
     order_groups!(whole)
@@ -283,8 +285,8 @@ function find_staying_lines!(whole::WholeEdit)
             index = members[place]
             if load_thing!(bound, index).kind == NODE_FUNCTION_NAME
                 is_before_method = place < length(members) && members[place + 1] == first_methods[index]
-                if find_byte(load_thing!(bound, index).content, 35) != 0
-                    # Another group shows the line because of its comment. A text that is about the group says itself where the line is.
+                if has_function_text(load_thing!(bound, index))
+                    # Another group shows the line because of its comment or its set. A text that is about the group says itself where the line is.
                     is_staying = !is_group_covered
                 else
                     is_staying = first_methods[index] != 0 && !is_before_method && (!is_group_covered || has_edit(whole, group.index))
@@ -356,7 +358,7 @@ function remove_left_out_definition!(whole::WholeEdit, index::Int)
 end
 
 # A function stays when it has a method in a group that the text is not about. When the last method goes away, the function goes too, but not
-# when its line is in another group and has a comment, because the text of that group shows it.
+# when its line is in another group and has a comment or a set, because the text of that group shows it.
 function remove_left_out_function!(whole::WholeEdit, index::Int)
     bound = whole.bound
     thing = load_thing!(bound, index)
@@ -367,7 +369,7 @@ function remove_left_out_function!(whole::WholeEdit, index::Int)
             has_lost_method = true
         end
     end
-    if !is_language_thing(thing) && length(load_members!(bound, index)) == 0 && (is_covered(whole, index) || has_lost_method && find_byte(thing.content, 35) == 0)
+    if !is_language_thing(thing) && length(load_members!(bound, index)) == 0 && (is_covered(whole, index) || has_lost_method && !has_function_text(thing))
         remove_thing!(bound, index)
     end
 end
@@ -387,7 +389,7 @@ function check_shared_names!(whole::WholeEdit)
     end
 end
 
-# The content of a function without a comment.
+# The content of a function without a comment and without a set.
 function make_function_line(bound::BoundProgram, index::Int)
     return print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, load_thing!(bound, index).number, Node[]), Note[])
 end

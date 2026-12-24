@@ -42,10 +42,24 @@ function compute_copy(program::Program, slot::Int)
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0 || !is_function_valid(read_function_answer(program, text))
+    if program.needed != 0
+        return ""
+    end
+    answer = read_function_answer(program, text)
+    if !has_code(answer) || has_touched_slot(program.names, answer.called_slots)
         return ""
     end
     return text
+end
+
+# Whether the code of a function with some slots puts values into the list of the run whose conditions wait for a check.
+function has_touched_slot(names::TextTable, slots::Vector{Int})
+    for slot in slots
+        if has_slot_start(names, slot, TOUCHED_SLOT_START)
+            return true
+        end
+    end
+    return false
 end
 
 # The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, a
@@ -84,6 +98,11 @@ function is_function_valid(answer::FunctionAnswer)
     return answer.result_type != 0
 end
 
+# Whether a function has code: it is valid, and no method with type parameters, of which only the exact codes run.
+function has_code(answer::FunctionAnswer)
+    return is_function_valid(answer) && answer.code.signature != ""
+end
+
 # The module of a function, while its parts come together.
 mutable struct ModuleWriter
     program::Program
@@ -96,7 +115,9 @@ end
 
 # The answer is a text with the slots whose numbers the code needs, and the text for LLVM. It is "" for a function that is not valid.
 function compute_code(program::Program, slot::Int)
-    if is_c_slot(program.names, slot)
+    if is_memory_slot(slot)
+        return write_code(program, [slot], write_memory_function(program, slot))
+    elseif is_c_slot(program.names, slot)
         return write_code(program, [slot], write_c_function(program, slot))
     elseif is_type_slot(program.names, slot)
         return compute_description(program, slot)
@@ -108,11 +129,12 @@ function compute_code(program::Program, slot::Int)
         return ""
     end
     answer = read_function_answer(program, text)
-    if !is_function_valid(answer)
+    if !has_code(answer)
         return ""
     end
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(writer, answer, 1, "define ", FUNCTION_ATTRIBUTES)
+    add_changed_reads!(writer, answer)
     return write_code(program, writer.slots, finish_module!(writer))
 end
 
@@ -161,7 +183,7 @@ function compute_traced_code(program::Program, slot::Int)
         return ""
     end
     answer = read_function_answer(program, text)
-    if !is_function_valid(answer)
+    if !has_code(answer)
         return ""
     end
     tree = get_code_tree(program, slot, ask_tree(program, slot))
@@ -176,6 +198,7 @@ function compute_traced_code(program::Program, slot::Int)
     answer.called_slots = checker.called_slots
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(writer, answer, 1, "define ", TRACED_ATTRIBUTES)
+    add_changed_reads!(writer, answer)
     return write_code(program, writer.slots, finish_traced_module!(writer))
 end
 
@@ -210,6 +233,23 @@ function finish_traced_module!(writer::ModuleWriter)
     return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
 end
 
+# Add the constant that says which arrays of a struct with a condition the calls of the first function can change. It comes from the facts of the called
+# methods, and the facts come from the code of the function, so the function itself only names the constant.
+function add_changed_reads!(writer::ModuleWriter, answer::FunctionAnswer)
+    if !has_touched_slot(writer.program.names, answer.called_slots)
+        return
+    end
+    flags = ask(writer.program, ASK_CHANGED_READS, writer.slots[1])
+    if flags == ""
+        return
+    end
+    bytes = String[]
+    for index in 1:ncodeunits(flags)
+        push!(bytes, combine_texts(["i8 ", get_text_part(flags, index, index)]))
+    end
+    append_text!(writer.constants, combine_texts(["@g\$0 = private unnamed_addr constant [", make_number_text(length(bytes)), " x i8] [", join_texts(bytes, ", "), "]\n"]))
+end
+
 # Add a function to the module. Its slots get the numbers that they have there. A slot gets the caller of the first function that calls it: a
 # function names the slot of a call in a default value, which its code does not run.
 function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int, start::String, attributes::String)
@@ -237,6 +277,9 @@ function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int,
     append_text!(writer.bytes, start)
     append_filled!(writer.bytes, answer.code.signature, numbers, "\$")
     append_text!(writer.bytes, attributes)
+    if uses_memory(answer.called_slots)
+        append_text!(writer.bytes, MEMORY_ATTRIBUTE)
+    end
     append_filled!(writer.bytes, answer.code.body, numbers, "\$")
     for helper in answer.code.helpers
         add_helper!(writer, helper)

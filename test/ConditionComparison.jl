@@ -1,6 +1,6 @@
-# The proof of the conditions and of the declarations `no_outside_effect`, `same_result`, `reads_only`, `writes`, `ends`, `throws_nothing` and `throws`: random programs with conditions
-# and declarations get random edits in the server in the language, and each test gives the outcome that the plans of the conditions and of the
-# facts say, at the three safety levels.
+# The proof of the conditions and of the declarations `no_outside_effect`, `same_result`, `reads_only`, `writes`, `ends`, `throws_nothing`,
+# `throws` and `makes_nothing`: random programs with conditions and declarations get random edits in the server in the language, and each test
+# gives the outcome that the plans of the conditions and of the facts say, at the three safety levels.
 
 load_helpers("NewServerUse", "NamedProgram", "RandomEdit", "SystemComparison")
 
@@ -9,14 +9,15 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 
 # The part of each program that no edit changes. `read_parent` calls a C function without the pure declaration, so the compiler finds its effect.
 # The call in `read_first` selects its method when the program runs, so the compiler can not say what it reaches: `read_first(1)` reaches the C
-# function, and a call with another number does not. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
+# function, `read_first(3)` prints, which only the declaration of a method forbids, and a call with another number does none of the two. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
 # field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
 # reads. An edit gives `use_tally` a declaration of what it changes. `step_down` and `step_other` are a cycle of calls: a call with a step above
 # 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure, which is right for some calls
 # and wrong for others, or no measure. `step_loop` has a loop that always ends, and an edit gives the loop such a measure. The exception that leaves
 # `throw_by` depends on its argument: there are three, and other numbers throw nothing. An edit gives `use_throws` a declaration of its exceptions, or a condition
 # that the numbers 4 and 5 break. `catch_throws` takes each exception and no broken declaration, and it makes the call two times, so the second call also
-# shows what the first exception left in the run.
+# shows what the first exception left in the run. The call in `use_shape` selects its method when the program runs: `compute_area` makes a value for a
+# `Grid` and none for a `Disk`. An edit gives `use_shape` the declaration that it makes no value.
 const OUTSIDE_PROGRAM = """
     const LIBC = "libc.so.6"
     const Quiet = restrictions(no_outside_effect, reads_only)
@@ -28,11 +29,18 @@ const OUTSIDE_PROGRAM = """
     struct Parent <: Source
         scale::Int
     end
+    struct Shown <: Source
+        number::Int
+    end
     function read_source(source::Fixed)
         return source.number
     end
     function read_source(source::Parent)
         return read_parent() + source.scale
+    end
+    function read_source(source::Shown)
+        println("read ", source.number)
+        return source.number
     end
     function read_parent()
         return Int(ccall((:getppid, LIBC), Int32, ())) * 0
@@ -41,6 +49,8 @@ const OUTSIDE_PROGRAM = """
         sources = Source[]
         if kind == 1
             push!(sources, Parent(0))
+        elseif kind == 3
+            push!(sources, Shown(0))
         else
             push!(sources, Fixed(0))
         end
@@ -64,6 +74,9 @@ const OUTSIDE_PROGRAM = """
     end
     function change_tally!(source::Parent, tally::Tally)
         return tally.total
+    end
+    function change_tally!(source::Shown, tally::Tally)
+        return tally.calls
     end
     function change_first(kind::Int, tally::Tally)
         sources = Source[]
@@ -106,6 +119,8 @@ const OUTSIDE_PROGRAM = """
             throw(Refused(kind))
         elseif kind == 3
             return div(1, kind - 3)
+        elseif kind >= 7
+            return parse(Int8, string(kind * 18))
         end
         return kind
     end
@@ -123,9 +138,27 @@ const OUTSIDE_PROGRAM = """
         end
         return sum
     end
+    abstract type Shape end
+    mutable struct Disk <: Shape
+        size::Int
+    end
+    mutable struct Grid <: Shape
+        size::Int
+    end
+    function compute_area(shape::Disk)::Int
+        return shape.size
+    end
+    function compute_area(shape::Grid)::Int
+        sizes = [shape.size]
+        return sizes[1]
+    end
+    function use_shape(shape::Shape)::Int
+        return compute_area(shape)
+    end
     """
-const OUTSIDE_NAMES = ("LIBC", "Quiet", "Careful", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
-                       "use_tally", "step_down", "step_other", "step_loop", "Refused", "throw_by", "use_throws", "catch_throws")
+const OUTSIDE_NAMES = ("LIBC", "Quiet", "Careful", "Source", "Fixed", "Parent", "Shown", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
+                       "use_tally", "step_down", "step_other", "step_loop", "Refused", "throw_by", "use_throws", "catch_throws",
+                       "Shape", "Disk", "Grid", "compute_area", "use_shape")
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
 const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
                             "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
@@ -144,13 +177,20 @@ const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)
                            "        declares(ends, measure = number - 2)\n")
 # What `use_throws` can declare about its exceptions, with the conditions before it. A small method with a measure is one whose call the exception leaves.
 const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares(throws, BoundsError)\n", "    declares(throws, Refused, DivideError)\n",
+                             "    declares(throws, OverflowError)\n",
                              "    declares(throws, Exception)\n", "    requires(kind != 4)\n    declares(throws_nothing)\n",
                              "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
                              "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
-const THROWS_KINDS = (1, 2, 3, 4, 5, 6)
+const THROWS_KINDS = (1, 2, 3, 4, 5, 6, 7, 8)
+# What `use_shape` can declare about the values that it makes. A `provides` that the size 1 breaks ends the run before the check of the declaration, and the
+# check of `reads_only` takes no memory of the program.
+const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes_nothing)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
+                            "    provides(area -> area > 1)\n    declares(makes_nothing)\n")
 # What a method or a test can keep, and the restrictions of the set `Quiet`.
-const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types")
-const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends")
+const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result")
+# The sets of the language, each with its words.
+const LANGUAGE_SETS = Dict("condition" => ["reads_only", "no_outside_effect", "ends"], "test" => ["no_outside_effect"])
+const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends", "condition", "test, same_result")
 # The arguments of a call of `step_down` or of `step_loop` that an edit adds.
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
 const STEP_SIZES = (1, 1, 1, 2, 0, -1)
@@ -158,7 +198,7 @@ const STEP_SIZES = (1, 1, 1, 2, 0, -1)
 "A test of each method that an edit gives another declaration, so each declaration is right for some tests and wrong for others from the first edit."
 make_outside_tests(random) = """
     function test_read()
-        return read_first($(rand(random, (1, 1, 2)))) >= 0
+        return read_first($(rand(random, (1, 1, 2, 3, 3)))) >= 0
     end
     function test_tally()
         return use_tally($(rand(random, (1, 2, 3, 4))), Tally(0, 0)) >= 0
@@ -171,6 +211,12 @@ make_outside_tests(random) = """
     end
     function test_throws()
         return catch_throws($(rand(random, THROWS_KINDS))) >= 0
+    end
+    function test_disk()
+        return use_shape(Disk($(rand(random, 1:2)))) >= 0
+    end
+    function test_grid()
+        return use_shape(Grid($(rand(random, 1:2)))) >= 0
     end
     """
 
@@ -190,14 +236,14 @@ things must hold:
 4. The text that `show` gives, sent back with `set --whole`, makes no new program.
 5. One edit in ten is a pair: one branch changes the body of a method with a side statement, another one changes a side statement of the
    method, and the merge of the two has no conflict and has both changes.
-6. A method that keeps its set never breaks it in a run: with a `declares` for each word of its `keeps`, which the run checks, each test has the same
-   outcome at level 2. A test that keeps `ends` ends.
+6. A method that keeps its set never breaks it in a run: with a `declares` for each word of its `keeps` and of the set of its function, which the run checks,
+   each test has the same outcome at level 2. A test that keeps `ends` ends.
 
 Return what happened.
 """
 function compare_conditions(random, edit_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared,
-                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :no_end, :pairs, :levels_differ, :kept, :broken))
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared, :print_declared,
+                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :makes_declared, :no_end, :pairs, :levels_differ, :kept, :broken, :function_sets))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -211,13 +257,17 @@ function compare_conditions(random, edit_count)
         first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5) * "\n" * OUTSIDE_PROGRAM * make_outside_tests(random))) == 0 || error("the first program was refused")
         # The random part of the first program has no declaration and reaches no C function, so some edits of the declarations come first: one of each
         # method of the other part that an edit changes, and then random ones.
-        for choice in [0.1; 0.2; 0.3; 0.4; 0.5; rand(random, 8)]
+        for choice in [0.1; 0.2; 0.3; 0.4; 0.5; 0.6; rand(random, 8)]
             input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))), choice)
             arguments === nothing || send(arguments...; input)
         end
         # Some methods and tests keep a set from the first check on.
         for _ in 1:6
             input, arguments = make_restriction_edit(random, send, "main", read_shown_program(last(send("show", "main"))))
+            arguments === nothing || send(arguments...; input)
+        end
+        for _ in 1:3
+            input, arguments = make_function_set_edit(random, send, "main", read_shown_program(last(send("show", "main"))))
             arguments === nothing || send(arguments...; input)
         end
         send("branch", "other", "main")
@@ -228,7 +278,8 @@ function compare_conditions(random, edit_count)
             if chance < 0.1
                 counts[:pairs] += check_pair!(random, send, branch, program, check) ? 1 : 0
             else
-                input, arguments = chance < 0.3 ? make_restriction_edit(random, send, branch, program) : make_condition_edit(random, branch, program)
+                input, arguments = chance < 0.2 ? make_function_set_edit(random, send, branch, program) : chance < 0.35 ? make_restriction_edit(random, send, branch, program) :
+                                   make_condition_edit(random, branch, program)
                 arguments === nothing && continue
                 code, _ = send(arguments...; input)
                 counts[:refused] += code != 0
@@ -292,63 +343,69 @@ function check_branch!(counts, send, twin_folder, branch, check)
     kept, broken = count_sets(program)
     counts[:kept] += kept
     counts[:broken] += broken
+    counts[:function_sets] += count(startswith("keeps "), keys(program.definitions))
     if kept > 0 && !occursin(r"[₀-₉]", text)
         checked_outcomes = compute_empty_store_outcomes(twin_folder, declare_restrictions(text), 2, tests)
         for (test, outcome) in outcomes[2]
             check(get(checked_outcomes, test, "blocked") == outcome, "with a check of each word of the sets, $test gives $(get(checked_outcomes, test, "blocked")), and " *
                   "without it $outcome, for\n$(declare_restrictions(text))")
-            check(outcome != "no end" || !("ends" in list_restrictions(program, program.definitions[test].text)), "$test keeps `ends` and does not end, for\n$text")
+            check(outcome != "no end" || !("ends" in list_kept_words(program, program.definitions[test])), "$test keeps `ends` and does not end, for\n$text")
         end
     end
     counts[:outcomes] += length(outcomes[2])
-    # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
-    # changes has a count of its own, and so have a measure of a method, a measure of a loop and a declaration of the exceptions.
-    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
+    # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A print has a count of its own, and so have
+    # a declaration of what a method changes, a measure of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
+    count_declaration(outcome) = endswith(outcome, "called the function `println`") ? :print_declared : startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
                                  is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared :
-                                 is_broken_throws(outcome) ? :throws_declared : :declared
+                                 is_broken_throws(outcome) ? :throws_declared : is_broken_makes(outcome) ? :makes_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) || is_missing_field(outcome) ? :stopped :
                              is_broken_declaration(outcome) ? count_declaration(outcome) : outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
 end
 
-"The words of a `keeps` or of a set in a text, with those of the sets of a program that it names."
+"The words of a `keeps` or of a set in a text, with those of the sets of a program that it names. The line of a function has the name of the function first."
 function list_restrictions(program, text)
-    found = match(r"\b(?:keeps|restrictions)\((.*)\)", text)
+    found = match(r"(?:\bconst \w+ = restrictions|^ +keeps|^keeps)\((.*)\)"m, text)
     found === nothing && return String[]
-    names = split(found[1], ", ")
-    return unique(reduce(vcat, (name in RESTRICTION_WORDS ? [String(name)] : list_restrictions(program, program.definitions[name].text) for name in names)))
+    names = split(found[1], ", ")[(startswith(found.match, "keeps") ? 2 : 1):end]
+    list_words(name) = name in RESTRICTION_WORDS ? [String(name)] : get(() -> list_restrictions(program, program.definitions[name].text), LANGUAGE_SETS, name)
+    return unique(reduce(vcat, list_words.(names)))
 end
+
+"The words of the set of a function, or none."
+list_function_words(program, name) = (slot = "keeps $name"; haskey(program.definitions, slot) ? list_restrictions(program, program.definitions[slot].text) : String[])
+
+"The words that a method keeps: those of its own `keeps` and those of its function."
+list_kept_words(program, definition) = union(list_restrictions(program, definition.text), list_function_words(program, definition.name))
 
 "How many methods and tests of a program keep their set, and how many break it."
 function count_sets(program)
     checks = check_program(program)
-    slots = [slot for (slot, definition) in program.definitions if occursin(r"^ +keeps\("m, definition.text)]
-    broken = count(slot -> any(contains("` keeps `"), [error.message for error in checks[slot].errors]), slots)
+    slots = [slot for (slot, definition) in program.definitions if definition isa FunctionDefinition && !isempty(list_kept_words(program, definition))]
+    broken = count(slot -> any(error -> is_broken_set(error.message), checks[slot].errors), slots)
     return count(slot -> is_valid(checks[slot]), slots), broken
 end
 
 """
-The text of a program with a `declares` in the place of each `keeps`, for each word of the set that the run checks at level 2: each word but `ends`, which
-needs a measure, and `exact_types`. A word whose fact the method declares already stays away, and so does `same_result` beside `outside_effect`, because no
-method can declare both.
+The text of a program without a `keeps`, and with a `declares` for each word that a method keeps and that the run checks at level 2: each word but `ends`, which
+needs a measure, and `exact_types`, `keeps_nothing` and `fresh_result`, which no method declares. A word whose fact the method declares already stays away, and so does `same_result` in a method that declares
+`outside_effect`: the checker refuses both words together, and a method whose body has no effect can keep `same_result` beside this declaration.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
-    lines, declared = String[], Set{String}()
     get_fact(word) = word == "outside_effect" ? "no_outside_effect" : word == "writes" ? "reads_only" : word == "throws" ? "throws_nothing" : word
-    for line in split(text, '\n')
-        startswith(line, "function ") && empty!(declared)
-        found = match(r"^ +declares\((\w+)", line)
-        found === nothing || push!(declared, get_fact(found[1]))
-        found !== nothing && found[1] == "outside_effect" && push!(declared, "same_result")
-        if occursin(r"^ +keeps\(", line)
-            words = filter(word -> !(word in ("ends", "exact_types")) && !(word in declared), list_restrictions(program, line))
-            append!(lines, ("    declares($word)" for word in words))
-        else
-            push!(lines, line)
-        end
+    function declare_words(definition)
+        name = match(r"^function ([\w!]+)\(", definition)
+        name === nothing && return definition
+        head, side_statements, body = split_conditions(definition)
+        declared = [get_fact(found[1]) for found in (match(r"^ +declares\((\w+)", statement) for statement in side_statements) if found !== nothing]
+        any(contains("declares(outside_effect"), side_statements) && push!(declared, "same_result")
+        words = union(list_restrictions(program, definition), list_function_words(program, name[1]))
+        filter!(statement -> get_side_order(statement) < 4, side_statements)
+        return join([head; side_statements; ["    declares($word)" for word in words if !(word in ("ends", "exact_types", "keeps_nothing", "fresh_result")) && !(word in declared)]; body], '\n')
     end
-    return join(lines, '\n')
+    # An empty line is between two definitions, and none is in one.
+    return join((replace(declare_words(String(definition)), r"^keeps\(([\w!]+), .*\)$"m => s"function \1 end") for definition in split(text, "\n\n")), "\n\n")
 end
 
 """
@@ -378,16 +435,21 @@ end
 "The outcome of some tests in stock Julia, as `read_outcomes` gives them. A test that calls too deep or too often has the outcome `no end`."
 function run_condition_tests_in_julia(program, tests)
     call_count, stack_address = Ref(0), get_stack_address()
+    # Stock Julia does not check the declaration `makes_nothing`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
+    is_made, is_declared = Ref(false), occursin("declares(makes_nothing)", program.definitions["use_shape(Shape)"].text)
     function start_call(slot)
         call_count[] += 1
+        slot == "compute_area(Grid)" && (is_made[] = true)
         (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
         return nothing
     end
     julia_module = load_in_julia(make_julia_program(program, check_program(program)); is_interpreted = true, start_call)
     function run_test(test)
-        call_count[] = 0
+        call_count[], is_made[] = 0, false
         try
-            return Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))()) ? "passed" : "failed"
+            is_passed = Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))())
+            is_made[] && is_declared && return "`use_shape(Shape)` declares `makes_nothing`, and its run made a value"
+            return is_passed ? "passed" : "failed"
         catch exception
             exception isa NoEndException && return "no end"
             exception isa MethodError && return "no method"
@@ -486,7 +548,8 @@ end
 
 """
 The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
-function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`. A call of
+function, and the compiler can not say so; `read_first(3)` prints, and the compiler can not say so either; `read_first(2)` does none of the two; and the
+compiler finds the effect of `read_parent()` and of a `println`. A call of
 `use_tally` changes a field of its tally, asks for the number of its tally, which changes the memory of the run and is another result each time, or only
 reads, and the compiler can not say which. A call of `step_down`
 ends or not, and the measure of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
@@ -505,7 +568,7 @@ function change_declaration(random, text; can_require = false)
         rand(random) < 0.3 && push!(side_statements, "    declares($(rand(random, ("throws_nothing", "throws, Refused", "throws, ConditionError"))))")
         sort!(side_statements; by = get_side_order)
     elseif choice < 0.67
-        body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(2)", "read_parent()")); body]
+        body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(3)", "read_first(3)", "read_parent()", "println(\"seen\")")); body]
     elseif choice < 0.81
         body = ["    use_tally($(rand(random, (1, 2, 3, 3, 4))), Tally(0, 0))"; body]
     elseif choice < 0.93 || !can_require
@@ -520,7 +583,8 @@ end
 """
 The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in six gives `use_tally`
 another declaration of what it changes, one in ten gives `read_first` another one of its effect, and two in ten give `step_down` or the loop of
-`step_loop` another measure, and one in ten gives `use_throws` another declaration of its exceptions. Of the others, two in three
+`step_loop` another measure, one in ten gives `use_throws` another declaration of its exceptions, and one in twelve gives `use_shape` another one of the values
+that it makes. Of the others, two in three
 are of a method. `choice` is the random number from 0 to 1 that selects the kind of the edit.
 """
 function make_declaration_edit(random, branch, program, choice = rand(random))
@@ -528,7 +592,7 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
         return "function use_tally(kind::Int, tally::Tally)\n$(rand(random, TALLY_DECLARATIONS))    return change_first(kind, tally)\nend", ["set", branch]
     elseif choice < 0.27
         return "function read_first(kind::Int)\n$(rand(random, READ_DECLARATIONS))    sources = Source[]\n    if kind == 1\n        push!(sources, Parent(0))\n" *
-               "    else\n        push!(sources, Fixed(0))\n    end\n    return read_source(sources[1])\nend", ["set", branch]
+               "    elseif kind == 3\n        push!(sources, Shown(0))\n    else\n        push!(sources, Fixed(0))\n    end\n    return read_source(sources[1])\nend", ["set", branch]
     elseif choice < 0.37
         return "function step_down(number::Int, step::Int)::Int\n$(rand(random, MEASURE_DECLARATIONS))    if number <= 0\n        return 0\n" *
                "    end\n    return step_other(number - step, step) + 1\nend", ["set", branch]
@@ -537,10 +601,22 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
                "        number = number - step\n        count = count + 1\n    end\n    return count\nend", ["set", branch]
     elseif choice < 0.57
         return "function use_throws(kind::Int)\n$(rand(random, THROWS_DECLARATIONS))    return throw_by(kind)\nend", ["set", branch]
+    elseif choice < 0.65
+        return "function use_shape(shape::Shape)::Int\n$(rand(random, MAKES_DECLARATIONS))    return compute_area(shape)\nend", ["set", branch]
     end
     found = choose_method(random, program; is_test_usable = rand(random) < 0.33)
     found === nothing && return "", nothing
     return change_declaration(random, last(found); can_require = !Giulia.is_test(program, first(found))), ["set", branch]
+end
+
+"The words whose facts are a yes in an answer of `explain --facts`. The type is written, because `intersect` of Julia 1.14.0-rc1 can fail for lists of different types."
+list_shown_words(answer) = String[found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
+
+"Some of the words that the compiler shows and of the sets of the language with such words only, or with a chance one random word or set of the language."
+function choose_restrictions(random, shown, random_chance)
+    rand(random) < random_chance && return [rand(random, [RESTRICTION_WORDS...; sort!(collect(keys(LANGUAGE_SETS)))])]
+    sets = [name for name in sort!(collect(keys(LANGUAGE_SETS))) if issubset(LANGUAGE_SETS[name], shown)]
+    return shuffle(random, [shown; sets])[1:min(end, rand(random, 1:3))]
 end
 
 """
@@ -558,12 +634,28 @@ function make_restriction_edit(random, send, branch, program)
     filter!(statement -> get_side_order(statement) < 4, side_statements)
     if !had_set || rand(random) < 0.6
         code, answer = send("explain", branch, slot, "--facts")
-        shown = code != 0 ? String[] : [found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
-        words = rand(random) < 0.15 ? [rand(random, RESTRICTION_WORDS)] : [String(word) for word in shuffle(random, shown)[1:min(end, rand(random, 1:3))]]
+        words = choose_restrictions(random, code != 0 ? String[] : list_shown_words(answer), 0.15)
         rand(random) < 0.25 && push!(words, rand(random, ("Quiet", "Careful")))
         isempty(words) || push!(side_statements, "    keeps($(join(words, ", ")))")
     end
     return join([head; side_statements; body], '\n'), ["set", branch]
+end
+
+"""
+The input and the arguments of an edit of the line of a function in a branch, or `nothing` for the arguments. The function is `change_tally!`, whose calls select
+their method, or one with a random method or test. The line gets another set, or the set goes away. Most of the words are facts of each method.
+"""
+function make_function_set_edit(random, send, branch, program)
+    found = choose_method(random, program; is_test_usable = true)
+    name = found === nothing || rand(random) < 0.4 ? "change_tally!" : program.definitions[first(found)].name
+    # An own method of a function of the language, and a constructor of a struct, have no line of a function.
+    (occursin(r"^[\w!]+$", name) && !haskey(program.definitions, name)) || return "", nothing
+    haskey(program.definitions, "keeps $name") && rand(random) < 0.3 && return "function $name end", ["set", branch]
+    code, answer = send("explain", branch, name, "--facts")
+    shown = code != 0 ? String[] : intersect((list_shown_words(facts) for facts in split(answer, "\"facts\": ")[2:end])...)
+    words = choose_restrictions(random, shown, isempty(shown) ? 1.0 : 0.1)
+    rand(random) < 0.2 && push!(words, "Quiet")
+    return "keeps($name, $(join(words, ", ")))", ["set", branch]
 end
 
 "The input and the arguments of a random edit of a branch, or `nothing` for the arguments."

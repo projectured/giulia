@@ -1,7 +1,7 @@
 # The random comparison of the merge: three branches of one program get random edits, requests from older programs, and merges. After each step, a second
 # description of the rules says which versions each part can have. It compares texts and does not know how the compiler merges.
 
-using Giulia: PART_CONTENT, PART_DECLARES, PART_KEEPS, PART_NAME, PART_PLACE, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
+using Giulia: PART_CONTENT, PART_DECLARES, PART_KEEPS, PART_NAME, PART_PLACE, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, SIDE_PARTS, get_version, merge_edit, merge_programs
 
 load_helpers("NamedProgram", "BinderComparison")
 
@@ -9,7 +9,7 @@ get_part(program, thing, part) = part == PART_CONTENT ? get(program.contents, th
 describe_versions(versions) = join(("\n$name: $(version isa Giulia.Content ? version.text : repr(version))" for (name, version) in versions))
 get_hash(version) = version isa Giulia.Content ? version.hash : version
 is_method(content) = content !== nothing && content.definition isa FunctionDefinition
-is_side_part(part) = part in (PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
+is_side_part(part) = part in SIDE_PARTS
 
 hide_names(text::AbstractString) = replace(text, r"var\"[~#]\w+\"|[A-Za-z_]\w*" => "_", r"\s" => "")
 hide_names(content) = hide_names(content.text)
@@ -29,11 +29,48 @@ function is_version(program, version, old)
     end
 end
 
-"The types of the arguments of a method in a text, also a union with its members, and its type parameters with their limits. A struct and a constant have none."
+"""
+Two texts in which each union has the members first that both texts have, and then the open names of one text stand where the other one has things. A union keeps its
+members in the order of their texts, so a name that gets its thing can move in it.
+"""
+function align_union_members(text, other)
+    sides = [[strip.(split(found[1], ',')) for found in eachmatch(r"Union\{([^{}]*)\}", value)] for value in (text, other)]
+    allequal(length.(sides)) || return text, other
+    function align(value, members, other_members, is_open_first)
+        place = 0
+        return replace(value, r"Union\{[^{}]*\}" => _ -> begin
+            place += 1
+            single = sort(setdiff(members[place], other_members[place]); by = member -> contains(member, '~') == is_open_first)
+            return "Union{$(join([sort(intersect(members[place], other_members[place])); single], ','))}"
+        end)
+    end
+    return align(text, sides[1], sides[2], true), align(other, sides[2], sides[1], false)
+end
+
+"""
+Whether two versions differ only in names that are open in one of them. An open name gets its thing when there is exactly one with this name, and this can be so only
+after the first of two merges.
+"""
+function is_same_but_open(version, other)
+    get_hash(version) == get_hash(other) && return true
+    version isa Giulia.Content && other isa Giulia.Content || version isa String && other isa String || return false
+    texts = align_union_members((value isa String ? value : value.text for value in (version, other))...)
+    names = find_content_names.(texts)
+    return allequal(hide_names.(texts)) && allequal(length.(names)) && all(((name, other_name),) -> name == other_name || contains(name, '~') != contains(other_name, '~'), zip(names...))
+end
+
+"""
+The types of the arguments of a method in a text, also a union with its members, the types in the braces of its name, and its type parameters with their limits. The
+condition of a struct has the struct. A struct and a constant have none.
+"""
 function get_head(text)
+    condition = match(r"^maintains\((\S+), "m, text)
+    condition === nothing || return [condition[1]]
     line = match(r"^function .*"m, text)
     line === nothing && return []
-    return push!([match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)], match(r"(?: where .*)?$", line.match).match)
+    braces = match(r"^function [^\s({]*(\{[^(]*\})?\(", line.match)
+    return push!([match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)], something(braces === nothing ? nothing : braces[1], ""),
+                 match(r"(?: where .*)?$", line.match).match)
 end
 
 "Whether something in a program needs a function or a group."
@@ -46,6 +83,11 @@ has_twin(program, thing, content, merged = program) = is_method(content) && any(
                                                    is_version(merged, content, other_content) || is_version(merged, other_content, content))
 end
 
+"Whether the merged program has the definition of a thing under another number, because an open name got its thing and gave two equal methods of one side the same types."
+has_equal_method(merged, program, thing) = is_method(get_part(program, thing, PART_CONTENT)) && any(keys(merged.contents)) do other
+    other != thing && all(part -> is_version(merged, get_part(merged, other, part), get_part(program, thing, part)), (PART_CONTENT, SIDE_PARTS...))
+end
+
 "Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names."
 function has_same_names(program, content, old_program, old)
     get_name(program, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(program.names, number.match, ""))
@@ -56,11 +98,16 @@ function has_same_names(program, content, old_program, old)
     end
 end
 
+"The things that some programs have, or that a definition of them names."
+list_things(programs...) = union((keys(table) for program in programs for table in (program.contents, program.names))...)
+
 """
-Stop when a part of a merged program has a version that the rules do not allow. With `is_decided`, an agent chose one of the two versions of each conflict.
+Stop when a part of a merged program has a version that the rules do not allow. With `is_decided`, an agent chose one of the two versions of each conflict. With
+`is_replaced`, the version of the source always holds too, and with `is_used`, it holds for a thing that the target deleted. With `skips_left_names`, the name
+of a thing that a side deleted is no edit of this side, as the server in the language says. `things` are those that get a check.
 """
-function check_merged_parts(bases, source, target, merged; is_decided = false)
-    things = union((keys(table) for program in (source, target, merged) for table in (program.contents, program.names))...)
+function check_merged_parts(bases, source, target, merged; is_decided = false, is_replaced = false, is_used = false, skips_left_names = false,
+                            things = list_things(source, target, merged))
     for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
         old = [get_part(base, thing, part) for base in bases]
         from, into, new = (get_part(program, thing, part) for program in (source, target, merged))
@@ -69,11 +116,12 @@ function check_merged_parts(bases, source, target, merged; is_decided = false)
         # The name of a thing that nothing uses is nowhere. A name or a place that a side does not have is no edit of it.
         part in (PART_NAME, PART_PLACE) && (new === nothing || !haskey(merged.contents, thing)) && continue
         # A side without the thing did not change its conditions. No conditions are a version too.
-        is_changed(program, version) = is_side_part(part) ? haskey(program.contents, thing) : part == PART_CONTENT || version !== nothing
+        is_changed(program, version) = is_side_part(part) || skips_left_names && part == PART_NAME ? haskey(program.contents, thing) : part == PART_CONTENT || version !== nothing
         has_edit(program, version) = is_changed(program, version) && any(base -> !is_version(program, version, base), old)
         has_source_edit, has_target_edit = has_edit(source, from), has_edit(target, into)
         # Two methods with the same types. The number of the one of the target stays.
         part == PART_CONTENT && (has_twin(target, thing, from, merged) || from === nothing && has_twin(source, thing, into, merged) && is_version(merged, new, into)) && continue
+        part == PART_CONTENT && new === nothing && any(program -> has_equal_method(merged, program, thing), (source, target)) && continue
         # An agent can also choose a version with other types, and then the method has another number. But each method comes from one of the two sides.
         if is_decided && any(program -> is_method(get_part(program, thing, PART_CONTENT)), (source, target, merged))
             part == PART_CONTENT && new !== nothing && !any(program -> any(content -> has_same_names(merged, new, program, content), values(program.contents)), (source, target)) &&
@@ -83,12 +131,20 @@ function check_merged_parts(bases, source, target, merged; is_decided = false)
         # A function that an agent removes can come back with one of its methods.
         is_decided && part == PART_PLACE && continue
         is_owner = part == PART_CONTENT && any(content -> content !== nothing && content.definition === nothing, (from, into))
-        allowed = has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
-                  has_source_edit ? [from] : has_target_edit ? [into] : [from, into, old...]
+        # One side deleted the line of a function, and the other one gave it another set: a conflict.
+        has_new_set(program) = any(base -> !is_version(program, get_part(program, thing, PART_KEEPS), get_part(base, thing, PART_KEEPS)), bases)
+        is_line_conflict = is_owner && !(nothing in old) && (from === nothing) != (into === nothing) && has_new_set(from === nothing ? target : source)
+        # An open name got its thing on each side, and the two things are not the same: a conflict, in a body, in a condition and in each other definition.
+        has_two_things = (is_side_part(part) || part == PART_CONTENT && !is_owner) && from !== nothing && into !== nothing && !is_same_but_open(from, into)
+        allowed = is_line_conflict ? (is_decided ? [from, into] : []) :
+                  has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
+                  has_source_edit ? [from] : has_target_edit ? [into] : has_two_things ? (is_decided ? [from, into] : []) : [from, into, old...]
         # A function, a struct and a group stay while something is in them.
         is_struct = part == PART_CONTENT && any(content -> content !== nothing && content.definition isa StructDefinition, (from, into))
         (is_owner || is_struct) && has_members(merged, thing) && (allowed = filter(!isnothing, [from, into]))
-        any(version -> is_version(merged, new, version), allowed) ||
+        # The version of the source comes, and a name in it stays open when its thing does not come.
+        takes_source = is_replaced || is_used && !haskey(target.contents, thing)
+        any(version -> is_version(merged, new, version), allowed) || takes_source && (is_version(merged, new, from) || is_version(source, from, new)) ||
             error("a wrong version of the part $part of $thing: $(describe_versions([("old" => version for version in old)..., "from" => from, "into" => into, "merged" => new]))")
     end
 end

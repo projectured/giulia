@@ -491,8 +491,8 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
     message = IOBuffer()
     write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., length(type_names)])
     foreach(((number, name),) -> (write(message, Int64(number)); write_instance_text(message, name)), type_names)
-    # The 1 says that a variable can keep a function after the request.
-    write(message, Int64[1, offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
+    # The 0 is the count of the types that a variable can keep in a place of an open type, which only the server reads again.
+    write(message, Int64[0, offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
     for (index, variable) in enumerate(answer.arguments)
         write_instance_text(message, names[variable])
         write_instance_text(message, types[variable])
@@ -552,6 +552,7 @@ function update!(instance::TestInstance, program::Integer; branch = "main")
     message = IOBuffer()
     write(message, Int64[5, program])
     write_instance_text(message, branch)
+    write(message, Int64[0, 0, 0, 0])   # no slot, no entry, no name of a type, and no function that a value can keep
     io = request!(instance, take!(message))
     io === nothing && return nothing
     return (read(io, Int64), read(io, Int64), read_instance_text(io))
@@ -660,6 +661,62 @@ function repr_in_julia(program_module, code)
     return cut_answer_text(repr(value; context = IOContext(stdout, :limit => true, :module => program_module)))
 end
 
+# A program whose requests leave tasks: one that waits, one that did not start to run, one that sleeps, and one that nobody can wake.
+const INSTANCE_TASKS = """
+    const DEPTH = ScopedValue{Int}(0)
+    struct Work
+        tasks::Vector{Task}
+        steps::Vector{Int}
+        changed::Base.Condition
+    end
+    function make_work()
+        return Work(Task[], Int[], Base.Condition())
+    end
+    function add_step(work::Work, step::Int)::Int
+        push!(work.steps, step)
+        return step
+    end
+    function add_steps(work::Work, count::Int)
+        for step in 1:count
+            push!(work.tasks, @async begin
+                yield()
+                add_step(work, step)
+            end)
+        end
+        for task in work.tasks
+            wait(task)
+        end
+    end
+    function leave_waiting(work::Work)
+        push!(work.tasks, @async wait(work.changed))
+        yield()
+    end
+    function leave_ready(work::Work)
+        push!(work.tasks, @async add_step(work, 10))
+        push!(work.tasks, @async add_step(work, 11))
+    end
+    function leave_asleep(work::Work)
+        push!(work.tasks, @async sleep(60))
+        yield()
+    end
+    function leave_lost(work::Work)
+        for step in 1:3
+            @async wait(Base.Condition())
+        end
+        yield()
+    end
+    function make_step(work::Work, step::Int)
+        return Task(() -> add_step(work, step + DEPTH[]))
+    end
+    function get_states(work::Work)
+        states = Symbol[]
+        for task in work.tasks
+            push!(states, task.state)
+        end
+        return states
+    end
+    """
+
 @testset "instances" begin
     compiled = compile_program(INSTANCE_PROGRAM)
     program_module = define_in_julia(INSTANCE_PROGRAM)
@@ -730,6 +787,46 @@ end
             # Without a backup, the change in place stays, and the process stays.
             @test answer.text == (has_backup ? "[1, 2]" : "[1, 2, 3]")
             @test (answer.process != first_process) == has_backup
+            stop_instance(instance)
+        end
+    end
+
+    @testset "a seed stays between the requests, and a request that fails gives its random numbers back" begin
+        instance = start_instance(compiled; has_backup = true)
+        evaluate!(instance, "Random.seed!(0)")
+        @test evaluate!(instance, "rand()").text == "0.4056994708920292"
+        @test evaluate!(instance, "rand()\nerror(\"no\")").outcome == Giulia.stopped
+        @test evaluate!(instance, "rand()").text == string(reinterpret(Float64, 4589603667849803528))
+        stop_instance(instance)
+    end
+
+    @testset "a request ends with its tasks" begin
+        for has_backup in (true, false)
+            instance = start_instance(compile_program(INSTANCE_TASKS); has_backup)
+            get_text(code) = (answer = evaluate!(instance, code); answer isa InstanceAnswer && answer.outcome == Giulia.passed ? answer.text : answer)
+            find_reason(code) = (answer = evaluate!(instance, code); (answer.outcome, answer.text))
+            @test get_text("work = make_work()\nadd_steps(work, 3)\nwork.steps") == "[1, 2, 3]"
+            @test get_text("get_states(work)") == "[:done, :done, :done]"
+            # A task that nobody can wake goes away.
+            @test get_text("leave_lost(work)\n1") == "1"
+            @test find_reason("leave_waiting(work)") == (Giulia.stopped, "1 task of the request did not end")
+            @test find_reason("leave_ready(work)") == (Giulia.stopped, "2 tasks of the request did not end")
+            @test find_reason("leave_asleep(work)") == (Giulia.stopped, "1 task of the request did not end")
+            @test find_reason("leave_waiting(work)\nerror(\"no\")") == (Giulia.stopped, "no")
+            # Without a backup, the tasks stay in the array. None of them goes on, and nobody waits for the condition.
+            @test get_text("get_states(work)") == (has_backup ? "[:done, :done, :done]" : "[:done, :done, :done, :failed, :failed, :failed, :failed, :failed]")
+            @test get_text("notify(work.changed, 1)") == "0"
+            has_backup || @test get_text("work.tasks[4].exception") == "InterruptException()"
+            has_backup || @test find_reason("schedule(work.tasks[4], 1; error = true)") == (Giulia.stopped, "schedule: Task not runnable")
+            # A task that did not start is a value as each other one, and a later request can start it.
+            @test get_text("late = make_step(work, 5)\n1") == "1"
+            @test get_text("late.state") == ":runnable"
+            @test get_text("schedule(late)\nfetch(late)") == "5"
+            @test get_text("work.steps") == "[1, 2, 3, 5]"
+            @test find_reason("scoped = with(() -> make_step(work, 5), DEPTH => 2)\n1") == (Giulia.stopped, "1 task of the request did not end")
+            # The task of a request ends with it.
+            @test get_text("own = current_task()\nown.state") == ":runnable"
+            @test get_text("wait(own)\nown.state") == ":done"
             stop_instance(instance)
         end
     end
@@ -964,6 +1061,9 @@ end
                  "Vector{Union{Nothing,Int}}(undef, 2)", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
                  "\"\"\"\n  a\n    \"b\"\n  \"\"\"", "\"\\x41\\u00e9\\U1F600\"", "['\\x41', '\\u00e9']",
                  "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
+                 "word = ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), \"a word\", Cint(119))\n[unsafe_string(word), unsafe_string(word, 2)]",
+                 "links = ccall((:calloc, LIBC), Ptr{Link}, (Csize_t, Csize_t), Csize_t(2), Csize_t(16))\n" *
+                 "unsafe_store!(links, Link(Ptr{Link}(C_NULL + 8), Cint(5)), 2)\n[unsafe_load(links), unsafe_load(links, 2)]",
                  "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
                  "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
                  "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",

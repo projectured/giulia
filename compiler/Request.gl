@@ -58,6 +58,9 @@ function read_request_text(program::Program, text::String)
     end
     code = read_field!(reader)
     request = read_request(code, names, variables, types)
+    if length(request.reading.error_lines) == 0
+        put_type_meanings!(program, request.tree)
+    end
     if length(request.reading.error_lines) == 0 && length(scan_closures(names, request.tree).uses) > 0
         used_names = String[]
         used_types = String[]
@@ -317,7 +320,8 @@ function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector
             states[place] = 1
         end
     end
-    if node.kind == NODE_EMPTY_ARRAY
+    # `cell[]` is the element of a variable. With the name of a type, or with a type in braces, it is an empty array.
+    if node.kind == NODE_EMPTY_ARRAY && node.children[1].kind != NODE_NAME
         return
     end
     first = 1
@@ -376,7 +380,7 @@ end
 
 # Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
 function check_request(program::Program, request::RequestReading)
-    return check_tree(program, request.tree.name, request.tree, true)
+    return check_tree(program, request.tree.name, request.tree, true, false)
 end
 
 function check_request_once!(checker::FunctionChecker)
@@ -400,14 +404,14 @@ function check_request_once!(checker::FunctionChecker)
     elseif is_request_value(last)
         add_last_value!(checker, last, find_value_type!(checker, last))
     elseif last.kind == NODE_CALL && !ends_path(last)
-        last.type = find_call_type!(checker, last)
+        keep_call_type!(last, find_call_type!(checker, last))
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_C_CALL
         last.type = find_c_call_type!(checker, last)
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_VALUE_CALL
         # When only the run finds the function and it gives no value, the address of the value is 0.
-        last.type = find_value_call_type!(checker, last)
+        keep_call_type!(last, find_value_call_type!(checker, last))
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)
