@@ -28,7 +28,14 @@ function list_field_conditions(checker::FunctionChecker, node::Node)
     end
     type = node.children[1].type
     struct_type = find_field_struct(program, type)
-    if struct_type == 0
+    if node.name == 0 && struct_type == 0
+        # The name of the field is a value.
+        return list_conditioned_structs(program, type)
+    elseif node.name == 0 && has_struct_condition(checker, struct_type)
+        return [struct_type]
+    elseif node.name == 0
+        return Int[]
+    elseif struct_type == 0
         return ask_field_conditions(program, node.name, type)
     elseif node.target != 0 && has_struct_condition(checker, struct_type) &&
            is_condition_field(program, struct_type, get_layout!(checker, struct_type).field_names[node.target])
@@ -101,8 +108,9 @@ end
 # The reads of a field with a condition that can give the array which an expression gives. A struct that can not change and that holds the array counts as the
 # array. The type of the expression has a question only after the search found a read: another expression can have the type of a closure of this function, and
 # the question about it asks for the check that runs now.
-function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node)::Vector{Int}
+function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, value::Node)::Vector{Int}
     found = Int[]
+    node = get_field_use(value)
     if node.kind == NODE_NAME && node.target >= 1 && node.target <= length(held)
         return held[node.target]
     elseif node.kind == NODE_TYPED_VALUE
@@ -209,6 +217,12 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         end
     elseif node.kind == NODE_CALL && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST)
         add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[1]), 0)
+    elseif node.kind == NODE_CALL && node.name == NAME_SETFIELD && length(node.children) == 3
+        use = make_field_use(node)
+        use.type = node.type
+        for type in list_field_conditions(checker, use)
+            push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
+        end
     elseif node.kind == NODE_CALL && node.type != 0 && (node.name == NAME_NEW || has_layout(checker.program, node.name)) && has_struct_condition(checker, node.type)
         push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
     elseif node.kind == NODE_C_CALL

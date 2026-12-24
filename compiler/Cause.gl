@@ -301,6 +301,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["a value of the type ", name, " gets a box in a place of an open type"])
     elseif kind == STEP_OPEN_USE && is_tuple_type(names, cause.name)
         return combine_texts(["the run finds the parts of a value of the type ", name])
+    elseif kind == STEP_OPEN_USE && name == VALUE_FIELD_SLOT
+        return "the run finds a field whose name is a value"
     elseif kind == STEP_OPEN_USE && has_slot_start(names, cause.name, FIELD_SLOT_START)
         return combine_texts(["the run finds the field `", find_slot_field_name(program, cause.name), "` by its name"])
     elseif kind == STEP_OPEN_USE
@@ -373,6 +375,8 @@ function describe_break(program::Program, slot::Int, facts::LocalFacts, step::In
         return combine_texts(["an assignment changes a value of the type ", type])
     elseif node.kind == NODE_C_CALL
         return combine_texts(["a C function can change an array of ", type])
+    elseif node.kind == NODE_CALL && node.name == NAME_SETFIELD
+        return combine_texts(["`setfield!` changes a value of the type ", type])
     elseif node.kind == NODE_CALL && is_language_function(node.name) && node.name != NAME_NEW
         return combine_texts(["`", get_text(names, node.name), "` changes an array of ", type])
     end

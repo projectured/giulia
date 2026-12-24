@@ -1,0 +1,1401 @@
+# The print of a value: the methods of `show`, `print` and `showerror` of the language, and the choice between them and those of the program. They write what Julia
+# writes. The rules are those of `base/show.jl`, `base/arrayshow.jl`, `base/strings/io.jl` and `base/errorshow.jl`.
+#
+# `show(io, x)` with an exact type gets a function from the type, such as `language show(IO, Label)`, which writes the name of the type and then each field. With
+# an open type, `language show(IO, Any)` asks the run process for the kind and for the parts of the value. An own method wins against both.
+#
+# A print knows two things from the values around its value: which of them it is in, for the mark of a value that holds itself, and the type that an array gives
+# its elements, which they do not write again. An `IOContext` holds them. A function makes one only where the print of a part can depend on it.
+
+# The text of the functions, one definition after the other, in the form of `LanguageText.gl`. A call of a name such as `enter` or `ask` means the function or the
+# instruction `%enter` or `%ask`, whose name no program can write. `make_context` makes an `IOContext`, and the texts `"%CLASS_STEPS"`, … are the tables of
+# `CharacterClass.gl`.
+const PRINT_FUNCTIONS = """
+    function show(io::IO, value::Any)
+        if value isa String
+            write(io, quote_text(value))
+        elseif value isa Symbol
+            write(io, quote_symbol(value))
+        elseif value isa Bool
+            show(io, value)
+        elseif value isa Float32
+            show(io, value)
+        elseif value isa DataType
+            write(io, string(value))
+        else
+            form = ask(1, value, 0)
+            if form == 1
+                write(io, string(shown(value)))
+            elseif form == 2
+                write(io, string(type_name(value)))
+            elseif form == 3 || form == 4
+                show_struct(io, value, form == 4)
+            elseif form == 5
+                show_array(io, value)
+            elseif form == 6
+                show_tuple(io, value, false)
+            elseif form == 7
+                show_named_tuple(io, value)
+            elseif form == 8
+                write(io, string(type_name(value), "("))
+                show_tuple(io, value, true)
+                write(io, ")")
+            else
+                write(io, string(type_name(value), "(", shown(value), ")"))
+            end
+        end
+    end
+
+    function print(io::IO, value::Any)
+        if value isa String
+            write(io, value)
+        elseif value isa Symbol
+            write(io, string(value))
+        elseif value isa DataType
+            write(io, string(value))
+        elseif ask(1, value, 0) == 1
+            write(io, string(shown(value, true)))
+        else
+            show(io, value)
+        end
+    end
+
+    function show(io::IO, value::Bool)
+        if is_known_type(io, Bool)
+            write(io, string(shown(value, true)))
+        else
+            write(io, string(value))
+        end
+    end
+
+    function show(io::IO, value::Float32)
+        if is_known_type(io, Float32)
+            write(io, string(shown(value, true)))
+        else
+            write(io, string(shown(value)))
+        end
+    end
+
+    function showerror(io::IO, exception::Any)
+        if exception isa ErrorException
+            showerror(io, exception)
+        elseif exception isa BoundsError
+            showerror(io, exception)
+        elseif exception isa MethodError
+            showerror(io, exception)
+        elseif exception isa ArgumentError
+            showerror(io, exception)
+        elseif exception isa InexactError
+            showerror(io, exception)
+        elseif exception isa DomainError
+            showerror(io, exception)
+        elseif exception isa OverflowError
+            showerror(io, exception)
+        elseif exception isa DivideError
+            showerror(io, exception)
+        elseif exception isa StringIndexError
+            showerror(io, exception)
+        elseif exception isa TypeError
+            showerror(io, exception)
+        elseif exception isa FieldError
+            showerror(io, exception)
+        elseif exception isa UndefKeywordError
+            showerror(io, exception)
+        elseif exception isa UndefRefError
+            showerror(io, exception)
+        elseif exception isa StackOverflowError
+            showerror(io, exception)
+        elseif exception isa InterruptException
+            showerror(io, exception)
+        elseif exception isa TaskFailedException
+            showerror(io, exception)
+        else
+            show(io, exception)
+        end
+    end
+
+    function showerror(io::IO, exception::Any, backtrace::Any)
+        if exception isa TaskFailedException
+            showerror(io, exception, backtrace)
+        else
+            showerror(io, exception)
+            show_backtrace(io, backtrace)
+        end
+    end
+
+    function showerror(io::IO, exception::ErrorException)
+        write(io, exception.msg)
+    end
+
+    function showerror(io::IO, exception::ArgumentError)
+        write(io, string("ArgumentError: ", exception.msg))
+    end
+
+    function showerror(io::IO, exception::OverflowError)
+        write(io, string("OverflowError: ", exception.msg))
+    end
+
+    function showerror(io::IO, exception::DivideError)
+        write(io, "DivideError: integer division error")
+    end
+
+    function showerror(io::IO, exception::UndefRefError)
+        write(io, "UndefRefError: access to undefined reference")
+    end
+
+    function showerror(io::IO, exception::StackOverflowError)
+        write(io, "StackOverflowError:")
+    end
+
+    function showerror(io::IO, exception::InterruptException)
+        write(io, "InterruptException:")
+    end
+
+    function showerror(io::IO, exception::UndefKeywordError)
+        write(io, string("UndefKeywordError: keyword argument `", exception.var, "` not assigned"))
+    end
+
+    function showerror(io::IO, exception::BoundsError)
+        write(io, "BoundsError: attempt to access ")
+        show_summary(io, exception.a)
+        write(io, string(" at index [", exception.i, "]"))
+    end
+
+    function showerror(io::IO, exception::StringIndexError)
+        text = exception.string
+        place = exception.index
+        write(io, string("StringIndexError: invalid index [", place, "]"))
+        if place < 1 || place > ncodeunits(text)
+            return
+        end
+        first = place
+        while first > 1 && first > place - 3 && codeunit(text, first) & 192 == 128
+            first = first - 1
+        end
+        if first + count_read_bytes(text, first) <= place
+            first = place
+        end
+        next = first + count_read_bytes(text, first)
+        if next <= ncodeunits(text)
+            write(io, string(", valid nearby indices [", first, "]=>'", escape_character(text, first), "', [", next, "]=>'", escape_character(text, next), "'"))
+        else
+            write(io, string(", valid nearby index [", first, "]=>'", escape_character(text, first), "'"))
+        end
+    end
+
+    function showerror(io::IO, exception::MethodError)
+        write(io, string("MethodError: ", call_name(exception.text)))
+    end
+
+    function showerror(io::IO, exception::InexactError)
+        write(io, string("InexactError: ", exception.func, "("))
+        if exception.text == ""
+            show(io, exception.args)
+        else
+            write(io, exception.text)
+        end
+        write(io, ")")
+    end
+
+    function showerror(io::IO, exception::DomainError)
+        value = exception.val
+        write(io, "DomainError with ")
+        if ask(1, value, 0) == 5
+            print(add_key(io, :limit, Base.get(io, :limit, true)), value)
+        else
+            print(io, value)
+        end
+        write(io, string(":\\n", exception.msg))
+    end
+
+    function showerror(io::IO, exception::TypeError)
+        got = exception.got
+        if exception.expected === Bool
+            write(io, string("TypeError: non-boolean (", type_name(got), ") used in boolean context"))
+            return
+        end
+        context = exception.context
+        place = string("in ", exception.func)
+        if exception.func === Symbol("keyword argument")
+            place = string("in keyword argument ", context)
+        elseif !(context isa String && context == "")
+            place = string(place, ", in ", context)
+        end
+        write(io, string("TypeError: ", place, ", expected ", exception.expected, ", got "))
+        if got isa DataType
+            write(io, string("Type{", got, "}"))
+        else
+            write(io, string("a value of type ", type_name(got)))
+        end
+    end
+
+    function showerror(io::IO, exception::FieldError)
+        write(io, string("FieldError: type ", find_type_start(string(exception.type)), " has no field `", exception.field, "`"))
+    end
+
+    function showerror(io::IO, exception::TaskFailedException)
+        write(io, "TaskFailedException")
+        show_failed_task(io, exception.task)
+    end
+
+    function showerror(io::IO, exception::TaskFailedException, backtrace::Any)
+        write(io, "TaskFailedException")
+        show_backtrace(io, backtrace)
+        show_failed_task(io, exception.task)
+    end
+
+    function show_failed_task(io::IO, task::Task)
+        inner = IOBuffer()
+        showerror(take_keys(inner, io), task.exception, task.backtrace)
+        bytes = UInt8[]
+        for byte in Base.take!(inner)
+            push!(bytes, byte)
+            if byte == 10
+                append_text(bytes, "    ")
+            end
+        end
+        write(io, string("\\n\\n    nested task error: ", String(copy(bytes))))
+    end
+
+    function show_summary(io::IO, value::Any)
+        if value isa String && value == ""
+            write(io, "empty String")
+        elseif value isa String
+            write(io, string(ncodeunits(value), "-codeunit String"))
+        elseif ask(1, value, 0) == 5
+            write(io, string(length(value)::Int, "-element ", type_name(value)))
+        else
+            write(io, string(type_name(value)))
+        end
+    end
+
+    function show_backtrace(io::IO, backtrace::Any)
+        if backtrace isa Vector{Any} && length(backtrace) == 0
+            return nothing
+        end
+        show_calls(io, convert_backtrace(backtrace).calls)
+        return nothing
+    end
+
+    function convert_backtrace(backtrace::Any)::Backtrace
+        return backtrace
+    end
+
+    function show_calls(io::IO, numbers::Vector{Int})
+        count = numbers[1]
+        kept = div(length(numbers) - 1, 2)
+        size = ncodeunits(string(count))
+        if count > 0
+            write(io, "\nStacktrace:")
+        end
+        for index in 1:kept
+            place = index
+            if count > kept && index > 15
+                place = count - kept + index
+            end
+            if count > kept && index == 16
+                write(io, string("\n ", repeat_text(" ", size), "  ⋮"))
+            end
+            number = string(place)
+            write(io, string("\n ", repeat_text(" ", size - ncodeunits(number)), "[", number, "] ", call_name(numbers[2 * index])))
+        end
+    end
+
+    function repeat_text(text::String, count::Int)::String
+        bytes = UInt8[]
+        for index in 1:count
+            append_text(bytes, text)
+        end
+        return String(copy(bytes))
+    end
+
+    function find_type_start(name::String)::String
+        place = 1
+        while place <= ncodeunits(name) && codeunit(name, place) != 123
+            place = place + 1
+        end
+        if place == 7 && has_bytes(name, 1, "Vector", 1, 6)
+            return "Array"
+        end
+        bytes = UInt8[]
+        append_part(bytes, name, 1, place - 1)
+        return String(copy(bytes))
+    end
+
+    function escape_character(text::String, place::Int)::String
+        bytes = UInt8[]
+        byte = codeunit(text, place)
+        if byte == 34 || byte == 92
+            append_text(bytes, "\\\\")
+            push!(bytes, byte)
+        elseif is_plain_byte(byte) || byte == 36
+            push!(bytes, byte)
+        elseif byte < 128
+            append_part(bytes, text, place, place)
+            character = String(copy(bytes))
+            bytes = UInt8[]
+            append_control(bytes, character, 1, Int(byte))
+        else
+            append_part(bytes, text, place, place + count_read_bytes(text, place) - 1)
+            character = String(copy(bytes))
+            bytes = UInt8[]
+            append_wide_character(bytes, character, 1)
+        end
+        return String(copy(bytes))
+    end
+
+    function make_output(io::IO)::IOContext
+        if io isa IOContext
+            return io
+        end
+        return make_context(io, io, Symbol("%none"), nothing, Any)
+    end
+
+    function take_keys(io::IO, context::IO)::IOContext
+        output = io
+        if io isa IOContext
+            output = io.io
+        end
+        if context isa IOContext
+            return make_context(output, context.next, context.key, context.value, context.typeinfo)
+        end
+        return make_context(output, output, Symbol("%none"), nothing, Any)
+    end
+
+    function add_key(io::IO, key::Symbol, value::Any)::IOContext
+        output = io
+        known = Any
+        if io isa IOContext
+            output = io.io
+            known = io.typeinfo
+        end
+        if key === :typeinfo && value isa DataType
+            known = value
+        end
+        return make_context(output, io, key, value, known)
+    end
+
+    function get_known_type(io::IO)::DataType
+        if io isa IOContext
+            return io.typeinfo
+        end
+        return Any
+    end
+
+    function is_known_type(io::IO, type::DataType)::Bool
+        return io isa IOContext && part_type(io.typeinfo, -1) === type
+    end
+
+    function is_limited(io::IO)::Bool
+        context = io
+        while context isa IOContext
+            if context.key === :limit
+                return context.value === true
+            end
+            context = context.next
+        end
+        return false
+    end
+
+    function enter(io::IO, value::Any, known::DataType)::Union{Nothing,IOContext}
+        if !(io isa IOContext)
+            return make_context(io, io, :SHOWN_SET, value, known)
+        end
+        context = io.next
+        depth = 1
+        if io.key === :SHOWN_SET
+            if io.value === value
+                write(io, "#= circular reference @-1 =#")
+                return nothing
+            end
+            depth = 2
+        end
+        while context isa IOContext
+            if context.key === :SHOWN_SET
+                if context.value === value
+                    write(io, string("#= circular reference @-", depth, " =#"))
+                    return nothing
+                end
+                depth = depth + 1
+            end
+            context = context.next
+        end
+        return make_context(io.io, io, :SHOWN_SET, value, known)
+    end
+
+    function set_known_type(io::IO, known::DataType)::IOContext
+        if io isa IOContext
+            return make_context(io.io, io, :typeinfo, nothing, known)
+        end
+        return make_context(io, io, :typeinfo, nothing, known)
+    end
+
+    function enter_part(io::IO, is_known::Bool, part::DataType)::IO
+        if is_known
+            return set_known_type(io, part)
+        end
+        return io
+    end
+
+    function enter_named_part(io::IO, is_known::Bool, part::DataType)::IO
+        if is_known
+            return set_known_type(io, part)
+        end
+        return set_known_type(io, Any)
+    end
+
+    function start_array(io::IO, type::DataType, element::DataType, is_implicit::Bool)::DataType
+        known = get_known_type(io)
+        if known === type
+            return element
+        elseif is_implicit
+            return known
+        end
+        write(io, string(element))
+        return element
+    end
+
+    function show_struct(io::IO, value::Any, is_plain::Bool)
+        write(io, string(type_name(value), "("))
+        count = ask(2, value, 0)
+        if is_plain
+            for index in 1:count
+                if index > 1
+                    write(io, ", ")
+                end
+                show(io, part(value, index))
+            end
+        else
+            inner = enter(io, value, Any)
+            if inner isa IOContext
+                for index in 1:count
+                    if index > 1
+                        write(io, ", ")
+                    end
+                    show(inner, part(value, index))
+                end
+            end
+        end
+        write(io, ")")
+    end
+
+    function show_array(io::IO, value::Any)
+        count = length(value)::Int
+        type = typeof(value)
+        known = start_array(io, type, part_type(type, 0), count > 0 && ask(5, value, 0) == 1)
+        is_cut = count > 20 && is_limited(io)
+        write(io, "[")
+        inner = enter(io, value, known)
+        if inner isa IOContext
+            index = 1
+            while index <= count
+                if is_cut && index == 11
+                    write(io, "  …  ")
+                    index = count - 9
+                elseif index > 1
+                    write(io, ", ")
+                end
+                if ask(3, value, index) == 0
+                    write(io, "#undef")
+                else
+                    show(inner, value[index])
+                end
+                index = index + 1
+            end
+        elseif is_cut
+            write(io, "  …  ")
+            enter(io, value, known)
+        end
+        write(io, "]")
+    end
+
+    function show_tuple(io::IO, value::Any, has_names::Bool)
+        known = get_known_type(io)
+        is_known = !has_names && ask(6, value, known) == 1
+        write(io, "(")
+        inner = enter(io, value, known)
+        if inner isa IOContext
+            count = ask(2, value, 0)
+            for index in 1:count
+                if index > 1
+                    write(io, ", ")
+                end
+                if is_known
+                    show(set_known_type(inner, part_type(known, index)), value[index])
+                else
+                    show(inner, value[index])
+                end
+            end
+            if count == 1
+                write(io, ",")
+            end
+        end
+        write(io, ")")
+    end
+
+    function show_named_tuple(io::IO, value::Any)
+        count = ask(2, value, 0)
+        if count == 0
+            write(io, "NamedTuple()")
+            return
+        end
+        known = get_known_type(io)
+        is_known = ask(6, value, known) == 1
+        write(io, "(")
+        for index in 1:count
+            if index > 1
+                write(io, ", ")
+            end
+            write(io, string(part_name(value, index), " = "))
+            if is_known
+                show(set_known_type(io, part_type(known, index)), value[index])
+            else
+                show(set_known_type(io, Any), value[index])
+            end
+        end
+        if count == 1
+            write(io, ",")
+        end
+        write(io, ")")
+    end
+
+    function quote_text(text::String)::String
+        count = ncodeunits(text)
+        place = 1
+        while place <= count && is_plain_byte(codeunit(text, place))
+            place = place + 1
+        end
+        if place > count
+            return string("\\"", text, "\\"")
+        end
+        bytes = UInt8[]
+        append_text(bytes, "\\"")
+        append_part(bytes, text, 1, place - 1)
+        while place <= count
+            byte = codeunit(text, place)
+            if is_plain_byte(byte)
+                push!(bytes, byte)
+                place = place + 1
+            elseif byte == 34 || byte == 36 || byte == 92
+                append_text(bytes, "\\\\")
+                push!(bytes, byte)
+                place = place + 1
+            elseif byte < 128
+                append_control(bytes, text, place, Int(byte))
+                place = place + 1
+            else
+                place = append_wide_character(bytes, text, place)
+            end
+        end
+        append_text(bytes, "\\"")
+        return String(copy(bytes))
+    end
+
+    function is_plain_byte(byte::UInt8)::Bool
+        return byte >= 32 && byte < 127 && byte != 34 && byte != 36 && byte != 92
+    end
+
+    function append_part(bytes::Vector{UInt8}, text::String, first::Int, last::Int)
+        for index in first:last
+            push!(bytes, codeunit(text, index))
+        end
+    end
+
+    function append_hexadecimal(bytes::Vector{UInt8}, number::Int, width::Int)
+        shift = 4 * (width - 1)
+        while number >>> shift > 15
+            shift = shift + 4
+        end
+        while shift >= 0
+            push!(bytes, codeunit("0123456789abcdef", (number >>> shift) & 15 + 1))
+            shift = shift - 4
+        end
+    end
+
+    function append_control(bytes::Vector{UInt8}, text::String, place::Int, byte::Int)
+        if byte == 0
+            if place < ncodeunits(text) && codeunit(text, place + 1) >= 48 && codeunit(text, place + 1) <= 55
+                append_text(bytes, "\\\\x00")
+            else
+                append_text(bytes, "\\\\0")
+            end
+        elseif byte == 27
+            append_text(bytes, "\\\\e")
+        elseif byte >= 7 && byte <= 13
+            append_text(bytes, "\\\\")
+            push!(bytes, codeunit("abtnvfr", byte - 6))
+        else
+            append_text(bytes, "\\\\x")
+            append_hexadecimal(bytes, byte, 2)
+        end
+    end
+
+    function count_character_bytes(byte::Int)::Int
+        if byte < 192 || byte > 247
+            return 1
+        elseif byte < 224
+            return 2
+        elseif byte < 240
+            return 3
+        end
+        return 4
+    end
+
+    function count_read_bytes(text::String, place::Int)::Int
+        limit = count_character_bytes(Int(codeunit(text, place)))
+        count = 1
+        while count < limit && place + count <= ncodeunits(text) && codeunit(text, place + count) & 192 == 128
+            count = count + 1
+        end
+        return count
+    end
+
+    function read_code_point(text::String, place::Int, count::Int)::Int
+        byte = Int(codeunit(text, place))
+        if byte < 128
+            return byte
+        elseif count == 1 || count < count_character_bytes(byte)
+            return -1
+        end
+        code = byte & (127 >>> count)
+        for index in 1:(count - 1)
+            code = 64 * code + Int(codeunit(text, place + index)) & 63
+        end
+        if code < 128 || count == 3 && code < 2048 || count == 4 && code < 65536
+            return -1
+        end
+        return code
+    end
+
+    function append_wide_character(bytes::Vector{UInt8}, text::String, place::Int)::Int
+        count = count_read_bytes(text, place)
+        next = place + count
+        code = read_code_point(text, place, count)
+        if code < 0
+            for index in place:(next - 1)
+                append_text(bytes, "\\\\x")
+                append_hexadecimal(bytes, Int(codeunit(text, index)), 2)
+            end
+        elseif ask(4, nothing, code) == 1
+            append_part(bytes, text, place, next - 1)
+        else
+            width = 2
+            if code <= 65535
+                append_text(bytes, "\\\\u")
+            else
+                append_text(bytes, "\\\\U")
+            end
+            if next <= ncodeunits(text) && is_hexadecimal_digit(codeunit(text, next))
+                width = 4
+                if code > 65535
+                    width = 8
+                end
+            end
+            append_hexadecimal(bytes, code, width)
+        end
+        return next
+    end
+
+    function is_hexadecimal_digit(byte::UInt8)::Bool
+        return byte >= 48 && byte <= 57 || byte >= 97 && byte <= 102 || byte >= 65 && byte <= 70
+    end
+
+    function quote_symbol(value::Symbol)::String
+        name = string(value)
+        if name == ":" || name == "::" || name == ":=" || name == "=" || name == "==" || name == "===" || name == "=>"
+            return string(":(", name, ")")
+        elseif is_identifier(name) || name != "'" && is_operator(name)
+            return string(":", name)
+        end
+        return string("Symbol(", quote_text(name), ")")
+    end
+
+    function is_identifier(name::String)::Bool
+        if name == "" || name == "true" || name == "false"
+            return false
+        end
+        place = 1
+        while place <= ncodeunits(name)
+            byte = Int(codeunit(name, place))
+            if byte >= 97 && byte <= 122 || byte >= 65 && byte <= 90 || byte == 95 || place > 1 && (byte >= 48 && byte <= 57 || byte == 33)
+                place = place + 1
+            elseif byte < 128
+                return false
+            else
+                count = count_read_bytes(name, place)
+                code = read_code_point(name, place, count)
+                class = 2
+                if place == 1
+                    class = 1
+                end
+                if code < 0 || find_classes(code) & class == 0
+                    return false
+                end
+                place = place + count
+            end
+        end
+        return true
+    end
+
+    function find_classes(code::Int)::Int
+        starts = "%CLASS_STARTS"
+        steps = "%CLASS_STEPS"
+        masks = "%CLASS_MASKS"
+        count = ncodeunits(masks)
+        low = 1
+        high = div(ncodeunits(starts), 6)
+        while low < high
+            middle = div(low + high + 1, 2)
+            if div(read_digits(starts, 6 * middle - 5, 4), count) <= code
+                low = middle
+            else
+                high = middle - 1
+            end
+        end
+        start = read_digits(starts, 6 * low - 5, 4)
+        border = div(start, count)
+        class = rem(start, count)
+        place = read_digits(starts, 6 * low - 1, 2)
+        while place <= ncodeunits(steps)
+            step = 0
+            digit = read_digits(steps, place, 1)
+            while digit >= 74
+                step = 16 * step + digit - 74
+                place = place + 1
+                digit = read_digits(steps, place, 1)
+            end
+            step = 74 * step + digit
+            border = border + div(step, count) + 1
+            if border > code
+                return Int(codeunit(masks, class + 1)) - 48
+            end
+            class = rem(step, count)
+            place = place + 1
+        end
+        return Int(codeunit(masks, class + 1)) - 48
+    end
+
+    function read_digits(text::String, place::Int, count::Int)::Int
+        number = 0
+        for index in place:(place + count - 1)
+            byte = Int(codeunit(text, index))
+            digit = byte - 35
+            if byte > 92
+                digit = digit - 2
+            elseif byte > 36
+                digit = digit - 1
+            end
+            number = 90 * number + digit
+        end
+        return number
+    end
+
+    function is_operator(name::String)::Bool
+        place = 1
+        next = 1
+        while next <= ncodeunits(name)
+            place = next
+            first = Int(codeunit(name, place))
+            size = 6
+            offset = 2181570688
+            if first <= 191
+                size = 1
+                offset = 0
+            elseif first <= 223
+                size = 2
+                offset = 12416
+            elseif first <= 239
+                size = 3
+                offset = 925824
+            elseif first <= 247
+                size = 4
+                offset = 63447168
+            elseif first <= 251
+                size = 5
+                offset = 4194836608
+            end
+            code = 0
+            for index in place:(place + size - 1)
+                code = 64 * code
+                if index <= ncodeunits(name)
+                    code = code + Int(codeunit(name, index))
+                end
+            end
+            code = (code - offset) & 4294967295
+            if code >= 161 && code <= 1114111 && find_classes(code) & 4 != 0
+                if place == 1
+                    return is_known_operator(name, 1, ncodeunits(name), false)
+                end
+                return is_known_operator(name, 1, place - 1, true)
+            end
+            next = place + size
+        end
+        return is_known_operator(name, 1, ncodeunits(name), false)
+    end
+
+    function is_known_operator(name::String, first::Int, last::Int, takes_suffix::Bool)::Bool
+        operators = "%SIGN_OPERATORS"
+        if first > last
+            return false
+        elseif has_line(operators, name, first, last, "+\\n") || !takes_suffix && has_line(operators, name, first, last, "-\\n")
+            return true
+        end
+        byte = Int(codeunit(name, first))
+        if byte == 46 && first < last
+            if first > 1 || codeunit(name, 2) == 46 || has_line("%DOTLESS_OPERATORS", name, 2, last, "\\n")
+                return false
+            end
+            return is_known_operator(name, 2, last, takes_suffix)
+        elseif byte < 128
+            return false
+        end
+        count = count_read_bytes(name, first)
+        code = read_code_point(name, first, count)
+        if code < 0 || first + count - 1 != last
+            return false
+        elseif takes_suffix
+            return find_classes(code) & 16 != 0
+        end
+        return find_classes(code) & 8 != 0
+    end
+
+    function has_line(lines::String, name::String, first::Int, last::Int, ending::String)::Bool
+        size = last - first + 1
+        place = 2
+        while place <= ncodeunits(lines)
+            end_place = place
+            while codeunit(lines, end_place) != 10
+                end_place = end_place + 1
+            end
+            if end_place - place + 1 == size + ncodeunits(ending) && has_bytes(lines, place, name, first, size) && has_bytes(lines, place + size, ending, 1, ncodeunits(ending))
+                return true
+            end
+            place = end_place + 1
+        end
+        return false
+    end
+
+    function has_bytes(text::String, place::Int, other::String, other_place::Int, count::Int)::Bool
+        for index in 0:(count - 1)
+            if codeunit(text, place + index) != codeunit(other, other_place + index)
+                return false
+            end
+        end
+        return true
+    end
+    """
+
+# ------------------------------------------------------------------------------------------------------------------------------- the selection
+
+# The method for a call such as `show(IO, Label)`: one of the program that takes each value of these types and wins, one of the language, or the slot
+# `select show(IO, Shape)` when only the run knows it. Two or more lines are methods where none accepts fewer types than the others.
+function compute_print_selection(program::Program, slot::Int)::String
+    names = program.names
+    name = find_function_name(program, slot)
+    types = get_slot_types(names, slot)
+    type = types[2]
+    own_methods = list_own_prints(program, slot)
+    has_own = length(own_methods) > 0
+    is_decided = has_own
+    for method in own_methods
+        is_decided = is_decided && is_print_decided(program, method, types)
+    end
+    if is_decided
+        texts = String[]
+        for method in list_best_methods(program, slot)
+            push!(texts, get_text(names, find_called_slot(program, method, name, types)))
+        end
+        return join_texts(texts, "\n")
+    elseif has_own && !is_exact_union(program, type)
+        return get_text(names, make_selection_slot(names, SELECT_SLOT_START, slot))
+    elseif !has_own && name == NAME_PRINT && !has_own_text(program, type)
+        return ask(program, ASK_SELECTION, get_slot!(names, NAME_SHOW, types))
+    elseif !has_own && name == NAME_SHOWERROR && !is_open_type(program, type) && find_language_definition(names, name, get_slot!(names, name, [NAME_IO, type])) == ""
+        return ask(program, ASK_SELECTION, get_slot!(names, NAME_SHOW, types))
+    elseif is_open_type(program, type) && !is_exact_union(program, type)
+        type = NAME_ANY
+    end
+    return get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, type])))
+end
+
+# The methods of the program that can take a value of the type in a slot such as `show(IO, Label)`. An exact type leaves only those that fit it: `Box{String}` can
+# meet the widest types of `show(IO, Box{T}) where {T<:Integer}`, and does not fit it.
+function list_own_prints(program::Program, slot::Int)
+    names = program.names
+    types = get_slot_types(names, slot)
+    is_exact = is_exact_type(program, types[2])
+    methods = Int[]
+    for method in find_possible_methods(program, slot)
+        if !has_slot_start(names, method, LANGUAGE_SLOT_START) &&
+           (!is_exact || has_unchecked_type(program, method) || fits_method(program, find_function_name(program, slot), types, method))
+            push!(methods, method)
+        end
+    end
+    return methods
+end
+
+# Whether the compiler knows that a method takes each value of some types. The type parameters of a method get their types only from an exact type.
+function is_print_decided(program::Program, method::Int, types::Vector{Int})
+    if has_unchecked_type(program, method)
+        return true
+    elseif !is_exact_type(program, types[2]) && length(ask_signature(program, method).parameters) > 0
+        return false
+    end
+    return fits_method(program, find_function_name(program, method), types, method)
+end
+
+# Whether a type is a union whose members are exact types.
+function is_exact_union(program::Program, type::Int)
+    if !is_union_type(program.names, type)
+        return false
+    end
+    for member in get_member_types(program.names, type)
+        if is_open_type(program, member)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a value of a type can have one of the types that `print` writes in another way than `show`.
+function has_own_text(program::Program, type::Int)
+    for own_type in [NAME_STRING, NAME_SYMBOL, NAME_CHAR, NAME_FLOAT32, NAME_UINT8, NAME_UINT16, NAME_UINT32, NAME_UINT64]
+        if can_meet(program, type, own_type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether an own method of `show` can take a value of a type.
+function has_own_show(program::Program, type::Int)
+    return length(list_own_prints(program, get_slot!(program.names, NAME_SHOW, [NAME_IO, type]))) > 0
+end
+
+# ---------------------------------------------------------------------------------------------------------------- the functions for exact types
+
+# The text of a function that the compiler makes for a type. Its names `Type1`, `Type2`, … stand for the types in `types`, and `field1`, `field2`, … for the
+# fields of the first one. The parts that stand side by side go to the output with one `write`.
+mutable struct PrintBody
+    lines::Vector{String}
+    parts::Vector{String}
+    types::Vector{Int}
+end
+
+function add_print_text!(body::PrintBody, text::String)
+    push!(body.parts, combine_texts(["\"", text, "\""]))
+end
+
+function add_print_line!(body::PrintBody, line::String)
+    if length(body.parts) > 0
+        push!(body.lines, combine_texts(["write(io, string(", join_texts(body.parts, ", "), "))"]))
+        body.parts = String[]
+    end
+    push!(body.lines, line)
+end
+
+# The name of a type in the text of a function.
+function name_print_type!(body::PrintBody, type::Int)
+    push!(body.types, type)
+    return combine_texts(["Type", make_number_text(length(body.types))])
+end
+
+# Whether the print of a value is a part of a text, which needs no function of its own.
+function is_text_type(names::TextTable, type::Int)
+    return is_basic_type(type) || type == NAME_NOTHING_TYPE || type == NAME_DATA_TYPE || is_address_type(names, type) || is_function_type(names, type)
+end
+
+# The part of a text for a value of such a type. `is_known` says that the value stands where its type is known.
+function make_print_part(names::TextTable, value::String, type::Int, is_known::Bool)
+    if type == NAME_STRING
+        return combine_texts(["quote_text(", value, ")"])
+    elseif type == NAME_SYMBOL
+        return combine_texts(["quote_symbol(", value, ")"])
+    elseif type == NAME_DATA_TYPE
+        return value
+    elseif is_function_type(names, type)
+        return combine_texts(["type_name(", value, ")"])
+    elseif is_address_type(names, type)
+        return combine_texts(["type_name(", value, "), \"(\", shown(", value, "), \")\""])
+    elseif is_known
+        return combine_texts(["shown(", value, ", true)"])
+    end
+    return combine_texts(["shown(", value, ")"])
+end
+
+# Whether the print of a value of a type is the same in each place, and whether the value can hold no value that is around it. `holders` are the structs that the
+# question is in now.
+function has_one_print(program::Program, type::Int, holders::Vector{Int})::Bool
+    names = program.names
+    if type == NAME_BOOL || type == NAME_FLOAT32
+        return false
+    elseif is_text_type(names, type)
+        return true
+    elseif is_tuple_type(names, type)
+        for part_type in get_part_types(names, type)
+            if !has_one_print(program, part_type, holders)
+                return false
+            end
+        end
+        return true
+    elseif is_open_type(program, type) || is_vector_type(names, type) || has_number(holders, type) || !has_layout(program, type) || has_own_show(program, type)
+        return false
+    end
+    inner_holders = copy(holders)
+    push!(inner_holders, type)
+    for field_type in list_shown_fields(program, type)
+        if !is_plain_field(program, field_type, inner_holders)
+            return false
+        end
+    end
+    return true
+end
+
+# The same for a field of a struct, where the type of a value is never known.
+function is_plain_field(program::Program, type::Int, holders::Vector{Int})::Bool
+    return type == NAME_BOOL || type == NAME_FLOAT32 || has_one_print(program, type, holders)
+end
+
+# The types of the fields of a struct that a print shows.
+function list_shown_fields(program::Program, type::Int)
+    types = ask_layout(program, type).field_types
+    return copy_first_types(types, count_shown_fields(type, length(types)))
+end
+
+# Add the print of a value whose print is the same in each place.
+function add_print_value!(body::PrintBody, names::TextTable, value::String, type::Int, is_known::Bool)
+    if is_text_type(names, type)
+        push!(body.parts, make_print_part(names, value, type, is_known))
+    else
+        add_print_line!(body, combine_texts(["show(io, ", value, ")"]))
+    end
+end
+
+function add_struct_lines!(body::PrintBody, program::Program, type::Int)
+    push!(body.parts, "type_name(value)")
+    add_print_text!(body, "(")
+    types = list_shown_fields(program, type)
+    needs_context = false
+    for field_type in types
+        needs_context = needs_context || !is_plain_field(program, field_type, [type])
+    end
+    if needs_context
+        add_print_line!(body, "inner = enter(io, value, Any)")
+        add_print_line!(body, "if inner isa IOContext")
+    end
+    for index in 1:length(types)
+        if index > 1
+            add_print_text!(body, ", ")
+        end
+        field = combine_texts(["value.field", make_number_text(index)])
+        if is_plain_field(program, types[index], [type])
+            add_print_value!(body, program.names, field, types[index], false)
+        else
+            add_print_line!(body, combine_texts(["show(inner, ", field, ")"]))
+        end
+    end
+    if needs_context
+        add_print_line!(body, "end")
+    end
+    add_print_text!(body, ")")
+end
+
+# Of more than 20 elements, a print with a limit shows the first ten and the last ten.
+function add_array_lines!(body::PrintBody, program::Program, type::Int)
+    names = program.names
+    element = get_element_type(names, type)
+    has_own_place = !is_plain_field(program, element, Int[])
+    is_implicit = "false"
+    if is_implicit_type(program, element)
+        is_implicit = "count > 0"
+    end
+    add_print_line!(body, "count = length(value)")
+    add_print_line!(body, combine_texts(["known = start_array(io, Type1, part_type(Type1, 0), ", is_implicit, ")"]))
+    add_print_line!(body, "is_cut = count > 20 && is_limited(io)")
+    add_print_line!(body, "separator = \"[\"")
+    if has_own_place
+        add_print_line!(body, "write(io, \"[\")")
+        add_print_line!(body, "separator = \"\"")
+        add_print_line!(body, "inner = enter(io, value, known)")
+        add_print_line!(body, "if inner isa IOContext")
+    end
+    add_print_line!(body, "index = 1")
+    add_print_line!(body, "while index <= count")
+    add_print_line!(body, "if is_cut && index == 11\nseparator = \"  …  \"\nindex = count - 9\nend")
+    push!(body.parts, "separator")
+    can_miss = can_be_undefined(make_slot_checker(program, type), element)
+    if can_miss
+        add_print_line!(body, "if ask(3, value, index) == 0")
+        add_print_text!(body, "#undef")
+        add_print_line!(body, "else")
+    end
+    if has_own_place
+        add_print_line!(body, "show(inner, value[index])")
+    else
+        add_print_value!(body, names, "value[index]", element, true)
+    end
+    if can_miss
+        add_print_line!(body, "end")
+    end
+    add_print_line!(body, "separator = \", \"")
+    add_print_line!(body, "index = index + 1")
+    add_print_line!(body, "end")
+    if has_own_place
+        add_print_line!(body, "elseif is_cut\nwrite(io, \"  …  \")\nenter(io, value, known)\nend")
+    else
+        add_print_line!(body, "if count == 0\nwrite(io, separator)\nend")
+    end
+    add_print_text!(body, "]")
+end
+
+# Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+function has_one_value(program::Program, type::Int)::Bool
+    names = program.names
+    if type == NAME_NOTHING_TYPE
+        return true
+    elseif is_basic_type(type) || is_vector_type(names, type) || is_address_type(names, type) || is_open_type(program, type)
+        return false
+    end
+    part_types = Int[]
+    if is_tuple_type(names, type)
+        part_types = get_part_types(names, type)
+    elseif is_function_type(names, type) || has_layout(program, type)
+        layout = ask_layout(program, type)
+        part_types = layout.field_types
+        if layout.is_mutable
+            return false
+        end
+    else
+        return false
+    end
+    for part_type in part_types
+        if !has_one_value(program, part_type)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
+function is_implicit_type(program::Program, type::Int)::Bool
+    names = program.names
+    if is_vector_type(names, type)
+        return is_implicit_type(program, get_element_type(names, type))
+    elseif is_tuple_type(names, type)
+        for part_type in get_part_types(names, type)
+            if !is_implicit_type(program, part_type)
+                return false
+            end
+        end
+        return true
+    end
+    return type == NAME_INT || type == NAME_FLOAT64 || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_STRING || has_one_value(program, type)
+end
+
+# A tuple where its type is known gives each part its type, as in `Tuple{Bool, Int64}[(1, 5)]`.
+function add_tuple_lines!(body::PrintBody, program::Program, type::Int)
+    names = program.names
+    types = get_part_types(names, type)
+    is_plain = has_one_print(program, type, Int[])
+    add_print_text!(body, "(")
+    if !is_plain
+        add_print_line!(body, "known = get_known_type(io)")
+        add_print_line!(body, "is_known = known === Type1")
+        add_print_line!(body, "inner = enter(io, value, known)")
+        add_print_line!(body, "if inner isa IOContext")
+    end
+    for index in 1:length(types)
+        if index > 1
+            add_print_text!(body, ", ")
+        end
+        part = combine_texts(["value[", make_number_text(index), "]"])
+        if has_one_print(program, types[index], Int[])
+            add_print_value!(body, names, part, types[index], false)
+        else
+            add_print_line!(body, combine_texts(["show(enter_part(inner, is_known, part_type(Type1, ", make_number_text(index), ")), ", part, ")"]))
+        end
+    end
+    if length(types) == 1
+        add_print_text!(body, ",")
+    end
+    if !is_plain
+        add_print_line!(body, "end")
+    end
+    add_print_text!(body, ")")
+end
+
+# A tuple with names. A part with a written open type does not show its type, so the type of the tuple stands before the parts, which then have no names, as in
+# `@NamedTuple{a}((1,))`.
+function add_named_tuple_lines!(body::PrintBody, program::Program, type::Int)
+    names = program.names
+    types = get_part_types(names, type)
+    part_names = get_part_names(names, type)
+    is_written = !has_parts_limit(names, type)
+    parts = String[]
+    has_open_part = false
+    for index in 1:length(types)
+        push!(parts, combine_texts(["value[", make_number_text(index), "]"]))
+        has_open_part = has_open_part || is_open_type(program, types[index])
+    end
+    if length(types) == 0
+        add_print_text!(body, "NamedTuple()")
+        return
+    elseif has_open_part && is_written
+        push!(body.parts, "type_name(value)")
+        add_print_text!(body, "(")
+        add_print_line!(body, combine_texts(["show(io, (", join_texts(parts, ", "), ",))"]))
+        add_print_text!(body, ")")
+        return
+    end
+    is_plain = has_one_print(program, type, Int[])
+    if !is_plain && is_written
+        add_print_line!(body, "is_known = get_known_type(io) === Type1")
+    elseif !is_plain
+        add_print_line!(body, "is_known = false")
+    end
+    for index in 1:length(types)
+        start = "("
+        if index > 1
+            start = ", "
+        end
+        add_print_text!(body, combine_texts([start, get_text(names, part_names[index]), " = "]))
+        if has_one_print(program, types[index], Int[])
+            add_print_value!(body, names, parts[index], types[index], false)
+        else
+            add_print_line!(body, combine_texts(["show(enter_named_part(io, is_known, part_type(Type1, ", make_number_text(index), ")), ", parts[index], ")"]))
+        end
+    end
+    if length(types) == 1
+        add_print_text!(body, ",)")
+    else
+        add_print_text!(body, ")")
+    end
+end
+
+# The lines of `show(io::IO, value::T)` for an exact type `T`, or for a union of exact types.
+function add_show_lines!(body::PrintBody, program::Program, type::Int)
+    names = program.names
+    if is_text_type(names, type)
+        push!(body.parts, make_print_part(names, "value", type, false))
+    elseif is_union_type(names, type)
+        add_member_lines!(body, names, type, "show")
+    elseif is_vector_type(names, type)
+        add_array_lines!(body, program, type)
+    elseif is_named_tuple_type(names, type)
+        add_named_tuple_lines!(body, program, type)
+    elseif is_tuple_type(names, type)
+        add_tuple_lines!(body, program, type)
+    else
+        add_struct_lines!(body, program, type)
+    end
+end
+
+# A test for each member of a union, so that each call has a value of an exact type.
+function add_member_lines!(body::PrintBody, names::TextTable, type::Int, name::String)
+    members = get_member_types(names, type)
+    start = "if"
+    for index in 1:(length(members) - 1)
+        add_print_line!(body, combine_texts([start, " value isa ", name_print_type!(body, members[index]), "\n", name, "(io, value)"]))
+        start = "elseif"
+    end
+    add_print_line!(body, combine_texts(["else\n", name, "(io, value)\nend"]))
+end
+
+# The tree of a print that the compiler makes from the types: `show` and `print` of one value of an exact type, each print of one value of a union, `print` of more values
+# or with a first value that can be an `IO`, `showerror` with the calls that waited, `%text` and `repr`, which give the text of a value, and
+# `%end_text`, which gives the text of an exception and catches each exception of its own.
+function make_print_tree(program::Program, name::Int, types::Vector{Int})
+    names = program.names
+    body = PrintBody(String[], String[], copy(types))
+    head = "(io::IO, value::Type1)"
+    if name == NAME_TEXT || name == NAME_REPR
+        head = "(value::Type1)::String"
+        printed = "print"
+        if name == NAME_REPR
+            printed = "show"
+        end
+        add_print_line!(body, "io = IOBuffer()")
+        if length(types) == 2
+            head = "(value::Type1, context::Type2)::String"
+            add_print_line!(body, "if context isa IO\nshow(take_keys(io, context), value)\nelse\nshow(io, value)\nend")
+        else
+            add_print_line!(body, combine_texts([printed, "(io, value)"]))
+        end
+        add_print_line!(body, "return String(Base.take!(io))")
+    elseif name == NAME_END_TEXT
+        head = "(value::Type1)::String"
+        add_print_line!(body, "io = IOBuffer()\ntry\nshowerror(io, value)\ncatch failure")
+        add_print_line!(body, "return string(type_name(value), \", and its text failed with \", type_name(failure))\nend\nreturn String(Base.take!(io))")
+    elseif name == NAME_SHOWERROR && length(types) > 2
+        head = "(io::IO, exception::Type2, backtrace::Any)"
+        add_print_line!(body, "showerror(io, exception)\nshow_backtrace(io, backtrace)")
+    elseif types[1] != NAME_IO
+        # A value that is no `IO` goes to the output of the program, behind a text, which is no `IO`.
+        arguments = ["first::Any"]
+        values = ["first"]
+        for index in 2:length(types)
+            number = make_number_text(index)
+            push!(arguments, combine_texts(["value", number, "::Type", number]))
+            push!(values, combine_texts(["value", number]))
+        end
+        head = combine_texts(["(", join_texts(arguments, ", "), ")"])
+        add_print_line!(body, combine_texts(["if first isa IO\nprint(", join_texts(values, ", "), ")\nelse\nprint(\"\", ", join_texts(values, ", "), ")\nend"]))
+    elseif length(types) > 2
+        arguments = ["io::IO"]
+        for index in 2:length(types)
+            number = make_number_text(index)
+            push!(arguments, combine_texts(["value", number, "::Type", number]))
+            if is_text_type(names, types[index]) && !is_function_type(names, types[index]) && !is_address_type(names, types[index])
+                push!(body.parts, combine_texts(["value", number]))
+            else
+                add_print_line!(body, combine_texts(["print(io, value", number, ")"]))
+            end
+        end
+        head = combine_texts(["(", join_texts(arguments, ", "), ")"])
+    else
+        type = types[2]
+        body.types = [type]
+        if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type) && !is_function_type(names, type)
+            return make_node(NODE_NONE, 0, Node[])
+        elseif name != NAME_SHOW && is_union_type(names, type)
+            add_member_lines!(body, names, type, get_text(names, name))
+        elseif name == NAME_PRINT
+            add_print_line!(body, "write(io, string(value))")
+        else
+            add_show_lines!(body, program, type)
+        end
+    end
+    add_print_line!(body, "")
+    tree = read_source(program, combine_texts(["function compute", head, "\n", join_texts(body.lines, "\n"), "\nend"]))
+    fields = Int[]
+    if length(types) == 2 && has_layout(program, types[2])
+        fields = ask_layout(program, types[2]).field_names
+    end
+    write_print_names!(names, tree, body.types, fields)
+    name_machine_calls!(names, tree)
+    tree.name = name
+    return tree
+end
+
+# Put the types and the fields into the places of the names `Type1`, `field1`, … of a tree.
+function write_print_names!(names::TextTable, node::Node, types::Vector{Int}, fields::Vector{Int})
+    if node.kind == NODE_NAME || node.kind == NODE_FIELD
+        text = get_text(names, node.name)
+        if node.kind == NODE_NAME && starts_with(text, "Type") && ncodeunits(text) > 4 && get_byte(text, 5) <= 57
+            node.name = types[read_place_number(text, 5)]
+        elseif node.kind == NODE_FIELD && starts_with(text, "field") && ncodeunits(text) > 5 && get_byte(text, 6) <= 57
+            node.name = fields[read_place_number(text, 6)]
+        end
+    end
+    for child in node.children
+        write_print_names!(names, child, types, fields)
+    end
+end
+
+function read_place_number(text::String, first::Int)
+    number = 0
+    for index in first:ncodeunits(text)
+        number = 10 * number + get_byte(text, index) - 48
+    end
+    return number
+end

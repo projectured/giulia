@@ -92,6 +92,27 @@ choose(generator, values) = rand(generator.random, values)
 "Whether Julia makes a value of a struct below some types from one number or one character by a method of its own."
 has_own_maker(generator, supertypes) = !isempty(supertypes) && !(get(generator.language_types, first(supertypes), "AbstractString") == "AbstractString")
 
+# Functions that find a field with a name that only the run knows. The last one describes a struct by all its fields.
+const FIELD_NAME_FUNCTIONS = """
+    function take_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+
+    function change_field!(value, name::Symbol, new_value)
+        return setfield!(value, name, new_value)
+    end
+
+    function describe_fields(value, depth::Int)::String
+        texts = String[]
+        for name in fieldnames(typeof(value))
+            push!(texts, string(name, hasfield(typeof(value), name), isdefined(value, name)))
+            push!(texts, describe(getfield(value, name), depth))
+        end
+        push!(texts, string(fieldcount(typeof(value))))
+        return join_texts(texts, ", ")
+    end
+    """
+
 """
 A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
 knows the structs, the constants and the functions of the program. The program can also call each one of `functions`, which are in another text.
@@ -150,6 +171,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     named_types = unique(filter(has_open_part, types))
     append!(parts, (make_named_helpers(type) for type in named_types))
     any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
+    any(owner -> !isempty(owner.field_types), generator.structs) && push!(parts, FIELD_NAME_FUNCTIONS)
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
     # A call with a value of an open type selects no method by the types in a tuple, and each method must give a value.
@@ -265,6 +287,28 @@ function write_part(tuple, type, place)
     form == 2 && return "(getfield($tuple, Symbol(\"$name\"))::$part_type)"
     form == 3 && return "(take_part($tuple, :$name)::$part_type)"
     return "$tuple.$name"
+end
+
+# The form in which a program reads or changes a field comes from the text of the use, such as `v1.x2`, so it takes no random number.
+choose_field_form(generator, use) = mod(sum(codeunits(use)) + generator.count, 6)
+
+"The read of a field: `v1.x2`, `getfield` with a symbol, or a name that only the run knows. Then the text says the type of the field."
+function write_field_read(generator, use, type)
+    owner, field = rsplit(use, '.'; limit = 2)
+    form = choose_field_form(generator, use)
+    form == 1 && return "getfield($owner, :$field)"
+    form in (2, 3) && is_exact(type) && !is_tuple(type) || return use
+    return "($(form == 2 ? "getfield($owner, Symbol(\"$field\"))" : "take_field($owner, :$field)")::$type)"
+end
+
+"The change of a field with a value of its type: `v1.x2 = value`, `setfield!` with a symbol, or a name that only the run knows."
+function write_field_change(generator, use, value)
+    owner, field = rsplit(use, '.'; limit = 2)
+    form = choose_field_form(generator, use)
+    form == 1 && return "setfield!($owner, :$field, $value)"
+    form == 2 && return "setfield!($owner, Symbol(\"$field\"), $value)"
+    form == 3 && return "change_field!($owner, :$field, $value)"
+    return "$use = $value"
 end
 
 "The call that describes a value of a type."
@@ -812,7 +856,12 @@ function make_description(generator, type)
         # Some parts of a struct have a description that finds the field by its name.
         describe_part(place, field) = !is_tuple(type) && has_chance(generator, 0.3) ? "describe_x$place(value, depth - 1)" : write_description(field, get_field(place), "depth - 1")
         parts = [describe_part(place, field) for (place, field) in enumerate(fields)]
+        # The description of each third struct finds its fields itself, and the one of another struct asks for its first field.
+        finds_names = !is_tuple(type) && !isempty(fields) && mod(sum(codeunits(name)) + length(fields), 3) == 0
+        finds_names || is_tuple(type) || isempty(fields) || !is_exact(first(fields)) || is_tuple(first(fields)) ||
+            push!(parts, "string(hasfield($name, :x1), fieldtype($name, :x1) === $(first(fields)), fieldcount($name))")
         isempty(fields) ? "return \"$name()\"\n" :
+            finds_names ? "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", describe_fields(value, depth - 1), \")\"])\n" :
             "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", join_texts([$(join(parts, ", "))], \", \"), \")\"])\n"
     end
     return start * body * "end\n"
@@ -1014,11 +1063,13 @@ function make_change(generator, variables)
     append!(places, list_open_fields(generator, variables; is_write = true))
     isempty(places) && return ""
     name, type = choose(generator, places)
-    contains(name, '.') && return "$name = $(make_value(generator, variables, type, 2))"
+    contains(name, '.') && return write_field_change(generator, name, make_value(generator, variables, type, 2))
     if !is_array(type)
         field_types = find_struct_of(generator, type).field_types
         place = choose(generator, eachindex(field_types))
-        return "$name.x$place = $(make_placed_value(generator, variables, field_types[place], 2))"
+        # A number changes into the type of the field only in an assignment.
+        field_types[place] in REAL_TYPES && return "$name.x$place = $(make_placed_value(generator, variables, field_types[place], 2))"
+        return write_field_change(generator, "$name.x$place", make_placed_value(generator, variables, field_types[place], 2))
     end
     kind = choose(generator, 1:6)
     open_array(action) = is_open_name(generator, action) ? open_value(generator, name) : name
@@ -1162,6 +1213,11 @@ function make_value(generator, variables, type, depth)
     open(write, name, values...) = write_open(write, generator, name, type, values...)
     operate(left, operator, right) = open((left, right) -> "($left $operator $right)", operator, left, right)
     apply(name, values...) = open((values...) -> "$name($(join(values, ", ")))", name, values...)
+    # The rest or the quotient, with the name of the function or with its sign.
+    function divide(left, right)
+        name, sign = choose(generator, (("div", "÷"), ("rem", "%")))
+        return open(has_chance(generator, 0.5) ? (left, right) -> "$name($left, $right)" : (left, right) -> "($left $sign $right)", name, left, right)
+    end
     # Two numbers whose sum has the type: one of them has the type itself.
     function write_mixed(operators)
         left, right = shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])
@@ -1175,7 +1231,7 @@ function make_value(generator, variables, type, depth)
     fields = sort!(["$name.x$place" for (name, other) in variables for owner in (find_struct_of(generator, other),) if owner !== nothing
                     for (place, field_type) in enumerate(owner.field_types) if field_type == type])
     append!(fields, (use for (use, field_type) in list_open_fields(generator, variables) if field_type == type))
-    isempty(fields) || append!(choices, fill(() -> choose(generator, fields), 2))
+    isempty(fields) || append!(choices, fill(() -> write_field_read(generator, choose(generator, fields), type), 2))
     taken = sort!([write_part(name, other, place) for (name, other) in variables if is_tuple(other) for (place, part_type) in enumerate(get_parts(other)) if part_type == type])
     isempty(taken) || append!(choices, fill(() -> choose(generator, taken), 2))
     tuples = sort!([name for (name, other) in variables if is_tuple(other) && !isempty(get_parts(other)) && all(==(type), get_parts(other))])
@@ -1192,15 +1248,15 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "&", "|")), part(type)), 3))
         push!(choices, () -> apply("xor", part(type), part(type)),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
-              () -> apply(choose(generator, ("div", "rem")), part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
+              () -> divide(part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
               () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))",
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, "($(part("Int")) & 7)", "($(part("UInt16")) & 7)")))),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), part(choose(generator, NUMBER_TYPES))))
         isempty(SMALLER_TYPES[type]) || append!(choices, fill(() -> write_mixed(("+", "-", "*", "&", "|")), 2))
         # The rest and the quotient have the size of the larger type and the sign of the first one.
         others = filter(other -> sizeof(getglobal(Base, Symbol(other))) <= sizeof(getglobal(Base, Symbol(type))), NUMBER_TYPES)
-        push!(choices, () -> (other = choose(generator, others); apply(choose(generator, ("div", "rem")), part(type), "$other($(choose(generator, (2, 3, 10))))")))
-        has_chance(generator, 0.05) && push!(choices, () -> apply(choose(generator, ("div", "rem")), part(type), part(type)))
+        push!(choices, () -> (other = choose(generator, others); divide(part(type), "$other($(choose(generator, (2, 3, 10))))")))
+        has_chance(generator, 0.05) && push!(choices, () -> divide(part(type), part(type)))
     elseif type in FLOAT_TYPES
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "/")), part(type)), 3))
         # An exponent from -63 to 63, because Julia computes a power with another exponent with `log` and `exp`.
@@ -1209,7 +1265,7 @@ function make_value(generator, variables, type, depth)
               () -> apply("sqrt", has_chance(generator, 0.9) ? (value = part(type); "$value * $value") : part(type)),
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, -1, -2, 5, -3, "rem($(part("Int")), 64)", "($(part("UInt8")) & 63)")))),
               () -> "reinterpret($type, $(part(type == "Float64" ? "UInt64" : "UInt32")))",
-              () -> apply(choose(generator, ("div", "rem")), shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])...))
+              () -> divide(shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])...))
         append!(choices, fill(() -> write_mixed(("+", "-", "*", "/")), 3))
         type == "Float64" && push!(choices, () -> operate(part(choose(generator, NUMBER_TYPES)), "/", part(choose(generator, NUMBER_TYPES))),
                                    () -> apply("sqrt", part(choose(generator, ("UInt8", "UInt32", "Bool")))))

@@ -141,6 +141,9 @@ function find_kept_work(store::Store, instances::Vector{Int})
             if has_builds && has_slot_start(program.names, slot, SELECT_SLOT_START)
                 keep_answer!(work, find_question_answer!(program, ASK_DIRECT_CODE, slot))
                 add_made_slots!(program, made_slots, waiting, ASK_DIRECT_CODE, slot)
+            elseif has_builds && has_slot_start(program.names, slot, ENDED_SLOT_START)
+                # An executable has the function for the text of a value that can end its run.
+                add_made_slot!(made_slots, waiting, get_end_text_slot(program.names, slot))
             end
         end
         add_kept_results!(work, program)
@@ -157,10 +160,16 @@ function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vecto
         called_slots = read_function_answer(program, ask(program, ASK_FUNCTION, slot)).called_slots
     end
     for called in called_slots
-        if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
-            set_value!(made_slots, called, 1)
-            push!(waiting, called)
+        if is_made_slot(program.names, called)
+            add_made_slot!(made_slots, waiting, called)
         end
+    end
+end
+
+function add_made_slot!(made_slots::NumberMap, waiting::Vector{Int}, slot::Int)
+    if find_value(made_slots, slot) == 0
+        set_value!(made_slots, slot, 1)
+        push!(waiting, slot)
     end
 end
 

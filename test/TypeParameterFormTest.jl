@@ -129,7 +129,7 @@ const FORM_PROGRAM = TEXT_FUNCTIONS * """
         size::T
     end
     function (shape::Shape{T})(count::Int) where {T}
-        return show(shape.size, count)
+        return tell(shape.size, count)
     end
     function (shape::Shape{Int})(text::String)
         return join_texts([text, make_number_text(shape.size)], "=")
@@ -140,10 +140,10 @@ const FORM_PROGRAM = TEXT_FUNCTIONS * """
     function (shape::Shape)(value, other)
         return "two"
     end
-    function show(value::Int, count::Int)
+    function tell(value::Int, count::Int)
         return make_number_text(value * count)
     end
-    function show(value::String, count::Int)
+    function tell(value::String, count::Int)
         return join_texts([value, make_number_text(count)], ":")
     end
     function name_of(value::Int)

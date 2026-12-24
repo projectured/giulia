@@ -42,7 +42,7 @@ value from the description of the type in its table, and from the name of the ty
 that its code reaches, with the long numbers of the things. The server shows the answer with the names of now, so a rename needs no new names
 in the instance. A value in a place of an open type has the number of its type before it, so the print reads its description there ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 
-A request can find a field by its name in a value of an open type, such as `items[1].size`. So each request also gives the names of the fields of
+A request can find a field by its name in a value of an open type, such as `items[1].size`, and by a name that is a value, such as `getfield(items[1], name)`. So each request also gives the names of the fields of
 each type that its code reaches ([decision 158](../../design/architecture-decisions.md#158-a-run-gets-the-names-of-the-fields-beside-its-table)). A
 variable can hold a value whose struct the code of a later request does not name, and a rename can change the name of its field in between. So a
 request with such a use reaches the description of each struct that a run of the store had, and it gets their names of now.
@@ -89,7 +89,7 @@ A request whose value comes from `catch_backtrace()` has the calls of this value
 get_calls(1)     {"outcome": "passed", "value": "Base.Backtrace()", …, "calls": [{"method": "count_down(Int)", "expression": "error(\"the end\")"}, …]}
 ```
 
-Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
+`showerror` writes the same calls into a text, with the names of the methods. Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
 
 While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
 closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read

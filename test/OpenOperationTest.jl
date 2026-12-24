@@ -273,3 +273,50 @@ end
           [(Giulia.stopped, "Giulia has no `lastindex` of `Word` yet, and Julia has one"),
            (Giulia.stopped, "Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one")]
 end
+
+# Only an own method takes two indexes. The place of an `end` among them says which dimension it is in, and an array has one element in each dimension after the first.
+@testset "an `end` in the second index of an array is 1, as in Julia" begin
+    text = """
+        struct Own
+            value::Int
+        end
+        function Base.getindex(items::Vector{Int}, own::Own, index::Int)
+            return index * 10 + own.value
+        end
+        function Base.getindex(items::Vector{Int}, index::Int, own::Own)
+            return index * 100 + own.value
+        end
+        function Base.getindex(items::Vector{Int}, own::Own, index::Int, other::Int)
+            return index * 1000 + other
+        end
+        function Base.setindex!(items::Vector{Int}, value::Int, own::Own, index::Int)
+            items[index] = value
+            return
+        end
+        function make_list(calls::Vector{Int})::Vector{Int}
+            push!(calls, 1)
+            return calls
+        end
+        function run_variable(argument::String)
+            items = [5, 6, 7]
+            return string(items[Own(1), end], " ", items[end, Own(2)], " ", items[Own(3), end + 1], " ", items[Own(4), end, end + items[end]])
+        end
+        function run_call(argument::String)
+            calls = [5, 6]
+            return string(make_list(calls)[Own(1), end], " ", make_list(calls)[end, Own(2)], " ", length(calls))
+        end
+        function run_write(argument::String)
+            calls = [5, 6]
+            make_list(calls)[Own(1), end] = 9
+            return string(calls[1], calls[2], calls[3], length(calls))
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["run_variable" => "", "run_call" => "", "run_write" => ""]; is_direct) == []
+    end
+    for object in ("hide([1, 2])", "\"ab\"", "(1, 2)")
+        type = object == "\"ab\"" ? "String" : object == "(1, 2)" ? "Tuple{Int,Int}" : "Any"
+        wrong = text * "function hide(value::Any)::Any\n    return value\nend\nfunction run_wrong(argument::String)\n    return $object[Own(1), end]\nend\n"
+        @test_throws "an `end` with two or more indexes needs an array, $(startswith(object, "hide") ? "hide(Any)" : "the value") gives $type" compile_program(wrong)
+    end
+end

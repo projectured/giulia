@@ -155,6 +155,8 @@ function check_numbers(before, after, text)
     for (kind, name, number) in definitions
         isempty(number) || (kind, name, number) in new_definitions || error("$name$number is no $kind now")
         isempty(number) && kind == "function" && name in struct_names && continue
+        # A name without a number means the thing that the text defines with this name and a number.
+        isempty(number) && any(((other_kind, other_name, other_number),) -> other_kind == kind && other_name == name && !isempty(other_number), definitions) && continue
         # A method of a struct has the name and the number of the struct, and it is no function with this name.
         old_numbers = unique(old_number for (old_kind, old_name, old_number) in old_definitions
                              if old_kind == kind && old_name == name && (kind == "struct" || !(("struct", old_name, old_number) in old_definitions)))
