@@ -24,9 +24,9 @@ end
 
 "Send a request as an agent does, without the process of the command `giulia`."
 function ask(folder, arguments...; input = "")
-    text = join(argument * '\0' for argument in arguments) * input
+    text = join(argument * '\0' for argument in (arguments..., pwd())) * input
     connection = Sockets.connect(joinpath(folder, "socket"))
-    write(connection, sizeof(text), length(arguments), text)
+    write(connection, sizeof(text), -(length(arguments) + 1), text)
     return String(read(connection))
 end
 

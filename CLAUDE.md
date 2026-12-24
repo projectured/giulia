@@ -44,10 +44,10 @@ A programming language, a compiler and an environment for programs that agents w
 `julia --project test/runtests.jl StoreTest BinderTest` runs two test files. Run the files that your change reaches, while you work and before a commit.
 Do not run all files on this machine before a land: GitHub does it. A path runs a file of your own with all helpers, for
 example `julia --project test/runtests.jl /tmp/try.jl`.
-All test files have a budget, so that they need at most 60 s with 8 free cores. Each file shows the share of the budget that its
-instructions used, and a file can use 13 %. Make a new test cheap, or move its random rounds to the comparison of the part. A job of each day checks the
-budget of all files. When it is over the limit, the session whose land added the most makes room in a commit of its own, before the next branch with more test
-work lands ([the budget](documentation/guide/testing-guide.md#the-budget-of-all-test-files)). Only the owner changes the budget, in a commit of its own. A test file has no check of a time: a time is a row of `test/run-measures.jl`.
+Each test file has a limit of 429 G instructions, and its line shows its share of this limit. Make a new test cheap, or move its random rounds to the
+comparison of the part. All files together have no limit. A job of each day checks the limits on `main`, and the session whose land made a file too
+expensive makes room in a commit of its own ([the limit](documentation/guide/testing-guide.md#the-limit-of-a-test-file)). Only the owner changes a
+limit, in a commit of its own. A test file has no check of a time: a time is a row of `test/run-measures.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
 A change also needs the short random comparison of its part, such as `proof` for what the server keeps. GitHub runs it for the land when you name it
@@ -65,8 +65,8 @@ The report of the next night has more faults of each part.
 
 The files in `compiler/` use only the part of Julia that the language has. The tests use the machine code that the compiler made of
 itself. If the compiler needs a feature more, stop and name it. When a test fails and the cause can be this machine code,
-read the results of `SelfCompileTest.jl` first: it compares the machine code with Julia, which runs the same source. `GIULIA_SETTINGS="copy limit=0"` is a setting for a test that must see
-which functions an edit alone compiles: no function then holds a copy of another one.
+run `julia --project=comparison comparison/compare.jl compiler` first: it compares the machine code with Julia, which runs the same source.
+`GIULIA_SETTINGS="copy limit=0"` is a setting for a test that must see which functions an edit alone compiles: no function then holds a copy of another one.
 
 ## The land
 

@@ -1,0 +1,32 @@
+# Functions for arrays, with the names and the results of Julia.
+
+function isempty₆(items::Vector{T}) where {T}
+    return length(items) == 0
+end
+
+# Whether an item of the array is equal to a value. The compiler must know the type of the value.
+function Base.in(item::X, items::Vector{T})::Bool where {X, T}
+    for other in items
+        if other == item
+            return true
+        end
+    end
+    return false
+end
+
+# Remove the last items, so that `count` items stay. Julia also makes an array longer, with items that have no value. This is an error here.
+function resize!₆₈₇₀(items::Vector{T}, count::Int) where {T}
+    if count < 0
+        throw(ArgumentError("new length must be ≥ 0"))
+    elseif count > length(items)
+        error("`resize!` can not make an array longer yet; write `push!` for each new item")
+    end
+    while length(items) > count
+        pop!(items)
+    end
+    return items
+end
+
+function empty!₆₈₇₁(items::Vector{T}) where {T}
+    return resize!(items, 0)
+end

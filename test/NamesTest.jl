@@ -1,41 +1,5 @@
-# Checks the tables of names of the compiler against those of Julia, and its numbers against those of the run process.
-
-# The constants whose name is not the text itself.
-const SIGN_TEXTS = Dict(
-    "ASSIGN" => "=", "PAIR" => "=>", "QUESTION" => "?", "OR" => "||", "AND" => "&&", "LESS" => "<", "EQUAL" => "==", "SUBTYPE" => "<:",
-    "SUPERTYPE" => ">:", "COLON" => ":", "PLUS" => "+", "MINUS" => "-", "TIMES" => "*", "AMPERSAND" => "&", "RATIONAL" => "//", "POWER" => "^",
-    "DECLARE" => "::", "ARROW" => "->", "DOTS" => "...", "DOT" => ".", "NOT" => "!", "QUOTE_SIGN" => "'", "DOLLAR" => "\$", "AT" => "@",
-    "LEFT_PARENTHESIS" => "(", "RIGHT_PARENTHESIS" => ")", "LEFT_BRACKET" => "[", "RIGHT_BRACKET" => "]", "LEFT_BRACE" => "{", "RIGHT_BRACE" => "}",
-    "COMMA" => ",", "SEMICOLON" => ";", "TILDE" => "~", "BAR" => "|", "GREATER" => ">", "GREATER_EQUAL" => ">=", "LESS_EQUAL" => "<=",
-    "NOT_EQUAL" => "!=", "SHIFT_LEFT" => "<<", "SHIFT_RIGHT" => ">>>", "PUSH" => "push!", "UNSAFE_STORE" => "unsafe_store!", "SETINDEX" => "setindex!", "POP" => "pop!", "POPFIRST" => "popfirst!", "FIX_ADDRESS" => "fix_address!", "FREE_ADDRESS" => "free_address!", "GC" => "GC.gc", "POINTER" => "Ptr{UInt8}",
-    "UINT8" => "UInt8", "UINT16" => "UInt16", "UINT32" => "UInt32", "UINT64" => "UInt64", "NOTHING_TYPE" => "Nothing", "NTUPLE" => "NTuple", "NAMED_TUPLE" => "NamedTuple", "STRING_CALL" => "string", "DATA_TYPE" => "DataType", "TYPE_TYPE" => "Type",
-    "ERROR_EXCEPTION" => "ErrorException", "BOUNDS_ERROR" => "BoundsError", "STRING_INDEX_ERROR" => "StringIndexError", "DIVIDE_ERROR" => "DivideError", "STACK_OVERFLOW_ERROR" => "StackOverflowError",
-    "INEXACT_ERROR" => "InexactError", "OVERFLOW_ERROR" => "OverflowError", "DOMAIN_ERROR" => "DomainError", "ARGUMENT_ERROR" => "ArgumentError", "METHOD_ERROR" => "MethodError",
-    "UNDEF_KEYWORD_ERROR" => "UndefKeywordError", "CODE_POINT_ERROR" => "Base.CodePointError{UInt32}", "INVALID_CHAR_ERROR" => "Base.InvalidCharError{Char}",
-    "ABSTRACT_FLOAT" => "AbstractFloat", "ABSTRACT_STRING" => "AbstractString", "ABSTRACT_CHAR" => "AbstractChar",
-    "FIELD_ERROR" => "FieldError", "CONDITION_ERROR" => "ConditionError", "WEAK_REFERENCE" => "WeakRef", "SCOPED_VALUE" => "ScopedValue", "SEED" => "Random.seed!", "FUNCTION_TYPE" => "Function", "TYPE_ERROR" => "TypeError", "UNDEF_REF_ERROR" => "UndefRefError", "BACKTRACE" => "Base.Backtrace",
-    "INTERRUPT_EXCEPTION" => "InterruptException", "TASK_FAILED_EXCEPTION" => "TaskFailedException", "CONDITION" => "Base.Condition", "IS_EMPTY" => "Base.isempty", "ADD_WAITER" => "Base._wait2", "ASYNC" => "@async",
-    "IDENTICAL" => "===", "NOT_IDENTICAL" => "!==", "DIVIDE" => "/", "NAN" => "NaN", "NAN32" => "NaN32", "C_NULL" => "C_NULL")
-
-"The names that no function can have: the types that `Core` and `Base` give to each module, and the two functions of each module."
-function find_julia_names()
-    types = [string(name) for owner in (Core, Base) for name in names(owner) if isdefined(owner, name) && getglobal(owner, name) isa Type]
-    return sort!(unique!([types; "eval"; "include"]))
-end
-
-@testset "the names of the compiler" begin
-    table = Compiler.make_names()
-    constants = [string(name)[6:end] => getglobal(Compiler, name) for name in names(Compiler; all = true) if startswith(string(name), "NAME_")]
-    @test length(constants) > 60
-    has_text(constant, text) = text == get(SIGN_TEXTS, constant, lowercase(constant)) || text == titlecase(constant)
-    @test [constant => table.texts[number] for (constant, number) in constants if !has_text(constant, table.texts[number])] == []
-    @test filter(!isempty, split(Compiler.JULIA_NAMES, ' ')) == find_julia_names()
-    # Two operators have the same order as in Julia. `<|` is not in the language, so its rank only has to be close.
-    signs = filter(sign -> sign != "<|" && Base.operator_precedence(Symbol(sign)) > 0 && Compiler.get_rank(Compiler.find_number(table, sign)) > 0, table.texts)
-    @test length(signs) > 45
-    @test all(sign(Compiler.get_rank(Compiler.find_number(table, one)) - Compiler.get_rank(Compiler.find_number(table, other))) ==
-              sign(Base.operator_precedence(Symbol(one)) - Base.operator_precedence(Symbol(other))) for one in signs, other in signs)
-end
+# Checks the numbers of the compiler against those of the run process, and that each name that the folder `comparison` takes from the test files is there. The comparison
+# `names` of this folder checks the tables of names against those of Julia.
 
 "The constants of the enums of a text in C whose value is a plain number, or the one after the constant before."
 function read_enum_numbers(text)
@@ -57,4 +21,31 @@ end
     shared = filter(name -> isdefined(Compiler, Symbol(name)), sort!(collect(keys(numbers))))
     @test all(start -> any(startswith(start), shared), ("FACT_", "FAULT_", "VALUE_", "DESCRIPTION_", "PART_", "ARGUMENT_"))
     @test [name => numbers[name] for name in shared if numbers[name] != getglobal(Compiler, Symbol(name))] == []
+end
+
+module ComparisonDefinitions
+include(joinpath(dirname(@__DIR__), "comparison", "Definition.jl"))
+end
+
+"The calls of a function in an expression."
+function find_calls(name, expression)
+    expression isa Expr || return Expr[]
+    calls = Expr[call for part in expression.args for call in find_calls(name, part)]
+    return Meta.isexpr(expression, :call) && expression.args[1] === name ? [expression; calls] : calls
+end
+
+"The texts in an expression."
+find_texts(expression) = expression isa String ? [expression] : expression isa Expr ? String[text for part in expression.args for text in find_texts(part)] : String[]
+
+# The folder `comparison` takes definitions and test sets out of the files of this folder by their names, and no other test runs it.
+@testset "each name that a comparison with stock Julia takes from a test file is there" begin
+    folder = joinpath(dirname(@__DIR__), "comparison")
+    calls = [call for file in filter(endswith(".jl"), readdir(folder)) for call in find_calls(:load_test_definitions, Meta.parseall(read(joinpath(folder, file), String)))]
+    filter!(call -> any(part -> part isa String, call.args), calls)
+    @test length(calls) > 20
+    for call in calls
+        file = call.args[findfirst(part -> part isa String, call.args)]
+        definitions = ComparisonDefinitions.list_definitions(Meta.parseall(read(joinpath(@__DIR__, "$file.jl"), String)))
+        @test (file, setdiff(find_texts(call), [file; ComparisonDefinitions.find_defined_name.(definitions)])) == (file, [])
+    end
 end

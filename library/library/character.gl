@@ -83,7 +83,7 @@ function change_case₅₁(ranges::String, code::Int)
     if place > 0
         first = read_table_number(ranges, place)
         distance = Int(codeunit(ranges, place + 10)) - 48
-        if code <= read_table_number(ranges, place + 5) && rem(code - first, distance) == 0
+        if code <= read_table_number(ranges, place + 5) && (code - first) % distance == 0
             return Char(code - first + read_table_number(ranges, place + 11))
         end
     end
@@ -93,9 +93,9 @@ end
 # The number of the last entry of a table that starts with this number or a lower one, or 0. The entries have an equal size and are in the order of their first numbers.
 function find_table_entry₅₂(table::String, size::Int, number::Int)
     low = 0
-    high = div(ncodeunits(table), size)
+    high = ncodeunits(table) ÷ size
     while low < high
-        middle = div(low + high + 1, 2)
+        middle = (low + high + 1) ÷ 2
         if read_table_number(table, size * middle - size + 1) <= number
             low = middle
         else

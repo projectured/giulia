@@ -67,7 +67,7 @@ end
 **This comes from reading the code, and no run showed it yet.** It is probably the reason why the converter of the editor counted 4,409 errors in one run and 4,428 in
 another one, for the same text. Step 1 finds out.
 
-A function with one method has no such choice. A test of `CheckerTest.jl`, "the answers do not depend on the order of the checks", shows this for calls of functions with one
+A function with one method has no such choice. The tests `test_checker_gives_the_same_answers_in_each_order_…` of `CheckerTest.gl` show this for calls of functions with one
 method each.
 
 ## 2. What is decided

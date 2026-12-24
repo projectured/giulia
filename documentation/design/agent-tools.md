@@ -209,7 +209,7 @@ end
 | the instances, and the code that reads and changes the program | [Request.gl](../../compiler/Request.gl) | | [Instance.gl](../../server/Instance.gl), [Tools.gl](../../server/Tools.gl), the tools in [Program.gl](../../tools/Program.gl), the run process in [InstanceRun.c](../../runtime/InstanceRun.c) |
 
 The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl), [WholeTextTest.jl](../../test/WholeTextTest.jl),
-[RequestTest.jl](../../test/RequestTest.jl), [InstanceTest.jl](../../test/InstanceTest.jl),
+[RequestTest.gl](../../test/RequestTest.gl), [InstanceTest.jl](../../test/InstanceTest.jl),
 [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) and [InstanceComparisonTest.jl](../../test/InstanceComparisonTest.jl). The random comparisons
 `queries`, `texts` and `instances` of [run-comparisons.jl](../../test/run-comparisons.jl) check them with random programs
 ([testing-guide.md](../guide/testing-guide.md#the-random-comparisons)).

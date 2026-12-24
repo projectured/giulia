@@ -137,7 +137,12 @@ end
 # Compare a candidate and the results of its tests with the program before. Return five lists of names: the tests and the definitions that break the setting, the tests
 # that pass in none of the two programs, the definitions with an error in both of them, and the tests that went away.
 function compare_candidate(bound::BoundProgram, candidate::Candidate, report::TestReport)
-    tests = copy(report.blocked)
+    tests = Int[]
+    for test in report.blocked
+        if !has_number(report.unmade, test)
+            push!(tests, test)
+        end
+    end
     for result in report.results
         if result.outcome != OUTCOME_PASSED
             push!(tests, result.test)
@@ -159,6 +164,10 @@ function compare_candidate(bound::BoundProgram, candidate::Candidate, report::Te
             broken_definitions = Int[]
             divide_definitions!(broken_definitions, errors_before, errors, list_error_definitions(before))
         end
+    end
+    # Nobody knows the outcome of a test whose machine code the server could not make, so it breaks each setting.
+    for test in report.unmade
+        push!(broken_tests, test)
     end
     return [show_sorted_names(bound, broken_tests), show_sorted_names(bound, broken_definitions), show_sorted_names(bound, failed_before),
             show_sorted_names(bound, errors_before), sort_shown_texts(removed_tests)]
@@ -197,7 +206,7 @@ function divide_tests!(broken_tests::Vector{Int}, failed_before::Vector{Int}, bo
     if length(run) == 0
         return
     end
-    for result in run_and_keep_tests!(before.program, run, Int[], true)
+    for result in run_and_keep_tests!(before.program, run, true)
         test = move_name(before, bound, result.test)
         if result.outcome == OUTCOME_PASSED
             push!(broken_tests, test)

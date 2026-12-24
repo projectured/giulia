@@ -6,8 +6,6 @@
 
 load_helpers("Example", "LanguageRun", "LanguageText", "ServerUse")
 
-"The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
-read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
 const TASK_LIBRARY = read_library_group("task.gl") * "\n" * read_library_group("channel.gl")
 # The names of the library that Julia writes with a module, or not at all.
 const JULIA_TYPES = """
@@ -162,6 +160,7 @@ const WORLD_TEXT = DESCRIBE_TEXT * """
 mutable struct TaskGenerator
     const random::MersenneTwister
     const has_exceptions::Bool               # whether a statement can throw or stop a task
+    const uses_test::Bool                    # whether a statement can use the clock and the files of a test
     function_count::Int                      # the functions that the text can call: f1 to this number
     call_count::Int                          # the calls and the new tasks that the function can still hold
     place::Int                               # gives each line of the log and each variable a number of its own
@@ -172,10 +171,10 @@ make_place!(generator::TaskGenerator) = generator.place += 1
 
 """
 The parts of the text of a random program, without the library and `WORLD_TEXT`: 1 to 4 functions `f1`, `f2` and so on, and one function `run` that starts some
-tasks with them.
+tasks with them. With `uses_test`, it has the clock, the files and the first random numbers of a test, so only a test can run it.
 """
-function make_task_functions(random; has_exceptions = true)
-    generator = TaskGenerator(random, has_exceptions, 0, 0, 0)
+function make_task_functions(random; has_exceptions = true, uses_test = false)
+    generator = TaskGenerator(random, has_exceptions, uses_test, 0, 0, 0)
     functions = map(1:choose(generator, 1:4)) do index
         generator.call_count = 4
         body = make_task_statements(generator, ["x"], 1, false, false, false)
@@ -183,7 +182,7 @@ function make_task_functions(random; has_exceptions = true)
         "function f$index(world::World, x::Int)::Int\n    total = x\n$(body)    note!(world, $(make_place!(generator)), total)\n    return total\nend\n"
     end
     starts = ["    push!(world.tasks, @async f$(choose(generator, 1:length(functions)))(world, ncodeunits(text) + $number))\n" for number in 0:choose(generator, 1:4)]
-    run = "function run(text::String)\n    Random.seed!(ncodeunits(text))\n    world = make_world()\n$(join(starts))    return finish!(world, $has_exceptions)\nend\n"
+    run = "function run(text::String)\n$(uses_test ? "" : "    Random.seed!(ncodeunits(text))\n")    world = make_world()\n$(join(starts))    return finish!(world, $has_exceptions)\nend\n"
     return [functions; run]
 end
 
@@ -191,6 +190,25 @@ end
 make_task_number(generator, names) =
     choose(generator, (() -> string(choose(generator, -3:9)), () -> choose(generator, names), () -> "total", () -> "DEPTH[]", () -> "length(world.tasks)",
                        () -> "($(choose(generator, names)) + $(choose(generator, 1:5)))", () -> "(total - $(choose(generator, names)))", () -> "rem(total * 3, 7)"))()
+
+"A statement that uses the clock or the files of a test."
+function make_test_statement(generator, number, make_line)
+    path() = "get_path($(number()))"
+    get_time() = choose(generator, ("0", "0.001", "0.004", "0.05", "3"))
+    use_file(action) = make_line("use_file(() -> $action)")
+    channel = "world.channels[$(choose(generator, 1:3))]"
+    kind = choose(generator, 1:12)
+    kind <= 2 && return "sleep($(get_time()))"
+    kind == 3 && return make_line(choose(generator, ("reinterpret(Int, time())", "Int(time_ns())")))
+    kind == 4 && return "wait(Timer($(get_time())))"
+    kind == 5 && return make_line("timedwait(() -> isready($channel), $(get_time()))")
+    kind <= 7 && return use_file("write($(path()), string($(number()), \"\\n\"))")
+    kind == 8 && return use_file("read($(path()), String)")
+    kind == 9 && return use_file("join(readdir(tempdir()), \",\")")
+    kind == 10 && return use_file(choose(generator, ("filesize($(path()))", "Int(filemode($(path())))", "Int(stat($(path())).inode)", "reinterpret(Int, mtime($(path())))", "isfile($(path()))")))
+    kind == 11 && return use_file(choose(generator, ("mktempdir()", "tempname()", "mkdir($(path()))", "mkpath($(path()))", "touch($(path()))")))
+    return use_file(choose(generator, ("rm($(path()); force = true)", "cp($(path()), $(path()); force = true)", "mv($(path()), $(path()); force = true)", "symlink(\"repeat-a\", $(path()))")))
+end
 
 """
 The text of some statements of a function or a closure. `can_leave` says whether a `return` can stand here, `is_in_loop` whether a `break` can, and `is_in_catch` whether a
@@ -207,7 +225,7 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
     # A closure starts with no loop and no `catch` around it.
     make_block() = "$(inside(true, false, false))$indent    return $(number())\n"
     for _ in 1:choose(generator, depth < 3 ? (2:7) : (1:3))
-        kind = choose(generator, 1:39)
+        kind = choose(generator, 1:(generator.uses_test ? 55 : 39))
         is_deep = depth >= 5
         if kind <= 3
             push!(lines, "note!(world, $(place()), $(number()))")
@@ -273,6 +291,8 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
             push!(lines, "if $(number()) < $(number())\n$indent    $(choose(generator, leaves))\n$(indent)end")
         elseif kind == 37
             push!(lines, choose(generator, ("total = total + rand(-5:5)", "Random.seed!($(number()))")))
+        elseif kind >= 40
+            push!(lines, make_test_statement(generator, number, value -> "note!(world, $(place()), $value)"))
         elseif kind >= 38
             # Each task has its own numbers. The bits of a float say more than its text.
             count = choose(generator, 1:12)

@@ -193,6 +193,7 @@ free:
 end
 
 # The check before a read of the memory of C, at the safety level 2: whether the declaration `same_result` is active.
+# When it is, the function of the slot always ends the run. LLVM knows this, so it can take the check out of a loop.
 function write_read_helper()
     return combine_texts(["define internal void @check_read(ptr %table, i64 %slot) alwaysinline #0 {
   %machine = load ptr, ptr %table
@@ -203,8 +204,8 @@ function write_read_helper()
 declared:
   %entry = getelementptr ptr, ptr %table, i64 %slot
   %function = load ptr, ptr %entry
-  call void %function(ptr %table) cold
-  br label %free
+  call void %function(ptr %table) cold noreturn
+  unreachable
 free:
   ret void
 }

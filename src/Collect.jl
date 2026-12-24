@@ -6,7 +6,8 @@ number of programs, contents, blocks of code and results that were deleted, and 
 
 What stays gives the same answers as before. Only an edit that brings back an old content compiles and tests again.
 """
-function collect_garbage!(store::Store, checked_programs::Vector{CheckedProgram}, runtime_version::String)
+function collect_garbage!(server, checked_programs::Vector{CheckedProgram})
+    (; store) = server
     return change_store!(store) do
         tables = (; programs = "programs", contents = "contents", code = "code", results = "results")
         count_rows() = map(table -> only(only(run_query!(store.database, "SELECT COUNT(*) FROM $table")))::Int, tables)
@@ -14,7 +15,7 @@ function collect_garbage!(store::Store, checked_programs::Vector{CheckedProgram}
         collect_programs!(store)
         run_query!(store.database, "DELETE FROM contents WHERE hash NOT IN (SELECT version FROM changes WHERE part = ? AND version IS NOT NULL)", PART_CONTENT)
         collect_code!(store, checked_programs)
-        collect_results!(store, checked_programs, runtime_version)
+        collect_results!(server, checked_programs)
         kept_hashes = Set(hash for (hash,) in run_query!(store.database, "SELECT hash FROM contents"))
         filter!(((hash, _),) -> hash in kept_hashes, store.contents)
         kept = count_rows()
@@ -93,14 +94,15 @@ function collect_code!(store::Store, checked_programs::Vector{CheckedProgram})
 end
 
 # A result stays when it answers a test of a branch.
-function collect_results!(store::Store, checked_programs::Vector{CheckedProgram}, runtime_version::String)
+function collect_results!(server, checked_programs::Vector{CheckedProgram})
+    (; store, runtime_path, runtime_version) = server
     runs = Dict{String,Vector{Tuple{Int,Vector{SubString{String}}}}}()
     for (number, test, slots) in run_query!(store.database, "SELECT number, test, slots FROM test_runs")
         push!(get!(() -> [], runs, test), (number, split(slots, '\n')))
     end
     used_results = Set{Tuple{Int,String}}()
     for checked in checked_programs, key in values(checked.keys), (number, names) in get(runs, key, ())
-        keys = find_used_keys(checked, names)
+        keys = find_used_keys(runtime_path, checked, names)
         keys === nothing || push!(used_results, (number, compute_result_key(runtime_version, keys)))
     end
     for (run, keys) in run_query!(store.database, "SELECT run, keys FROM results")

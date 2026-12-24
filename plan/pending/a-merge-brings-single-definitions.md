@@ -1,11 +1,12 @@
 # A merge brings single definitions
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
+> **Status (2026-12-24):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
 > step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5,
-> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). Step 6 waits for it, and also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> the proof and the measures, is done too ([section 13](#13-what-step-5-built)): all measures hold but measure 6, which stays a known fault for a later step by the word of the owner. An older fault
+> that step 5 found is repaired in [section 14](#14-a-field-of-two-structs). Step 6 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -296,7 +297,7 @@ stops the plan and asks the owner.
   git does not have.
   *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
   writes these files.
-- [ ] **Step 5: the proof and the measures.** Section 5, and the documents. In work ([section 13](#13-what-step-5-built)).
+- [x] **Step 5: the proof and the measures.** Done on 2026-12-24 ([section 13](#13-what-step-5-built)), with measure 6 as a known fault. Section 5, and the documents.
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.
 - [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
@@ -327,7 +328,7 @@ too.
 | 6 | the time that `missing`, `with_used`, `differ`, `source_tests` and `still_open` add to it | 20 ms |
 | 7 | differences in 100,000 random steps of `merges` | 0 |
 
-[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4, and [section 11](#11-what-step-3-built) first numbers for 5 and 6.
+[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4, and [section 13](#13-what-step-5-built) those of 2, 5, 6 and 7 on a quiet machine.
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
@@ -748,7 +749,7 @@ third server has all four. Each merge must give the same answer and the same pro
 
 ## 13. What step 5 built
 
-In work since 2026-12-23.
+Built on 2026-12-23 and 2026-12-24.
 
 **The new random comparison `program-merges`** is the proof of section 5 ([ProgramMergeComparison.jl](../../test/ProgramMergeComparison.jl)). Section 5 gives small merges to the comparison
 `merges`. But `merges` runs the server in Julia, which has no small merges. So a kind of its own does this work in the server in the language, and it takes the second description of
@@ -764,8 +765,9 @@ the rules from `merges`.
   has, and a new store gives the same answers.
 - `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
 
-**It found seven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, and fault 5 stores a
-wrong text. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day.
+**The random comparisons found eleven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, fault 5 stores a
+wrong text, the faults 8 and 11 can give a use another thing without a question, fault 9 deletes a struct whose method stays, and fault 10 stops the merge. The repairs of the faults 1 to 5 are on `main` since
+2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day (c334c216). The repairs of the faults 8 to 11 are there since 2026-12-24 (d1022363 and 27d2fa24).
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -828,7 +830,180 @@ condition uses it. `merge alice main --only 'c(Int)'` changed nothing, and said 
 `missing`. The compiler has now one rule for both: when the target changed nothing, it takes the version of the source (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
 Before, the name could later get another thing than in the source, also after a full merge.
 
+**8. A merge could give a condition the function of the other agent without a question,** also a full merge, in both servers. This fault is older than this plan. `main` has `c(Int)`
+with `requires(x < limit())`, and no function has the name `limit`. Alice writes `limit` with the value 10, and Bob writes his own with the value 99.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob` | `c` uses the `limit` of Bob, and there was no question about `c`. | The answer has the conflict of `c(Int)`. |
+| the same call in the body of a function | A conflict. | A conflict. |
+
+Two agents wrote a thing with the same name for each place of a definition that can hold an open name, 18 places. Five of them had the fault: `requires`, `provides`, `declares` and
+`keeps` in a method, and the line `keeps(f, …)` of a function. Each of these is a part of its own. The other 13 places are in the content, and they had the question already: a call in a
+body, the value of a keyword, the type of an argument, of a result and of a field, a member of a union, the limit of a type parameter of a method and of a struct, the type above a
+struct and above an abstract type, a `maintains`, and a type or a set in a constant. Now all 18 places have it.
+
+The first run of 100,000 steps (seeds 30000 to 30499) found this fault in one round of 500, because only the check of two orders of the merges saw it. The second description of the
+rules allowed each version when no side had an edit. It now asks for a conflict when an open name got two things (`has_two_things` in
+[MergeComparison.jl](../../test/MergeComparison.jl)), and so finds the fault in 7 rounds of 40. The compiler now has the rule of a body for the conditions too: it joins the things of
+both sides, and one name with two things is a conflict (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
+
+**9. A merge could delete a struct and keep its method,** also a full merge, in both servers. This fault is older than this plan. `main` has `struct Box` with the field `side::Edge`, and
+no struct has the name `Edge`. Alice deletes `Box`. Bob writes `struct Edge` and a method `Box(x::Int)`.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob` | `Box` goes away, and its method stays with an error. | `Box` stays, because Bob put a method into it. |
+| the same without an open name in `Box` | `Box` stays. | `Box` stays. |
+
+The comparison `merges` found this fault with the random programs of the branch `exact-types` (seed 8415). The merge looked at the methods of a deleted struct only when the target
+had exactly the old text, and not when an open name in this text got its thing. Both cases have one rule now (`take_source_content!` in [Merge.gl](../../compiler/Merge.gl)). A function
+and a group have this rule too, but their text has no open name, so they did not have the fault.
+
+**10. A merge stopped with a fault of the server,** `the index 2 is outside`, also a full merge, in both servers. This fault is older than this plan. `f` uses the constant `g`, and an agent
+deleted `g`. The text of `f` then shows the number of the deleted thing, such as `g₁`, and a new text can mean it by this number. Alice writes `keeps(g₁, ends)`, which is a function
+with a set. Bob writes `const g₁ = 3`. The merge gave the constant of Bob the set of Alice. Now it finds that a constant and a struct can have no set
+(`can_have_side_parts` in [Merge.gl](../../compiler/Merge.gl)), and the answer has the conflict of `g`. The conflict shows the function of Alice with its set.
+
+**11. A merge took one side without a question** when an open name got a thing that its type has already, also a full merge, in both servers. This fault is older than this plan. `f` has
+the argument `x::Two{X,Y}`, and no struct has the name `Y`. Alice writes `struct Y`. Bob gives `X` the name `Y`, so his type is `Two{Y,Y}` with one thing. The merge counted the
+names of the type. Bob has one name less, so the merge took this for an edit of Bob, and kept it. Now the merge compares the types one by one and not the count of their names
+(`bind_to_version!`), for a content and for the conditions.
+
+**The two servers had another rule for the name of a deleted thing.** The comparison `forms` found this at GitHub (seed 202612400013). The source had no field `b` in its struct, but a
+`maintains` there still used the deleted field. The target had this field with the name `l`, and the program before both did not know it. The server in Julia asked which name holds.
+The server in the language asked nothing, by the rule of step 2: a side that has only the name of a thing did not give it this name. This is right, because the field of the target
+keeps its name, and nobody loses an edit. The server in Julia now has the same rule (`find_left_name` in [Merge.jl](../../src/Merge.jl)), and so has the second description of the
+rules, for `merges` and for `program-merges`.
+
 **The comparison was wrong and not the server** in some other cases. It now knows them: a question that is not necessary because a name is open in one version only
 ([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
 another group and has the new name of the source.
 
+A later round of `merges` (seed 4113 on fbbc96b0) showed one more such case. One side gives a field a new name and its struct a type parameter, and the agent takes the condition of the other side. The compiler
+does not check a `maintains` of a struct with type parameters, so the use of the field gets no number from the text of the decision. The check compared the name in this text with the old name of the field. It
+accepts the name in the merged program too now, which the agent reads, and `MergeTest` has this case without a seed.
+
+**Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with the repairs 1 to 11 (729d429f). These are 500 rounds of `program-merges` with 200 steps each, the
+seeds 40000 to 40499. They have 25,500 edits, 25,100 small merges with names, 5,100 with `--known`, 9,800 full merges, 5,000 comparisons of two orders of the merges, and 5,000 times
+`collect`. 8,600 merges had conflicts, and an agent decided 2,200 of them. The same seeds had three differences with the repairs 1 to 9, from the faults 10 and 11. The seeds 30000
+to 30499 had one difference with the repairs 1 to 7, from fault 8, and none with the repairs 1 to 8.
+
+The other random comparisons with merges have no difference on the same code: `merges`, `small-merges`, `git-merges`, `exchange`, `store`, `forms` and `servers`.
+
+**The measures 2, 5 and 6 on a quiet machine,** on 2026-12-24 at 08:10, with the repairs 1 to 11 (27d2fa24) and a program of 10,000 functions. Each time is the median of 20 runs. The load
+of the machine was 0.3 at the start and at most 1.6 in the run, and no other job ran. The whole run needed 3 minutes and at most 4.2 GB, with the Julia process of the test.
+
+| | Measure | Limit | Result | Holds |
+|---|---|---|---|---|
+| 2 | the time that 1,000 entries with a list add to a full merge | 10 ms | 1.1 ms: 784.8 ms with the entries, and 783.7 ms without them | yes |
+| 5 | the time of a small merge of one function, against an edit of this function with `set` | 2 times | 0.29 to 1.89 times | yes |
+| 6 | the time that the five fields add to a small merge | 20 ms | 2.8 to 480 ms | **no** |
+
+The middle half of the runs of measure 2 is 9 ms wide, so 1.1 ms says only that the entries add much less than the limit. The rows of the measures 5 and 6:
+
+| The callers of the function | Open definitions | New tests in the source | The small merge | An edit with `set` | Measure 5 | Measure 6 |
+|---|---|---|---|---|---|---|
+| 0 | 141 | 20 | 30 ms | 105 ms | 0.29 | 2.8 ms |
+| 798 | 141 | 20 | 119 ms | 118 ms | 1.01 | **21.7 ms** |
+| 11,035 | 141 | 20 | 276 ms | 333 ms | 0.83 | **82 ms** |
+| 0 | 1,401 | 200 | 96 ms | 109 ms | 0.88 | **21.9 ms** |
+| 1,103 | 1,401 | 200 | 138 ms | 147 ms | 0.94 | **90 ms** |
+| 11,395 | 1,401 | 200 | 684 ms | 361 ms | 1.89 | **480 ms** |
+
+The callers count also through others, and with the tests. They are the callers in the program of the source.
+
+**Measure 6 does not hold, and two fields are the cause.**
+
+- `source_tests` needs the most time: 458 of the 480 ms in the last row. This is the difference to the function without callers. `find_reaching_tests` in
+  [MergeReport.gl](../../server/MergeReport.gl) goes from the merged definition up to its callers. It reads for each caller which methods it calls, and it ends when it found each new test of
+  the source. In the rows with 798 and 1,103 callers, some new tests do not reach the function, so the search reads all callers: 24 and 62 µs for each one.
+- `still_open` needs about 15 µs for each open definition. So a merge of a function without callers holds the limit up to about 1,200 open definitions.
+
+**Normal work reaches both cases.** The program of the compiler and the server shows it, with 5,006 definitions on `main` aa2bcbf3. The count comes from the texts in git, and not from a store:
+
+| | Definitions | The time of the field, from the numbers above |
+|---|---|---|
+| that a branch changed since it left `main`, in 46 branches | median 519, largest 1,063 | `still_open`: 8 and 16 ms |
+| that `main` changed in one day | 2,224 | `still_open`: 33 ms, for a small merge from `main` into a branch that is one day old |
+| that call the median definition, also through others | at most 1,271 | `source_tests`: 31 to 79 ms, when the source has a new test that does not reach the definition |
+
+The callers are counted by their names. Two functions with one name count as one, so the real number is smaller. It is not known.
+
+**The limit of 20 ms stays, and a later step repairs both fields.** This was a proposal of the assistant, and the owner accepted it on 2026-12-24. The fault costs only time, and the answer is right. Measure 5
+holds in each row with this time in it. The later step has two parts:
+
+- *`source_tests`:* the search first goes up by the texts alone, which finds too many callers and reads no calls. Then it goes down from each new test, and it reads the calls only on the
+  way to the merged definition. The gain is not measured, so a probe comes first. This part also helps measure 5, whose worst row is near its limit.
+- *`still_open`:* the cause of the 15 µs for each definition is not known. The same probe finds it.
+
+A limit only for a function without callers would hide a normal case. The field `source_tests` only with an option would hide from an agent that a test of its new function stayed away.
+
+**The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it. The repairs 9 to 11
+have no exact run of their own yet.
+
+## 14. A field of two structs
+
+Built on 2026-12-24, on the branch `two-owners`. The owner approved the two parts of the repair on this day, and later on the same day the land, with a new seed and with up to 3 % more memory for the compile of the
+compiler. The repair is on `main` since the same day (333bbd99).
+
+**12. A merge could give two structs one field,** also a full merge, in both servers. This fault is older than this plan. A use of a field has only its number, so the compiler
+could not say which struct a use means.
+
+| Step | What occurs |
+|---|---|
+| `main` has `struct Box` with the field `size`, and `read_box` reads it. | The use in `read_box` holds the number of the field. |
+| Alice deletes `Box`. | The text of `read_box` shows `box.size₆` now. |
+| Alice writes `struct Bag` with the field `size₆`. | `Bag` gets the field of `Box`, so each use of the field stays right. This is the usual way to give a struct another name with other methods. |
+| `giulia merge alice main --only Bag`, or a full merge when `main` gave `Box` a new method, a new condition or a new field | Before the repair, both structs lived in `main` with one field, and there was no question. |
+
+What could occur in such a program:
+
+- A `maintains` of one of the two structs did not run after a write to the field through a value of the type `Any`.
+- When the field has the type `Int` in one struct and `String` in the other one, a read took the wrong type. The run ended with signal 11.
+- A new name for the field of one struct changed the other one too.
+- After an agent gave `Bag` a field of its own, a read of a `Box` could still end with the `FieldError` "a value of Box has no field size", until somebody wrote `Box` again.
+
+**The repair has two parts** ([decision 200](../../documentation/design/architecture-decisions.md#200-a-field-belongs-to-one-struct)):
+
+- [x] **The merge asks.** The struct of the target keeps the field, and the one of the source gets a new field with the same name. This is a conflict with the part `struct`, which has the texts of
+  both structs. The agent decides it as each other conflict ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)).
+- [x] **The compiler gives both structs an error** when two structs of a program have one field. No edit and no merge makes such a program now, but a store or a git repository of an older version can have
+  one. One `set` of one of the two structs repairs it, also with the same text.
+
+**What the work found:**
+
+- *The new field must exist before the merge reads the text of the agent.* The first design separated the fields after it. Then a name in the text could mean the field of the other struct, and when both branches gave
+  the field a new name, a second question came after the decision.
+- *The first struct can lose the field in the decision.* Then the second one gets the old field back, and all uses of the source stay right.
+- *The random edits did not reach the fault.* They now give the field of a deleted struct to another struct by its number, and each program of a comparison gets the check that no field has two structs.
+- *The tests are red without the repair:* the new tests of `MergeTest`, `BinderTest`, `SmallMergeTest` and `NewServerTest`, 6 of 30 rounds of `merges` (seeds 1 to 30), and 3 of 26 rounds of
+  `program-merges` (seeds 41000 to 41025). With the repair, 32 rounds of `program-merges` (seeds 41000 to 41031) have no fault.
+
+**The cost of the check,** from two exact runs on 2026-12-24, one after the other: `f0e3f6fa` without the repair, and `c75ec337`, which is the same program with it.
+
+| Measure | Without | With | Difference |
+|---|---:|---:|---:|
+| the compiler as a file compiles its source of 2bb1785, a source that never changes, million instructions | 3,803.6 | 3,803.9 | +0.01 % |
+| from the edit to its results, the example, million instructions | 56.27 | 56.36 | +0.16 % |
+| from the edit to its results, 10,000 functions, no other reaches `wrap`, million instructions | 77.65 | 77.74 | +0.11 % |
+| a build after an edit of one function, million instructions | 1,392.0 | 1,390.3 | −0.12 % |
+| the first build of the compiler, `set` and `build`, million instructions | 157,825 | 158,411 | +0.37 % |
+| the compiler as a file compiles its own source, million instructions | 11,312 | 11,374 | +0.55 % |
+| the program `CompilerRounds`, a round, million instructions | 11,730 | 11,866 | +1.16 % |
+| the compiler as a file compiles its own source, largest memory, kB | 437,456 | 447,956 | +2.40 % |
+
+So the check costs nearly nothing: an answer of `ASK_SHARED_FIELDS` is an empty text for each struct of a normal program. The last four rows grow with the source of the compiler, which has 231 lines more
+(0.53 % of its bytes). The largest memory grows in steps of about 10 MB: the exact runs of 2026-12-24 have values near 436, 447 and 456 MB. This change passes one step. This row is above the limit of 2 %, and
+the owner accepted up to 3 % on 2026-12-24. The three rows about the memory of 16 programs also differ by more than 2 %, such as 304 against 364 kB that a program has alone. This is not from this change: these values change
+between the runs of one commit too, such as 304, 340 and 368 kB at `74375d18`.
+
+**The checks at `c75ec337`** on 2026-12-24:
+
+- *Test files:* 41 files pass, also `KeptAnswerTest`. `CloneTest` needs a new seed, as the next paragraph says.
+- *Short comparisons without a difference:* `merges` (31 field conflicts), `program-merges` (5 field conflicts), `small-merges`, `git-merges`, `exchange`, `binder`, `queries`, `servers`, `store`, `forms`, `proof` and `questions`.
+- *Short comparisons with one red round of 200:* `loads` (seed 1107) and `texts` (seed 1189). Both rounds are red in the same way with the compiler of `f0e3f6fa`, so this change does not make them.
+
+**The land needs a new seed.** `CloneTest` is red at `c75ec337` with the seed in git, and also at `f0e3f6fa` without the repair, because this seed is older than the source: a clone then compiles more than the limit
+of a test file permits. With a new seed, `CloneTest` passes at `c75ec337` with 11.6 % of the budget, and the limit is 13 %. This seed has 4,181 functions in 3,907,830 bytes, against 3,887,868 bytes in git, and the
+second seed of the chain is equal to the first one. The seed was made in a temporary copy. The last merge of the branch makes the one for the land.

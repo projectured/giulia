@@ -3,10 +3,10 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-24, 01:18. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-24, 23:42. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 158 steps: 70 are done and on `main`, and 88 are open. The port of the editor is a
-plan of another repository, with 6 more steps. The 12 plans in [plan/done/](../../plan/done/) are not in the pictures.
+The 31 open plans in [plan/pending/](../../plan/pending/) have 171 steps: 75 are done and on `main`, and 96 are open. The port of the editor is a
+plan of another repository, with 6 more steps. The 15 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
 
@@ -25,7 +25,6 @@ Nobody works on these steps, and they wait for no other step:
 | the profile also names the functions that take the memory, with `--memory` | [a profile names the functions](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 3 |
 | a server works with the newer data that another server wrote, and keeps what it does not know | [a store takes a new version](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 2 |
 | a function that comes in as an argument must keep a set too | [the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md), step 3 |
-| a summary has bounds for the depth of the calls, the time and the memory of a method | [the summary of a method](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 10 |
 | the compile processes take their work from one list in place of fixed shares | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
@@ -55,6 +54,8 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 
 ## The language, up to the JSON editor
 
+The next goal is the box "Port 3 · the cells". [The state of the plans](delivery-roadmap.md#the-next-goal) names the seven forms of Julia that it needs together.
+
 ![The steps of the language plans up to the JSON editor](../design/diagrams/plan-map-language.svg)
 
 | Name | Plan |
@@ -65,7 +66,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | D | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md) |
 | Operations | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md) |
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
-| Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
+| Window | [a program opens a window](../../plan/done/a-program-opens-a-window.md) |
 | First item, Struct as a function | [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) |
 
 ## After the JSON editor
@@ -113,7 +114,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, and the tests of a land on GitHub](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, the check on all processors, the garbage of the compiler, the start of a holder, the tests of a land on GitHub, the limits of the tests, the tests of Julia, and the simple forms of Julia](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -126,7 +127,12 @@ These plans are outside of the roadmap.
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
 | Profile | [a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) |
 | Check on all processors | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md) |
+| Less garbage | [the compiler makes less garbage](../../plan/pending/the-compiler-makes-less-garbage.md) |
+| A holder again | [a holder starts again from the store](../../plan/pending/a-holder-starts-again-from-the-store.md) |
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
+| Limits of the tests | [the tests have a limit for one file and for one job](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) |
+| Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
+| Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |
 
 ## The work on branches
 
@@ -135,23 +141,30 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4 found that the compiler read too much of a type at each question. The repair is on `main`, and the compiler compiles itself with 37 % fewer instructions. The measures of time need a quiet machine and come next. |
-| `exact-types` | B4, part 2 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. The compiler reads and writes each form. Part 2, the exact types and their code, is done on the branch: `Box{Int}` has a layout and code of its own. Part 3, the code for types that only the run knows, is in work on top of it. It lands next, together with repairs of the merge and of an edit of an older program. |
+| on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. The report of part 6.4 is done too. The limit of a call against Julia holds: 7 to 19 ns in place of 17 to 90 ns. The limit of the memory of a program holds since the table is smaller: 952 kB of 1,024 kB. The compiler has no limit of its own here, because another measure guards it. The time of an edit is open: a probe found a way from 464 ms to 75 ms. |
+| `general-codes` | B4, part 3 of 6 | Parts 1 and 2 are done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`, and the exact types and their code: `Box{Int}` has a layout and code of its own. Part 3, the code for types that only the run knows, is built on the branch, and its last checks run. |
 | on `main` | B3, part 5 of 5 | Parts 1 to 4 are done: the text and the code of closures, the variables that they share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
-| on `main` | A2, part 6.2 | Parts 6.1 and 6.3 are done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`, and the named tuples such as `(name = "a", count = 1)`. The design of part 6.2, the tuples of each length, is approved in two halves. The first half, such as `(steps..., step)`, starts when part 2 of the type parameters is on `main`. The second half, a tuple type that selects a method, waits for part 3. |
+| on `main` | A2, part 6.2 | Parts 6.1 and 6.3 are done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`, and the named tuples such as `(name = "a", count = 1)`. The design of part 6.2, the tuples of each length, is approved in two halves. The first half is done: the types `Tuple` and `Tuple{Vararg{Int}}`, `(steps..., step)`, and the values in an exception. The second half, a tuple type that selects a method, waits for part 3 of the type parameters. |
 | on `main` | Struct as a function 3 | Steps 1 and 2 are done: `popfirst!`, and a call of a value of a struct as a function. The first half of step 3 is done: a program writes the methods for the short forms such as `==(x)` and `!test`. The second half, the file of the library with `Fix2` and `ComposedFunction`, waits for part 3 of the type parameters. |
-| `own-show` | A4, part 4 of 5 | Done on the branch: a program writes how its values print, such as `Base.show(io::IO, label::Label)`. The print of an executable then consists of functions in Giulia, so a program holds only what it prints. It lands together with `names-as-values`. |
-| `names-as-values` | D3 | Done on the branch: the name of a field as a value, such as `getfield(x, :title)`, `fieldnames(Label)` and `hasfield`. It lands after `condition-and-test-sets`. |
-| `condition-and-test-sets` | Restrictions 4 | Done on the branch: the rules for a condition and for a test are sets of the language, and the two old rules are gone from the compiler. It lands after `compiler-tests-cut`. |
-| `later-search` | Check on all processors 1 | Done on the branch: a process of a request searches for free memory later, so a request that checks many functions needs less time. Its long tests run now. |
 | on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
-| on `main` | A4, part 2 of 5 | Part 1 is done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. |
-| in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |
+| on `main` | A4, parts 1 and 4 of 5 | Done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, the types above the types of the language, such as `Integer` and `AbstractString`, and the print. A program writes how its values print, such as `Base.show(io::IO, label::Label)`. The print of an executable consists of functions in Giulia, so a program holds only what it prints. Parts 2 and 3, the ranges and the lists from a rule, wait for the type parameters. |
+| on `main` | B4, part 2 of 6 | Done: a method with a type that does not exist blocks only the calls that can select it, and each error of an operation is that of Julia. |
+| on `main` | A5, part 2 of 3; Operations 6 | Done: the functions of arrays that the cells use, such as `any`, `foreach`, `findfirst`, `resize!` and `sort!`, and the questions `ismutable(value)` and `isbits(value)`. |
+| on `main` | C4, part 3 of 5 | Done: own methods of `==`, `isequal`, `hash` and `iterate`. Part 4, `IdSet` and the dictionaries, waits for part 3 of the type parameters. |
+| `type-questions` | Operations 6 | Done on the branch: a program asks about a type, such as `supertype(T)`, `S <: T`, `isabstracttype(T)`, `subtypes(T)` and `nameof(T)`, and `list_argument_types(f, 1)` gives the types with a method of a function. It lands together with `general-codes`. |
+| `a-type-in-a-field` | B4, part 4 of 6 | In work: a field holds a type as a value, such as `cell_type::Type`. It is the last of the seven forms that the cells need, beside `IdSet`. Methods with `Type{T}` come later. |
+| `check-before-update` | C5 | Done on the branch: an update of a running program searches for the values of each struct whose fields changed. When there is one, the update is refused, and the answer says how many there are and where the first ones are. It lands with other repairs after the forms of the cells. |
+| `field-lists` | D5 | Done on the branch: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. It is the next entry of the queue. |
+| `fields-without-a-value` | D7 | Done on the branch: a `new` can leave a field without a value, as in Julia, and `isdefined(cell, :value)` asks for it. It lands together with `field-lists`. |
+| in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 6,881 of the 15,802 methods of the editor, which is 43.5 %. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | on `main` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`, and the two gains of speed that this work found. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
-| on `main` | Small merge 5 | Step 4 is done: the file `origins` in git, so that a clone knows from where each definition came. Step 5, the proof and the measures, is in work. The random merges of the proof found faults, and the repairs are on `main`. The long run of the proof passed with 500 rounds, and its last repairs land with `exact-types`. The measure of the time of a merge is on 2026-12-24. |
-| on `main` | E3 | Parts 1 and 5 of 6 are done: a test with tasks has a clock of its own, and `rand` gives the numbers of Julia from a seed that the test knows. So both give the same result each time. The other four parts come next. |
-| `compiler-tests-cut` | No Julia 4 | Parts 1 to 5 and the first half of part 7 are done on the branch: the tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia in the branch `tests` of the store. The land comes after `exact-types`. |
+| on `main` | Tests of Julia 1 | The probe is done: it cuts 4,892 checks out of 27 test files of Julia, and it gives a sample of 710 to Giulia with the text as it is. 15 pass, and the reader or the compiler refuses 694. The most frequent reasons are `let`, the short function `f(x) = x`, and code at the top level. The folder `comparison/`, which step 2 needs, is on `main` now. The owner decides about the start of step 2. |
+| `facts-proof` | Facts 12 | Done on the branch: the proof and the measures. They found a fault: the summary of a method did not name a scoped value that a task keeps. The repair is on the branch too. |
+| on `main` | Less garbage 1 | Done: two functions of the compiler make less garbage, so the check of a program searches less often for free memory. The probe of five more changes waits for the owner. |
+| in work | Limits of the tests 1 | One test file has a limit, and one job at GitHub has a limit of 10 minutes. The limit for the sum of all test files goes away, because each new part of the language broke it. |
+| on `main` | E3 | Done: a test with tasks has a clock of its own, `rand` gives the numbers of Julia from a seed that the test knows, each test has a temporary folder, and a test runs again only when a file that it read changed. A file can stay open, with `open`, `read`, `peek`, `write` and `seek` of Julia. Step 4, the processes, comes next. |
+| on `main` | No Julia 4 | Parts 1 to 6 and the first half of part 7 are done. Part 6 is the folder `comparison/`: it compares Giulia with stock Julia only by the commands of Giulia, also each night. The tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia in the branch `tests` of the store. The other half of part 7 comes next. |
 
 ## How to change the map
 

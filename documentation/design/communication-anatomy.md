@@ -13,7 +13,7 @@ Two forms cover each message:
 
 | Form | Where | What it is |
 | --- | --- | --- |
-| text | between an agent and a server | The request is the arguments of the command line, and the input when the command reads it. The answer is one byte, `0`, `1` or `r`, and then JSON or a text, which ends with a line end. When the process of a request ends too early, the server sends a zero byte and the answer with the fault, which takes the place of all before it. |
+| text | between an agent and a server | The request is the arguments of the command line, the input when the command reads it, and the working folder of the agent. The number of these texts is negative, and a server refuses a request with a positive number: it comes from an older `giulia`, which sends no folder. The answer is one byte, `0`, `1` or `r`, and then JSON or a text, which ends with a line end. When the process of a request ends too early, the server sends a zero byte and the answer with the fault, which takes the place of all before it. |
 | numbers | between a server and a run process, and between the processes of a server | 64-bit numbers. A text is the number of its bytes and then the bytes. The head of the C file or of the `.gl` file of the receiver lists the numbers. |
 
 ## Who talks to whom
@@ -23,7 +23,7 @@ Two forms cover each message:
 | client | server | the socket file `socket` in the folder of the store | a command, and its answer ([Client.c](../../runtime/Client.c)) |
 | server in Julia | compiler | a call of machine code in the same process | the arguments and the result of a function of the compiler ([CompilerMachine.c](../../src/CompilerMachine.c)) |
 | a server | LLVM, SQLite | the library, in the process | a text for LLVM and an object file; queries |
-| a server | `giulia run-tests`, `run-functions`, `compare-test-runs` | the input and the output of the new process | the header, a slot and a place for each entry of the program table, the tests; then an answer for each test. The standard output of the program that runs there goes to `/dev/null`. |
+| a server | `giulia run-tests`, `run-functions`, `compare-test-runs` | the input and the output of the new process | the header, a slot and a place for each entry of the program table, the tests; then an answer for each test, with its [questions about files](../package/runtime/runtime.md#the-inputs-of-a-test) and their keys. The folder of the agent is an argument of the command line. The standard output of the program that runs there goes to `/dev/null`. |
 | run process | a copy for each test | `fork`, and memory that both share | the marks of the functions that ran, and the new rows of the table of selections, which are known after each outcome |
 | a server | a program that runs | the connection of the command `giulia run`, which stays open | at the start the state and the code file; then a message for each new program, with the entries that changed. The program answers each message with one byte. |
 | a server | git | processes of the command `git` | commits and files, for `load` |

@@ -10,12 +10,14 @@ build_counter() = run(`cc -O2 -Wall -Wextra -o $(joinpath(mkpath(dirname(COUNTER
 
 """
 Run a command under the counter, and return what it wrote and the numbers that the counter wrote at its end. `has_fixed_addresses` gives the command fixed
-addresses: with random ones, a call that selects its method when the program runs costs more in about one run of five.
+addresses: with random ones, a call that selects its method when the program runs costs more in about one run of five. Without `keeps_output`, the output goes to
+`/dev/null`, and the text is empty.
 """
-function count_command(command::Cmd; has_fixed_addresses = false)
+function count_command(command::Cmd; has_fixed_addresses = false, keeps_output = true)
     path = tempname()
     options = has_fixed_addresses ? ["--fixed-addresses"] : String[]
-    output = read(`$COUNTER_PATH $options $path $command`, String)
+    counted = `$COUNTER_PATH $options $path $command`
+    output = keeps_output ? read(counted, String) : (run(pipeline(counted; stdout = devnull)); "")
     words = split(last(readlines(path)))
     rm(path)
     counts = Dict(words[index] => parse(Int, words[index+1]) for index in 1:2:length(words))

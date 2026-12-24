@@ -5,14 +5,18 @@
 # checks each value that is newer than its start and takes it out of the list (`check_touched`), so between its own steps the method can break the condition. A
 # value has a mark in the list: an address in the frame of the method. An exception leaves the values of a call in the list, and the `catch` that takes it checks
 # them: they are newer than its `try`, and their marks lie below its frame. A `finally` leaves them there, and the methods that it calls have newer values.
+# The exception of a check is the only word of the run about this value: the machine takes its other entries out of the list, also those of the methods that still
+# run. The next step that puts the value into the list again starts a new check.
 #
 # A method also gives no value with a broken condition to another method. So before a call whose arguments can hold such a value, the code checks the values that the
 # method put into the list after the last check (`check_given`). An array of a value can change after the read that put the value into the list, so the
 # code keeps the number of the entry of each such read, and the next check starts at these entries again.
 
-# Whether the run checks the conditions of the structs.
+# Whether the run checks the conditions of the structs in the code of a function. A method of the language changes no struct of the program, and an own method that
+# it calls has its own checks. So a program can print a value whose condition is broken.
 function has_struct_checks(writer::LlvmWriter)
-    return writer.checker.uses_condition && get_safety_level(writer.checker.program) == 2
+    checker = writer.checker
+    return checker.uses_condition && get_safety_level(checker.program) == 2 && !has_slot_start(checker.program.names, checker.slot, LANGUAGE_SLOT_START)
 end
 
 # Make the mark of a function that puts values into the list. Both words hold the number of the newest value at the start of the function. Each read of an array
@@ -224,6 +228,7 @@ function write_touched_condition!(writer::LlvmWriter, type::Int)
         push!(writer.touched_types, type)
         place = length(writer.touched_types)
         condition = get_condition_slot(names, type)
+        add_ended_slot!(writer, type)
         size = "0"
         if !get_layout!(checker, type).is_mutable
             size = get_size(get_llvm_type!(checker, type))
@@ -296,6 +301,7 @@ function write_made_check!(writer::LlvmWriter, node::Node, value::String)
     add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
     add_label!(writer, "broken", number)
     shown = write_converted!(writer, value, node.type, NAME_ANY)
+    add_ended_slot!(writer, node.type)
     place = add_value!(writer, ["shl i64 \$", condition, ", 32"])
     first = add_value!(writer, ["add i64 \$0, ", place])
     second = add_value!(writer, ["ptrtoint ptr ", shown, " to i64"])

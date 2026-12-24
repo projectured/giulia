@@ -2,7 +2,7 @@
 
 using Libdl: Libdl
 
-load_helpers("NewServerUse", "ExecutableComparison", "StockJulia")
+load_helpers("NewServerUse", "ExecutableComparison", "LanguageText", "StockJulia")
 
 const WINDOW_PROGRAM = read(joinpath(@__DIR__, "WindowProgram.gl"), String)
 
@@ -32,6 +32,7 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main", "window.gl"; input = """
+                    $(read_library_group("reference.gl"))
                     $WINDOW_PROGRAM
                     function test_picture()
                         declares(outside_effect)

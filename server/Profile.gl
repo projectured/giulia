@@ -89,7 +89,7 @@ function answer_profile(store::Store, holder::Holder, branch::String, reference:
     if run.outcome != OUTCOME_PASSED
         write_key!(writer, "end")
         open_object!(writer)
-        write_outcome!(writer, bound, TestResult(slot, run.outcome, run.signal, false, Int[], Int[], run.fault, run.calls, make_waiting_tasks(0)))
+        write_outcome!(writer, bound, TestResult(slot, run.outcome, run.signal, false, Int[], Int[], Int[], String[], run.fault, run.calls, make_waiting_tasks(0)))
         close_object!(writer)
     end
     write_number_field!(writer, "samples", run.sample_count)
@@ -142,7 +142,7 @@ function run_profile(program::Program, slot::Int, result_type::String, time_limi
     end
     bytes = UInt8[]
     has_test_clock = is_test_slot(program, slot) && !declares_outside_effect(program, slot)
-    for word in [largest, length(reached), find_slot_number(use, reached, slot), use.callers[1], time_limit, PROFILE_SAMPLE_COUNT, Int(has_test_clock)]
+    for word in [largest, length(reached), find_slot_number(use.numbers, reached, slot), use.callers[1], time_limit, PROFILE_SAMPLE_COUNT, Int(has_test_clock)]
         append_word!(bytes, word)
     end
     for index in 1:length(reached)
@@ -150,7 +150,7 @@ function run_profile(program::Program, slot::Int, result_type::String, time_limi
         append_word!(bytes, use.places[index])
     end
     append_slot_names!(bytes, make_run_names(program, reached, use.numbers, false))
-    ending = run_program([read_link("/proc/self/exe"), "run-profile", make_code_path(use.file)], bytes)
+    ending = run_program([read_link("/proc/self/exe"), "run-profile", make_code_path(use.file), program.store.store.agent_folder], bytes)
     if ending.code != 0
         error(combine_texts(["the run process stopped with ", describe_process_end(ending.code), ": ", ending.message]))
     end

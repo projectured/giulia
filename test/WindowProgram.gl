@@ -1,4 +1,4 @@
-# A program that draws into a window of SDL2. A struct goes to C as the only element of an array, and an event of SDL lies in the memory of C.
+# A program that draws into a window of SDL2. A struct goes to C in a `Ref`, and SDL writes a size and an event into one. In Giulia, `Ref` comes from the library.
 #
 # `show_window` opens the window on the screen. The other start functions use the driver `dummy` of SDL, which needs no screen, and the
 # renderer that draws into memory, so each run gives the same pixels. WindowTest.jl runs them.
@@ -10,7 +10,6 @@ const START_VIDEO = 32                       # SDL_INIT_VIDEO
 const ANY_PLACE = 536805376                  # SDL_WINDOWPOS_UNDEFINED
 const DRAW_IN_MEMORY = 1                     # SDL_RENDERER_SOFTWARE
 const FOUR_BYTES = 372645892                 # SDL_PIXELFORMAT_ARGB8888: a pixel is blue, green, red and alpha
-const EVENT_SIZE = 56
 const EVENT_QUIT = 256
 const EVENT_KEY_DOWN = 768
 const KEY_ESCAPE = 27
@@ -52,8 +51,8 @@ struct Corner
     texture_place::Place
 end
 
-# SDL_KeyboardEvent, with the fields of its SDL_Keysym. Each event starts with its kind.
-struct KeyEvent
+# SDL_Event, which has 56 bytes for an event of each kind, with the fields of SDL_KeyboardEvent and its SDL_Keysym. Each event starts with its kind.
+struct Event
     kind::UInt32
     time::UInt32
     window::UInt32
@@ -64,6 +63,9 @@ struct KeyEvent
     key::Cint
     modifiers::UInt16
     unused::UInt32
+    rest_1::UInt64
+    rest_2::UInt64
+    rest_3::UInt64
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ bytes
@@ -123,7 +125,7 @@ end
 
 function fill_rectangle(window::Window, x::Int, y::Int, width::Int, height::Int)
     rectangle = Rectangle(Cint(x), Cint(y), Cint(width), Cint(height))
-    check_code(ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}), window.renderer, [rectangle]))
+    check_code(ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}), window.renderer, Ref(rectangle)))
 end
 
 function make_corner(x::Cfloat, y::Cfloat)
@@ -152,55 +154,46 @@ end
 
 # The four bytes of each pixel, line by line from the top.
 function read_picture(window::Window)
-    pixels = make_bytes(4 * WINDOW_WIDTH * WINDOW_HEIGHT)
+    width = Ref{Cint}(0)
+    height = Ref{Cint}(0)
+    check_code(ccall((:SDL_GetRendererOutputSize, SDL), Cint, (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cint}), window.renderer, width, height))
+    pixels = make_bytes(4 * Int(width[]) * Int(height[]))
     check_code(ccall((:SDL_RenderReadPixels, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}, UInt32, Ptr{Cvoid}, Cint),
-        window.renderer, C_NULL, UInt32(FOUR_BYTES), pixels, Cint(4 * WINDOW_WIDTH)))
+        window.renderer, C_NULL, UInt32(FOUR_BYTES), pixels, Cint(4) * width[]))
     return pixels
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ the events
 
-# The room for an event of each kind, in the memory of C.
-function make_event()
-    return Ptr{KeyEvent}(ccall((:calloc, LIBC), Ptr{Cvoid}, (Csize_t, Csize_t), Csize_t(1), Csize_t(EVENT_SIZE)))
-end
-
-function free_event(event::Ptr{KeyEvent})
-    ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), event)
-end
-
 # Put an event into the queue of SDL.
 function push_event(kind::Int, key::Int)
-    event = make_event()
-    unsafe_store!(event, KeyEvent(UInt32(kind), UInt32(0), UInt32(0), UInt8(0), UInt8(0), UInt16(0), Cint(0), Cint(key), UInt16(0), UInt32(0)))
-    check_code(ccall((:SDL_PushEvent, SDL), Cint, (Ptr{Cvoid},), event))
-    free_event(event)
+    event = Event(UInt32(kind), UInt32(0), UInt32(0), UInt8(0), UInt8(0), UInt16(0), Cint(0), Cint(key), UInt16(0), UInt32(0), UInt64(0), UInt64(0), UInt64(0))
+    check_code(ccall((:SDL_PushEvent, SDL), Cint, (Ptr{Event},), Ref(event)))
 end
 
 # The button that closes the window, or the key Escape. Only an event of a key has the fields of a key.
-function is_end_event(event::Ptr{KeyEvent})
-    kind = Int(unsafe_load(Ptr{UInt32}(event)))
-    return kind == EVENT_QUIT || kind == EVENT_KEY_DOWN && unsafe_load(event).key == Cint(KEY_ESCAPE)
+function is_end_event(event::Event)
+    kind = Int(event.kind)
+    return kind == EVENT_QUIT || kind == EVENT_KEY_DOWN && event.key == Cint(KEY_ESCAPE)
 end
 
 # Draw the window until an event ends it. Give the number of the frames.
 function run_window(window::Window)
-    event = make_event()
+    event = Ref{Event}()
     frame_count = 0
     is_open = true
     while is_open
         draw_picture(window)
         ccall((:SDL_RenderPresent, SDL), Cvoid, (Ptr{Cvoid},), window.renderer)
         frame_count = frame_count + 1
-        has_event = ccall((:SDL_WaitEventTimeout, SDL), Cint, (Ptr{Cvoid}, Cint), event, Cint(1000))
+        has_event = ccall((:SDL_WaitEventTimeout, SDL), Cint, (Ptr{Event}, Cint), event, Cint(1000))
         while has_event == Cint(1)
-            if is_end_event(event)
+            if is_end_event(event[])
                 is_open = false
             end
-            has_event = ccall((:SDL_PollEvent, SDL), Cint, (Ptr{Cvoid},), event)
+            has_event = ccall((:SDL_PollEvent, SDL), Cint, (Ptr{Event},), event)
         end
     end
-    free_event(event)
     return frame_count
 end
 

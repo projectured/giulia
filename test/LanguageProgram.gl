@@ -1446,6 +1446,43 @@ function fail_hasmethod(text::String)
     return "none"
 end
 
+# Each list of three types is a row of the table of selections. The 125 lists make the table grow, and the second round finds each row again.
+function count_shapes(first::Any, second::Any, third::Any)
+    return 1
+end
+
+function count_shapes(first::Shape, second::Any, third::Any)
+    return 2
+end
+
+function count_shapes(first::Shape, second::Shape, third::Any)
+    return 3
+end
+
+function count_shapes(first::Shape, second::Shape, third::Round)
+    return 4
+end
+
+function run_many_selections(text::String)
+    values = Any[]
+    push!(values, Box(1, 2))
+    push!(values, Circle(3))
+    push!(values, Label("a"))
+    push!(values, text)
+    push!(values, 1)
+    totals = [0, 0]
+    for round in 1:2
+        for first in values
+            for second in values
+                for third in values
+                    totals[round] = rem(totals[round] * 5 + count_shapes(first, second, third), 1000000007)
+                end
+            end
+        end
+    end
+    return describe(totals)
+end
+
 # A default value can use the arguments before it. A call with fewer values calls a method of default values, which calls the function with all
 # values, so the method with the fewest types wins, as in Julia: `weigh(box)` calls `weigh(Shape, Int)`.
 function scale_value(value::Int, factor::Int = 2, offset::Int = factor + 1)

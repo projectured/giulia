@@ -312,7 +312,7 @@ stops the plan and asks the owner.
   1. *A copy that lives long.* [search-memory.c](../../probe/search-memory.c) has the pages, the search and the live values of the editor. The program works
      on while a copy stands still. Measure the memory of both processes, and the time and the result of each search, with and without the copy.
   2. *The outside.* A small C program with a file, a pipe, a connection, a watched file and shared memory, and a copy that follows section 3.4.
-  3. *The window.* A program with SDL2 and a copy that change places two times. [The plan of the window](a-program-opens-a-window.md#3-what-the-measures-showed)
+  3. *The window.* A program with SDL2 and a copy that change places two times. [The plan of the window](../done/a-program-opens-a-window.md#3-what-the-measures-showed)
      found that the next draw in a copy did not end. Test the software renderer and OpenGL, a library that starts new in the copy, and a library that the
      copy loads a second time (`dlmopen`). Find also what the library does in the old process when its connection closes: a library that ends the process
      would destroy the newer data. Part 3 of step 1 of the plan of stage 4 has the same question for a backup. The plan that starts first

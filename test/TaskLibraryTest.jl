@@ -385,7 +385,7 @@ const CHANNEL_TEXT = DESCRIBE_TEXT * """
 
 # Two times whose order a program shows lie 60 ms apart.
 const TIMER_TEXT = TEXT_FUNCTIONS * """
-    function show(value)::String
+    function tell(value)::String
         if value isa EOFError
             return "closed"
         elseif value isa ArgumentError
@@ -395,7 +395,7 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         elseif value isa ErrorException
             return value.msg
         elseif value isa TaskFailedException
-            return combine_texts(["task(", show(value.task.exception), ")"])
+            return combine_texts(["task(", tell(value.task.exception), ")"])
         elseif value isa Bool
             if value
                 return "true"
@@ -417,20 +417,20 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
 
     function catch_text(action::Function)::String
         try
-            return show(action())
+            return tell(action())
         catch exception
-            return combine_texts(["thrown ", show(exception)])
+            return combine_texts(["thrown ", tell(exception)])
         end
     end
 
     function time_one_shot(text::String)
         timer = Timer(0.02)
-        steps = [show(isopen(timer))]
+        steps = [tell(isopen(timer))]
         wait(timer)
-        push!(steps, show(isopen(timer)))
+        push!(steps, tell(isopen(timer)))
         wait(timer)
         close(timer)
-        push!(steps, show(isopen(timer)))
+        push!(steps, tell(isopen(timer)))
         wait(timer)
         return join_texts(steps, " ")
     end
@@ -464,7 +464,7 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         is_early = true
         start = time_ns()
         timer = Timer(pause) do timer
-            push!(steps, combine_texts(["called ", show(isopen(timer))]))
+            push!(steps, combine_texts(["called ", tell(isopen(timer))]))
             return
         end
         others = Task[]
@@ -525,7 +525,7 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         end
         pause = Float64(time_ns() - start) / 1.0e9
         close(timer)
-        return join_texts([show(pause > 0.018), show(isopen(timer))], " ")
+        return join_texts([tell(pause > 0.018), tell(isopen(timer))], " ")
     end
 
     function time_close(text::String)
@@ -574,7 +574,7 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         middle = Timer(timer -> push!(steps, "middle"), pause * 8.0; interval = 100)
         is_early = is_before(start, pause * 2.0)
         wait(late)
-        push!(steps, show(isopen(middle)))
+        push!(steps, tell(isopen(middle)))
         close(middle)
         if !is_early
             return String[]
@@ -632,7 +632,7 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
             end
         end
         sleep(0.01)
-        return join_texts([make_number_text(count), show(ends[3] > pause * 16.5), show(waits >= 5 && ends[3] < pause * 21.5)], " ")
+        return join_texts([make_number_text(count), tell(ends[3] > pause * 16.5), tell(waits >= 5 && ends[3] < pause * 21.5)], " ")
     end
     function time_slow_call(text::String)
         pause = 0.01
@@ -650,21 +650,21 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
     function time_out(text::String)
         calls = 0
         start = time_ns()
-        steps = [show(timedwait(() -> true, 30)), show(timedwait(() -> false, 0.03; pollint = 0.01)), show(timedwait(() -> false, 0; pollint = 0.001))]
-        push!(steps, show(timedwait(30.0; pollint = 0.001) do
+        steps = [tell(timedwait(() -> true, 30)), tell(timedwait(() -> false, 0.03; pollint = 0.01)), tell(timedwait(() -> false, 0; pollint = 0.001))]
+        push!(steps, tell(timedwait(30.0; pollint = 0.001) do
             calls = calls + 1
             return calls == 7
         end))
         push!(steps, make_number_text(calls))
         gate = Event()
         task = @async wait(gate)
-        push!(steps, show(timedwait(() -> istaskdone(task), 0.001; pollint = 0.001)))
+        push!(steps, tell(timedwait(() -> istaskdone(task), 0.001; pollint = 0.001)))
         @async begin
             sleep(0.03)
             notify(gate)
         end
-        push!(steps, show(timedwait(() -> istaskdone(task), 30; pollint = 0.001)))
-        push!(steps, show(Float64(time_ns() - start) < 2.0e10))
+        push!(steps, tell(timedwait(() -> istaskdone(task), 30; pollint = 0.001)))
+        push!(steps, tell(Float64(time_ns() - start) < 2.0e10))
         return join_texts(steps, " ")
     end
 
@@ -711,7 +711,7 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
             end
         end
         close(timer)
-        return join_texts([make_number_text(waits), show(islocked(condition))], " ")
+        return join_texts([make_number_text(waits), tell(islocked(condition))], " ")
     end
 
     function time_failed_call(text::String)

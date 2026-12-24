@@ -104,12 +104,12 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------- the file `numbers`
 
-# A line such as `412(Int, 12) p8w4c6t1xz`, `==(12, 12) v5t8q1x4zn`, or `50 a7w3k9p2ds motion.gl`. The numbers are places in the text.
+# A line such as `412(Int, 12) p8w4c6t1xz`, `51{12}(Int) r4t8m2x6cv`, `==(12, 12) v5t8q1x4zn`, or `50 a7w3k9p2ds motion.gl`. The numbers are places in the text.
 struct NumberLine
     is_right::Bool
     first::Int
     number::Int                              # the short number, or 0 for a line that starts with the name of a function of the language
-    types_first::Int                         # the place of the `(`
+    types_first::Int                         # the place of the `(`, or of the `{` before it
     types_last::Int                          # the place of the `)`; it is before `types_first` when the line has no types
     long_first::Int
     name_first::Int                          # the name of the file of a group; it is after `last` when the line has none
@@ -129,11 +129,14 @@ function read_number_line(text::String, first::Int)
     while last < ncodeunits(text) && get_byte(text, last + 1) != 10
         last = last + 1
     end
-    while number == 0 && place <= last && get_byte(text, place) != 40
+    while number == 0 && place <= last && !is_start_of_types(get_byte(text, place))
         place = place + 1
     end
     types_first = place
-    if peek_byte(text, place) == 40
+    if is_start_of_types(peek_byte(text, place))
+        while place <= last && get_byte(text, place) != 40
+            place = place + 1
+        end
         while place <= last && get_byte(text, place) != 41
             place = place + 1
         end

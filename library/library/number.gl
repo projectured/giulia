@@ -121,7 +121,7 @@ end
 
 # The quotient as the largest whole number that is not above it.
 function fld₃₀(number::Int, divisor::Int)
-    quotient = div(number, divisor)
+    quotient = number ÷ divisor
     if (number < 0) != (divisor < 0) && quotient * divisor != number
         return quotient - 1
     end
@@ -130,7 +130,7 @@ end
 
 # The quotient as the smallest whole number that is not below it.
 function cld₃₁(number::Int, divisor::Int)
-    quotient = div(number, divisor)
+    quotient = number ÷ divisor
     if (number < 0) == (divisor < 0) && quotient * divisor != number
         return quotient + 1
     end
@@ -139,7 +139,7 @@ end
 
 # The rest has the sign of the divisor.
 function mod₃₂(number::Int, divisor::Int)
-    rest = rem(number, divisor)
+    rest = number % divisor
     if rest != 0 && (rest < 0) != (divisor < 0)
         return rest + divisor
     end

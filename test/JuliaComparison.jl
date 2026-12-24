@@ -2,13 +2,29 @@
 
 load_helpers("StockJulia")
 
+"The names of the fields of a type without the numbers that two fields of one name have, or no name for a type without values."
+list_bare_names(type) = isconcretetype(type) ? [rstrip(in('₀':'₉'), string(name)) for name in fieldnames(type)] : String[]
+
+"""
+The functions that ask for the names of the fields, as the language has them. A new name or a merge can give a struct two fields of one name, which no struct of Julia has.
+The name says nothing then, so the run ends.
+"""
+function add_name_functions!(julia_module)
+    check_name(type, name) = count(==(string(name)), list_bare_names(type)) > 1 ? throw(FieldError(type, name)) : nothing
+    list_names(type) = (allunique(list_bare_names(type)) || throw(FieldError(type, :fields)); fieldnames(type))
+    Core.eval(julia_module, :(const fieldnames = $list_names))
+    Core.eval(julia_module, :(const hasfield = $((type, name) -> (check_name(type, name); hasfield(type, name)))))
+    Core.eval(julia_module, :(const isdefined = $((value, name) -> (check_name(typeof(value), name); isdefined(value, name)))))
+end
+
 """
 Define a program in a new module of Julia. A definition comes after the types that it names. Julia can not define a field whose type comes later, as in two
 structs that name each other, or whose type has no definition, so such a field takes each value. To interpret saves the time of the compiler. Each function
-calls `start_call` with its slot when it starts.
+calls `start_call` with its slot when it starts. `get_shown_name` gives the name of a struct that a text of the program shows.
 """
-function load_in_julia(program; is_interpreted = false, start_call = nothing)
+function load_in_julia(program; is_interpreted = false, start_call = nothing, get_shown_name = identity)
     julia_module = add_language_functions!(Module(:Program))
+    add_name_functions!(julia_module)
     is_interpreted && Core.eval(julia_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     loaded = Set{String}()
     has_type(type, definition) = all(name -> name == definition.name || Base.invokelatest(isdefined, julia_module, Symbol(name)), find_type_names(type))
@@ -28,7 +44,30 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing)
         Core.eval(julia_module, expression)
     end
     foreach(load, values(program.definitions))
+    can_print_structs(program) && define_named_prints(julia_module, get_shown_name)
     return julia_module
+end
+
+"Whether a program can write the name of a struct into a text."
+can_print_structs(program) = any(definition -> occursin(r"\b(repr|string)\(|\$", definition.text), values(program.definitions))
+
+"Let the print of each struct without an own `show` write the name that the language shows, and no module."
+function define_named_prints(julia_module, get_shown_name)
+    for name in Base.invokelatest(names, julia_module; all = true)
+        type = Base.invokelatest(isdefined, julia_module, name) ? Base.invokelatest(getglobal, julia_module, name) : nothing
+        type isa DataType && isstructtype(type) && parentmodule(type) === julia_module || continue
+        parentmodule(Base.invokelatest(which, show, Tuple{IO,type})) === julia_module && continue
+        Core.eval(julia_module, :(Base.show(io::IO, value::$type) = $print_struct(io, value, $(get_shown_name(string(name))))))
+    end
+end
+
+function print_struct(io, value, name)
+    print(io, name, "(")
+    for index in 1:nfields(value)
+        index > 1 && print(io, ", ")
+        show(io, getfield(value, index))
+    end
+    print(io, ")")
 end
 
 "Take the types that `is_hidden` names out of the expression of a type: a field has the type `Any` then, and so has the supertype."

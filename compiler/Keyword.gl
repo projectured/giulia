@@ -26,7 +26,7 @@ function get_positional_slot(names::TextTable, slot::Int)
     if place == 0
         return slot
     end
-    return get_number!(names, combine_texts([get_text_part(text, 1, place - 1), ")"]))
+    return get_number!(names, combine_texts([get_text_part(text, 1, place - 1), ")", get_exact_part(names, slot)]))
 end
 
 # The names of the keywords of a slot, in the order of its text. `get_slot_types` gives their types after the others.
@@ -69,7 +69,7 @@ function make_keyword_slot(names::TextTable, method::Int, keywords::Vector{Int},
     if length(keywords) == 0
         return method
     end
-    text = get_text(names, method)
+    text = get_text(names, get_general_slot(names, method))
     bytes = UInt8[]
     append_text!(bytes, get_text_part(text, 1, ncodeunits(text) - 1))
     append_text!(bytes, "; ")
@@ -80,6 +80,7 @@ function make_keyword_slot(names::TextTable, method::Int, keywords::Vector{Int},
         append_text!(bytes, combine_texts([get_text(names, keywords[index]), "::", get_text(names, types[index])]))
     end
     append_byte!(bytes, 41)
+    append_text!(bytes, get_exact_part(names, method))
     return get_number!(names, make_text(bytes))
 end
 
@@ -146,9 +147,9 @@ function find_keyword_method(program::Program, slot::Int)
     return slot
 end
 
-# The definition whose text a slot with keywords, a method of default values or the code of a closure is made from, or 0 for each other slot. The check
-# of the definition covers each default value and the body, so the definition is not valid when such a slot is not valid. A slot behind a call with
-# open values has made code and belongs to no single method, also when it has keywords.
+# The definition whose text a slot with keywords, an exact code, a method of default values or the code of a closure is made from, or 0 for each other slot. The check
+# of the definition covers each default value and the body, but not the call at the end of a method of default values, which can select another method. A slot
+# behind a call with open values has made code and belongs to no single method, also when it has keywords.
 function find_made_method(program::Program, slot::Int)::Int
     names = program.names
     if is_closure_slot(names, slot)
@@ -158,10 +159,10 @@ function find_made_method(program::Program, slot::Int)::Int
             return made
         end
         return method
-    elseif has_made_code(names, slot) || !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
+    elseif has_made_code(names, slot) || !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START) && !is_exact_slot(names, slot)
         return 0
     end
-    return find_keyword_method(program, get_positional_slot(names, slot))
+    return find_keyword_method(program, get_general_slot(names, get_positional_slot(names, slot)))
 end
 
 # The definition that an agent reads and edits in place of a slot that the compiler makes from it, or 0 for a slot with a definition of its own. For the
@@ -196,17 +197,16 @@ function get_call_error(text::String)
 end
 
 # The result type of a slot with keywords: that of the body, the error of a call that always throws, or `NO_FUNCTION` when no method has the types
-# before the `;`, or when the selection gives another slot: another method, or the declared types of the keywords. It is "" for a method with type
-# parameters, which the checker refuses.
+# before the `;`, or when the selection gives another slot: another method, an exact code of it, or the declared types of the keywords.
 function compute_keyword_result_type(program::Program, slot::Int)
     names = program.names
     call = get_positional_slot(names, slot)
     tree = ask_tree(program, call)
-    if tree.kind != NODE_FUNCTION
+    if tree.kind != NODE_FUNCTION || has_type_parameters(tree)
         return NO_FUNCTION
     elseif has_slot_start(names, call, DEFAULT_SLOT_START)
         return compute_default_result_type(program, slot)
-    elseif !has_keywords(tree) && has_keyword_method(program, call)
+    elseif !has_keywords(tree) && !is_exact_slot(names, call) && has_keyword_method(program, call)
         return NO_FUNCTION
     end
     message = find_keyword_error(program, slot, tree)
@@ -214,10 +214,13 @@ function compute_keyword_result_type(program::Program, slot::Int)
         return make_call_error([message])
     elseif make_fitting_slot(program, call, slot) != slot
         return NO_FUNCTION
-    elseif has_type_parameters(tree)
-        return ""
     end
-    return compute_method_result_type(program, get_body_slot(names, call, list_keywords(tree)), tree)
+    body = get_body_slot(names, call, list_keywords(tree))
+    if is_exact_slot(names, slot) && slot != body
+        # A default value that never fits ends the small code.
+        return compute_method_result_type(program, slot, ask_tree(program, slot))
+    end
+    return compute_method_result_type(program, body, tree)
 end
 
 # Why a call of a method always throws, or "": a keyword that the method does not have, a value that can never fit its keyword, or a keyword
@@ -250,7 +253,7 @@ end
 # Whether the checker refuses the method or the type of a keyword of it, so that a value of the keyword gives no error of the call. `tree` is that of the
 # method.
 function is_keyword_unchecked(program::Program, tree::Node, declared::Int)
-    return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != "" || has_type_name(program, declared)
+    return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != ""
 end
 
 # The result type of a method of default values, with or without keywords. Its code calls the function again with all values, and this call can
@@ -258,7 +261,9 @@ end
 function compute_default_result_type(program::Program, slot::Int)
     names = program.names
     method = find_keyword_method(program, get_positional_slot(names, slot))
-    message = find_keyword_error(program, slot, ask_tree(program, method))
+    tree = ask_tree(program, method)
+    put_exact_types!(names, slot, tree)
+    message = find_keyword_error(program, slot, tree)
     if message != "" || has_keyword_part(names, slot)
         answer = ask(program, ASK_BODY, slot)
         if program.needed != 0 || answer == ""
@@ -294,7 +299,7 @@ function compute_keyword_selection(program::Program, slot::Int)
     names = program.names
     methods = list_best_methods(program, slot)
     if length(methods) == 1
-        return get_text(names, make_fitting_slot(program, methods[1], slot))
+        return get_text(names, make_fitting_slot(program, find_called_slot(program, methods[1], find_function_name(program, slot), get_selecting_types(names, slot)), slot))
     end
     texts = String[]
     for method in methods
@@ -363,7 +368,7 @@ function make_keyword_tree(program::Program, slot::Int)
         return make_default_tree(program, slot)
     end
     tree = ask_tree(program, call)
-    if !has_keywords(tree)
+    if !has_keywords(tree) || has_type_parameters(tree)
         return make_node(NODE_NONE, 0, Node[])
     elseif slot == get_body_slot(names, call, list_keywords(tree))
         return tree
@@ -379,8 +384,9 @@ function find_code_definition(program::Program, slot::Int)::Int
         return find_code_definition(program, get_closure_method(names, find_function_name(program, slot)))
     end
     call = get_positional_slot(names, slot)
-    if ask(program, ASK_SOURCE, call) != "" && has_body_code(names, slot, ask_tree(program, call))
-        return call
+    definition = get_general_slot(names, call)
+    if ask(program, ASK_SOURCE, definition) != "" && has_body_code(names, slot, ask_tree(program, call))
+        return definition
     end
     return 0
 end
@@ -410,6 +416,8 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
             push!(values, make_node(NODE_NAME, name, Node[]))
         end
     end
+    positional_count = length(values)
+    untested = Node[]
     has_unknown = false
     for index in 1:length(given)
         name = given[index]
@@ -423,7 +431,10 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         variable = make_node(NODE_NAME, keyword.name, Node[])
         declared = keyword.children[1].name
         place = find_number_place(given, keyword.name)
-        if place == 0 && length(keyword.children) == 2
+        if place == 0 && length(keyword.children) == 2 && is_exact_slot(names, slot)
+            push!(statements, make_node(NODE_ASSIGNMENT, declared, [variable, keyword.children[2]]))
+            push!(untested, keyword)
+        elseif place == 0 && length(keyword.children) == 2
             push!(statements, make_node(NODE_ASSIGNMENT, 0, [variable, keyword.children[2]]))
         elseif place == 0
             push!(statements, make_throw(make_node(NODE_CALL, NAME_UNDEF_KEYWORD_ERROR, [make_node(NODE_SYMBOL, keyword.name, Node[])])))
@@ -432,17 +443,45 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
             push!(statements, make_throw(make_keyword_type_error(program, keyword)))
             return make_function_tree(tree.name, arguments, statements)
         elseif !is_subtype(program, types[place], declared)
-            test = make_node(NODE_CALL, NAME_ISA, [variable, make_node(NODE_NAME, declared, Node[])])
-            throw_block = make_node(NODE_BLOCK, 0, [make_throw(make_keyword_type_error(program, keyword))])
-            push!(statements, make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_NOT, [test]), throw_block, make_node(NODE_BLOCK, 0, Node[])]))
+            push!(statements, make_keyword_test(keyword, make_keyword_type_error(program, keyword)))
         end
         push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
     end
     if has_unknown
-        push!(statements, make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, slot), Node[])))
+        push!(statements, make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, get_general_slot(names, slot)), copy_nodes(values, 1, positional_count))))
         return make_function_tree(tree.name, arguments, statements)
     end
-    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, get_body_slot(names, get_positional_slot(names, slot), keywords), values))
+    for keyword in untested
+        push!(statements, make_keyword_test(keyword, make_default_error(program, slot, values)))
+    end
+    small_tree = make_made_function(tree, arguments, statements, make_node(NODE_CALL, get_body_slot(names, get_positional_slot(names, slot), keywords), values))
+    if is_exact_slot(names, slot) && tree.children[2].kind != NODE_NONE && tree.children[2].name != NAME_NOTHING
+        # A default value that never fits ends the code, which then has no other result type.
+        small_tree.children[2] = tree.children[2]
+    end
+    return small_tree
+end
+
+# The test that ends the run with an exception when the value of a keyword does not fit.
+function make_keyword_test(keyword::Node, exception::Node)
+    test = make_node(NODE_CALL, NAME_ISA, [make_node(NODE_NAME, keyword.name, Node[]), make_node(NODE_NAME, keyword.children[1].name, Node[])])
+    throw_block = make_node(NODE_BLOCK, 0, [make_throw(exception)])
+    return make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_NOT, [test]), throw_block, make_node(NODE_BLOCK, 0, Node[])])
+end
+
+# The exception for a default value that does not fit its keyword: a `MethodError` with all values. Julia computes each default value first, and then its hidden method with the
+# body does not take the values. The check of a method finds such a default value, but not when its type has a type parameter. So an exact code has a test for each default
+# value, and the machine code has nothing of it when the value always fits.
+function make_default_error(program::Program, slot::Int, values::Vector{Node})
+    names = program.names
+    given = Node[]
+    types = Int[]
+    for value in values
+        push!(given, make_node(NODE_NAME, value.name, Node[]))
+        push!(types, NAME_ANY)
+    end
+    call = get_slot!(names, find_function_name(program, get_positional_slot(names, get_general_slot(names, slot))), types)
+    return make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, call), given)
 end
 
 function make_throw(exception::Node)
@@ -503,8 +542,8 @@ end
 # The answer about the definition of a method with keywords in its slot `draw(String)`. The check of the body finds the errors of the definition,
 # so the definition is checked once. When the body is valid, the answer has the code of the small code for a call without keywords, and the
 # warnings and the uses of fields of the body, whose nodes are those of the definition. The warning of a small code that ends the run is not
-# about a node of the definition, and a call gets the error of the missing keyword. In a circle the body has no answer yet, so
-# the definition is checked in its own slot to give the error of the circle.
+# about a node of the definition, and a call gets the error of the missing keyword. An exact code keeps the warnings of its small code, because its
+# body has an answer of its own. In a circle the body has no answer yet, so the definition is checked in its own slot to give the error of the circle.
 function write_keyword_definition(program::Program, slot::Int, tree::Node)
     text = ask(program, ASK_BODY, get_body_slot(program.names, slot, list_keywords(tree)))
     if program.needed != 0 && length(program.circle) == 0
@@ -525,8 +564,10 @@ function write_keyword_definition(program::Program, slot::Int, tree::Node)
     answer = read_function_answer(program, text)
     answer.field_nodes = body.field_nodes
     answer.field_names = body.field_names
-    answer.warning_nodes = body.warning_nodes
-    answer.warning_messages = body.warning_messages
+    if !is_exact_slot(program.names, slot)
+        answer.warning_nodes = body.warning_nodes
+        answer.warning_messages = body.warning_messages
+    end
     return write_function_answer(program, answer)
 end
 

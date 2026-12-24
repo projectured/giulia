@@ -47,7 +47,7 @@ hide_long_numbers(text) = replace(text, r" [a-z][a-z0-9]{9}\b" => " …")
 
                 # Keep a position below the limit.
                 function wrap₄(position::Int)
-                    return rem(position, LIMIT)              # or 0
+                    return position % LIMIT                  # or 0
                 end
 
                 function wrap₄(state::State)

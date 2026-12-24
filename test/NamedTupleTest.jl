@@ -19,7 +19,7 @@ const NAMED_TUPLE_FUNCTIONS = TEXT_FUNCTIONS * """
         maybe::Union{Nothing,@NamedTuple{value}}
     end
     # The text of a value which is no tuple.
-    function show(value)::String
+    function tell(value)::String
         if value isa Int
             return make_number_text(value)
         elseif value isa String
@@ -43,7 +43,7 @@ const NAMED_TUPLE_FUNCTIONS = TEXT_FUNCTIONS * """
     function join_shown(values::Vector{Any})
         texts = String[]
         for value in values
-            push!(texts, show(value))
+            push!(texts, tell(value))
         end
         return join_texts(texts, " ")
     end
@@ -101,21 +101,21 @@ const KNOWN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         width = 9
         deep = (a = (; b = (c = text,), width), d = size, e = nothing)
         short = (; size.height, width, deep.a.b.c)
-        return join_texts([show(size.width), show(size.height), show(size[1]), show(size[2]), show(deep.a.b.c), show(deep.a.width), show(deep.d.height), show(deep.e),
-            show(short.height), show(short.width), show(short.c), show(length(deep)), show(length((;))), show((a = 1,).a), show(make_size(text).width)], " ")
+        return join_texts([tell(size.width), tell(size.height), tell(size[1]), tell(size[2]), tell(deep.a.b.c), tell(deep.a.width), tell(deep.d.height), tell(deep.e),
+            tell(short.height), tell(short.width), tell(short.c), tell(length(deep)), tell(length((;))), tell((a = 1,).a), tell(make_size(text).width)], " ")
     end
     # The names are no variables, and the values see the variables as they are before the tuple.
     function run_names(text::String)
         a = 1
         pair = (b = a, a = a + 1, length = 7, text = ncodeunits(text), requires = 8)
-        return join_texts([show(a), show(pair.a), show(pair.b), show(pair.length), show(pair.text), show(pair.requires)], " ")
+        return join_texts([tell(a), tell(pair.a), tell(pair.b), tell(pair.length), tell(pair.text), tell(pair.requires)], " ")
     end
     function run_assignment(text::String)
         width, height = make_size(text)
         size = (width = height, height = width)
         first, = size
         size = (; width = size.height, height)
-        return join_texts([show(width), show(height), show(first), show(size.width), show(size.height)], " ")
+        return join_texts([tell(width), tell(height), tell(first), tell(size.width), tell(size.height)], " ")
     end
     function run_loops(text::String)
         total = 0
@@ -135,17 +135,17 @@ const KNOWN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         end
         push!(sizes, (width = 5, height = 5))
         sizes[1] = make_size(text)
-        return show(total + sizes[3].width + 100 * sizes[1].width)
+        return tell(total + sizes[3].width + 100 * sizes[1].width)
     end
     function run_equal(text::String)
         size = make_size(text)
         nan = Float64(ncodeunits(text)) * NaN
-        return join_texts([show(size == (width = 3, height = 4)), show(size != (width = 3, height = 4)), show(size === (width = 3, height = 4)),
-            show(size == (height = 4, width = 3)), show(size === (height = 4, width = 3)), show(size == (3, 4)), show(size === (3, 4)), show(size != (3, 4)),
-            show(size == (width = 3,)), show((a = nan,) == (a = nan,)), show((a = nan,) === (a = nan,)), show((a = 0.0,) == (a = -0.0,)),
-            show((a = 0.0,) === (a = -0.0,)), show((;) == (;)), show((;) === (;)), show((;) == ()), show((;) === ()), show((a = (b = text,),) == (a = (b = "abc",),)),
-            show((a = (b = text,),) == (a = (c = "abc",),)), show((a = Point(1, 2),) === (a = Point(1, 2),)), show((a = 1,) === (a = true,)),
-            show((a = text, b = 1) === (a = "abc", b = 1))], " ")
+        return join_texts([tell(size == (width = 3, height = 4)), tell(size != (width = 3, height = 4)), tell(size === (width = 3, height = 4)),
+            tell(size == (height = 4, width = 3)), tell(size === (height = 4, width = 3)), tell(size == (3, 4)), tell(size === (3, 4)), tell(size != (3, 4)),
+            tell(size == (width = 3,)), tell((a = nan,) == (a = nan,)), tell((a = nan,) === (a = nan,)), tell((a = 0.0,) == (a = -0.0,)),
+            tell((a = 0.0,) === (a = -0.0,)), tell((;) == (;)), tell((;) === (;)), tell((;) == ()), tell((;) === ()), tell((a = (b = text,),) == (a = (b = "abc",),)),
+            tell((a = (b = text,),) == (a = (c = "abc",),)), tell((a = Point(1, 2),) === (a = Point(1, 2),)), tell((a = 1,) === (a = true,)),
+            tell((a = text, b = 1) === (a = "abc", b = 1))], " ")
     end
     function run_selection(text::String)
         return join_texts([pick(make_size(text)), pick((height = 1, width = 2)), pick((width = 1,)), pick((width = text,)), pick((; )), pick((1, 2)),
@@ -157,11 +157,11 @@ const KNOWN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             return "nothing"
         end
         mixed = (a = 1, b = text)
-        return join_texts([show(size.width), show(size.height), show(size isa @NamedTuple{width::Int,height::Int}), show(size isa @NamedTuple{width,height}),
-            show(size isa Tuple{Int,Int}), show(mixed isa NamedTuple), show(mixed isa @NamedTuple{a::Int,b::String}), show((1, 2) isa NamedTuple),
-            show(typeof(size) === @NamedTuple{width::Int,height::Int}), show(typeof(size) === @NamedTuple{height::Int,width::Int}),
-            show(typeof(mixed) === typeof((a = 2, b = ""))), show(typeof((;)) === @NamedTuple{}), show(typeof(make_empty()) === typeof(())),
-            show(find_size("") isa Nothing)], " ")
+        return join_texts([tell(size.width), tell(size.height), tell(size isa @NamedTuple{width::Int,height::Int}), tell(size isa @NamedTuple{width,height}),
+            tell(size isa Tuple{Int,Int}), tell(mixed isa NamedTuple), tell(mixed isa @NamedTuple{a::Int,b::String}), tell((1, 2) isa NamedTuple),
+            tell(typeof(size) === @NamedTuple{width::Int,height::Int}), tell(typeof(size) === @NamedTuple{height::Int,width::Int}),
+            tell(typeof(mixed) === typeof((a = 2, b = ""))), tell(typeof((;)) === @NamedTuple{}), tell(typeof(make_empty()) === typeof(())),
+            tell(find_size("") isa Nothing)], " ")
     end
     # A place converts a named tuple into its own type, as Julia does.
     function make_note(text::String)::@NamedTuple{value}
@@ -214,13 +214,13 @@ const KNOWN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             size = (a = 3, b = nothing)
         end
         last = size.b
-        texts = [show(size.a), show(last), show(size.b === nothing)]
+        texts = [tell(size.a), tell(last), tell(size.b === nothing)]
         value = (a = hide(text), b = 1)
         if value.a isa String && value isa @NamedTuple{a::String,b::Int}
             push!(texts, value.a)
         end
-        push!(texts, show(value isa @NamedTuple{a,b::Int}))
-        push!(texts, show(value isa @NamedTuple{a::Int,b::Int}))
+        push!(texts, tell(value isa @NamedTuple{a,b::Int}))
+        push!(texts, tell(value isa @NamedTuple{a::Int,b::Int}))
         return join_texts(texts, " ")
     end
     function run_closures(text::String)
@@ -231,7 +231,7 @@ const KNOWN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         size = scale(size, 3)
         style = (line = 1, fill = (x::Int) -> x + ncodeunits(text))
         fill = style.fill
-        return join_texts([show(first), show(read()), show(scale(size, 2).height), show(style.line), show(fill(5)), show((style.fill)(6))], " ")
+        return join_texts([tell(first), tell(read()), tell(scale(size, 2).height), tell(style.line), tell(fill(5)), tell((style.fill)(6))], " ")
     end
     # The search for free memory finds what only a named tuple names.
     function run_memory(text::String)
@@ -251,14 +251,14 @@ const KNOWN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
                 total = total + ncodeunits(name)
             end
         end
-        return join_texts([show(total), show(kept.a[1]), show(kept.b.c), show(kept.b.d)], " ")
+        return join_texts([tell(total), tell(kept.a[1]), tell(kept.b.c), tell(kept.b.d)], " ")
     end
     function fail_index(text::String)
-        return show((a = 1, b = 2)[ncodeunits(text) + 1])
+        return tell((a = 1, b = 2)[ncodeunits(text) + 1])
     end
     function fail_type(text::String)
         size = (a = hide(text), b = 2)
-        return show(size.a::Int)
+        return tell(size.a::Int)
     end
     """
 
@@ -326,7 +326,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             push!(texts, "names")
         end
         if value isa @NamedTuple{width::Int,height::Int}
-            push!(texts, show(value.width + value.height))
+            push!(texts, tell(value.width + value.height))
         end
         if value isa @NamedTuple{width,height}
             push!(texts, "never")
@@ -339,21 +339,21 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         end
         if value isa @NamedTuple{value}
             push!(texts, "a value of any type")
-            push!(texts, show(value.value))
+            push!(texts, tell(value.value))
         end
         if value isa Union{Nothing,@NamedTuple{value::Int}}
             push!(texts, "nothing or an Int")
         end
         if value isa @NamedTuple{value::Union{Nothing,Int}}
             push!(texts, "a union")
-            push!(texts, show(value.value))
+            push!(texts, tell(value.value))
         end
         if value isa @NamedTuple{value::@NamedTuple{value}}
             push!(texts, "deep")
-            push!(texts, show(value.value.value))
+            push!(texts, tell(value.value.value))
         end
         if value isa @NamedTuple{value,count::Int}
-            push!(texts, show(value.count))
+            push!(texts, tell(value.count))
         end
         if value isa Tuple{Any,Any}
             push!(texts, "two")
@@ -362,11 +362,11 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             push!(texts, "names in a tuple")
         end
         if value isa Tuple{@NamedTuple{width::Int,height::Int},Union{Int,Nothing}}
-            push!(texts, show(value[1].height))
+            push!(texts, tell(value[1].height))
         end
         if value isa @NamedTuple{a::UInt8,b::Int,c::UInt8,d::Vector{Int},e::Tuple{Int,@NamedTuple{x::UInt8,y::String}}}
-            push!(texts, show(value.c))
-            push!(texts, show(value.d[2]))
+            push!(texts, tell(value.c))
+            push!(texts, tell(value.d[2]))
             push!(texts, value.e[2].y)
         end
         return join_texts(texts, ", ")
@@ -399,15 +399,15 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         others = make_values(text)
         texts = String[]
         for index in 1:length(values)
-            push!(texts, show(objectid(values[index]) == objectid(others[index])))
+            push!(texts, tell(objectid(values[index]) == objectid(others[index])))
         end
         size = (width = 4, note = (text, 2.5), other = (name = hide(text),))
-        push!(texts, show(objectid(size) == objectid(hide(size))))
-        push!(texts, show(objectid(make_pair(text)) == objectid(hide(make_pair(text)))))
-        push!(texts, show(objectid((a = 1,)) == objectid(hide((b = 1,)))))
-        push!(texts, show(objectid((a = 1,)) == objectid((1,))))
-        push!(texts, show(objectid((;)) == objectid(hide((;)))))
-        push!(texts, show(objectid((;)) == objectid(())))
+        push!(texts, tell(objectid(size) == objectid(hide(size))))
+        push!(texts, tell(objectid(make_pair(text)) == objectid(hide(make_pair(text)))))
+        push!(texts, tell(objectid((a = 1,)) == objectid(hide((b = 1,)))))
+        push!(texts, tell(objectid((a = 1,)) == objectid((1,))))
+        push!(texts, tell(objectid((;)) == objectid(hide((;)))))
+        push!(texts, tell(objectid((;)) == objectid(())))
         return join_texts(texts, " ")
     end
     # `===` of a value of an open type and a tuple whose types only the run knows.
@@ -415,8 +415,8 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         known = (value = 1,)
         open = (value = hide(1),)
         note = make_note(1)
-        texts = [show(known === open), show(note === open), show(hide(known) === open), show(hide(note) === open), show(open === hide(open)),
-            show(hide(note) === note), show(hide(known) === note), show((open, 1) === (hide(known), 1)), show((open, 1) === (hide(note), 1)), show(hide((open, 1)) === (open, 1))]
+        texts = [tell(known === open), tell(note === open), tell(hide(known) === open), tell(hide(note) === open), tell(open === hide(open)),
+            tell(hide(note) === note), tell(hide(known) === note), tell((open, 1) === (hide(known), 1)), tell((open, 1) === (hide(note), 1)), tell(hide((open, 1)) === (open, 1))]
         return join_texts(texts, " ")
     end
     function pick(options::NamedTuple)
@@ -442,7 +442,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
     end
     # The type of the value selects, as in a call.
     function select_again(options::NamedTuple)
-        return join_texts([invoke(pick, Tuple{typeof(options)}, options), show(hasmethod(pick, Tuple{typeof(options)})), show(hasmethod(pick, Tuple{typeof(options), String}))], " ")
+        return join_texts([invoke(pick, Tuple{typeof(options)}, options), tell(hasmethod(pick, Tuple{typeof(options)})), tell(hasmethod(pick, Tuple{typeof(options), String}))], " ")
     end
     function run_places(text::String)
         holder = Holder((a = 1, b = text), nothing)
@@ -465,9 +465,9 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         push!(texts, describe(last))
         held = other.other
         if held !== nothing
-            push!(texts, show(held === (a = text,)))
+            push!(texts, tell(held === (a = text,)))
         end
-        push!(texts, show(holder.other === nothing))
+        push!(texts, tell(holder.other === nothing))
         return join_texts(texts, " ")
     end
     # The search for free memory finds and moves what an open tuple names.
@@ -488,13 +488,13 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
                 end
             end
         end
-        return show(total)
+        return tell(total)
     end
     function run_catch(text::String)
         texts = String[]
         for index in 0:3
             try
-                push!(texts, show((a = 1, b = text)[index]))
+                push!(texts, tell((a = 1, b = text)[index]))
             catch exception
                 if exception isa BoundsError
                     push!(texts, describe(exception.a))
@@ -502,10 +502,10 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             end
         end
         for part in (a = 1, b = text, c = nothing)
-            push!(texts, show(part))
+            push!(texts, tell(part))
         end
         for index in 1:2
-            push!(texts, show((a = hide(text), b = 2)[index]))
+            push!(texts, tell((a = hide(text), b = 2)[index]))
         end
         return join_texts(texts, " ")
     end
@@ -528,7 +528,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             end
         end
         options = (note = 1,)
-        push!(texts, show(options.note + getfield(options, :note)))
+        push!(texts, tell(options.note + getfield(options, :note)))
         for value in make_values(text)
             if value isa NamedTuple && value isa @NamedTuple{value}
                 push!(texts, describe(value.value))
@@ -551,7 +551,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         for name in [:width, :height, Symbol("depth"), :width]
             total = total * 10 + getfield(size, name)
         end
-        texts = [show(total)]
+        texts = [tell(total)]
         mixed = (first = text, second = (a = 1, b = text), third = nothing, fourth = hide(5), fifth = make_note(6), sixth = [1])
         for name in [:sixth, :fifth, :fourth, :third, :second, :first]
             push!(texts, describe(getfield(mixed, name)))
@@ -559,8 +559,8 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         push!(texts, getfield((a = text, b = "b"), Symbol("b")))
         push!(texts, describe(getfield((a = (x = 1, y = text), b = (x = 2, y = "b")), Symbol("a")).y))
         push!(texts, describe(getfield((a = make_union(1), b = make_union(2)), Symbol("b"))))
-        push!(texts, show(getfield(mixed, :first) === text))
-        push!(texts, show(getfield(size, :height)))
+        push!(texts, tell(getfield(mixed, :first) === text))
+        push!(texts, tell(getfield(size, :height)))
         return join_texts(texts, "; ")
     end
     # The values of the call run from left to right, and each one time.
@@ -590,7 +590,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             other = kept[div(index, 2) + 1]
             total = total + (other.size)::Int + ncodeunits(getfield(other, :name)::String) + (getfield(other, Symbol("rows"))::Vector{Int})[1]
         end
-        return show(total)
+        return tell(total)
     end
     function make_options(text::String)::NamedTuple
         return (width = 1, height = text)
@@ -608,7 +608,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         return describe(getfield(make_options(text), Symbol(text)))
     end
     function fail_chosen_name(text::String)
-        return show(getfield((width = 1, height = 2), Symbol("depth")))
+        return tell(getfield((width = 1, height = 2), Symbol("depth")))
     end
     function fail_no_part(text::String)
         options = (;)
@@ -633,7 +633,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         width::Float64
     end
     function show_line(line::Line)
-        return join_texts([describe(line.size), show(line.width)], " ")
+        return join_texts([describe(line.size), tell(line.width)], " ")
     end
     function run_new_places(text::String)
         notes = @NamedTuple{value}[(value = 1,), (value = text,)]
@@ -642,7 +642,7 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         rows[1] = (a = 1, b = 2.5)
         rows[end] = (a = 3, b = 0.5)
         size = (width = 3, name = text, height = 4)
-        texts = [describe(size[end]), describe(size[end - 1]), describe(notes[end]), show(rows[1].b + rows[end].a), "\$(size.width) \$(size.name)"]
+        texts = [describe(size[end]), describe(size[end - 1]), describe(notes[end]), tell(rows[1].b + rows[end].a), "\$(size.width) \$(size.name)"]
         for note in notes
             push!(texts, describe(note.value))
         end
@@ -651,14 +651,14 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         row = Row(1)
         other = Row(row.size, row.height)
         push!(texts, describe(other.size))
-        push!(texts, show(row.size === other.size))
-        push!(texts, show((width = 1, note = "own") === row.size))
+        push!(texts, tell(row.size === other.size))
+        push!(texts, tell((width = 1, note = "own") === row.size))
         return join_texts(texts, "; ")
     end
     function run_mixed_numbers(text::String)
         size = (width = UInt8(3), height = 4)
-        texts = [show(size == (width = 3.0, height = UInt32(4))), show(size == (width = 3.5, height = 4)), show(size === (width = 3, height = 4)), show(size[Int(UInt8(2))]), show((UInt8(3), 4)[UInt8(2)])]
-        push!(texts, show(getfield(size, :width) + 1.5))
+        texts = [tell(size == (width = 3.0, height = UInt32(4))), tell(size == (width = 3.5, height = 4)), tell(size === (width = 3, height = 4)), tell(size[Int(UInt8(2))]), tell((UInt8(3), 4)[UInt8(2)])]
+        push!(texts, tell(getfield(size, :width) + 1.5))
         return join_texts(texts, " ")
     end
     function fail_undefined(text::String)
@@ -678,19 +678,19 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         return size.a + size.b
     end
     function call_with(f, value)
-        return show(f(value))
+        return tell(f(value))
     end
     function run_calls_of_values(text::String)
         texts = [call_with(sum_two, (a = 1, b = 2)), call_with(pick, (a = text,)), call_with(pick, 1), call_with((options::NamedTuple) -> 5, (;))]
         return join_texts(texts, " ")
     end
     function add_size(value::Int; size::@NamedTuple{a::Int} = (a = 1,), options::NamedTuple = (;))
-        return join_texts([show(value + size.a), describe(options)], " ")
+        return join_texts([tell(value + size.a), describe(options)], " ")
     end
     function run_keywords(text::String)
         return join_texts([add_size(1), add_size(1; size = (a = 5,)), add_size(1; options = (value = 1,)), add_size(1; size = (a = hide(7),), options = make_note(2)),
-            invoke(pick, Tuple{Any}, (a = 1,)), invoke(pick, Tuple{NamedTuple}, (a = 1,)), show(hasmethod(sum_two, Tuple{@NamedTuple{a::Int,b::Int}})),
-            show(hasmethod(sum_two, Tuple{NamedTuple}))], " ")
+            invoke(pick, Tuple{Any}, (a = 1,)), invoke(pick, Tuple{NamedTuple}, (a = 1,)), tell(hasmethod(sum_two, Tuple{@NamedTuple{a::Int,b::Int}})),
+            tell(hasmethod(sum_two, Tuple{NamedTuple}))], " ")
     end
     function fail_keyword(text::String)
         return add_size(1; size = (a = hide(text),))
@@ -700,14 +700,14 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
     end
     function fail_assert(text::String)
         value = hide((a = 1, b = text))
-        return show((value::@NamedTuple{a::Int,b::Int}).a)
+        return tell((value::@NamedTuple{a::Int,b::Int}).a)
     end
     function run_assert(text::String)
         value = hide((a = 1, b = text))
-        return join_texts([show((value::@NamedTuple{a::Int,b::String}).a), describe(value::NamedTuple)], " ")
+        return join_texts([tell((value::@NamedTuple{a::Int,b::String}).a), describe(value::NamedTuple)], " ")
     end
     function fail_index(text::String)
-        return show((a = 1, b = text)[ncodeunits(text) + 3])
+        return tell((a = 1, b = text)[ncodeunits(text) + 3])
     end
 
     function fail_show_simple(text::String)
@@ -779,11 +779,11 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
             Vector{@NamedTuple{a}}, @NamedTuple{a::Union{Nothing,Int}})))
     end
     function fail_thrown_assert(text::String)
-        return show(hide((1, (a = (1, 2), b = hide((c = make_note(1),)))))::Int)
+        return tell(hide((1, (a = (1, 2), b = hide((c = make_note(1),)))))::Int)
     end
     function fail_equal_types(text::String)
         a = (a = 1,)
-        return show(hide((a, a, a, a, a, (b = 1,), (b = 1,), (b = 1,), (b = 1,)))::Int)
+        return tell(hide((a, a, a, a, a, (b = 1,), (b = 1,), (b = 1,), (b = 1,)))::Int)
     end
     """
 
@@ -848,6 +848,8 @@ const GOOD_BODIES = [
     "return make(x).a" => "Any",
     "return get_options(x).width" => "Any",
     "return getfield(get_options(x), :width)" => "Any",
+    "shape = Shape((width = 1, note = 2))\nreturn getfield(shape, :size)" => "NamedTuple{:width,:note,Tuple{Int,Any}}",
+    "return getfield(get_open(x), :size)" => "NamedTuple{:width,:note,Tuple{Int,Any}}",
     "return (a = x, b = 1.5)[x]" => "Any",
     "return typeof(make(x)) === @NamedTuple{a}" => "Bool",
     "size = (a = x,)\nif x > 1\nsize = (a = \"a\",)\nend\nreturn size" => "NamedTuple",
@@ -862,14 +864,12 @@ const GOOD_BODIES = [
 const WRONG_BODIES = [
     "return get_size().depth" => ["@NamedTuple{width::Int,height::Int} has no field depth"],
     "return getfield(get_size(), :depth)" => ["@NamedTuple{width::Int,height::Int} has no field depth"],
-    "return getfield((;), :depth)" => ["`NamedTuple()` has no part"],
+    "return getfield((;), :depth)" => ["@NamedTuple{} has no field depth"],
     "return getfield((;), Symbol(\"a\"))" => ["`NamedTuple()` has no part"],
-    "return getfield(get_size(), 1)" => ["`getfield` finds a part by its name; write the part with a number as `size[1]`"],
-    "return getfield(get_size(), \"width\")" => ["the name of a part needs Symbol, the value gives String"],
-    "return getfield(get_size(), get_open(x))" => ["the name of a part needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
-    "return getfield((1, 2), 1)" => ["`getfield` needs a tuple with names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
-    "shape = Shape((width = 1, note = 2))\nreturn getfield(shape, :size)" => ["`getfield` needs a tuple with names, shape gives Shape; write a field as `value.name`"],
-    "return getfield(get_open(x), :size)" => ["`getfield` needs a tuple with names, get_open(Int) gives Any; test it with `isa NamedTuple` first"],
+    "return getfield(get_size(), 1)" => ["`getfield` finds a field by its name; write the part with a number as `size[1]`"],
+    "return getfield(get_size(), \"width\")" => ["the name of a field needs Symbol, the value gives String"],
+    "return getfield(get_size(), get_open(x))" => ["the name of a field needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
+    "return getfield((1, 2), 1)" => ["`getfield` needs a value whose fields have names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
     "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
     "return get_open(x).width" => ["a value of Any can be no struct with a field width; test a tuple with names with `isa` first"],
     "size = nothing\nif x > 1\nsize = (a = x,)\nend\nreturn size.a" => ["a value of Union{Nothing,@NamedTuple{a::Int}} can be no struct with a field a; test a tuple with names with `isa` first"],
@@ -1287,7 +1287,7 @@ end
         end
         function read_depth(text::String)
             try
-                return show(make_options(text).depth)
+                return tell(make_options(text).depth)
             catch
                 return "caught"
             finally

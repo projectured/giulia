@@ -57,7 +57,10 @@ none. Run it by its name before the land: a run without a name leaves it to GitH
 2. Run `store/giulia build main 'count_words(Vector{String})' count-words`.
 3. Read the answer. It names the program, the count of the functions, the size, and the C libraries that the file needs. When a check fails, the
    answer names the problem, and the build writes no file.
-4. Run `./count-words notes.txt` on a Linux system with an x86-64 processor.
+4. Run `./count-words notes.txt` on a Linux system with the same processor.
+
+For a file that runs on each x86-64 processor, add `--processor x86-64` to the command
+([command-reference.md](command-reference.md#the-processor-of-an-executable)).
 
 For a smaller file, add `--small` to the command ([command-reference.md](command-reference.md#a-small-executable)). Do not run `strip` on the file. It removes the program.
 [executable.md](../package/runtime/executable.md) has the form of the file and each end of a run.

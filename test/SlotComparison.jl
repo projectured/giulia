@@ -23,7 +23,11 @@ function make_random_signature(random)
         (choice < 0.6 || depth == 0) && return rand(random, ("Int", "Item", "Car"))
         return make_braces_type(depth)
     end
-    make_part(depth) = rand(random) < 0.3 ? "<:" * make_type(depth) : make_type(depth)
+    function make_part(depth)
+        is_limit, type = rand(random) < 0.3, make_type(depth)
+        # A union with a type parameter as a member can not be a limit.
+        return is_limit && !(type in ("Union{Nothing,T}", "Union{Nothing,S}")) ? "<:" * type : type
+    end
     function make_braces_type(depth)
         choice = rand(random, 1:7)
         choice == 1 && return rand(random, ("Vector", "Box", "Type"))

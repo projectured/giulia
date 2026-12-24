@@ -31,4 +31,4 @@ typedef struct {
 // Lets each run of this process and of its copies add its samples to `samples`, after `prepare_calls`. The code of the program must have the tables of its calls.
 void prepare_samples(Samples *samples);
 
-void run_profile(const char *code_path);
+void run_profile(const char *code_path, const char *agent_folder);

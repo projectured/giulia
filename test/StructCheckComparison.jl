@@ -80,19 +80,24 @@ struct ModelFault <: Exception
     make_reason::Function
 end
 
-"A value that waits for its check. The depth is that of the call which touched it. `state` is `:waiting`, `:good`, or `:ended` when an exception ended its check."
+"A value in the list of the machine. The number is larger than that of each entry before it, and the depth is that of the call which touched the value. An entry that does not wait needs no check."
 mutable struct ModelEntry
+    const number::Int
     const depth::Int
     const method::String
     const value::ModelValue
-    state::Symbol
+    is_waiting::Bool
 end
 
-"The state of a run of the model. `entries` is the list of the machine."
-struct ModelRun
-    entries::Vector{ModelEntry}
-    log::Vector{String}
+"The state of a run of the model. `entries` is the list of the machine, and `last_number` the number of its last new entry."
+mutable struct ModelRun
+    const entries::Vector{ModelEntry}
+    const log::Vector{String}
+    last_number::Int
 end
+
+add_model_entry!(run::ModelRun, depth, method, value, is_waiting) = push!(run.entries, ModelEntry(run.last_number += 1, depth, method, value, is_waiting))
+get_newest_number(run::ModelRun) = isempty(run.entries) ? 0 : last(run.entries).number
 
 "A call that runs in the model, with its variables and its depth."
 struct ModelCall
@@ -115,54 +120,56 @@ is_good_model_value(value::ModelStack) = !isempty(value.items) && value.items[1]
 
 "Check the condition of a value that a method made, gives to another function, or leaves."
 function check_model_value(value::ModelValue, method)
-    value isa ModelStack && isempty(value.items) && throw(ModelFault("bounds", () -> "the index 1 is outside, the number of elements is 0"))
+    # The run counts the elements at its end too, so a `finally` that adds one changes this number, as in the message of a `BoundsError` of Julia.
+    value isa ModelStack && isempty(value.items) && throw(ModelFault("bounds", () -> "the index 1 is outside, the number of elements is $(length(value.items))"))
     is_good_model_value(value) || throw(ModelFault("condition", () -> "`$method` broke `$(describe_model_value(value))"))
 end
 
 function touch_model_value!(call::ModelCall, value::ModelValue)
     (; entries) = call.run
-    any(entry -> entry.state === :waiting && entry.depth == call.depth && is_same_model_value(value, entry.value), last(entries, 8)) && return
-    push!(entries, ModelEntry(call.depth, call.method, value, :waiting))
+    any(entry -> entry.is_waiting && entry.depth == call.depth && is_same_model_value(value, entry.value), last(entries, 8)) && return
+    add_model_entry!(call.run, call.depth, call.method, value, true)
 end
 
-"Check the values that are newer than the first `old` ones and that a call below a depth touched, the newest one first. The checked ones then go out of the end of the list."
-function check_model_entries!(run::ModelRun, old, depth)
-    for index in length(run.entries):-1:old+1
-        entry = run.entries[index]
-        entry.state === :waiting && entry.depth > depth || continue
-        entry.state = :ended
+"Check the value of an entry. The run names a broken value one time, so no other entry of it waits then, also none of a call that goes on after a `catch`."
+function check_model_entry!(run::ModelRun, entry)
+    try
         check_model_value(entry.value, entry.method)
-        entry.state = :good
+    catch
+        for other in run.entries
+            is_same_model_value(entry.value, other.value) && (other.is_waiting = false)
+        end
+        rethrow()
     end
-    while length(run.entries) > old && last(run.entries).state !== :waiting
+end
+
+"""
+Check the values that are newer than the number `old` and that a call below a depth touched, the newest one first. The entries that need no check then go out of the end of the list: those
+newer than `old` at the end of a method, whose depth is 0 here, and all of them at a `catch`.
+"""
+function check_model_entries!(run::ModelRun, old, depth)
+    for entry in reverse(run.entries)
+        entry.number > old && entry.is_waiting && entry.depth > depth || continue
+        check_model_entry!(run, entry)
+        entry.is_waiting = false
+    end
+    while get_newest_number(run) > (depth == 0 ? old : 0) && !last(run.entries).is_waiting
         pop!(run.entries)
     end
 end
 
-"""
-Check the values that a call touched before it gives some values to another function, the newest one first. The run stops when one of the given values has a broken condition. The value
-then waits again, because the call can go on after a `catch`.
-"""
+"Check the values that a call touched before it gives some values to another function, the newest one first. The run stops when one of the given values has a broken condition."
 function check_given_values!(call::ModelCall, given)
     for entry in reverse(call.run.entries)
-        entry.state === :waiting && entry.depth == call.depth && any(value -> is_same_model_value(entry.value, value), given) || continue
+        entry.is_waiting && entry.depth == call.depth && any(value -> is_same_model_value(entry.value, value), given) || continue
         try
-            check_model_value(entry.value, entry.method)
+            check_model_entry!(call.run, entry)
         catch
-            entry.state = :ended
-            touch_model_value!(call, entry.value)
+            # The machine ends the check of a new entry, which counts when a later touch looks at the last 8 entries.
+            add_model_entry!(call.run, call.depth, entry.method, entry.value, false)
             rethrow()
         end
     end
-end
-
-"What a `catch` in a call at a depth does first. The exception left the calls below it, and a value whose check an exception ended is checked no other time."
-function catch_model_exception!(run::ModelRun, old, depth)
-    left = filter(entry -> entry.depth > depth, run.entries[old+1:end])
-    for ended in filter(entry -> entry.state === :ended, left), entry in left
-        entry.state === :waiting && is_same_model_value(ended.value, entry.value) && (entry.state = :good)
-    end
-    check_model_entries!(run, old, depth)
 end
 
 """
@@ -183,7 +190,7 @@ struct ModelReturn <: Exception
 end
 
 function run_model_function(model::ModelFunction, run::ModelRun, depth, first, second, stack)
-    old = length(run.entries)
+    old = get_newest_number(run)
     call = ModelCall(run, "$(model.name)($(model.types))", depth, Dict{String,ModelValue}("a" => first, "b" => second, "s" => stack), Ref(0))
     value = try
         foreach(action -> action(call), model.actions)
@@ -340,13 +347,14 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             repaired = choose(generator, 1:2) == 1 ? copy(names.lists) : String[]
             repair_text = join("$indent    $name.count = 0\n" for name in repaired)
             add!("try\n$text$(indent)catch exception\n$name_exception$repair_text$caught_text$(has_finally ? "$(indent)finally\n$last_text" : "")$(indent)end") do call
-                old = length(call.run.entries)
+                old = get_newest_number(call.run)
                 try
                     try
                         action(call)
                     catch exception
                         exception isa ModelFault || rethrow()
-                        catch_model_exception!(call.run, old, call.depth)
+                        # The exception left the calls below this one, and the program can still use their values.
+                        check_model_entries!(call.run, old, call.depth)
                         push!(call.run.log, exception.kind)
                         for name in repaired
                             touch_model_value!(call, call.variables[name])
@@ -376,7 +384,8 @@ function make_struct_program(random)
         type = choose(generator, ("List", "Any"))
         generator.is_open, generator.open_name = Ref(false), type == "Any" ? "b" : ""
         lines, actions = make_struct_statements!(generator, StructNames(["a", "b"], ["s"], []), Dict{String,Vector{Int}}(), 1, true)
-        # A run that gives a function a broken value has another reason than the check before the call. Only a `finally` can give one, that of a call which an exception left.
+        # A run that gives a function a broken value has another reason than the check before the call. Only two calls can give one: that in a `finally`, for a value of a call which an
+        # exception left, and that after a `catch`, for a value that the exception named.
         pushfirst!(lines, "    if !(a.count <= length(a.items) && b.count <= length(b.items) && length(s.items) > 0 && s.items[1] <= s.limit)\n        error(\"got\")\n    end\n")
         pushfirst!(actions, call -> all(name -> is_good_model_value(call.variables[name]), ("a", "b", "s")) || throw(ModelFault("error", () -> "got")))
         push!(generator.functions, ModelFunction("f$index", "Vector{String}, List, $type, Stack", actions, generator.is_open))
@@ -392,7 +401,7 @@ function make_struct_program(random)
         end
         """)
     function run_model(argument)
-        run = ModelRun(ModelEntry[], String[])
+        run = ModelRun(ModelEntry[], String[], 0)
         try
             total = run_model_function(last_function, run, 2, ModelList([1, 2, 3], ncodeunits(argument)), ModelList([4, 5], 1), ModelStack([1, 2], 3))
             return Giulia.passed, join([run.log; string(total)], "; ")

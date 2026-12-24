@@ -20,7 +20,7 @@ A program goes into git as a few kinds of files. `giulia save` writes them, and 
 ```julia
 # motion.gl
 function wrap₄₁₂(position::Int)
-    return rem(position, LIMIT)
+    return position % LIMIT
 end
 ```
 
@@ -35,6 +35,9 @@ end
 - **An own method of a function of the language** has a line that starts with the name of this function, such as `==(12, 12) v5t8q1x4zn` for
   `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. The function has no number, because it is no thing of the program. These lines stand before all others,
   in the order of their texts.
+
+- **A method of a type in braces** has these types in its line, such as `51{12}(Int) r4t8m2x6cv` for `function Box₅₁{Point₁₂}(value::Int)`. So it has another line than
+  the method `function Box₅₁(value::Int)`.
 
 - **The files say all about a program** but the keys of the places, and the programs that it was made from as a whole. The commits say these.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
@@ -209,4 +212,6 @@ The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../t
   branch wait for the end of the list. A merge into a branch that did not move since the start of the other one takes this time too, because the server then reads the program of the other branch.
 - A hook of git that does not end stops the moves of the branch.
 - When somebody kills git in the middle, git can leave a file `fast_import_crash_<number>` in the repository. Nobody deletes it.
+- **`load` takes only files with the text that this version of Giulia writes.** An older version can write a definition in another way, such as `div(a, b)` for `a ÷ b`. The new version then says that another program
+  would come from the file. To change such files, load them with the older version, and save the branch with the new one from the same store.
 - The files `numbers` and `hash` change in many commits, so a person who reads a commit sees them beside the definitions.

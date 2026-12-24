@@ -60,6 +60,18 @@ function name_report(report)
     return (; outcomes, obstacles = Dict(names[test] => names[slot] for (test, slot) in report.obstacles), compiled = show(report.compiled), ran = show(report.ran))
 end
 
+"""
+A checked program in which a struct has a field of another struct too, in the place of its own one, such as `share_field(checked, "Bag", "size", "Box.size")`. No
+edit and no merge makes such a program, but an older version of Giulia could store one.
+"""
+function share_field(checked, struct_name, own_field, other_field)
+    (; program) = checked
+    thing, own, other = (only(Giulia.find_things(checked, name)) for name in (struct_name, "$struct_name.$own_field", other_field))
+    text = replace(program.contents[thing].text, own => other)
+    change = Giulia.PartChange(thing, Giulia.PART_CONTENT, text)
+    return make_checked_program(Giulia.apply_changes(change -> Giulia.make_content(change.version), program, [change]), checked)
+end
+
 "A text without the numbers of its things, so that two texts can be compared."
 hide_numbers(text) = replace(text, r"[₀-₉]+" => "ₙ")
 

@@ -162,19 +162,25 @@ show_value(model, value) = get!(model.texts, make_print_key(value)) do
     return cut_answer_text(String(take!(io.buffer)))
 end
 
+"Whether two texts are the same, or have only the types of a union in another order, as the document of the language says."
+is_same_text(given, expected) = given == expected || given isa String && expected isa String && sort_unions(given) == sort_unions(expected)
+
 """
 Whether a text of the instance is the text of the model. For a `LongPrint`, the instance gives a text with the same start, or `:time_over` when its
 print did not end in the time of the request.
 """
-is_shown_value(given, expected) = given == expected
+is_shown_value(given, expected) = is_same_text(given, expected)
 is_shown_value(given, expected::OpenNothing) = given in (nothing, "nothing")
 is_shown_value(given, expected::LongPrint) = given === :time_over || given isa String && startswith(given, expected.start * " ⋯ ")
 
 """
 Whether the name of the type of an exception is the one of the model. A program can throw a value that is no exception, and the name of its type
-is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model has the type itself.
+is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model has the type itself. A tuple has only the name `Tuple` or `NamedTuple`,
+without the types of its parts, as the document of the language says.
 """
 is_same_exception(model, given, expected) = given == expected
+is_same_exception(model, given, expected::Type{<:Tuple}) = given == "Tuple"
+is_same_exception(model, given, expected::Type{<:NamedTuple}) = given == "NamedTuple"
 is_same_exception(model, given, expected::Type) = Base.invokelatest(Core.eval, model.program, Meta.parse(given)) === expected
 
 "Whether a request assigns a variable inside a block, such as a loop: `v = 1`, or the parts of a tuple as in `(v, _) = pair`."
@@ -261,7 +267,7 @@ function run_in_model(model, text, edit_answer)
         exception isa StackOverflowError && return (outcome = "stack_full", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
+                            OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError,DimensionMismatch} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # Another exception is a fault of the model. A value that is no exception is one that the program throws.
         exception isa Exception && rethrow()
         return (outcome = "stopped", text = "", exception = typeof(exception), state = before, edits = String[], is_no_value = false)
@@ -386,12 +392,6 @@ function make_request_statements(generator, variables; must_continue = false)
         isempty(text) || occursin(r"\breturn\b", text) || must_continue && !continues || return replace(text, r"^    "m => "")
     end
     return "0\n"
-end
-
-"The texts of new bodies of some functions of the program."
-function make_new_texts(generator, count)
-    indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
-    return [make_new_text(generator, index) for index in indexes]
 end
 
 """
@@ -532,11 +532,11 @@ function compare_instances(random, count)
                         counts["unchecked_values"] += 1
                     elseif outcome == "passed" && !is_shown_value(get(answer, "value", nothing), expected.text)
                         push!(problems, "the value is $(repr(get(answer, "value", nothing))), and Julia gives $(repr(expected.text))")
-                    elseif outcome == "stopped" && expected.text != "" && get(answer, "reason", "") != expected.text
+                    elseif outcome == "stopped" && expected.text != "" && !is_same_text(get(answer, "reason", ""), expected.text)
                         push!(problems, "the reason is $(repr(get(answer, "reason", ""))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && !is_same_exception(model, get(answer, "exception", ""), expected.exception)
                         push!(problems, "the exception is $(repr(get(answer, "exception", ""))), and Julia gives $(expected.exception)")
-                    elseif get(answer, "output", "") != printed
+                    elseif !is_same_text(get(answer, "output", ""), printed)
                         push!(problems, "the output is $(repr(get(answer, "output", ""))), and Julia prints $(repr(printed))")
                     elseif printed != ""
                         counts["printing"] += 1

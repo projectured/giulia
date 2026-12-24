@@ -187,6 +187,34 @@ end
         end
     end
 
+    @testset "a struct that a condition or a measure makes is a use of its condition" begin
+        with_shop() do ask
+            @test !contains(ask("set", "main", "shop.gl"; input = """
+                maintains(Order, order -> order.count >= 0)
+
+                function make_in_requires(count::Int)
+                    requires(Order(count, true).is_paid)
+                    return count
+                end
+
+                function make_in_provides(count::Int)
+                    provides(result -> Order(result, true).is_paid)
+                    return count
+                end
+
+                function make_in_measure(count::Int)
+                    while count > 0
+                        declares(ends, measure = Order(count, true).count)
+                        count = count - 1
+                    end
+                    return count
+                end
+                """), "message")
+            @test [found[1] for found in eachmatch(r"\"slot\": \"(make_in_[^\"]*)\"", ask("uses", "main", "maintains(Order)"))] ==
+                  ["make_in_requires(Int)", "make_in_provides(Int)", "make_in_measure(Int)"]
+        end
+    end
+
     @testset "a call in a closure is a use in the method that has the closure" begin
         with_shop() do ask
             @test !contains(ask("set", "main", "shop.gl"; input = """

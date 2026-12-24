@@ -1,4 +1,4 @@
-using Giulia: get_branch_state!, open_server, write_json
+using Giulia: get_branch_state!, open_server, show_names, write_json
 
 load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgram", "OpenValueProgram", "RandomProgram", "ServerUse")
 
@@ -183,6 +183,20 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
     end
 
     # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
+    @testset "a new method for the type of a tuple runs each test again whose selection it changes" begin
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", TUPLE_SELECTION_PROGRAM)
+                @test contains(last(send("test", "main")), "\"passed\": $(length(TUPLE_SELECTIONS)), ")
+                for (result, passed) in ((2, 1), (1, length(TUPLE_SELECTIONS)))
+                    @test set_without_tests(server, "main", make_tuple_methods(result))
+                    _, answer = send("test", "main")
+                    @test contains(answer, "\"passed\": $passed, ") && read_list(answer, "ran") == CHANGED_TUPLE_TESTS
+                end
+            end
+        end
+    end
+
     @testset "a new method runs again only the tests whose hasmethod it changes" begin
         program = """
             abstract type Shape end
@@ -454,6 +468,28 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
         end
     end
 
+    @testset "a function without machine code takes the result only from the tests that reach it" begin
+        with_server() do server
+            write_program(value) = join(("function get_$name()\n    return $value\nend\nfunction test_$name()\n    return get_$name() > 0\nend\n" for name in ("bad", "good")), "\n")
+            ask_server(server, "set", "main"; input = write_program(1))
+            checked = get_checked_program(server.store, "main")
+            find_key(checked, name) = checked.keys[only(slot for slot in keys(checked.checks) if show_names(checked, slot) == name)]
+            # Another task makes the code of `get_bad` now, and LLVM gives it a fault.
+            next = make_checked_program(Giulia.set_text(checked, write_program(2)).program)
+            work = Giulia.CompileWork(find_key(next, "get_bad()"), () -> "", Base.Event(), Giulia.LlvmException("planted"))
+            notify(work.done)
+            server.store.compile_works[work.key] = work
+            answer = @test_logs (:error, "the server could not make some machine code") ask_server(server, "set", "main"; input = write_program(2))
+            fault = "\"error\": \"a fault in the server: the machine code of get_bad(): LlvmException: planted\", \"passed\": 1"
+            blocked = "\"blocked\": [{\"test\": \"test_bad()\", \"error_in\": \"get_bad()\"}]"
+            @test answer.is_good && contains(answer.text, "\"tests\": {$fault") && contains(answer.text, blocked)
+            answer = @test_logs (:error, "the server could not make some machine code") ask_server(server, "test", "main")
+            @test !answer.is_good && startswith(answer.text, "{$fault") && contains(answer.text, blocked) && contains(answer.text, "\"compiled\": [], \"ran\": []")
+            delete!(server.store.compile_works, work.key)
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": [\"get_bad()\"], \"ran\": [\"test_bad()\"]}")
+        end
+    end
+
     @testset "a fault in the answer of a request changes no branch" begin
         make_good(value) = "function good()\n    return $value\nend\n"
         mktempdir() do files
@@ -474,7 +510,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [])
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true)
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)

@@ -1,0 +1,580 @@
+# The helpers of the tests of the printer: the print of a text, the check that a printed text reads as the same definitions, and the lines that
+# are too long.
+
+# A text, and the print that the printer must give of it.
+struct PrintedText
+    text::String
+    printed::String
+end
+
+# A function of two lines, in which the name `N` gets a length that puts the line on the limit of the printer, or over it.
+struct LineCase
+    head::String
+    line::String
+end
+
+# How many texts of a place the reader accepts, and the first fault of the printer with one of them.
+mutable struct PlaceCheck
+    accepted::Int
+    fault::String
+end
+
+function read_text(text::String)::Reading
+    return read_definitions(text, make_names())
+end
+
+function print_text(text::String)::String
+    return print_definitions(read_text(text))
+end
+
+# The first case whose print in a function is not the expected one, with this print, or "".
+function find_wrong_expression(cases::Vector{PrintedText})::String
+    start = "function f()\n    return "
+    stop = "\nend\n"
+    for case in cases
+        printed = print_text(combine_texts([start, case.text, stop]))
+        if printed != combine_texts([start, case.printed, stop])
+            return combine_texts([case.text, " gives ", printed])
+        end
+    end
+    return ""
+end
+
+# Each definition of a text as the printer writes it alone, with an empty line between two definitions.
+function print_each_definition(text::String)::String
+    reading = read_text(text)
+    texts = String[]
+    for definition in reading.definitions
+        push!(texts, print_definition(reading.names, definition.tree, definition.notes))
+    end
+    return join_texts(texts, "\n")
+end
+
+# What is wrong with a text or with its print, or "".
+function find_printer_fault(text::String)::String
+    reading = read_text(text)
+    if length(reading.error_lines) > 0
+        return combine_texts(["the reader rejects the text: ", reading.error_messages[1]])
+    end
+    printed = print_definitions(reading)
+    result = read_text(printed)
+    if length(result.error_lines) > 0
+        return combine_texts(["the reader rejects the printed text: ", result.error_messages[1]])
+    end
+    if !are_same_readings(reading, result)
+        return "the tree or the notes are others"
+    end
+    if print_definitions(result) != printed
+        return "the bytes are others"
+    end
+    lines = find_wrong_lines(printed)
+    if length(lines) > 0
+        return combine_texts(["a line is too long: ", lines[1]])
+    end
+    return ""
+end
+
+# Two readings with the same comment, and with definitions that have the same trees and the same notes.
+function are_same_readings(left::Reading, right::Reading)::Bool
+    if left.comment != right.comment || length(left.definitions) != length(right.definitions)
+        return false
+    end
+    for index in 1:length(left.definitions)
+        left_definition = left.definitions[index]
+        right_definition = right.definitions[index]
+        if describe_tree(left.names, left_definition.tree) != describe_tree(right.names, right_definition.tree)
+            return false
+        end
+        if length(left_definition.notes) != length(right_definition.notes)
+            return false
+        end
+        for place in 1:length(left_definition.notes)
+            left_note = left_definition.notes[place]
+            right_note = right_definition.notes[place]
+            if left_note.node != right_note.node || left_note.kind != right_note.kind || left_note.text != right_note.text
+                return false
+            end
+        end
+    end
+    return true
+end
+
+function describe_parts(head::Vector{String}, parts::Vector{String})::String
+    texts = String[]
+    for text in head
+        push!(texts, text)
+    end
+    for text in parts
+        push!(texts, text)
+    end
+    return combine_texts(["(", join_texts(texts, " "), ")"])
+end
+
+# A tree as a text. Two trees have the same text when Julia reads the same code from their print: the digits of a number, and the `return` of a
+# closure with one statement, do not count.
+function describe_tree(names::TextTable, node::Node)::String
+    kind = node.kind
+    name = ""
+    if kind != NODE_INTEGER && kind != NODE_BOOL && kind != NODE_CHARACTER && node.name != 0
+        name = get_text(names, node.name)
+    end
+    parts = String[]
+    for child in node.children
+        push!(parts, describe_tree(names, child))
+    end
+    if kind == NODE_STRUCT
+        return describe_parts(["struct", name], parts)
+    elseif kind == NODE_MUTABLE_STRUCT
+        return describe_parts(["mutable", name], parts)
+    elseif kind == NODE_CONSTANT
+        return describe_parts(["const", name], parts)
+    elseif kind == NODE_FUNCTION && has_noinline(node)
+        pop!(parts)
+        return describe_parts(["noinline"], [describe_parts(["function", get_method_name(names, node.name)], parts)])
+    elseif kind == NODE_FUNCTION
+        return describe_parts(["function", get_method_name(names, node.name)], parts)
+    elseif kind == NODE_NOINLINE
+        return "@noinline"
+    elseif kind == NODE_FUNCTION_NAME
+        return describe_parts(["function", name], String[])
+    elseif kind == NODE_LIST
+        return describe_parts(String[], parts)
+    elseif kind == NODE_NONE
+        return "-"
+    elseif kind == NODE_ABSTRACT_TYPE
+        return describe_parts(["abstract", name], parts)
+    elseif kind == NODE_SUPERTYPE
+        return combine_texts(["<:", name])
+    elseif kind == NODE_TYPED_NAME
+        return describe_parts([describe_name(name)], parts)
+    elseif kind == NODE_KEYWORD
+        if name == ""
+            return describe_parts(["kw"], parts)
+        end
+        return describe_parts(["kw", name], parts)
+    elseif kind == NODE_BLOCK
+        return describe_parts(["block"], parts)
+    elseif kind == NODE_ASSIGNMENT
+        return describe_parts(["="], parts)
+    elseif kind == NODE_IF
+        return describe_parts(["if"], parts)
+    elseif kind == NODE_RETURN
+        return describe_parts(["return"], parts)
+    elseif kind == NODE_INTEGER
+        return combine_texts(["number ", make_number_text(node.name)])
+    elseif kind == NODE_BOOL
+        return combine_texts(["bool ", make_number_text(node.name)])
+    elseif kind == NODE_FLOAT
+        size = "double "
+        if is_single_float_text(name, 1, ncodeunits(name))
+            size = "single "
+        end
+        return combine_texts([size, make_number_text(read_float_bits(name, 1, ncodeunits(name)))])
+    elseif kind == NODE_CHARACTER
+        return combine_texts(["character ", make_number_text(node.name)])
+    elseif kind == NODE_SYMBOL
+        return combine_texts([":", name])
+    elseif kind == NODE_TEXT
+        return combine_texts(["\"", name, "\""])
+    elseif kind == NODE_NAME
+        return name
+    elseif kind == NODE_CALL
+        return describe_parts([name], parts)
+    elseif kind == NODE_FIELD
+        return describe_parts(["."], describe_parts_and_name(parts, name))
+    elseif kind == NODE_ARRAY
+        return describe_parts(["array"], parts)
+    elseif kind == NODE_EMPTY_ARRAY
+        return describe_parts(["empty"], parts)
+    elseif kind == NODE_INDEX
+        # Julia reads `a[]` of a variable and `Int[]` as the same tree.
+        if length(node.children) == 1 && node.children[1].kind == NODE_NAME
+            return describe_parts(["empty"], parts)
+        end
+        return describe_parts(["index"], parts)
+    elseif kind == NODE_WHILE
+        return describe_parts(["while"], parts)
+    elseif kind == NODE_FOR
+        return describe_parts(["for", name], parts)
+    elseif kind == NODE_BREAK
+        return "(break)"
+    elseif kind == NODE_CONTINUE
+        return "(continue)"
+    elseif kind == NODE_TRY
+        return describe_parts(["try", describe_name(name)], parts)
+    elseif kind == NODE_C_CALL
+        return describe_parts(["ccall", name], parts)
+    elseif kind == NODE_PARAMETERS
+        return describe_parts(["curly", name], parts)
+    elseif kind == NODE_TYPE_PARAMETERS
+        return describe_parts(["where"], parts)
+    elseif kind == NODE_INVOKE
+        return describe_parts(["invoke"], parts)
+    elseif kind == NODE_TUPLE
+        return describe_parts(["tuple"], parts)
+    elseif kind == NODE_CLOSURE
+        return describe_parts(["closure", describe_name(name), parts[1], parts[2], describe_closure_block(names, node.children[3])], String[])
+    elseif kind == NODE_VALUE_CALL
+        # The call of a variable is a call as each other one in the tree of Julia.
+        if node.children[1].kind == NODE_NAME
+            return describe_parts(String[], parts)
+        end
+        return describe_parts(["call"], parts)
+    elseif kind == NODE_TYPED_VALUE
+        return describe_parts(["::"], parts)
+    elseif kind == NODE_REQUIRES
+        return describe_parts(["requires"], parts)
+    elseif kind == NODE_PROVIDES
+        return describe_parts(["provides", describe_name(name)], parts)
+    end
+    return describe_parts([combine_texts(["a node of kind ", make_number_text(kind)]), name], parts)
+end
+
+function describe_name(name::String)::String
+    if name == ""
+        return "-"
+    end
+    return name
+end
+
+function describe_parts_and_name(parts::Vector{String}, name::String)::Vector{String}
+    texts = String[]
+    for part in parts
+        push!(texts, part)
+    end
+    push!(texts, name)
+    return texts
+end
+
+# The block of a closure. A block with one statement is this statement, and a `return` of one value is this value.
+function describe_closure_block(names::TextTable, block::Node)::String
+    if length(block.children) != 1
+        return describe_tree(names, block)
+    end
+    statement = block.children[1]
+    if statement.kind == NODE_RETURN && length(statement.children) == 1
+        return describe_tree(names, statement.children[1])
+    end
+    return describe_single_statement(names, statement)
+end
+
+function describe_single_statement(names::TextTable, statement::Node)::String
+    if !is_guard(statement)
+        return describe_tree(names, statement)
+    end
+    return describe_parts([get_text(names, statement.name), describe_tree(names, statement.children[1]),
+                           describe_single_statement(names, get_guarded_statement(statement))], String[])
+end
+
+# The signs after which the printer can start a new line.
+function is_break_sign(text::String)::Bool
+    signs = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
+    for sign in signs
+        if sign == text
+            return true
+        end
+    end
+    return false
+end
+
+# The lines of code that are longer than the limit of the printer, and that have a place for a new line: a break sign with one space after it.
+# A comment is no part of a line, and a comment over two lines makes one line of them. The names in `for (a, b) in values` stay together, so a
+# break sign before an `in` is no place.
+function find_wrong_lines(text::String)::Vector{String}
+    size = ncodeunits(text)
+    is_comment = Bool[]
+    is_place = Bool[]
+    is_in = Bool[]
+    for index in 1:size
+        push!(is_comment, false)
+        push!(is_place, false)
+        push!(is_in, false)
+    end
+    lexer = read_tokens(text, make_names())
+    for comment in lexer.comments
+        for index in comment.first:comment.last
+            is_comment[index] = true
+        end
+    end
+    for token in lexer.tokens
+        if token.first <= token.last && get_text_part(text, token.first, token.last) == "in"
+            is_in[token.first] = true
+        end
+        if token.last + 1 <= size && token.first <= token.last && get_byte(text, token.last + 1) == 32 &&
+           (token.last + 2 > size || (get_byte(text, token.last + 2) != 32 && get_byte(text, token.last + 2) != 9)) &&
+           is_break_sign(get_text_part(text, token.first, token.last))
+            is_place[token.last] = true
+        end
+    end
+    lines = String[]
+    line = UInt8[]
+    has_place = false
+    for index in 1:(size + 1)
+        if index > size || get_byte(text, index) == 10
+            if has_place && count_characters_without_end_spaces(line) > LINE_LIMIT
+                push!(lines, make_text(line))
+            end
+            line = UInt8[]
+            has_place = false
+        elseif !is_comment[index]
+            push!(line, codeunit(text, index))
+            if is_in[index]
+                has_place = false
+            end
+            if is_place[index]
+                has_place = true
+            end
+        end
+    end
+    return lines
+end
+
+# The number of characters of a line without the spaces at its end. A byte from 128 to 191 continues a character.
+function count_characters_without_end_spaces(bytes::Vector{UInt8})::Int
+    last = length(bytes)
+    while last > 0 && (Int(bytes[last]) == 32 || Int(bytes[last]) == 9 || Int(bytes[last]) == 13)
+        last = last - 1
+    end
+    count = 0
+    for index in 1:last
+        if Int(bytes[index]) < 128 || Int(bytes[index]) > 191
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function count_characters(text::String)::Int
+    count = 0
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) < 128 || get_byte(text, index) > 191
+            count = count + 1
+        end
+    end
+    return count
+end
+
+# The text with its name `N` in the place of so many letters `n` that the whole text has `width` characters.
+function fill_name(text::String, width::Int)::String
+    place = find_byte(text, 78)
+    bytes = UInt8[]
+    for index in 1:(place - 1)
+        push!(bytes, codeunit(text, index))
+    end
+    for index in 1:(width - count_characters(text) + 1)
+        push!(bytes, UInt8(110))
+    end
+    for index in (place + 1):ncodeunits(text)
+        push!(bytes, codeunit(text, index))
+    end
+    return make_text(bytes)
+end
+
+# Functions whose line with the name `N` has a place for a new line. An `é` is one letter of two bytes.
+function make_line_cases()::Vector{LineCase}
+    return [
+        LineCase("function f(first::Int, second::N)", "    return 1"),
+        LineCase("function f(first::Int, second::Int)::N", "    return 1"),
+        LineCase("function f()", "    return f(1, N)"),
+        LineCase("function f()", "    return f(N, \"é\")"),
+        LineCase("function f()", "    return f(1, 2).N"),
+        LineCase("function f()", "    return f(1, 2)[N]"),
+        LineCase("function f()", "    return f(1, 2)[N[]]"),
+        LineCase("function f()", "    return f(1, 2)[\"\$N\"]"),
+        LineCase("function f()", "    return f(1, 2)[\"\$(1 + N)\", 1]"),
+        LineCase("function f()", "    return f(1, 2)[a.N]"),
+        LineCase("function f()", "    return f(1, 2)[-N]"),
+        LineCase("function f()", "    return f(1, 2)[N::Int]"),
+        LineCase("function f()", "    return f(1, 2)[N, 1]"),
+        LineCase("function f()", "    return f(1, 2)(N)"),
+        LineCase("function f()", "    return f(1, 2)(a.N, 1)"),
+        LineCase("function f()", "    return N[f(1, 2)]"),
+        LineCase("function f()", "    return [1, N]"),
+        LineCase("function f()", "    return Vector{Int}(undef, N)"),
+        LineCase("function f()", "    return Vector{Int}(undef, 1).N"),
+        LineCase("function f()", "    return 1 + N"),
+        LineCase("function f()", "    return N + 1"),
+        LineCase("function f()", "    return N == 1 || true || false"),
+        LineCase("function f()", "    return !(1 == N)"),
+        LineCase("function f()", "    return f((1 + N) * 2)"),
+        LineCase("function f()", "    x = 1 + N"),
+        LineCase("function f()", "    N = 1 + 2"),
+        LineCase("function f()", "    f(N, 1)"),
+        LineCase("function f()", "    ccall((:f, N), Int, (Int,), 1)"),
+        LineCase("function f()", "    ccall((:f, LIBRARY), Int, (Int, N), 1, 2)"),
+        LineCase("function f()", "    ccall((:f, LIBRARY), N, ())"),
+        LineCase("function f()", "    return f(ccall((:f, LIBRARY), Int, (Int,), N))"),
+        LineCase("function f()", "    if N == 1"),
+        LineCase("function f()", "    while N == 1"),
+        LineCase("function f()", "    return f(1, x -> N)"),
+        LineCase("function f()", "    return f(1, x -> 1 + N)"),
+        LineCase("function f()", "    return f(1, (x::Int, y::N) -> 1)"),
+        LineCase("function f()", "    return f(1, x -> x || error(N))"),
+        LineCase("function f()", "    g(x::Int, y::N) = 1"),
+        LineCase("function f()", "    g(x) = f(1, N)"),
+        LineCase("function f()", "    return a.b(1, N)"),
+        LineCase("function f()", "    return N.b(1, 2)"),
+        LineCase("function f()", "    return f(1, 2)::N"),
+        LineCase("function f()", "    return f(1, N)::Int"),
+        LineCase("function f()", "    for x in f(N, 1)"),
+        LineCase("function f()", "    for x in 1:f(1, N)"),
+        # What stands directly after a bracket has no place before it, and a type after a value has none.
+        LineCase("function f()", "    return f(1, 2)[g(N)]"),
+        LineCase("function f()", "    return f(1, 2)[g(h(N))]::Int"),
+        LineCase("function f()", "    return f(1, 2)[g(N), 1]"),
+        LineCase("function f()", "    return f(1, 2)(g(N))::Int"),
+        LineCase("function f()", "    return f(1, 2)[Int[N]]"),
+        LineCase("function f()", "    return f(1, 2)[(N, 1)]"),
+        LineCase("function f()", "    return f(1, 2)[g(\"\$(h(1, N))\")]"),
+        LineCase("function f()", "    for x in f(1, 2):g(N)::Int"),
+        LineCase("function f()", "    for x in 1:(1 * 2):g(h(N))::Int"),
+        LineCase("function f()", "    for x in f(1, 2):g(1)[N]"),
+        LineCase("function f()", "    for x in f(1, 2):g(1).N:h(3, 4)"),
+        # A `)` follows the last value of a guard in parentheses.
+        LineCase("function f()", "    a && (b || N)"),
+        LineCase("function f()", "    a && (b || f(1, N))"),
+        LineCase("function f()", "    a && (b || c || return N)"),
+        LineCase("function f()", "    a && (b = f(1, N))"),
+        LineCase("function f()", "    return f(1, x -> x && (x || N))")]
+end
+
+# The cases whose line with the name has `width` characters, and which the printer breaks too early or too late.
+function find_wrong_limits(width::Int)::String
+    wrong = String[]
+    for case in make_line_cases()
+        head = case.head
+        line = case.line
+        if find_byte(head, 78) > 0
+            head = fill_name(head, width)
+        else
+            line = fill_name(line, width)
+        end
+        block = ""
+        if starts_with(line, "    if") || starts_with(line, "    while") || starts_with(line, "    for")
+            block = "        f()\n    end\n"
+        end
+        text = combine_texts([head, "\n", line, "\n", block, "end\n"])
+        printed = print_text(text)
+        is_wrong = printed != text
+        if width > LINE_LIMIT
+            is_wrong = printed == text || length(find_wrong_lines(printed)) > 0
+        end
+        if is_wrong
+            push!(wrong, combine_texts([case.head, " / ", case.line]))
+        end
+    end
+    return join_texts(wrong, "\n")
+end
+
+# The texts of a name with a number from 1 to `count`, with a part behind each one, such as `T1<:Item, T2<:Item`.
+function make_numbered_texts(head::String, tail::String, count::Int)::String
+    texts = String[]
+    for index in 1:count
+        push!(texts, combine_texts([head, make_number_text(index), tail]))
+    end
+    return join_texts(texts, ", ")
+end
+
+# Whether a text has a line with more than `limit` characters.
+function has_line_longer_than(text::String, limit::Int)
+    count = 0
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte == 10
+            count = 0
+        elseif byte < 128 || byte > 191
+            count = count + 1
+        end
+        if count > limit
+            return true
+        end
+    end
+    return false
+end
+
+# A method with `count` arguments, each one with its own type, and `size` type parameters. With `is_in_braces` it is a method of a type with these type
+# parameters in its braces.
+function make_long_signature_text(count::Int, size::Int, is_in_braces::Bool)::String
+    arguments = String[]
+    for index in 1:count
+        number = make_number_text(index)
+        push!(arguments, combine_texts(["argument_", number, "::Vector{Type", number, "}"]))
+    end
+    parameters = make_numbered_texts("Type", "<:Item", size)
+    head = "f("
+    result = ")::Vector{Type1} where {"
+    if is_in_braces
+        head = combine_texts(["Box{Type1,", make_numbered_texts("Vector{Type", "}", size), "}("])
+        result = ") where {"
+    end
+    return combine_texts(["function ", head, join_texts(arguments, ", "), result, parameters, "}\n return 1\nend"])
+end
+
+# What is wrong with a long signature of `first` to `last` arguments and of 1 to 12 type parameters, or "".
+function find_long_signature_fault(first::Int, last::Int, is_in_braces::Bool)::String
+    for count in first:last
+        for size in 1:12
+            text = make_long_signature_text(count, size, is_in_braces)
+            fault = find_printer_fault(text)
+            if fault != ""
+                return combine_texts([fault, ": ", text])
+            end
+        end
+    end
+    return ""
+end
+
+# A range whose first part has a name in it, as the text before the name and the text after it.
+struct SplitRange
+    head::String
+    tail::String
+end
+
+# A name of `size` letters.
+function make_letters_name(size::Int)::String
+    bytes = UInt8[]
+    for index in 1:size
+        push!(bytes, UInt8(118))
+    end
+    return make_text(bytes)
+end
+
+# What is wrong with a loop over a range whose name has `first` to `last` letters, or "".
+function find_far_range_fault(first::Int, last::Int)::String
+    ranges = [SplitRange("find(name, ", "):3"), SplitRange("find(name, ", "):find_last(name)"), SplitRange("-3:find(name, ", "):3"),
+              SplitRange("find(name, ", "):size:find_last(name, 1)"), SplitRange("1:find(name, ", ")"), SplitRange("find(name, ", "):(size + 1)")]
+    for size in first:last
+        name = make_letters_name(size)
+        for entry in ranges
+            text = combine_texts(["function f()\n while true\n for index in ", entry.head, name, entry.tail, "\n g(index)\n end\n end\nend"])
+            fault = find_printer_fault(text)
+            if fault != ""
+                return combine_texts([fault, ": ", text])
+            end
+        end
+    end
+    return ""
+end
+
+# The text of a place with a piece in the place of its `|`.
+function fill_place(place::String, piece::String)::String
+    mark = find_byte(place, 124)
+    return combine_texts([get_text_part(place, 1, mark - 1), piece, get_text_part(place, mark + 1, ncodeunits(place))])
+end
+
+# The texts of one place of `make_places` with each piece.
+function check_place(index::Int)::PlaceCheck
+    check = PlaceCheck(0, "")
+    place = make_places()[index]
+    for piece in make_pieces()
+        text = fill_place(place, piece)
+        if length(read_text(text).error_lines) == 0
+            check.accepted = check.accepted + 1
+            fault = find_printer_fault(text)
+            if fault != "" && check.fault == ""
+                check.fault = combine_texts([fault, ": ", text])
+            end
+        end
+    end
+    return check
+end

@@ -37,7 +37,7 @@ make_deep_test(depth) = """
 @testset "the names of the types for the print need only their slots" begin
     # An explanation names the types of old data too, so a struct can be gone from the program.
     slots = ["type Box", "type Union{Box,Nothing}", "type Vector{Union{Box,Int}}", "f(Int)"]
-    @test Giulia.find_type_names(slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
+    @test Giulia.find_type_names(Compiler.make_program(), slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
 end
 
 @testset "run process" begin
@@ -304,7 +304,7 @@ end
     @testset "a wrong request is an error, and not a result" begin
         with_store() do store
             run_branch_tests(store, EXAMPLE)
-            run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path`, numbers)
+            run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path /`, numbers)
             header = [2, 1, 1, 0, 1000, 1]
             # After the entries come the names of the types, here none, and then the tests.
             for (request, message) in ([header; 1; 0; 0] => "the request is not complete", [header; 3; 0; 0; 1] => "a slot is outside the table",

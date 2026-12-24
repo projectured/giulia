@@ -493,7 +493,8 @@ function find_called_group(bound::BoundProgram, slot::Int)
     return load_thing!(bound, index).group
 end
 
-# The number of a field that a struct defines. Without a number, it is the field of this struct with this name, or a new one.
+# The number of a field that a struct defines. Without a number, it is the field of this struct with this name, or a new one. It is also a new one when another
+# struct has the field too, so an agent repairs such a program with one definition.
 function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
     names = bound.program.names
     parts = split_name!(bound, node.name)
@@ -502,7 +503,7 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
     elseif parts.thing != 0
         index = parts.thing
         field = load_thing!(bound, index)
-        if !can_be_meant(bound, index, true) || field.owner != 0 && field.owner != owner
+        if !can_be_meant(bound, index, true) || field.owner != 0 && field.owner != owner && !has_number(list_struct_fields(bound, owner), index)
             refuse!(bound, combine_texts([get_text(names, node.name), " is no field of this struct"]))
             return 0
         end
@@ -519,7 +520,7 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
     if length(found) > 1
         refuse_shared_name!(bound, node.name, found)
         return 0
-    elseif length(found) == 1
+    elseif length(found) == 1 && length(list_sharing_structs(bound, owner, found[1])) == 0
         field = load_thing!(bound, found[1])
         return field.number
     end
@@ -622,20 +623,10 @@ end
 
 # The method in a slot, or 0 for a slot without a definition.
 function find_slot_method(bound::BoundProgram, slot::Int)
-    name = find_function_name(bound.program, slot)
-    if name == 0 || is_made_slot(bound.program.names, slot)
+    if find_function_name(bound.program, slot) == 0 || is_made_slot(bound.program.names, slot)
         return 0
     end
-    owner = find_known_thing!(bound, name)
-    if owner != 0
-        for member in load_members!(bound, owner)
-            thing = load_thing!(bound, member)
-            if thing.kind == NODE_FUNCTION && thing.slot == slot
-                return member
-            end
-        end
-    end
-    return 0
+    return find_slot_thing(bound, slot)
 end
 
 # Bind the uses of fields in some methods whose object has a type with exactly one field of this name. An open use, whose object can be of more

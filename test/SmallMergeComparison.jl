@@ -284,8 +284,11 @@ function run_random_steps!(change_stores, counts, random, step_count, send, send
         change_stores("INSERT OR IGNORE INTO origins VALUES (?, ?, 0)", number, origin)
         push!(programs[number].origins, (origin, :all))
     end
-    choose_names(source, target) =
-        (known = sort!(collect(union(keys.((programs[branches[source]].texts, programs[branches[target]].texts))...))); unique(rand(random, known, rand(random, 1:3))))
+    "Some functions of two branches, or none when the edits deleted all functions of both."
+    function choose_names(source, target)
+        known = sort!(collect(union(keys.((programs[branches[source]].texts, programs[branches[target]].texts))...)))
+        return isempty(known) ? known : unique(rand(random, known, rand(random, 1:3)))
+    end
     "A text of a function, which can call an older one of the branch."
     function choose_text(branch, name)
         older = sort!(filter(other -> !is_test(other) && get_age(other) < get_age(name), collect(keys(programs[branches[branch]].texts))))

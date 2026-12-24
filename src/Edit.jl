@@ -110,7 +110,8 @@ sort_by_names!(checked::CheckedProgram, slots::Vector{String}) = permute!(slots,
 find_obstacles(checked::CheckedProgram) = find_obstacles(checked.checks, slots -> sort_by_names!(checked, slots))
 
 replace_texts(_, value) = value
-replace_texts(change::Function, text::String) = contains(text, '~') ? change(text) : text
+# `Typeof {length}` has no long number, because the function belongs to the language.
+replace_texts(change::Function, text::String) = contains(text, '~') || contains(text, Compiler.NAMED_FUNCTION_TYPE_START) ? change(text) : text
 replace_texts(change::Function, values::Vector) = [replace_texts(change, value) for value in values]
 replace_texts(change::Function, values::NamedTuple) = map(value -> replace_texts(change, value), values)
 
@@ -131,9 +132,13 @@ get_index(bound::Compiler.BoundProgram, thing::String) = Compiler.get_thing!(bou
 function get_thing_slot(program::Program, thing::String)
     content = get(program.contents, thing, nothing)
     content === nothing || return content.definition === nothing ? thing : get_slot(content.definition)
-    owner = findfirst(content -> content.definition isa StructDefinition && any(field -> field.name == thing, content.definition.fields), program.contents)
+    owner = find_field_owner(program, thing)
     return owner === nothing ? thing : "$owner.$thing"
 end
+
+"The number of the struct that has a field, or `nothing`."
+find_field_owner(program::Program, field::String) =
+    findfirst(content -> content.definition isa StructDefinition && any(other -> other.name == field, content.definition.fields), program.contents)
 
 """
 The things that a text of a request means, such as `wrap`, `wrap(Int)` or `motion.gl`. The result has their numbers.

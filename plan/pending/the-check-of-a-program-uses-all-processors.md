@@ -1,6 +1,6 @@
 # The check of a program uses all processors
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is in work on the branch `later-search`. Section 2 says which decisions are the owner's, and which
+> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. Section 2 says which decisions are the owner's, and which
 > are proposals of the assistant that the owner approved with the plan.
 
 ## 1. The goal
@@ -15,7 +15,7 @@ text ─> read, bind ─> check: types, errors, facts, text for LLVM ─> store 
         └──────────────────── one processor ─────────────────────────┘     many     one          many
 ```
 
-In a small program this is a small part. In a program of the size of the editor it is almost all of the time: 47 s for 15,600 functions, while LLVM would need about 3 s on 32 processors (section 3).
+In a small program this is a small part. In a program of the size of the editor it is almost all of the time: 39 s for 18,400 functions, while LLVM would need about 3 s on 32 processors (section 3).
 [GR-ALL-PROCESSORS](../../documentation/requirement/accepted-requirements.md#gr-all-processors) asks for work on each free processor, and says that the check of one program does not do it yet.
 
 This plan answers one question: **how does the first check of a program with the size of the editor get at least 4 times faster, with the same answers?**
@@ -42,23 +42,30 @@ The other decisions are proposals of the assistant. The owner approved them with
 | P5 | The compiler has a function that says "these functions need a check", and the server makes the copies in it. A program without a store has an empty form of this function in [NoStore.gl](../../compiler/NoStore.gl). | A `fork` in `compiler/`. It breaks [GAR-COMPILER-IN-ITS-LANGUAGE](../../documentation/rule/architecture-invariants.md#gar-compiler-in-its-language). |
 | P6 | A copy that ends with a fault gives nothing back, and the process of the request checks its share itself. So a fault gives the same message as today. | A special message for a fault in a copy. |
 | P7 | The compile processes take the next function from one shared list, with the longest text for LLVM first. | The fixed shares of today. At 32 processes, the longest share is 2.2 times the mean. |
-| P8 | The plan goes on after step 2 only when 16 copies make the whole check of 15,600 functions at least 4 times faster than one process after step 1. Otherwise it stops for a decision of the owner. | Build the divided check without this number. |
+| P8 | The plan goes on after step 2 only when 16 copies make the whole check of 18,400 functions at least 4 times faster than one process after step 1. Otherwise it stops for a decision of the owner. | Build the divided check without this number. |
 
 ## 3. What the measures showed
 
-All numbers are from 2026-12-23, at commit 13346421, on a machine with 32 hardware threads and other work. Each job had 4 processors. Each time is one run, so it can move by some percent.
+All numbers are from 2026-12-23, on a machine with 32 hardware threads and other work.
 
-**The artificial program.** It is the source of the compiler, taken 1, 2, 4 or 8 times. Each time gets other names for its functions, structs and constants. One more function calls all of them. One copy has
-1,949 functions. The program has no tests, so `set` makes no machine code.
+**The artificial program.** It is the source of the compiler, taken 1 to 16 times. Each time gets other names for its functions, structs and constants. One more function calls all of them. One copy has
+2,300 functions, and an executable of it has the code of 1,949. The program has no tests, so `set` makes no machine code. [large-check-times.jl](../../probe/large-check-times.jl) makes it and measures it.
 
-| Functions | `set`: the check and the store, on one processor | For each function |
-|---|---|---|
-| 1,949 | 3.5 s | 1.8 ms |
-| 3,900, beside the last row | 10.3 s | 2.6 ms |
-| 7,800 | 23.3 s | 3.0 ms |
-| 15,600 | 47.1 s | 3.0 ms |
+**`set` of the whole program: the check and the store, on one processor.** Both forms ran at the same time, each on two processors. The usual search has the limits of decision 162, and the late search is that of step 1.
+The rows with 2,300 and 9,200 functions are the mean of 3 and 2 runs, and the others are one run.
 
-**What fills the 47.1 s,** from a profile with 500 samples in each second:
+| Functions | Usual search | Late search | Late, for each function | An edit of one function after it |
+|---|---|---|---|---|
+| 2,300 | 3.1 s | 2.8 s | 1.2 ms | 50 ms |
+| 4,600 | 7.5 s | 5.7 s | 1.2 ms | 113 ms |
+| 9,200 | 17.2 s | 12.4 s | 1.3 ms | 211 ms |
+| 18,400 | 39.3 s | 31.0 s | 1.7 ms | 404 ms |
+| 36,800, with the reader of the memory | not measured | 76.0 s | 2.1 ms | 859 ms |
+
+**The memory of the server and all its processes** during this `set` is at most 1.5 GB for 9,200 functions with the late search, and 0.9 GB with the usual one. For 36,800 functions it is 3.7 GB. This is near the region of a process, which
+has 4 GB (`MEMORY_LIMIT`).
+
+**What fills the time,** from the first profile of the program with 18,400 functions, with the usual search. This run needed 47.1 s with the profiler and more other work:
 
 | Part | Time | Share |
 |---|---|---|
@@ -68,10 +75,9 @@ All numbers are from 2026-12-23, at commit 13346421, on a machine with 32 hardwa
 | SQLite | 2.5 s | 5 % |
 | the C library and the rest of the run process | 2.4 s | 5 % |
 
-**A later search.** With the first search after 1 GB, and each next one after 1 GB or as many bytes as live, `set` of 7,800 functions took 13.4 s in place of 23.3 s. For 1,949 functions it took 3.1 s in place of
-3.5 s. The largest memory of this job, with a server and its first start, was 2.0 GB.
+**A correction.** The first measure of the late search gave 13.4 s in place of 23.3 s for 9,200 functions. Its two runs were not at the same time, and the usual one ran with the profiler. With both forms at the same time, the gain is 28 % and not 42 %.
 
-**LLVM.** The `build` of 7,800 functions took 15.0 s on 4 processors. The four compile processes used 50 s of processor time together, which is 6.4 ms for each function. So 15,600 functions need about 100 s,
+**LLVM.** The `build` of 9,200 functions took 15.0 s on 4 processors. The four compile processes used 50 s of processor time together, which is 6.4 ms for each of the 7,800 functions that it compiled. So the program of 18,400 functions needs about 100 s,
 which is 3 s on 32 processors with equal shares. This last number is calculated.
 
 **The shares of LLVM** are fixed: process 3 of 32 gets the functions 3, 35, 67 and so on. The calculation takes the size of a block as its cost, for the 1,948 functions of one `build` of the compiler:
@@ -92,16 +98,31 @@ the editor. Giulia normally checks a method one time, so it has fewer pieces to 
 
 - The bodies of the editor are not those of the compiler. The editor has more open types, closures and keywords.
 - The 8 parts of the program do not call each other. A divided check of it could look too good, so the probe of step 2 uses another form.
-- Nobody measured the memory of the check of 26,000 functions. The region of a process has 4 GB (`MEMORY_LIMIT`).
+- A function of the editor can need more memory than one of the compiler. Then a program of the size of the simulation IDE can need more than the region of 4 GB.
 
 ## 4. The later search
 
-The search goes through all values that live. The check of a large program keeps almost all that it makes, so each search costs more than the one before and gives little back.
+Each search goes through all values that live, and they grow with the program. In the `set` of 9,200 functions, 429 MB lived at the end. The process took 17.7 GB, so almost all of it dies early. With the
+usual limits, a search comes after 256 MB, and later after as many bytes as live: 58 searches, which took 8.5 s. With a search after each 1 GB, 17 searches took 3.0 s and found the same values.
 
 The process of a request ends after its answer, and its memory goes back to the system. So it can wait longer than a program that runs for days. The server says this to the run process at the start of the
 request, with a function of the run process beside `give_back_free_memory`. The limit of 1 GB is a quarter of the region, which is the largest limit that `compute_search_size` gives.
 
 A holder, an instance, a test, a program and an executable keep the limits of decision 162. Measure 3 shows that the small edits do not change.
+
+**What step 1 built** ([decision 187](../../documentation/design/architecture-decisions.md#187-a-request-of-the-server-searches-for-free-memory-late)):
+
+- The server calls `delay_searches` at the start of the process of a request, and `end_search_delay` in a process that lives long: the next holder, and the request of `giulia run`.
+- The run process reads the free memory at the moment when a search is due, and not at the start of the request. So a small request pays nothing.
+- The limits of the control groups count too, such as that of a job or of a container. In a job of 4 GB, a request had the usual limits, and the 527 checks of three test files passed.
+- A search waits in steps of 256 MB, and each step reads the free memory again. So ten requests that all see 8 GB take at most 2.5 GB before they look again.
+- The pages that a late search frees stay for the run. Without this, the kernel needed 21 % of the time in place of 8 %, and the gain was 17 % in place of 28 %.
+- A new setting, `GIULIA_SEARCH_RESERVE`, has the 8 GB of P2 in megabytes. The test and the measures need it: 0 is always late, and a very large number is never late. The exact rows run with the usual limits, so measure 3 guards the small edits, and the probe measures the late search.
+- Large pages of the system (`MADV_HUGEPAGE`) gave no gain in a probe, so they are not built.
+- The read of the free memory keeps the error number of the last call of C. Without this, one of 69 test files failed: a search came between `mkdir` and the read of its error number.
+- With 9,200 functions, both forms gave the same answers to 7 requests, and stores with the same 990,789 rows.
+- The checks of the merge with 3eac233d on 2026-12-24: 75 of 77 test files passed at once. `HolderTest` passes after the correction of one expected answer, and `CloneTest` uses 11.5 % of the budget with a new seed, in place of
+  13.8 %. The seven comparisons `servers`, `store`, `collect`, `queries`, `loads`, `builds` and `instances` found no difference. No exact row differs from the run on the base by more than the spread between two runs.
 
 ## 5. The divided check
 
@@ -148,8 +169,8 @@ The probe measures all three, and step 3 builds the best one.
 
 Each step lands alone, after its own word of the owner.
 
-- [ ] **Step 1: the later search.** A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
-  check with 31,200 functions, which is more than the simulation IDE has without the library. *Done when* measures 1 to 3 hold, and the plan has the number of the memory. When the check needs more than 4 GB, the plan
+- [x] **Step 1: the later search.** *Built on 2026-12-23. Measures 1 to 3 hold. The owner approved the land on 2026-12-24.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
+  check with 36,800 functions, which is more than the simulation IDE has without the library. *Done when* measures 1 to 3 hold, and the plan has the number of the memory. When the check needs more than 4 GB, the plan
   stops for a decision of the owner about the region.
 - [ ] **Step 2: the probe of the divided check.** A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
   part calls them. The probe measures the three ways of section 5.4 with 2, 4, 8 and 16 copies: the whole time, the time of the join, how many bodies more than one copy checked, and the memory of all copies together. It also finds the smallest
@@ -173,12 +194,12 @@ In some rounds a copy ends with a signal in the middle of its work. The rounds h
 
 | | Measure | Today | Limit |
 |---|---|---|---|
-| 1 | `set` of 7,800 functions into an empty program | 23.3 s | 15 s after step 1 |
-| 2 | the largest memory of the server and its processes during measure 1 | not measured alone | 2.5 GB |
+| 1 | `set` of 9,200 functions into an empty program | 17.2 s; 12.4 s after step 1 | 15 s after step 1 |
+| 2 | the largest memory of the server and its processes during measure 1 | 0.9 GB; 1.5 GB after step 1 | 2.5 GB |
 | 3 | the exact rows of the small edits in `measure/record.tsv` | the records | no row is worse than its step |
-| 4 | `set` of 15,600 functions with 16 copies, against one process after step 1 | 1.0 | at least 4 times faster |
+| 4 | `set` of 18,400 functions with 16 copies, against one process after step 1 | 1.0, which is 31.0 s | at least 4 times faster |
 | 5 | the largest memory of all copies together during measure 4 | – | 8 GB |
-| 6 | an edit of one function in the program of 15,600 functions | measured in step 1 | no slower than before step 3 |
+| 6 | an edit of one function in the program of 18,400 functions | 404 ms | no slower than before step 3 |
 | 7 | the longest share of 32 compile processes against the mean, for a `build` of the compiler | 2.2, calculated | 1.3 |
 
 Measures 4 and 5 need 16 free processors and 8 GB for some minutes. They run in the evening, in the place that the coordinator of the lands gives.
@@ -192,6 +213,7 @@ Measures 4 and 5 need 16 free processors and 8 GB for some minutes. They run in 
 
 ## 9. Not in this plan
 
+- **The edit of one function takes time for each function of the program:** 22 µs for each one, so 50 ms with 2,300 functions and 859 ms with 36,800. The cause is not known.
 - **LLVM starts while the check still runs.** On 4 processors this could take the first `set` of 10,000 small functions from 8.5 s to 4.6 s at best. On 32 processors LLVM is short, so it gives little.
 - **A small edit is slower with more processors.** In a program of 10,000 functions, the edit of one function took 117 and 135 ms on 1 processor, and 179 and 184 ms on 4. Each number is the median of 20 edits. The cause is not known. It is a candidate for a round of
   [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#9-the-rounds).

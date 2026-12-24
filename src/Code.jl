@@ -100,11 +100,13 @@ function use_sources!(store::Store, checked::CheckedProgram, sources::Vector{Pai
         end
         start_works(own_works)
         foreach(work -> wait(work.done), awaited_works)
-        foreach(work -> work.result isa Exception && throw(work.result), awaited_works)
+        # The good code stays in the store also when other code is missing, so the next request does not make it again.
+        failed = Dict(work.key => work.result for work in awaited_works if work.result isa Exception)
         change_store!(store) do
-            foreach(work -> find_code(store, work.key) === nothing && add_code!(store, work.key, work.result), awaited_works)
-            foreach(((key, source),) -> add_offset!(use, source, find_code(store, key)::Int), sources)
+            foreach(work -> haskey(failed, work.key) || find_code(store, work.key) !== nothing || add_code!(store, work.key, work.result), awaited_works)
+            isempty(failed) && foreach(((key, source),) -> add_offset!(use, source, find_code(store, key)::Int), sources)
         end
+        isempty(failed) || throw(make_code_exception(checked, use, sources, failed))
         return use
     catch
         release_code!(store, use)
@@ -112,6 +114,15 @@ function use_sources!(store::Store, checked::CheckedProgram, sources::Vector{Pai
     finally
         @lock store.lock foreach(work -> delete!(store.compile_works, work.key), own_works)
     end
+end
+
+"The exception about the code that could not be made. It names the first function without code."
+function make_code_exception(checked::CheckedProgram, use::CodeUse, sources::Vector{Pair{String,Any}}, failed::Dict{String,<:Any})
+    key, source = sources[findfirst(((key, _),) -> haskey(failed, key), sources)]
+    name = source isa SignatureInput ? "the code that calls a test" : show_names(checked, source isa String ? source : source.slot)
+    others = length(failed) == 1 ? "" : "; the machine code of $(length(failed) - 1) more could not be made"
+    compiled = filter(slot -> !haskey(failed, checked.keys[slot]), use.compiled)
+    return MachineCodeException(string("the machine code of ", name, ": ", sprint(showerror, failed[key]), others), Set(keys(failed)), compiled)
 end
 
 add_offset!(use::CodeUse, slot::String, offset::Int) = use.offsets[slot] = offset

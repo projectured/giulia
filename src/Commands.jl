@@ -104,9 +104,10 @@ const USAGE = """
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
                                                 for each x86-64 processor, as the seed of a clone into a folder
-      giulia build <branch> <function> <file> [--small]
+      giulia build <branch> <function> <file> [--processor x86-64] [--small]
                                                 write a file that runs a function, such as `count_words(Vector{String})`,
-                                                with the arguments of its command line, on each x86-64 processor; with
+                                                with the arguments of its command line, on the processor of this
+                                                machine; with --processor x86-64, on each x86-64 processor; with
                                                 --small, it is smaller and has no names for a debugger
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
@@ -192,7 +193,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language writes a seed"))
     elseif command == "profile" && length(parameters) >= 2
         throw(RequestException("only the server in the language makes a profile"))
-    elseif command == "build" && length(filter(!=("--small"), parameters)) == 3
+    elseif command == "build" && length(parameters) >= 3
         throw(RequestException("only the server in the language builds an executable"))
     elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
@@ -222,7 +223,7 @@ end
 function answer_collect!(server::Server)
     @lock server.store.lock begin
         checked_programs = [get_branch_state!(server, branch).checked for branch in get_branches(server.store)]
-        return make_answer(true, collect_garbage!(server.store, checked_programs, server.runtime_version))
+        return make_answer(true, collect_garbage!(server, checked_programs))
     end
 end
 
@@ -310,7 +311,7 @@ function describe_edit_tests!(server::Server, state::BranchState, limit::Int)
     try
         report = run_state_tests!(server, state)
         shown, left_out = share_room(list_test_faults(report), limit)
-        return (; passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        return (; describe_code_fault(report)..., passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
     catch exception
         exception isa InterruptException && rethrow()
         report_fault!(server, "the tests after an edit gave a fault in the server", exception)
@@ -387,7 +388,8 @@ end
 function find_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
     # A slot without a definition is no function of the program, so it does not count.
-    blocked_count = count(!is_made_slot, keys(find_obstacles(checked))) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
+    blocked_count = count(!is_made_slot, keys(find_obstacles(checked))) -
+        count(((slot, check),) -> check isa FunctionCheck && !isempty(check.errors) && !is_made_slot(slot), checked.checks)
     warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
                 for warning in describe_warnings(checked, slot)]
     return (; errors = sort!(errors; by = Tuple), blocked_count, warnings = sort!(warnings; by = Tuple))
@@ -481,6 +483,7 @@ describe_warnings(checked::CheckedProgram, slot::String) =
 
 function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
     isempty(messages) && return []
+    is_made_slot(slot) && return describe_made_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_made_errors : Compiler.list_exact_warnings)
     lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
@@ -491,8 +494,17 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
     return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
 end
 
+"The messages about a slot that the compiler makes. They stand at definitions, because its code has no text."
+function describe_made_messages(checked::CheckedProgram, slot::String, list_messages)
+    messages = @lock COMPILER_LOCK begin
+        (; bound, program) = use_questions!(checked)
+        [(; slot = program.names.texts[message.slot], message.line, message.message) for message in list_messages(bound, Compiler.get_number!(program.names, slot))]
+    end
+    return show_names(checked, messages)
+end
+
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps", "struct")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)
@@ -537,7 +549,10 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     line = is_function_line ? (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])) : (; slot, group, text)
     haskey(checks, definition_slot) || return show_names(checked, line)
     check = checks[definition_slot]
-    errors = [(; error.line, error.message) for error in describe_errors(checked, definition_slot)]
+    # The own check of a method does not find the errors of the slots that the compiler makes from it.
+    made_slots = filter(other -> is_made_slot(other) && checks[other].definition == definition_slot, keys(checks))
+    made_errors = sort!([error for other in made_slots for error in describe_errors(checked, other)]; by = Tuple)
+    errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); made_errors]]
     check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
@@ -552,8 +567,11 @@ function answer_tests!(server::Server, branch::String, limit::Int)
     compiled, room = describe_names_or_count(:compiled, show(report.compiled), limit - sum(measure_entries, shown))
     ran, _ = describe_names_or_count(:ran, show(report.ran), room)
     is_good = isempty(report.obstacles) && passed_count == length(report.results)
-    return make_answer(is_good, (; passed = passed_count, describe_outside_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
+    return make_answer(is_good, (; describe_code_fault(report)..., passed = passed_count, describe_outside_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
 end
+
+"Why the server could not make some machine code. An answer has this field only then."
+describe_code_fault(report::TestReport) = isempty(report.faults) ? (;) : (; error = describe_fault(first(report.faults)))
 
 count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
 

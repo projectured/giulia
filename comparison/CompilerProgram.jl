@@ -1,0 +1,83 @@
+# The server of a comparison, and the compiler as an executable that answers questions. Only the commands of `giulia` make both.
+
+const ROOT_FOLDER = dirname(@__DIR__)
+const DRIVER_GROUP = "comparison/CompilerAnswer.gl"
+
+# Each program of Giulia that a comparison starts searches for free memory after each 100 values, or after as many as were alive after the last search when this is
+# more. Each search moves the values of each page that can move, and a check finds a value without a description that fits it.
+foreach(name -> ENV[name] = "100", ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+
+"The folder of this run, with the store and the executables. It goes away at the end of the process."
+const WORK_FOLDER = mktempdir()
+
+"The program `giulia` of the store. The first use starts a server with a new store, which begins with the seed of the repository. It ends with this process."
+const get_server = OncePerProcess{String}() do
+    program = joinpath(ROOT_FOLDER, "giulia")
+    run(Cmd(`sh runtime/compile.sh $program`; dir = ROOT_FOLDER))
+    store = joinpath(WORK_FOLDER, "store")
+    server = open(Cmd(`$program start $store`; dir = ROOT_FOLDER))
+    atexit() do
+        kill(server, Base.SIGKILL)
+        wait(server)
+    end
+    startswith(readline(server), "The server is ready.") || error("the server did not start")
+    return joinpath(store, "giulia")
+end
+
+"Send a command to the server. Return whether it did what the command says, and its answer."
+function send_request(arguments...; input = "")
+    output = IOBuffer()
+    process = run(pipeline(ignorestatus(`$(get_server()) $(collect(String, arguments))`); stdin = IOBuffer(input), stdout = output))
+    return success(process), String(take!(output))
+end
+
+"Send a command to the server and return its answer. A command that fails stops the comparison."
+function send_command(arguments...; input = "")
+    is_good, answer = send_request(arguments...; input)
+    is_good || error("the command $(join(arguments, ' ')) failed: $answer")
+    return answer
+end
+
+"The number of the program in an answer, as a text."
+read_program_number(answer) = String(match(r"\"program\": (\d+)", answer)[1])
+
+"Send a command that edits a program, and return its answer. An error in the program stops the comparison."
+function send_edit(arguments...; input)
+    answer = send_command(arguments...; input)
+    contains(answer, "\"errors\": []") || error("the program has errors: $(match(r"\"errors\": .*"s, answer).match)")
+    return answer
+end
+
+"""
+The process of the compiler. The first use builds it from the branch `server`, which has the compiler of the repository. The driver must have names of its
+own: an edit that changes a definition of the compiler would compare another compiler.
+"""
+const get_compiler = OncePerProcess{Base.Process}() do
+    program = read_program_number(send_command("branch", "comparison", "server"))
+    answer = send_edit("set", "comparison", "--from", program, DRIVER_GROUP, "--whole", "--all"; input = read(joinpath(ROOT_FOLDER, DRIVER_GROUP), String))
+    all(found -> found[1] == "added", eachmatch(r"\"change\": \"(\w+)\"", answer)) || error("the driver changes the compiler: $answer")
+    path = joinpath(WORK_FOLDER, "compiler")
+    send_command("build", "comparison", "answer_comparison(Vector{String})", path)
+    return open(`$path`, "r+")
+end
+
+"Ask the compiler one question about each text. Return its answers."
+function ask_compiler(question, texts = String[])
+    request = IOBuffer()
+    println(request, question)
+    println(request, length(texts))
+    foreach(text -> print(request, ncodeunits(text), '\n', text), texts)
+    process = get_compiler()
+    write(process, take!(request))
+    return read_answers(process)
+end
+
+"Read the answers to a question, up to the line `end`."
+function read_answers(output)
+    answers = String[]
+    while (size = readline(output)) != "end"
+        isempty(size) && error("the compiler ended at a question")
+        push!(answers, String(read(output, parse(Int, size))))
+    end
+    return answers
+end

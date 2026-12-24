@@ -14,10 +14,13 @@ const RESULT_MARK = "#result "
 # The start of the line with which a process says that it skipped a test, and why.
 const SKIP_MARK = "  skipped: "
 
-"A command with the name that the answer has for it."
+"A command with the name that the answer has for it. `own_memory` in bytes and `own_instructions` are what this job can use when the limit of all jobs is smaller."
 struct Job
     name::String
     command::Cmd
+    own_memory::Int
+    own_instructions::Int
+    Job(name, command; own_memory = 0, own_instructions = 0) = new(name, command, own_memory, own_instructions)
 end
 
 """
@@ -78,6 +81,7 @@ end
 function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int), end_time = Inf)
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece = start
+    memory_limit, instruction_limit = max(memory_limit, job.own_memory), max(instruction_limit, job.own_instructions)
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
     process = open(pipeline(detach(make_stopped_command(job.command)); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
@@ -139,6 +143,16 @@ function switch_off_crash_report(process_id)
     return
 end
 
+"Let the system end a process, and each one that it starts later, before the others when the memory is full."
+function offer_to_system(process_id)
+    try
+        write("/proc/$process_id/oom_score_adj", "1000")
+    catch exception
+        exception isa SystemError || rethrow()
+    end
+    return
+end
+
 """
 Prepare the first process of a job, which stopped itself, and let it go on. When the memory is full, the system ends this process before the
 command that has the results. A counter counts the instructions of the process and of each thread and process that it starts. Return the
@@ -148,11 +162,7 @@ function prepare_job_process(process_id)
     timedwait(() -> read_process_state(process_id) in ('T', 'Z', 'X', nothing), WAIT_FOR_ROOM; pollint = INTERVAL / 4)
     read_process_state(process_id) == 'T' || return nothing
     switch_off_crash_report(process_id)
-    try
-        write("/proc/$process_id/oom_score_adj", "1000")
-    catch exception
-        exception isa SystemError || rethrow()
-    end
+    offer_to_system(process_id)
     counter = open_instruction_counter(process_id)
     @ccall kill(process_id::Cint, SIGNAL_CONTINUE::Cint)::Cint
     return counter
@@ -374,6 +384,17 @@ function show_output(output)
     path = tempname(; cleanup = false)
     write(path, output)
     println("  all $(length(lines)) lines are in $path")
+end
+
+"""
+The items of a part, such as `2/3` for the second of three parts: the test files of a machine, or the seeds of a comparison. Of three parts, each one takes
+each third item, so all of them get some of the long files, which come first. Stop the command when the text is no part, or when the part has no item.
+"""
+function select_part(items, text)
+    found = match(r"^(\d+)/(\d+)$", text)
+    number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
+    1 <= number <= min(count, length(items)) || (println(stderr, "$text is no part of $(length(items)) files or rounds. A part is a text such as 2/3"); exit(2))
+    return items[number:count:end]
 end
 
 """

@@ -1,0 +1,117 @@
+# The keys of the places of the things in a group.
+
+# The helpers
+
+# The key has only the digits of a key and does not end with a `0`.
+function is_key_form(key::String)::Bool
+    if ncodeunits(key) == 0 || get_byte(key, ncodeunits(key)) == 48
+        return false
+    end
+    for index in 1:ncodeunits(key)
+        byte = get_byte(key, index)
+        if !(byte >= 48 && byte <= 57 || byte >= 97 && byte <= 122)
+            return false
+        end
+    end
+    return true
+end
+
+# Put a key behind the key at a place of a list, where the place 0 is before the first key.
+function insert_key!(keys::Vector{String}, place::Int, key::String)
+    push!(keys, key)
+    index = length(keys)
+    while index > place + 1
+        keys[index] = keys[index - 1]
+        index = index - 1
+    end
+    keys[place + 1] = key
+end
+
+# Put 40 keys between the keys of a list, at places by chance, and return the first key that is not between its neighbours, or "".
+function find_wrong_middle_key(source::NumberSource)::String
+    keys = String[]
+    for count in 1:40
+        place = 0
+        if get_next_number!(source, 2) == 0
+            limit = length(keys)
+            if limit > 1
+                limit = 1
+            end
+            place = get_next_number!(source, limit + 1)
+        else
+            place = get_next_number!(source, length(keys) + 1)
+        end
+        low = ""
+        if place >= 1
+            low = keys[place]
+        end
+        high = ""
+        if place < length(keys)
+            high = keys[place + 1]
+        end
+        key = ""
+        if get_next_number!(source, 10) < 8 || high != ""
+            key = make_middle_key(low, high)
+        else
+            key = make_counted_key(make_key_start(low, get_next_number!(source, 1296)), get_next_number!(source, 35) + 1)
+        end
+        if !(is_text_before(low, key) && (high == "" || is_text_before(key, high)) && is_key_form(key))
+            return combine_texts([key, " is not between ", low, " and ", high])
+        end
+        insert_key!(keys, place, key)
+    end
+    return ""
+end
+
+function find_wrong_key_of_rounds(seed::Int, count::Int)::String
+    source = NumberSource(seed)
+    for round in 1:count
+        wrong = find_wrong_middle_key(source)
+        if wrong != ""
+            return wrong
+        end
+    end
+    return ""
+end
+
+# The first key with a count in a range that is not behind the one before, or that ends with a `0`, or "".
+function find_wrong_counted_key(first::Int, last::Int)::String
+    previous = ""
+    if first > 1
+        previous = make_counted_key("000100", first - 1)
+    end
+    for count in first:last
+        key = make_counted_key("000100", count)
+        if !is_text_before(previous, key) || !is_key_form(key)
+            return combine_texts([make_number_text(count), " gives ", key])
+        end
+        previous = key
+    end
+    return ""
+end
+
+# Between two keys there is another one
+
+function test_binder_key_between_two_keys_in_the_first_rounds()
+    return find_wrong_key_of_rounds(51, 50) == ""
+end
+
+function test_binder_key_between_two_keys_in_the_second_rounds()
+    return find_wrong_key_of_rounds(151, 50) == ""
+end
+
+function test_binder_key_between_two_keys_in_the_third_rounds()
+    return find_wrong_key_of_rounds(251, 50) == ""
+end
+
+function test_binder_key_between_two_keys_in_the_fourth_rounds()
+    return find_wrong_key_of_rounds(351, 50) == ""
+end
+
+function test_binder_counted_keys_are_in_order_and_do_not_end_with_zero()
+    return find_wrong_counted_key(1, START_COUNT) == ""
+end
+
+function test_binder_start_of_keys_is_behind_the_last_key()
+    return is_text_before("zzzz", make_key_start("zzzz", 0)) && is_text_before("zzzzz7", make_key_start("zzzzz7", 0))
+end

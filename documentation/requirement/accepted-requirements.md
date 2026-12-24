@@ -24,7 +24,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
 | [GR-AGENT-TOOLS](#gr-agent-tools) | An agent needs few commands, and has the same functions in code | in part |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
-| [GR-BOUNDED-TESTS](#gr-bounded-tests) | The tests of the system have a budget, and an agent does not wait for more | in part |
+| [GR-BOUNDED-TESTS](#gr-bounded-tests) | Each test file has a limit, and an agent does not wait for more | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
 | [GR-MEMORY-BACK](#gr-memory-back) | A program that runs for days keeps its memory near its live data | in part |
@@ -92,12 +92,13 @@ An agent that changes the compiler with `giulia set` is step 7 of
 
 ### GR-BOUNDED-TESTS
 
-The tests of the system stay short while the system grows. An agent waits at most 60 s for the test files that run on its machine and at most 30 s for the random
-comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files for each land, and the heavy random work
-each night. So a land does not wait for free cores of the machine of the agents. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
-framework becoming so big and slow that the development cycle becomes slow". The plans are
-[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md) and
-[the plan of the lands on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md).
+The tests of the system stay short while the system grows. An agent runs the test files that its change reaches, and each file has a limit of 429 G instructions, which is about 40 s. The random
+comparison of its part needs at most 30 s with 8 free cores. The rest of the test work runs on GitHub: all test files for each land, with at most 10 minutes of tests in one job, and the heavy random work
+each night. So a land does not wait for free cores of the machine of the agents. The sum of all test files has no limit, because nobody waits for it. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
+framework becoming so big and slow that the development cycle becomes slow". On 2026-12-24, the owner decided that a file and a job have a limit in place of the sum. The plans are
+[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md),
+[the plan of the lands on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) and
+[the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md).
 
 ## Many agents on one machine
 
@@ -198,6 +199,8 @@ a condition is data of the store, a field of a thing, and that a method has it.
   ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
   compiler refuses one that can change a value that existed before it or the memory of the run, or that can have an effect outside of the program
   ([decision 105](../design/architecture-decisions.md#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)).
+  These are the restrictions of the set `condition`, which a method can keep too
+  ([decision 186](../design/architecture-decisions.md#186-a-condition-and-a-test-keep-a-set-of-the-language)).
   A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
@@ -205,8 +208,9 @@ a condition is data of the store, a field of a thing, and that a method has it.
   declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
   the run ends when such a method or test reaches a C function without the pure declaration
   ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
-- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call. A condition calls only
-  methods that end, so it can not run without end. At the safety level 2, the run ends when a measure does not get smaller
+- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call, or with the most calls of it that
+  can wait inside each other. A condition calls only methods that end, so it can not run without end. At the safety level 2, the run ends when a measure
+  does not get smaller, and at a call that is one too many
   ([decision 138](../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
 - A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
   level 2 the run ends at such a step
@@ -227,7 +231,7 @@ LLVM makes the machine code, and a program is as fast as the same program in Jul
 its code needs 0.6 to 0.7 times the time of Julia; see
 [architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
 The programs of the measure ([decision 127](../design/architecture-decisions.md#127-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
-compare Giulia with stock Julia for eleven kinds of work, and the run of the times of
+compare Giulia with stock Julia for twelve kinds of work, and with C for the print of lines. The run of the times of
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
 In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
 need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
@@ -245,9 +249,8 @@ The exact run before each land keeps the exact numbers. The run of the times of 
 ### GR-C-LIBRARIES
 
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
-2026-12-16. A program can call C functions with numbers, addresses, arrays and texts, and with the types `Ptr{T}` and the names of the types of C, such as
-`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. `Ref` is open, by step 4 of
-[a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code that calls a function of Giulia, and structs that C takes by value, are open too.
+2026-12-16. A program can call C functions with numbers, addresses, arrays, texts and a `Ref`, and with the types `Ptr{T}` and the names of the types of C, such as
+`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. C code that calls a function of Giulia, and structs that C takes by value, are open too.
 
 ### GR-EXECUTABLE
 

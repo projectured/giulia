@@ -1,0 +1,1304 @@
+# The program that `make_number_program` and `make_float_program` of `test/LanguageTest.jl` make: the values near the limits of each type, and the
+# result of each operator and of each function for them.
+
+function get_UInt16()
+    return [UInt16(0), UInt16(1), UInt16(2), UInt16(3), UInt16(7), UInt16(255), UInt16(256), UInt16(32768), UInt16(65535)]
+end
+
+function run_UInt16(text::String)
+    bytes = UInt8[]
+    for left in get_UInt16()
+        for right in get_UInt16()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_UInt16(text::String)
+    bytes = UInt8[]
+    for left in get_UInt16()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_UInt16(text::String)
+    return describe(div(get_UInt16()[Int(codeunit(text, 1))], get_UInt16()[Int(codeunit(text, 2))]))
+end
+
+function rem_UInt16(text::String)
+    return describe(rem(get_UInt16()[Int(codeunit(text, 1))], get_UInt16()[Int(codeunit(text, 2))]))
+end
+
+function convert_UInt16_UInt16(text::String)
+    return describe(UInt16(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt16_Int(text::String)
+    return describe(Int(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt16_Int32(text::String)
+    return describe(Int32(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt16_UInt64(text::String)
+    return describe(UInt64(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt16_Int8(text::String)
+    return describe(Int8(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt16_Int16(text::String)
+    return describe(Int16(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt16_UInt32(text::String)
+    return describe(UInt32(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt16_UInt8(text::String)
+    return describe(UInt8(get_UInt16()[Int(codeunit(text, 1))]))
+end
+
+function get_Int()
+    return [0, 1, -1, 2, -3, 7, 100, 9223372036854775807, (-9223372036854775807 - 1), 2147483648, -2147483649, 255, 256]
+end
+
+function run_Int(text::String)
+    bytes = UInt8[]
+    for left in get_Int()
+        for right in get_Int()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_Int(text::String)
+    bytes = UInt8[]
+    for left in get_Int()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_Int(text::String)
+    return describe(div(get_Int()[Int(codeunit(text, 1))], get_Int()[Int(codeunit(text, 2))]))
+end
+
+function rem_Int(text::String)
+    return describe(rem(get_Int()[Int(codeunit(text, 1))], get_Int()[Int(codeunit(text, 2))]))
+end
+
+function convert_Int_UInt16(text::String)
+    return describe(UInt16(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int_Int(text::String)
+    return describe(Int(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int_Int32(text::String)
+    return describe(Int32(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int_UInt64(text::String)
+    return describe(UInt64(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int_Int8(text::String)
+    return describe(Int8(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int_Int16(text::String)
+    return describe(Int16(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int_UInt32(text::String)
+    return describe(UInt32(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int_UInt8(text::String)
+    return describe(UInt8(get_Int()[Int(codeunit(text, 1))]))
+end
+
+function get_Int32()
+    return [Int32(0), Int32(1), Int32(-1), Int32(2), Int32(-3), Int32(7), Int32(100), Int32(2147483647), Int32(-2147483648), Int32(255), Int32(256)]
+end
+
+function run_Int32(text::String)
+    bytes = UInt8[]
+    for left in get_Int32()
+        for right in get_Int32()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_Int32(text::String)
+    bytes = UInt8[]
+    for left in get_Int32()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_Int32(text::String)
+    return describe(div(get_Int32()[Int(codeunit(text, 1))], get_Int32()[Int(codeunit(text, 2))]))
+end
+
+function rem_Int32(text::String)
+    return describe(rem(get_Int32()[Int(codeunit(text, 1))], get_Int32()[Int(codeunit(text, 2))]))
+end
+
+function convert_Int32_UInt16(text::String)
+    return describe(UInt16(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int32_Int(text::String)
+    return describe(Int(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int32_Int32(text::String)
+    return describe(Int32(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int32_UInt64(text::String)
+    return describe(UInt64(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int32_Int8(text::String)
+    return describe(Int8(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int32_Int16(text::String)
+    return describe(Int16(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int32_UInt32(text::String)
+    return describe(UInt32(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int32_UInt8(text::String)
+    return describe(UInt8(get_Int32()[Int(codeunit(text, 1))]))
+end
+
+function get_UInt64()
+    return [UInt64(0), UInt64(1), UInt64(2), UInt64(3), UInt64(7), UInt64(100), UInt64(255), UInt64(256), UInt64(4294967296), UInt64(9223372036854775807), (UInt64(0) - UInt64(1)), (UInt64(1) << 63)]
+end
+
+function run_UInt64(text::String)
+    bytes = UInt8[]
+    for left in get_UInt64()
+        for right in get_UInt64()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_UInt64(text::String)
+    bytes = UInt8[]
+    for left in get_UInt64()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_UInt64(text::String)
+    return describe(div(get_UInt64()[Int(codeunit(text, 1))], get_UInt64()[Int(codeunit(text, 2))]))
+end
+
+function rem_UInt64(text::String)
+    return describe(rem(get_UInt64()[Int(codeunit(text, 1))], get_UInt64()[Int(codeunit(text, 2))]))
+end
+
+function convert_UInt64_UInt16(text::String)
+    return describe(UInt16(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt64_Int(text::String)
+    return describe(Int(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt64_Int32(text::String)
+    return describe(Int32(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt64_UInt64(text::String)
+    return describe(UInt64(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt64_Int8(text::String)
+    return describe(Int8(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt64_Int16(text::String)
+    return describe(Int16(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt64_UInt32(text::String)
+    return describe(UInt32(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt64_UInt8(text::String)
+    return describe(UInt8(get_UInt64()[Int(codeunit(text, 1))]))
+end
+
+function get_Int8()
+    return [Int8(0), Int8(1), Int8(-1), Int8(2), Int8(-3), Int8(7), Int8(100), Int8(127), Int8(-128)]
+end
+
+function run_Int8(text::String)
+    bytes = UInt8[]
+    for left in get_Int8()
+        for right in get_Int8()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_Int8(text::String)
+    bytes = UInt8[]
+    for left in get_Int8()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_Int8(text::String)
+    return describe(div(get_Int8()[Int(codeunit(text, 1))], get_Int8()[Int(codeunit(text, 2))]))
+end
+
+function rem_Int8(text::String)
+    return describe(rem(get_Int8()[Int(codeunit(text, 1))], get_Int8()[Int(codeunit(text, 2))]))
+end
+
+function convert_Int8_UInt16(text::String)
+    return describe(UInt16(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int8_Int(text::String)
+    return describe(Int(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int8_Int32(text::String)
+    return describe(Int32(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int8_UInt64(text::String)
+    return describe(UInt64(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int8_Int8(text::String)
+    return describe(Int8(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int8_Int16(text::String)
+    return describe(Int16(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int8_UInt32(text::String)
+    return describe(UInt32(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int8_UInt8(text::String)
+    return describe(UInt8(get_Int8()[Int(codeunit(text, 1))]))
+end
+
+function get_Int16()
+    return [Int16(0), Int16(1), Int16(-1), Int16(2), Int16(-3), Int16(7), Int16(255), Int16(256), Int16(32767), Int16(-32768)]
+end
+
+function run_Int16(text::String)
+    bytes = UInt8[]
+    for left in get_Int16()
+        for right in get_Int16()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_Int16(text::String)
+    bytes = UInt8[]
+    for left in get_Int16()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_Int16(text::String)
+    return describe(div(get_Int16()[Int(codeunit(text, 1))], get_Int16()[Int(codeunit(text, 2))]))
+end
+
+function rem_Int16(text::String)
+    return describe(rem(get_Int16()[Int(codeunit(text, 1))], get_Int16()[Int(codeunit(text, 2))]))
+end
+
+function convert_Int16_UInt16(text::String)
+    return describe(UInt16(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int16_Int(text::String)
+    return describe(Int(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int16_Int32(text::String)
+    return describe(Int32(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int16_UInt64(text::String)
+    return describe(UInt64(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int16_Int8(text::String)
+    return describe(Int8(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int16_Int16(text::String)
+    return describe(Int16(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int16_UInt32(text::String)
+    return describe(UInt32(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function convert_Int16_UInt8(text::String)
+    return describe(UInt8(get_Int16()[Int(codeunit(text, 1))]))
+end
+
+function get_UInt32()
+    return [UInt32(0), UInt32(1), UInt32(2), UInt32(3), UInt32(7), UInt32(100), UInt32(255), UInt32(256), UInt32(2147483648), UInt32(4294967295)]
+end
+
+function run_UInt32(text::String)
+    bytes = UInt8[]
+    for left in get_UInt32()
+        for right in get_UInt32()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_UInt32(text::String)
+    bytes = UInt8[]
+    for left in get_UInt32()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_UInt32(text::String)
+    return describe(div(get_UInt32()[Int(codeunit(text, 1))], get_UInt32()[Int(codeunit(text, 2))]))
+end
+
+function rem_UInt32(text::String)
+    return describe(rem(get_UInt32()[Int(codeunit(text, 1))], get_UInt32()[Int(codeunit(text, 2))]))
+end
+
+function convert_UInt32_UInt16(text::String)
+    return describe(UInt16(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt32_Int(text::String)
+    return describe(Int(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt32_Int32(text::String)
+    return describe(Int32(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt32_UInt64(text::String)
+    return describe(UInt64(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt32_Int8(text::String)
+    return describe(Int8(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt32_Int16(text::String)
+    return describe(Int16(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt32_UInt32(text::String)
+    return describe(UInt32(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt32_UInt8(text::String)
+    return describe(UInt8(get_UInt32()[Int(codeunit(text, 1))]))
+end
+
+function get_UInt8()
+    return [UInt8(0), UInt8(1), UInt8(2), UInt8(3), UInt8(7), UInt8(100), UInt8(127), UInt8(128), UInt8(255)]
+end
+
+function run_UInt8(text::String)
+    bytes = UInt8[]
+    for left in get_UInt8()
+        for right in get_UInt8()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left & right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left | right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(xor(left, right)))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(-left))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function shift_UInt8(text::String)
+    bytes = UInt8[]
+    for left in get_UInt8()
+        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+            append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >>> distance))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function div_UInt8(text::String)
+    return describe(div(get_UInt8()[Int(codeunit(text, 1))], get_UInt8()[Int(codeunit(text, 2))]))
+end
+
+function rem_UInt8(text::String)
+    return describe(rem(get_UInt8()[Int(codeunit(text, 1))], get_UInt8()[Int(codeunit(text, 2))]))
+end
+
+function convert_UInt8_UInt16(text::String)
+    return describe(UInt16(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt8_Int(text::String)
+    return describe(Int(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt8_Int32(text::String)
+    return describe(Int32(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt8_UInt64(text::String)
+    return describe(UInt64(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt8_Int8(text::String)
+    return describe(Int8(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt8_Int16(text::String)
+    return describe(Int16(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt8_UInt32(text::String)
+    return describe(UInt32(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function convert_UInt8_UInt8(text::String)
+    return describe(UInt8(get_UInt8()[Int(codeunit(text, 1))]))
+end
+
+function get_Float32()
+    return [0.0f0, -0.0f0, 1.0f0, -1.0f0, 0.5f0, 1.5f0, 2.5f0, -2.5f0, 0.1f0, 3.0f0, 255.0f0, -128.0f0, 16777216.0f0, 8388609.0f0, 3.4028235f38, 1.0f-45, 1.1754944f-38, Inf32, -Inf32, NaN32]
+end
+
+function floats_Float32(text::String)
+    bytes = UInt8[]
+    for left in get_Float32()
+        for right in get_Float32()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left === right || left != left && right != right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(-left))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(round(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 4, 5, 7, 10, 31, 64, 1023, 4096, 24576, -1, -2, -3, -4, -64, -1074, -4096]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function sqrt_Float32(text::String)
+    return describe(sqrt(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function round_Float32(text::String)
+    return describe(round(Int, get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function bits_Float32(text::String)
+    return describe(reinterpret(Float32, reinterpret(UInt32, get_Float32()[Int(codeunit(text, 1))])))
+end
+
+function convert_Float32_UInt16(text::String)
+    return describe(UInt16(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float32_Int(text::String)
+    return describe(Int(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float32_Int32(text::String)
+    return describe(Int32(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float32_UInt64(text::String)
+    return describe(UInt64(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float32_Int8(text::String)
+    return describe(Int8(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float32_Int16(text::String)
+    return describe(Int16(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float32_UInt32(text::String)
+    return describe(UInt32(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float32_UInt8(text::String)
+    return describe(UInt8(get_Float32()[Int(codeunit(text, 1))]))
+end
+
+function get_Float64()
+    return [0.0, -0.0, 1.0, -1.0, 0.5, 1.5, 2.5, -2.5, 0.1, 3.0, -7.0, 255.0, 256.0, -128.0, 127.5, 65535.0, 4.294967295e9, 9.223372036854775e18, -9.223372036854775808e18, 1.8446744073709552e19, 4503599627370497.0, 1.0e300, 1.0e-300, 5.0e-324, 2.2250738585072014e-308, 1.7976931348623157e308, Inf, -Inf, NaN, (0.0 / 0.0)]
+end
+
+function floats_Float64(text::String)
+    bytes = UInt8[]
+    for left in get_Float64()
+        for right in get_Float64()
+            append_text!(bytes, describe(left + right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left - right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left * right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left < right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left <= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left > right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >= right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left == right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left != right))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left === right || left != left && right != right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(-left))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(round(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 4, 5, 7, 10, 31, 64, 1023, 4096, 24576, -1, -2, -3, -4, -64, -1074, -4096]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function sqrt_Float64(text::String)
+    return describe(sqrt(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function round_Float64(text::String)
+    return describe(round(Int, get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function bits_Float64(text::String)
+    return describe(reinterpret(Float64, reinterpret(Int, get_Float64()[Int(codeunit(text, 1))])))
+end
+
+function convert_Float64_UInt16(text::String)
+    return describe(UInt16(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float64_Int(text::String)
+    return describe(Int(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float64_Int32(text::String)
+    return describe(Int32(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float64_UInt64(text::String)
+    return describe(UInt64(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float64_Int8(text::String)
+    return describe(Int8(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float64_Int16(text::String)
+    return describe(Int16(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float64_UInt32(text::String)
+    return describe(UInt32(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function convert_Float64_UInt8(text::String)
+    return describe(UInt8(get_Float64()[Int(codeunit(text, 1))]))
+end
+
+function whole_UInt16(text::String)
+    bytes = UInt8[]
+    for left in get_UInt16()
+        for right in get_UInt16()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_UInt16(text::String)
+    return describe(get_UInt16()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end
+
+function whole_Int(text::String)
+    bytes = UInt8[]
+    for left in get_Int()
+        for right in get_Int()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_Int(text::String)
+    return describe(get_Int()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end
+
+function whole_Int32(text::String)
+    bytes = UInt8[]
+    for left in get_Int32()
+        for right in get_Int32()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_Int32(text::String)
+    return describe(get_Int32()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end
+
+function whole_UInt64(text::String)
+    bytes = UInt8[]
+    for left in get_UInt64()
+        for right in get_UInt64()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_UInt64(text::String)
+    return describe(get_UInt64()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end
+
+function whole_Int8(text::String)
+    bytes = UInt8[]
+    for left in get_Int8()
+        for right in get_Int8()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_Int8(text::String)
+    return describe(get_Int8()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end
+
+function whole_Int16(text::String)
+    bytes = UInt8[]
+    for left in get_Int16()
+        for right in get_Int16()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_Int16(text::String)
+    return describe(get_Int16()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end
+
+function whole_UInt32(text::String)
+    bytes = UInt8[]
+    for left in get_UInt32()
+        for right in get_UInt32()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_UInt32(text::String)
+    return describe(get_UInt32()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end
+
+function whole_UInt8(text::String)
+    bytes = UInt8[]
+    for left in get_UInt8()
+        for right in get_UInt8()
+            append_text!(bytes, describe(left / right))
+            append_byte!(bytes, 32)
+        end
+        append_text!(bytes, describe(Float64(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(Float32(left)))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 0))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 4))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ 5))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -1))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -2))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -3))
+        append_byte!(bytes, 32)
+        append_text!(bytes, describe(left ^ -5))
+        append_byte!(bytes, 32)
+        for exponent in [0, 1, 2, 3, 5, 63, 64]
+            append_text!(bytes, describe(left ^ exponent))
+            append_byte!(bytes, 32)
+        end
+    end
+    return make_text(bytes)
+end
+
+function power_UInt8(text::String)
+    return describe(get_UInt8()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])
+end

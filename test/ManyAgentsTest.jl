@@ -46,6 +46,6 @@ make_long_program(function_count) = string("function f0(x::Int)\n return x\nend\
     end
 
     @testset "16 agents at the same time get the answers that each one gets alone" begin
-        @test compare_agents(MersenneTwister(40), 16, 5) == (different = 0, faults = 0)
+        @test compare_agents(MersenneTwister(40), 16, 5) == (different = 0, faults = 0, taken_back = 0)
     end
 end

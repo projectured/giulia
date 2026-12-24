@@ -117,6 +117,21 @@ show_failure() {
   done
 }
 
+# Stops when the branch has commits of an entry before it that left the queue and is not green. They would come to `main` with only the comparisons of this
+# branch, and a red entry brings its fault along. An entry that is back in the queue tests its commits itself. When the branch has the repair, a person or an
+# agent starts the command again, which does not look here.
+check_commits_of_others() {
+  local before name shared
+  for before in $(git rev-list --first-parent "$commit^1" --not origin/main); do
+    [ "$(get_result "$before")" != green ] || continue
+    shared=$(git rev-list "$before^2" --not "$end" | grep -Fxf <(git rev-list "$change" --not origin/main)) || continue
+    name="queue/$(git rev-list --count "$before")-$(git log -1 --format=%s "$before" | sed 's/^Merge \([^:]*\):.*/\1/')"
+    echo "$name left the queue and is not green, and $branch has $(wc -l <<< "$shared") of its commits that are not on main:" >&2
+    git log --no-walk --format='  %h %s' $(head -5 <<< "$shared") >&2
+    fail 2 "$branch does not enter again by itself. Start the command again when it has the repair, or when that branch is back in the queue"
+  done
+}
+
 is_in_chain() { local each; for each in "${chain[@]}"; do [ "$each" != "$1" ] || return 0; done; return 1; }
 
 flock 9
@@ -142,6 +157,7 @@ while true; do
       [ "$result" != late ] || fail 3 "GitHub gave no result for $entry in $patience s"
       if [ "$result" = red ]; then echo "the tests of $entry did not pass"; show_failure "$commit"; exit 1; fi
     fi
+    check_commits_of_others
     echo "an entry before $entry left the queue, or main moved, so $branch enters again"
     add_entry
   fi

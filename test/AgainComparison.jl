@@ -32,9 +32,76 @@ function write_result_rows(folder, rows)
     end
 end
 
+# The program of a third branch, whose functions are values: `measure` with a method for each type of a figure or for some of them, and the prints of the language
+# beside own methods. The code of `apply_value(measure, Disk(1))` is the same with and without `measure(Disk)`, so only the selections that a run keeps can say that an edit
+# changes the outcome of a test.
+const FIGURE_TYPES = ("Figure", "Disk", "Ring", "Tile")
+const VALUE_FUNCTIONS = ("measure", "show", "print", "showerror")
+make_value_method(name, type, body) =
+    name == "measure" ? "function measure(figure::$type)\n return $body\nend\n" : "function Base.$name(io::IO, figure::$type)\n print(io, $body)\nend\n"
+make_value_test(name, type) = "function test_$(name)_$type()\n return $(name == "measure" ? "apply_value(measure, $type(1)) == 1" : "write_value($name, $type(1)) == \"1\"")\nend\n"
+const VALUE_TESTS = vec(["test_$(name)_$type()" for name in VALUE_FUNCTIONS, type in FIGURE_TYPES[2:end]])
+const VALUE_PROGRAM = """
+    abstract type Figure end
+    struct Disk <: Figure
+        size::Int
+    end
+    struct Ring <: Figure
+        size::Int
+    end
+    struct Tile <: Figure
+        size::Int
+    end
+    function apply_value(action, value)
+        return action(value)
+    end
+    function write_value(action, value)
+        io = IOBuffer()
+        action(io, value)
+        return String(Base.take!(io))
+    end
+    """ * join(make_value_method(name, type, 1) for name in VALUE_FUNCTIONS for type in ("Figure", "Disk")) *
+        join(make_value_test(name, type) for name in VALUE_FUNCTIONS for type in FIGURE_TYPES[2:end])
+
+# Functions of the third branch that get a tuple whose type only the run finds: the name, the written type of the value, the value, and the types of the methods that an edit
+# adds or deletes. Each type takes each tuple that the written type allows, or none. A call goes to a function by its name, and to the function as a value.
+const TUPLE_VALUES = [
+    ("numbers", "Tuple{Vararg{Int}}", "(1, 2)", ["Tuple{Vararg{Int}}", "Tuple{Vararg{Real}}", "Tuple", "Union{Int,Tuple{Vararg{Int}}}", "Union{Nothing,Tuple}", "NamedTuple", "Int"]),
+    ("words", "Tuple{Int,Vararg{String}}", "(1, \"a\")", ["Tuple{Int,Vararg{String}}", "Tuple{Int,Vararg}", "Tuple", "Union{Nothing,Tuple{Int,Vararg{String}}}", "NamedTuple"]),
+    ("pair", "Union{Nothing,Tuple{Int,Int}}", "(1, 2)", ["Union{Nothing,Tuple{Int,Int}}", "Union{Nothing,Tuple{Int,Any}}", "Union{Nothing,Tuple}", "NamedTuple", "Int"]),
+    ("named", "Union{Nothing,@NamedTuple{a::Int}}", "(a = 1,)", ["Union{Nothing,@NamedTuple{a::Int}}", "Union{Nothing,NamedTuple}", "Union{Nothing,Int,NamedTuple}", "Int"])]
+make_tuple_method(name, type, body) = "function count_$name(parts::$type)\n return $body\nend\n"
+const TUPLE_TESTS = [test for (name, _, _, _) in TUPLE_VALUES for test in ("test_$name()", "test_value_$name()")]
+const TUPLE_PROGRAM = join("""
+    function get_$name(value)::$written
+        return value
+    end
+    $(make_tuple_method(name, "Any", 1))function test_$name()
+        return count_$name(get_$name($value)) == 1
+    end
+    function test_value_$name()
+        return apply_value(count_$name, get_$name($value)) == 1
+    end
+    """ for (name, written, value, _) in TUPLE_VALUES)
+
+function make_tuple_edit(random)
+    name, _, _, types = rand(random, TUPLE_VALUES)
+    type = rand(random, types)
+    rand(random) < 0.3 && return "", ["delete", "values", "count_$name($type)"]
+    return make_tuple_method(name, rand(random) < 0.2 ? "Any" : type, rand(random, ("1", "1", "2", "error(\"no\")"))), ["set", "values"]
+end
+
+"An edit of the third branch: a new or another method for a type of a figure, which gives a number, throws or has an error, or a deleted method."
+function make_value_edit(random)
+    name, type = rand(random, VALUE_FUNCTIONS), rand(random, FIGURE_TYPES)
+    rand(random) < 0.3 && return "", ["delete", "values", "$name($(name == "measure" ? "" : "IO, ")$type)"]
+    body = rand(random, ("1", "1", "2", "figure.size", "error(\"no\")", "figure.width"))
+    return make_value_method(name, type, body), ["set", "values"]
+end
+
 """
-Make random edits of a program with conditions, declarations and calls of C in two branches of the server in the language. After each edit, at a
-random safety level, four things must hold:
+Make random edits of a program with conditions, declarations and calls of C in two branches of the server in the language, and of a program whose functions are values
+in a third one. After each edit, at a random safety level, four things must hold:
 
 1. `test --again` runs each test that can run, names no change, and gives each test the outcome of `test`.
 2. After some kept outcomes in the store became wrong, `test --again` names exactly the tests for which `test` gave a wrong outcome, with this one
@@ -42,10 +109,11 @@ random safety level, four things must hold:
 3. After it, `test` gives the right outcome of each test that ran again.
 4. With no wrong row left, `test` gives each test the outcome that it had.
 
-One edit in ten also deletes the old code of the store, so the tests that run again need a compile. Return what happened.
+One edit in ten also deletes the old code of the store, so the tests that run again need a compile. An edit that makes tests without an end goes back.
+Return what happened.
 """
 function compare_again(random, edit_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :kept, :wrong, :found, :collected))
+    counts = Dict(name => 0 for name in (:different, :edits, :value_edits, :taken_back, :outcomes, :kept, :wrong, :found, :collected))
     folder = mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -57,17 +125,33 @@ function compare_again(random, edit_count)
     try
         first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.3) * "\n" * OUTSIDE_PROGRAM)) == 0 || error("the first program was refused")
         send("branch", "other", "main")
+        send("branch", "values", "main")
+        first(send("set", "values", "--whole"; input = "# group main.gl\n" * VALUE_PROGRAM * TUPLE_PROGRAM)) == 0 || error("the program with the values was refused")
         while counts[:edits] < edit_count && counts[:different] == 0
+            if rand(random) < 0.3
+                input, arguments = rand(random, Bool) ? make_value_edit(random) : make_tuple_edit(random)
+                send(arguments...; input)
+                counts[:edits] += 1
+                counts[:value_edits] += 1
+                check_new_run!(counts, random, folder, send, "values", [VALUE_TESTS; TUPLE_TESTS], check)
+                continue
+            end
             branch = rand(random, ("main", "other"))
             input, arguments = make_condition_edit(random, branch, read_shown_program(last(send("show", branch))))
             arguments === nothing && continue
-            send(arguments...; input)
+            before = last(send("show", branch))
+            if has_endless_tests(last(send(arguments..., "--all"; input)))
+                send("set", branch, "--whole"; input = before)
+                counts[:taken_back] += 1
+            end
             counts[:edits] += 1
             if rand(random) < 0.1
                 send("collect")
                 counts[:collected] += 1
             end
-            check_new_run!(counts, random, folder, send, branch, check)
+            program = read_shown_program(last(send("show", branch)))
+            tests = sort!([slot for slot in keys(program.definitions) if Giulia.is_test(program, slot)])
+            check_new_run!(counts, random, folder, send, branch, tests, check)
         end
     finally
         kill(process, Base.SIGKILL)
@@ -77,11 +161,9 @@ function compare_again(random, edit_count)
     return counts
 end
 
-"Check the four things for the program that a branch has now."
-function check_new_run!(counts, random, folder, send, branch, check)
+"Check the four things for the program that a branch has now, whose tests are `tests`."
+function check_new_run!(counts, random, folder, send, branch, tests, check)
     text = last(send("show", branch))
-    program = read_shown_program(text)
-    tests = sort!([slot for slot in keys(program.definitions) if Giulia.is_test(program, slot)])
     level = ("--safety", string(rand(random, SAFETY_LEVELS)))
     ask_test(words...) = last(send("test", branch, words..., "--all", level...))
     outcomes = read_outcomes(ask_test(), tests)

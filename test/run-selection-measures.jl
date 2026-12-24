@@ -2,7 +2,7 @@
 # `plan/pending/a-call-selects-its-method-when-the-program-runs.md`, with the real server in the language.
 #
 #   julia --project test/run-selection-measures.jl edits [<callers>]      what an edit costs: section 10
-#   julia --project test/run-selection-measures.jl limits [<measure>]...  the limits of section 13: `edit`, `call`, `compiler`, `memory`, or all of them
+#   julia --project test/run-selection-measures.jl limits [<measure>]...  the limits of section 13: `edit`, `call`, `memory`, or all of them
 #
 # `edits` makes the edits in a program with 100 callers of each kind, as the probe of the plan, or with the count of the command line. It prints a table with the
 # functions that the compiler checks again, the functions and the other blocks that it compiles, the tests that run and the tests that can not run. It ends
@@ -182,62 +182,6 @@ function measure_call_time()
     end
 end
 
-"The last `main` before the merge of the branch `abstract-types`."
-const COMMIT_BEFORE = "877a0ba"
-
-"The compiler of a folder of Giulia as a program of the measure, with `compile_text` of its own `SelfCompileTest.jl`."
-function read_compiler_program(project)
-    folder = joinpath(project, "compiler")
-    files = ["# group $file\n" * read(joinpath(folder, file), String) for file in filter(endswith(".gl"), readdir(folder))]
-    compile_text = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(project, "test", "SelfCompileTest.jl"), String))[1]
-    measure_files = ["# group $file\n" * read(joinpath(MEASURE_FOLDER, file), String) for file in ("Rounds.gl", "CompilerRounds.gl")]
-    return join([files; "# group compile.gl\n" * compile_text; measure_files], '\n')
-end
-
-"Build a program with the server at a path, and return the path of its executable."
-function build_with_server(server, program)
-    folder = mktempdir()
-    process = open(pipeline(addenv(`$server start $folder`, "GIULIA_SEED" => "1"); stderr))
-    try
-        startswith(readline(process), "The server is ready.") || error("the server did not start")
-        send(arguments...; input = "") = send_command(folder, arguments...; input)
-        send_checked(send, "set", "main"; input = program)
-        send_checked(send, "build", "main", "run_compiler_rounds(Vector{String})", joinpath(folder, "compiler"))
-        return joinpath(folder, "compiler")
-    finally
-        kill(process, Base.SIGKILL)
-        wait(process)
-    end
-end
-
-"""
-Measure 5: the compiler compiles the source of the compiler of `COMMIT_BEFORE`, which uses no part of this plan. The compiler of that commit is also built by
-the system of today, so the report shows apart what the new machine code costs and what the new work of the compiler costs.
-"""
-function measure_compiler_time()
-    project, round_count = dirname(@__DIR__), 2
-    old_project = mktempdir()
-    run(pipeline(`git -C $project archive $COMMIT_BEFORE`, `tar -x -C $old_project`))
-    depot = mktempdir()
-    old_julia = addenv(`$(Base.julia_cmd()) --startup-file=no --threads=$(Sys.EFFECTIVE_CPU_THREADS) --project=$old_project $(joinpath(old_project, "server", "build.jl"))`,
-                       "JULIA_DEPOT_PATH" => join([depot; DEPOT_PATH], ':'))
-    old_server, server = last(split(readchomp(old_julia), '\n')), get_server_program()
-    old_program, program = read_compiler_program(old_project), read_compiler_program(project)
-    source = joinpath(old_project, "source.gl")
-    write(source, join((read(joinpath(old_project, "compiler", file), String) for file in filter(endswith(".gl"), readdir(joinpath(old_project, "compiler")))), '\n'))
-    function measure(name, path)
-        rounds = count_rounds(count -> `$path $count $source`, round_count, 5)
-        print_number("measure 5: $name, instructions", rounds.get_cost(:instructions) / 1e9, "* 10^9")
-        print_number("measure 5: $name, processor time", rounds.get_cost(:processor_ns) / 1e6, "ms")
-        return rounds
-    end
-    before = measure("$COMMIT_BEFORE built by its own system", build_with_server(old_server, old_program))
-    rebuilt = measure("$COMMIT_BEFORE built by the system of today", build_with_server(server, old_program))
-    before.output == rebuilt.output || error("the compiler of $COMMIT_BEFORE writes another code when the system of today builds it")
-    today = measure("the compiler of today", build_with_server(server, program))
-    return print_limit("measure 5: a round of the compiler of today against $COMMIT_BEFORE", today.get_cost(:processor_ns) / before.get_cost(:processor_ns), 1.05, "times")
-end
-
 """
 A program with two tests. Each one calls a function with two values of open types 10,000 times: `test_many` with 10,000 different pairs of types, and
 `test_one` always with the same pair. Each test writes into a file how many kB of memory its process has alone more after the calls than before them.
@@ -333,7 +277,7 @@ function measure_selection_memory()
     end
 end
 
-const LIMITS = ["edit" => measure_edit_time, "call" => measure_call_time, "compiler" => measure_compiler_time, "memory" => measure_selection_memory]
+const LIMITS = ["edit" => measure_edit_time, "call" => measure_call_time, "memory" => measure_selection_memory]
 
 function main(mode = "", arguments...)
     mode == "edits" && return print_edits(parse(Int, get(arguments, 1, "100")))

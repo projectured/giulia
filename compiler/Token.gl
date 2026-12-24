@@ -66,6 +66,20 @@ function is_operator_byte(byte::Int)
     return is_byte_in(byte, "+-*/\\^%<>=!&|~?:.\$")
 end
 
+# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, and `∘` has 226,
+# 136 and 152.
+function get_operator_size(lexer::Lexer, distance::Int)
+    byte = peek(lexer, distance)
+    if byte == 195 && peek(lexer, distance + 1) == 183
+        return 2
+    elseif byte == 226 && peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152
+        return 3
+    elseif is_operator_byte(byte)
+        return 1
+    end
+    return 0
+end
+
 function read_token!(lexer::Lexer)
     first = lexer.place
     line = lexer.line
@@ -93,7 +107,7 @@ function read_token!(lexer::Lexer)
     elseif is_byte_in(byte, "()[]{},;@")
         lexer.place = first + 1
         add_token!(lexer, TOKEN_SIGN, get_number!(lexer.names, get_text_part(lexer.text, first, first)), first, line)
-    elseif is_operator_byte(byte)
+    elseif get_operator_size(lexer, 0) > 0
         read_operator!(lexer)
     else
         lexer.place = first + 1
@@ -237,11 +251,20 @@ function read_name!(lexer::Lexer)
     name = get_number!(lexer.names, text)
     if name <= LAST_KEYWORD
         add_token!(lexer, TOKEN_KEYWORD, name, first, lexer.line)
+    elseif peek(lexer, 0) == 34 && (name == NAME_IN || is_after_at(lexer, first))
+        # Julia reads `in"\$name"` and `@async"\$name"` as a text with the sign `\$`, and not with the value of the name.
+        add_fault!(lexer, combine_texts(["write a space between `", text, "` and the text after it"]), first, lexer.line)
     elseif name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
         add_token!(lexer, TOKEN_SIGN, name, first, lexer.line)
     else
         add_token!(lexer, TOKEN_NAME, name, first, lexer.line)
     end
+end
+
+# Whether the name that starts at a place is that of a macro, such as `async` in `@async`.
+function is_after_at(lexer::Lexer, first::Int)
+    count = length(lexer.tokens)
+    return count > 0 && lexer.tokens[count].name == NAME_AT && lexer.tokens[count].kind == TOKEN_SIGN && lexer.tokens[count].last + 1 == first
 end
 
 # The name in the quotes after `var`.
@@ -451,12 +474,12 @@ end
 function read_operator!(lexer::Lexer)
     first = lexer.place
     kind = TOKEN_SIGN
-    if peek(lexer, 0) == 46 && is_operator_byte(peek(lexer, 1)) && !is_byte_in(peek(lexer, 1), ".:?\$")
+    if peek(lexer, 0) == 46 && get_operator_size(lexer, 1) > 0 && !is_byte_in(peek(lexer, 1), ".:?\$")
         kind = TOKEN_DOTTED_SIGN
         lexer.place = first + 1
     end
     start = lexer.place
-    size = 1
+    size = get_operator_size(lexer, 0)
     while size < 4 && is_operator_byte(peek(lexer, size))
         size = size + 1
     end

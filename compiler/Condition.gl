@@ -330,8 +330,12 @@ function get_exception_type(kind::Int)
     return 0
 end
 
-# The name of the type of the exception that ended a run, or "" for a fault that is no exception. `slot` is the slot of the fault.
-function get_exception_name(names::TextTable, kind::Int, slot::Int)
+# The name of the type of the exception that ended a run, or "" for a fault that is no exception. `slot` is the slot of the fault. All tuples have one slot, so the text
+# of the fault starts with the name of the type of a thrown tuple, and `place` is the number of the bytes of this name.
+function get_exception_name(names::TextTable, kind::Int, slot::Int, place::Int, text::String)
+    if kind == FAULT_THROWN && place > 0
+        return get_text_part(text, 1, place)
+    end
     type = get_exception_type(kind)
     if kind == FAULT_THROWN
         type = get_slot_type(names, slot)
@@ -340,6 +344,14 @@ function get_exception_name(names::TextTable, kind::Int, slot::Int)
         return ""
     end
     return get_text(names, type)
+end
+
+# The text of a fault without the name of the type of a thrown tuple.
+function get_fault_reason(kind::Int, place::Int, text::String)
+    if kind == FAULT_THROWN && place > 0
+        return get_text_part(text, place + 1, ncodeunits(text))
+    end
+    return text
 end
 
 # The reason of a fault that names a method, from the data of the fault: the kind, the place, and the text. `definition` is the text of the

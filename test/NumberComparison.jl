@@ -167,7 +167,7 @@ refuses a written exponent below 0 there.
 function list_number_cases()
     cases = NumberCase[]
     add_pairs!(expression, lefts, rights; options...) = append!(cases, (NumberCase([left, right], "return $expression"; options...) for left in lefts for right in rights))
-    for expression in ("a + b", "a - b", "a * b", "a / b", "div(a, b)", "rem(a, b)", "a == b", "a != b", "a < b", "a > b", "a <= b", "a >= b", "a === b", "isless(a, b)",
+    for expression in ("a + b", "a - b", "a * b", "a / b", "a ÷ b", "a % b", "a == b", "a != b", "a < b", "a > b", "a <= b", "a >= b", "a === b", "isless(a, b)",
                        "[a, b][1]", "[a, b][2]", "[a] == [b]", "(a, 1) == (b, true)")
         add_pairs!(expression, REAL_NUMBERS, REAL_NUMBERS)
     end

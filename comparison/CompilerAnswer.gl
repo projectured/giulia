@@ -1,0 +1,335 @@
+# The answers of the compiler to stock Julia. The comparisons put this file into a branch with the compiler and build `answer_comparison` as an executable,
+# because an answer of `giulia evaluate` has a limit and the output of an executable has none.
+#
+# The process reads one question after another from its input, until the input ends: a line with the question, a line with the count of its texts, and the
+# texts. Each text stands after its size in bytes and a new line. The answers are texts in the same form, and the line `end` stands after the last one. So a
+# program stays open between two questions about it.
+
+const COMPARISON_LIBRARY = "libc.so.6"
+
+# The bytes of the input from `place` on wait for a reader. `part` gets the bytes of one read of the system.
+mutable struct ComparisonInput
+    bytes::Vector{UInt8}
+    place::Int
+    part::Vector{UInt8}
+end
+
+function make_comparison_input()
+    part = UInt8[]
+    for index in 1:65536
+        push!(part, UInt8(0))
+    end
+    return ComparisonInput(UInt8[], 1, part)
+end
+
+# The next byte of the input, or -1 at its end.
+function read_comparison_byte!(input::ComparisonInput)::Int
+    if input.place > length(input.bytes)
+        count = ccall((:read, COMPARISON_LIBRARY), Int, (Int32, Ptr{UInt8}, Int), Int32(0), input.part, length(input.part))
+        if count < 0
+            error("can not read the questions")
+        elseif count == 0
+            return -1
+        end
+        input.bytes = UInt8[]
+        for index in 1:count
+            push!(input.bytes, input.part[index])
+        end
+        input.place = 1
+    end
+    byte = Int(input.bytes[input.place])
+    input.place = input.place + 1
+    return byte
+end
+
+# The next line without its new line, or "" at the end of the input.
+function read_comparison_line!(input::ComparisonInput)::String
+    line = UInt8[]
+    byte = read_comparison_byte!(input)
+    while byte != 10 && byte != -1
+        push!(line, UInt8(byte))
+        byte = read_comparison_byte!(input)
+    end
+    return make_text(line)
+end
+
+function read_comparison_texts!(input::ComparisonInput)::Vector{String}
+    texts = String[]
+    for index in 1:parse(Int, read_comparison_line!(input))
+        text = UInt8[]
+        for place in 1:parse(Int, read_comparison_line!(input))
+            push!(text, UInt8(read_comparison_byte!(input)))
+        end
+        push!(texts, make_text(text))
+    end
+    return texts
+end
+
+function print_comparison_answer(text::String)
+    print(make_number_text(ncodeunits(text)), "\n", text)
+    return nothing
+end
+
+# The name of a node as a text. A method has the name that a program writes, and a float has its bits behind `s` for 32 bits or `d` for 64 bits.
+function describe_comparison_name(names::TextTable, node::Node)
+    if node.name == 0
+        return ""
+    elseif node.kind == NODE_FUNCTION
+        return get_method_name(names, node.name)
+    end
+    text = get_text(names, node.name)
+    if node.kind == NODE_FLOAT
+        size = ncodeunits(text)
+        sign = "d"
+        if is_single_float_text(text, 1, size)
+            sign = "s"
+        end
+        return combine_texts([sign, make_number_text(read_float_bits(text, 1, size))])
+    end
+    return text
+end
+
+# A node: its kind, its name, the count of its children and the children. A name that is a number stands behind `=`, and each other name behind its size.
+function append_comparison_node!(bytes::Vector{UInt8}, names::TextTable, node::Node)::Nothing
+    append_text!(bytes, make_number_text(node.kind))
+    if node.kind == NODE_INTEGER || node.kind == NODE_BOOL || node.kind == NODE_CHARACTER || node.kind == NODE_OTHER
+        append_text!(bytes, "=")
+        append_text!(bytes, make_number_text(node.name))
+        append_text!(bytes, " ")
+    else
+        name = describe_comparison_name(names, node)
+        append_text!(bytes, ":")
+        append_text!(bytes, make_number_text(ncodeunits(name)))
+        append_text!(bytes, " ")
+        append_text!(bytes, name)
+    end
+    append_text!(bytes, make_number_text(length(node.children)))
+    append_text!(bytes, " ")
+    for child in node.children
+        append_comparison_node!(bytes, names, child)
+    end
+    return nothing
+end
+
+# `t` and the trees of the definitions of a text, or `e` and a line for each of its errors.
+function describe_comparison_trees(text::String)
+    names = make_names()
+    reading = read_definitions(text, names)
+    if length(reading.error_lines) > 0
+        return describe_comparison_errors("e", reading.error_lines, reading.error_messages)
+    end
+    bytes = UInt8[]
+    append_text!(bytes, "t")
+    for definition in reading.definitions
+        append_comparison_node!(bytes, names, definition.tree)
+    end
+    return make_text(bytes)
+end
+
+# One answer for each definition of a text: its text, or its slot.
+function answer_comparison_definitions(text::String, is_slot::Bool)
+    names = make_names()
+    reading = read_definitions(text, names)
+    for index in 1:length(reading.definitions)
+        if is_slot
+            print_comparison_answer(get_text(names, reading.definitions[index].slot))
+        else
+            print_comparison_answer(get_read_definition_text(reading, index))
+        end
+    end
+    return nothing
+end
+
+# The comment of a text, and then each note of its definitions: the number of the definition, the number of the node, the kind and the text.
+function answer_comparison_notes(text::String)
+    reading = read_definitions(text, make_names())
+    print_comparison_answer(reading.comment)
+    for index in 1:length(reading.definitions)
+        for note in reading.definitions[index].notes
+            print_comparison_answer(combine_texts([make_number_text(index), " ", make_number_text(note.node), " ", make_number_text(note.kind), " ", note.text]))
+        end
+    end
+    return nothing
+end
+
+# The names that no function can have, and then each fixed name behind its rank as an operator.
+function answer_comparison_names()
+    print_comparison_answer(JULIA_NAMES)
+    names = make_names()
+    for number in 1:length(names.texts)
+        print_comparison_answer(combine_texts([make_number_text(get_rank(number)), " ", get_text(names, number)]))
+    end
+    return nothing
+end
+
+# Makes a program of a text. Each answer is a definition: its slot, and then a line for each of its errors with the line of the error and its message. When the
+# reader does not accept the text, the only answer has no slot.
+function answer_comparison_program(text::String)::Program
+    program = make_program()
+    reading = read_definitions(text, program.names)
+    if length(reading.error_lines) > 0
+        print_comparison_answer(describe_comparison_errors("", reading.error_lines, reading.error_messages))
+        return program
+    end
+    for index in 1:length(reading.definitions)
+        set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+    end
+    update_program!(program)
+    for definition in reading.definitions
+        slot = definition.slot
+        nodes = Int[]
+        messages = String[]
+        if find_function_name(program, slot) != 0
+            answer = read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+            nodes = answer.error_nodes
+            messages = answer.error_messages
+        elseif ask(program, ASK_LAYOUT, slot) != ""
+            layout = ask_layout(program, slot)
+            nodes = layout.error_nodes
+            messages = layout.error_messages
+        end
+        print_comparison_answer(describe_comparison_errors(get_text(program.names, slot), find_lines(program, slot, nodes), messages))
+    end
+    return program
+end
+
+# A text, and then a line for each error with the line of the error and its message.
+function describe_comparison_errors(start::String, lines::Vector{Int}, messages::Vector{String})::String
+    bytes = UInt8[]
+    append_text!(bytes, start)
+    for index in 1:length(messages)
+        append_text!(bytes, combine_texts(["\n", make_number_text(lines[index]), " ", messages[index]]))
+    end
+    return make_text(bytes)
+end
+
+# The place of the space after the number that starts a text.
+function find_comparison_space(text::String)::Int
+    place = 1
+    while codeunit(text, place) != UInt8(32)
+        place = place + 1
+    end
+    return place
+end
+
+# A question about the program whose text is a slot, a type or an answer of the compiler. Return whether it was one.
+function answer_comparison_name(program::Program, question::String, text::String)::Bool
+    names = program.names
+    if question == "results"
+        # The type of the result.
+        print_comparison_answer(get_text(names, read_function_answer(program, ask_comparison(program, ASK_FUNCTION, text)).result_type))
+    elseif question == "types"
+        # `open`, or `exact` and the type of each part of a value.
+        type = get_number!(names, text)
+        if is_open_type(program, type)
+            print_comparison_answer("open")
+        else
+            print_comparison_answer("exact")
+            for part in ask_layout(program, type).field_types
+                print_comparison_answer(get_text(names, part))
+            end
+        end
+    elseif question == "depths"
+        # The most calls that can wait inside a call of the method, or 0.
+        print_comparison_answer(make_number_text(find_call_depths!(program, [get_number!(names, text)]).depths[1]))
+    elseif question == "bytes"
+        # The most bytes that a call of the method makes, or `UNKNOWN_BYTES`.
+        print_comparison_answer(make_number_text(find_call_bytes!(program, [get_number!(names, text)]).bytes[1]))
+    elseif question == "local bytes"
+        # The bytes that the steps of the method make, and the first step whose bytes the compiler does not know, or 0.
+        facts = read_local_facts(program, text)
+        print_comparison_answer(combine_texts([make_number_text(facts.made_bytes), " ", make_number_text(facts.unknown_make)]))
+    else
+        return false
+    end
+    return true
+end
+
+# A question about the program. A text is a name alone, the number of a question of the compiler and a name, or the number of a step and a slot.
+function answer_comparison_question(program::Program, question::String, text::String)
+    if answer_comparison_name(program, question, text)
+        return nothing
+    end
+    names = program.names
+    space = find_comparison_space(text)
+    number = parse(Int, get_text_part(text, 1, space - 1))
+    name = get_text_part(text, space + 1, ncodeunits(text))
+    if question == "answers"
+        print_comparison_answer(ask_comparison(program, number, name))
+    elseif question == "subtypes"
+        # The number is the size of the first type.
+        type = get_text_part(name, 1, number)
+        other = get_text_part(name, number + 1, ncodeunits(name))
+        print_comparison_answer(string(is_subtype(program, get_number!(names, type), get_number!(names, other))))
+    elseif question == "causes"
+        cause = find_cause_step(program, get_number!(names, name), number)
+        cause_name = ""
+        if cause.name != 0
+            cause_name = get_text(names, cause.name)
+        end
+        print_comparison_answer(combine_texts([make_number_text(cause.kind), " ", cause_name]))
+    else
+        error("no such question")
+    end
+    return nothing
+end
+
+function ask_comparison(program::Program, kind::Int, name::String)::String
+    number = get_number!(program.names, name)
+    find_answer!(program, get_question!(program, kind, number))
+    return ask(program, kind, number)
+end
+
+# The slot of the body of the method in a text: the types of its arguments, and then each keyword with its type.
+function answer_comparison_body(text::String)
+    names = make_names()
+    reading = read_definitions(text, names)
+    if length(reading.error_messages) > 0
+        error(join_texts(reading.error_messages, "\n"))
+    end
+    definition = reading.definitions[1]
+    print_comparison_answer(get_text(names, get_body_slot(names, definition.slot, list_keywords(definition.tree))))
+    return nothing
+end
+
+# Answers a question about each text. A text of the question `program` makes the open program, which the next questions are about.
+function answer_comparison_texts(opened::Program, question::String, texts::Vector{String})::Program
+    program = opened
+    if question == "names"
+        answer_comparison_names()
+    end
+    for text in texts
+        if question == "trees"
+            print_comparison_answer(describe_comparison_trees(text))
+        elseif question == "definitions"
+            answer_comparison_definitions(text, false)
+        elseif question == "slots"
+            answer_comparison_definitions(text, true)
+        elseif question == "notes"
+            answer_comparison_notes(text)
+        elseif question == "prints"
+            print_comparison_answer(print_definitions(read_definitions(text, make_names())))
+        elseif question == "body slots"
+            answer_comparison_body(text)
+        elseif question == "program"
+            program = answer_comparison_program(text)
+        else
+            answer_comparison_question(program, question, text)
+        end
+    end
+    return program
+end
+
+function answer_comparison(arguments::Vector{String})::Int
+    input = make_comparison_input()
+    program = make_program()
+    question = read_comparison_line!(input)
+    while question != ""
+        program = answer_comparison_texts(program, question, read_comparison_texts!(input))
+        print("end\n")
+        # The output of an executable waits in a buffer.
+        ccall((:fflush, COMPARISON_LIBRARY), Int32, (Ptr{Nothing},), C_NULL)
+        question = read_comparison_line!(input)
+    end
+    return 0
+end

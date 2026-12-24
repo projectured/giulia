@@ -1,7 +1,8 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. Step 4 needs parts 1
-> and 2 of the type parameters, which are in step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+> **Status (2026-12-24):** done. A program opens an SDL2 window, draws into it, and gives C a `Ref` for each struct and each result. The owner approved the plan on 2026-12-22 with its
+> proposals 1 to 7 (section 2), and the land of step 4 on 2026-12-24. That land is one entry with the limits of a call and with the tuples of each length, and its last merge makes the new
+> seed and the records. Section 8 has the measures: the limit of `WindowTest` does not hold.
 
 ## 1. The goal
 
@@ -69,7 +70,7 @@ text counted them:
 | `unsafe_string` | 17 | 16 | step 3 |
 | `Cstring`, `Cwstring` | 6 | 6 | no: only the code for macOS and Windows |
 | `unsafe_store!` | 3 | 3 | step 3 |
-| `@cfunction` | 2 | 2 | no: step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md#8-c-code-that-calls-giulia) |
+| `@cfunction` | 2 | 2 | no: step 4 of [the plan of the tasks](../pending/a-program-has-tasks-files-and-processes.md#8-c-code-that-calls-giulia) |
 | a struct by value in a call of C | 1 | 1 | no (proposal 7) |
 
 **What Julia 1.14 does,** from a run of each form:
@@ -123,6 +124,7 @@ Today the first function gets the address as an `Int` and copies the text of the
 | `unsafe_store!(address, value)`, `unsafe_store!(address, value, place)` | writes such a value | 3 |
 | `unsafe_string(address)`, `unsafe_string(address, count)` | a copy of the bytes, up to the byte 0 or with a count | 3 |
 | `Ref(value)`, `Ref{T}(value)`, `reference[]`, `reference[] = value` | a place for one value. C gets its address. | 4 |
+| `Ref{T}()` | a place that waits for the value of C, such as `Ref{Version}()` | 4 |
 
 **Messages for forms that Julia accepts, or where the result surprises:**
 
@@ -143,8 +145,8 @@ A `Bool` stays out of the memory of C, because a byte of C can hold another valu
 `Ptr{T}` gets the treatment of `Vector{T}`: its name is a text with the name of `T`, and a rename of `T` changes no use. Today `Ptr{UInt8}` is one fixed name at
 12 places of the compiler. It becomes one case of the new rule.
 
-- **An argument of C** with the type `Ptr{T}` takes an address of each type, an array of numbers, addresses or plain structs, and later a `Ref`. A text goes only
-  to a `Ptr{UInt8}` or a `Ptr{Int8}`. This is the rule of Julia.
+- **An argument of C** with the type `Ptr{T}` takes an address of each type, and an array of numbers, addresses or plain structs. A text goes only
+  to a `Ptr{UInt8}` or a `Ptr{Int8}`. A `Ref{S}` goes only to a `Ptr{S}` or a `Ptr{Cvoid}` (section 5.5). This is the rule of Julia.
 - **An `Int` stays possible** as the type of an address in a call of C, so the server needs no change.
 - **The print** gives `Ptr{Int32}(0x00007f12a4c81010)`, as in Julia. The state of `giulia run` can hold an address, with this text in its JSON.
 - **An address of a struct that changed** does not stop the update of an instance, because it holds no value of the struct.
@@ -178,16 +180,90 @@ four of them. The 7 lines of the editor that use `pointer` for this get such a f
 |---|---|---|
 | no effect outside | yes | no, as with a C function without the pure declaration |
 | `reads_only` | yes | no: it can change a value whose address C has |
-| the same result each time, step 5 of [the facts](the-summary-of-a-method-holds-its-facts.md) | no | no |
+| the same result each time, step 5 of [the facts](../pending/the-summary-of-a-method-holds-its-facts.md) | no | no |
 
 At the safety level 2, the code of `unsafe_store!` reads the word of the active declaration, as the code of a C function does
 ([decision 122](../../documentation/design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 
 ### 5.5 `Ref`
 
-After the type parameters, `Ref` is a struct of the library that can change, with one field. Its value goes to C as the address of the field, and the
-rule for an array holds: the value does not move while C can have its address. `T` must be a number, an address or a plain struct for a call of C only. A `Ref{Any}`
-is an ordinary value of the program.
+The design of 2026-12-23, checked on 2026-12-24 against the code of `exact-types` 53ad2688. The owner decided on 2026-12-24 that the compiler knows a `Ref` by its name and its
+form. All other points are proposals of the assistant. The two probes behind them ran on `exact-types` 3375a3d5, which has part 2 of the type parameters, and in stock Julia 1.14.
+
+**What works on that branch without a change of the compiler.** A program wrote `Ref` as a struct with two methods, and 16 tests of it passed. They cover numbers, plain structs,
+addresses, `Ref{Any}(nothing)`, a field and an argument with a default value of the type `Ref{...}`, a closure that changes a `Ref`, `isa`, `===`, and the `InexactError` of
+`Ref{Cint}(3)[] = 2.5`. Only the call of C refused it. So this step needs one file of the library and one new rule of the compiler.
+
+**1. The library** gets the file `library/library/reference.gl`:
+
+```julia
+mutable struct Ref{T}
+    x::T
+end
+
+function Ref{T}() where {T}
+    return Ref{T}(Vector{T}(undef, 1)[1])
+end
+
+function Base.getindex(reference::Ref{T}) where {T}
+    return reference.x
+end
+
+function Base.setindex!(reference::Ref{T}, value::S) where {T, S}
+    reference.x = value
+    return reference
+end
+```
+
+- **`Ref{T}()` starts with zeros** when `T` is a number, an address or a plain struct. In Julia its bytes can be of any value. The editor uses this form at 8 places, each with a plain struct that C fills.
+- **For another `T`,** such as `String`, `Ref{T}()` throws the `UndefRefError` at once. Julia throws it at the first read. No wrong result is possible, and the editor has no such place.
+- **The field has the name `x`,** as in Julia.
+
+**2. The call of C** takes a `Ref{S}` where it needs a `Ptr{S}` or a `Ptr{Cvoid}`, when `S` is a number, an address or a plain struct. C gets the address of the field. This is less than
+for an array, which goes to a `Ptr` of each type, and it is what Julia does:
+
+| A call of C in stock Julia | Result |
+|---|---|
+| a `Ref{Int32}` for a `Ptr{Int32}` or a `Ptr{Cvoid}` | C writes into it |
+| a `Ref{Int32}` for a `Ptr{UInt8}` or a `Ptr{Int64}` | a `MethodError` |
+| a `Vector{Int32}` for a `Ptr{Int64}` | C writes into it |
+| another struct that can change, for a `Ptr{Cvoid}` | a `MethodError` |
+
+- **The compiler knows a `Ref` by its name and its form** (the owner, 2026-12-24): a struct that can change, with the name `Ref`, one type parameter, and one field of the
+  type of this parameter. The name is the one that a person sees, as for `LIBC_strlen_is_pure`. So a rename of `Ref` gives an error at each call of C that takes one, and no wrong code.
+  **Rejected:** each struct that can change goes to C. Stock Julia refuses such a call, so the same program would run only in Giulia.
+  **Rejected:** `Ref` as a type of the compiler, as proposal 6 says.
+- **The value does not move** while C can have its address. The run process already has the sign for this in each struct that can change, so it does not change.
+- **The facts:** C can change the `Ref` and keep its address, so the call changes the object that the variable holds. A pure C function does neither. The step of the write names
+  the field, as `Ref{Int32}.x`, which is the text of an assignment `reference.x = value`. So `writes(reference.x)` covers a call of C. A step without a field is a write
+  of an array, and then this declaration would not cover it.
+- **A condition of a struct** needs no rule here. It can not read what a `Ref` holds, because a `Ref` is another object, and a struct with type parameters has no condition yet.
+- **A traced run** notes the write of field 1, so `explain` shows what C changed. For an array it notes each element.
+- **`fix_address!` and `free_address!`** take a `Ref` already, because they take each struct that can change.
+- **A `Ref{Float64}`,** and one of a struct with a float, counts as a float that C gets or gives.
+
+**Messages:**
+
+| Form | Message |
+|---|---|
+| a `Ref{Cint}` for a `Ptr{UInt8}` | C needs `Ptr{UInt8}`, and a `Ref{Int32}` goes only to a `Ptr{Int32}` or a `Ptr{Cvoid}` |
+| a `Ref{Any}`, a `Ref{Bool}` or a `Ref{String}` for a `Ptr{Cvoid}` | the types that C can have. Julia accepts these, and C then sees the memory of Julia. |
+| a `Ref` whose type parameter only the run knows, as in `f(item::Ref)` | C needs `Ptr{Nothing}`, item gives `Ref`. A method with `item::Ref{T}` and `where {T}` is right: its exact code knows the type, and an error names the `T`. |
+| a call of C that changes what the `writes` of its method does not have | "this call of C changes ...". The text says "this assignment" now, for an array too. |
+
+**Where the rule goes.** One new function says whether a type is a `Ref` that C can have, and gives the type of its value. It looks for the braces first, which most types do not have.
+
+| Place | Change |
+|---|---|
+| `gives_address` in `CFunction.gl` | a `Ref{S}` goes to a `Ptr{S}` and to a `Ptr{Cvoid}`, when `is_memory_type` accepts `S` |
+| `check_c_argument!` | the messages of the table above |
+| `write_c_call!` | after the call, the note of the write of field 1. The sign that the value does not move is there for each argument that is no address. |
+| `write_c_address!` | the address of the object is that of the field, so there is no load, as there is for an array |
+| the steps of a call of C in `Summary.gl` | the write with its field |
+| `describe_write` in `Summary.gl` | the words for a call of C |
+
+`reaches_float` needs no change, because it already goes through the fields of a struct that can change. `describe_break` in `Cause.gl` needs none, because only an array can belong to a condition
+of a struct. The step needs no new entry of the machine, helper, kind of node, or fault.
 
 ## 6. The test of the window
 
@@ -197,7 +273,7 @@ The program of the probe comes into the repository as `test/WindowProgram.gl`, w
 - **What it does:** it opens a window, draws rectangles and a triangle, reads all pixels, puts an event into the queue and takes it out, and closes the window.
 - **Three runs:** as a test of the program in the server, as an executable, and in stock Julia. The pixels of the three runs must be equal.
 - **A machine without `libSDL2-2.0.so.0`** skips the test, and the output names the library. The run on GitHub
-  ([the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md), step 4) installs its package, `libsdl2-2.0-0` on Ubuntu.
+  ([the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md), step 4) installs its package, `libsdl2-2.0-0` on Ubuntu.
 
 Steps 2 to 4 change this program to the new forms. So each step shows its forms in a program that a person can also start with a real window.
 
@@ -257,9 +333,21 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - `explain` of a test that failed compares the calls of two runs. When a method gets an address of C as an argument, the two runs have different addresses. So the
     report finds no first call that differs, and names the C functions that can give something else each time. This limit is older than this step, and this
     plan does not remove it.
-- [ ] **Step 4: `Ref`.** Section 5.5. *Needs* parts 1 and 2 of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md):
+- [x] **Step 4: `Ref`.** Section 5.5. *Needs* parts 1 and 2 of step 4 of [the plan of the calls](../pending/a-call-selects-its-method-when-the-program-runs.md):
   the type parameters in the text, and their exact types and codes.
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
+  The work, in this order. The design and its probes are done since 2026-12-23. The code started on 2026-12-24 on `condition-and-test-sets` 3eac233d, which holds part 2. The owner approved
+  the land on 2026-12-24.
+  - [x] the file `reference.gl` of the library, with its calls in the comparison of the library. The comparison draws texts and numbers and has no form for a `Ref`. So a program in `LibraryFunctionTest`
+    has each use of a `Ref`, and stock Julia runs it with its own one. The groups of the tasks have a test of their own too.
+  - [x] the rule for a call of C at the places of the table in section 5.5: the check, the code, the facts with the field, the trace, and the messages, each with a test that
+    fails without it; and a test that a `Ref{Float64}` counts as a float
+  - [x] a run in which C keeps the address of a `Ref` while a search for free memory moves the other values. The first form of this test also passed without the rule, because a page with a value whose
+    address is on the stack does not move. So another object holds the `Ref` now, and it lies in another page. Without the rule, the program then reads the old value after C wrote.
+  - [x] the program of the window with `Ref`, and measures 1, 2 and 4 again (section 8). It gives C a `Ref` for each rectangle, for the size of the picture, and for each event. So no event lies in the
+    memory of C any more.
+  - [x] the documents and the decision 179. The new seed and the records come from the last merge of the entry in which this step lands.
+  - [x] the repair of the check before each read of the memory of C, which section 8 describes
 
 **The order with the branches.** The branches `closures` and `fault-exceptions` change the reader, the checker and the facts now. Step 1 touches none of these files.
 Step 2 starts after part 1 of the closures is on `main`, which it is since 2026-12-22.
@@ -295,16 +383,35 @@ The exact measures of the whole system, on 2026-12-23, against the branch before
 compiler needs 0.55 % fewer for its own source. A round of `CompilerRounds` needs 4.3 % more, because one more search for free memory falls into the three rounds that the
 measure counts. Over 12 rounds it is 1.5 %, and on the same source the compiler needs 0.01 % more. The owner accepted the records on 2026-12-22 and 2026-12-23.
 
+The results of step 4, on 2026-12-24, in jobs with 2 cores beside other work on the machine. "Julia" is `julia -O2`, and the executable has the code for the processor of the machine:
+
+| | Result | Holds |
+|---|---|---|
+| 1 | 34 to 35 µs at the default safety level 2, and 33 to 35 µs at the level 1, against 34 µs in Julia. | yes |
+| 2 | 36.3 µs against 34.4 µs in Julia, which is 1.06 times, at the level 2. Each of the 201 rectangles of a frame has a `Ref`. | yes |
+| 4 | 2.3 s, with the start of the server | no, as before |
+
+**The check before each read** made measure 1 slow at the level 2 before a repair in this step: 249 to 251 µs. Since the fact `same_result`, each `unsafe_load` at this level first asks whether a
+method that declares `same_result` is active. LLVM did not know that the code behind this check ends the run, so it read the word of the machine in each pass and made no vector instructions. Now
+the call in `write_read_helper` of `CMemory.gl` is `noreturn`, with `unreachable` behind it. This is true, because the function of the slot tests the same word with the same condition and then calls
+`stop`. An executable for each x86-64 processor needs 106 to 107 µs, where it needed 247 to 252 µs. The owner approved the repair on 2026-12-24. The test is "at level 2, a loop that reads the memory
+of C has vector instructions" of [LanguageTest.jl](../../test/LanguageTest.jl), which fails without the repair.
+
 ## 9. Not in this plan
 
-- **C code that calls Giulia,** `@cfunction`. It is in step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md). The two uses of the editor are a
+- **C code that calls Giulia,** `@cfunction`. It is in step 4 of [the plan of the tasks](../pending/a-program-has-tasks-files-and-processes.md). The two uses of the editor are a
   filter for the recording of its calls and code for macOS.
 - **A window that answers while an instance waits for a request.** This needs a task, step 2 of the same plan.
-- **A window in an instance with a backup.** Section 3 has the fault. [The plan of the update](a-live-program-takes-a-changed-struct.md) has the way since its
+- **A window in an instance with a backup.** Section 3 has the fault. [The plan of the update](../pending/a-live-program-takes-a-changed-struct.md) has the way since its
   step 1: the program closes its window before the copy, and the process that continues opens it again, with the options `--close` and `--open`. Until then, `--no-backup` is the way.
 - **Numbers such as `0x20` and constants such as `32 | 4`.** They are no part of C. The converter of the port can write the number with its type.
 - **The change of a number to the type of an argument of C,** as in `ccall(..., (Cint,), 4)`. Julia does it, and Giulia asks for `Cint(4)`. The converter
   can write it.
+- **A tuple in the memory of C,** as the field `data::NTuple{56,UInt8}` of `SDL_Event` in the Julia package of SDL. Its layout is that of an array in C, but a plain struct can not have such a field
+  yet. A program writes the fields that it needs, as `KeyEvent` of the test does. The binding of the port can do the same.
+- **The address of a `Ref` in a variable,** as in `Base.unsafe_convert(Ptr{SDL_Event}, event)`. The editor has two such lines. Both write one kind of event and give it
+  to SDL. Proposal 1 refuses them, and a `Ref` of a struct with the fields of this kind does the same work.
+- **`Ref{Cint}` as the type of an argument** in the list of types of a `ccall`, and `Ref(values, place)`. The editor uses none of the two.
 - **Fonts, pictures and the backend of the editor.** They belong to the port.
 
 ## 10. Risks

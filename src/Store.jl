@@ -21,6 +21,18 @@ struct CodeUse
 end
 
 """
+The machine code of some functions could not be made. `keys` has the keys of all of them, and `message` says why the first one has none. `compiled` holds the
+slots whose code was made and is in the store.
+"""
+struct MachineCodeException <: Exception
+    message::String
+    keys::Set{String}
+    compiled::Vector{String}
+end
+
+Base.showerror(io::IO, exception::MachineCodeException) = print(io, exception.message)
+
+"""
 Machine code that a task makes now. `result` is the block of code, or the exception that stopped the compiler.
 """
 mutable struct CompileWork
