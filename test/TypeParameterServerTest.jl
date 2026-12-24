@@ -432,6 +432,26 @@ end
     end
 end
 
+# The compiler has no layout for `Type{Int}` yet. The written result type of the method, or its body without a result, says what the call gives without a look at the arguments.
+@testset "a call of a method with an argument that has no layout is blocked by the method, in both servers" begin
+    refused = "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+    forms = [("count_down(type::Type{Int}, count::Int)::Bool", "count == 0 || count_down(type, count - 1)", "count_down(Int, 1)", "Type{Int}"),
+             ("measure(type::Type{Int})::Int", "1", "measure(Int) == 1", "Type{Int}"),
+             ("measure(type::Type{Int})", "", "measure(Int) === nothing", "Type{Int}"),
+             ("measure(value::Val{1})::Int", "1", "measure(Val(1)) == 1", "Val{1}"),
+             ("measure(type::Type{Int}, count::Int = 1)::Int", "count", "measure(Int) == 1", "Type{Int}"),
+             ("measure(type::Type{Int}; count::Int = 1)::Int", "count", "measure(Int; count = 2) == 2", "Type{Int}"),
+             ("measure(type::Type{Int}, value::T)::Int where {T}", "1", "measure(Int, 2) == 1", "Type{Int}")]
+    for (head, value, call, type) in forms
+        with_both_servers() do ask
+            body = value == "" ? "" : "    return $value\n"
+            answer = ask("set"; input = "function $head\n$(body)end\nfunction test_call()\n    return $call\nend\nfunction test_other()\n    return true\nend")
+            @test (head, contains(answer, "\"line\": 1, \"message\": \"the type $type $refused\"}")) == (head, true)
+            @test (head, contains(answer, "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_call()\", ")) == (head, true)
+        end
+    end
+end
+
 @testset "a call that fits two methods with its default value gives an error in the method with this value, in both servers" begin
     methods = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nfunction measure(shape::Box, count::Int = 2, scale::Any = 1; mark::Int = 3)\n    return mark\nend\n" *
               "function measure(shape::Shape, count::Int, scale::Int; mark::Int = 3)\n    return mark\nend\n"

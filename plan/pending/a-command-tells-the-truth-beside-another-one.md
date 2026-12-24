@@ -123,7 +123,7 @@ line stays a comment of this definition, because `# group theory needs this orde
 Each step has a test that fails before the repair, and the documents in the same commit.
 
 1. [x] Fault 1. The tests also show that a request that dies leaves a row that the next `collect` deletes, and that `collect` never waits for the lock.
-2. [ ] Fault 2.
+2. [x] Fault 2. The test has seven forms of such a method, in both servers.
 3. [ ] Fault 3.
 4. [ ] Fault 4.
 5. [ ] The seed, the exact measures, all test files and the random comparisons.
