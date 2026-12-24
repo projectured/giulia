@@ -2585,6 +2585,9 @@ What the language has for open values then does the work: a field by its name, a
 - [ ] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
   measures and the documents follow.
+  - *The cost of a build that part 2 left,* measured on 2026-12-24 with `perf` on `aa2bcbf3` and `cfcf3a96`: a build of the compiler without an edit needs 1,285 million instructions, and 1,093 million before. The same program
+    needs only 0.6 % more. About 100 million come from 10 % more functions, and about 85 million from one search for free memory, which the process did not reach before. 539 of the 1,285 million lie in `make_bytes` and
+    `get_text_part`, which add each byte with `push!`. A copy of all bytes in one step removes most of them, and the memory that starts the search. This change is in the seed, so it comes with the next seed.
 
 **What part 3 does not do:** the record of a test with a type that only the run made, an instance and its update, and an executable are part 5. Until then, a test that makes
 a type is not kept, and it runs again at each request.
