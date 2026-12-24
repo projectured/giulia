@@ -1178,7 +1178,8 @@ end
 
 ### Loops, pairs and `hash`
 
-These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.
+~~These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.~~ **Changed on 2026-12-24 by the owner:** `hash` and `isequal` are
+functions of the language, with the mechanism of `==`. A probe showed that ordinary code can not know whether a struct in an array has its own `==`. Part 3 below has the reasons and what was built.
 
 - **`for item in items`** calls `iterate(items)` and `iterate(items, state)`, as in Julia, when `items` is no array, no range, no text and no tuple. Plan A had this in its step 4. It comes here, because no program can walk over a
   dictionary without it. `enumerate`, `zip` and `pairs` stay in plan A, in part 4.3 of [its step 4](the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5).
@@ -1292,6 +1293,20 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), the plain tuples, which are part 6.1 of step 2 of [plan A](the-language-gets-the-values-of-julia.md), and the own methods of
   `==`, which are step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
+  - [x] **`hash` and `isequal`,** built on 2026-12-24 as [decision 190](../../documentation/design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash)
+    says. What the work decided and found, all proposals of the assistant where the decision does not name the owner:
+    - **The probe that changed the plan:** `hash` and `isequal` as plain code of the library agreed with Julia for 2,401 pairs of values. But they gave a struct with its own `==` the hash of `objectid`, and
+      `isequal([NaN], [NaN])` was `false`, because no code of a library can ask whether a type has its own `==`.
+    - **An own `hash` has a value and a seed with the type `UInt64`,** and no default value. An own `hash` gives a `UInt64`, and an own `isequal` with two values a `Bool`. The compiler knows this before the bodies.
+    - **`isequal(x)` with one value** needs a method of the program, as `==(x)` does. The editor has nine such calls.
+    - **`objectid` of a type** comes now from the number of its slot, so the hash of a type is the same in each process of a store, as the table above says.
+    - **`==` of two `WeakRef`** compares their values now, as in Julia, when the compiler knows the type.
+    - **The first form of the question "has its own equality"** was in the code only when the program had such a method. The first own `==` then ran each test that hashed a value of any struct. Now the code always asks, and the
+      edit runs only the tests that hashed a value of this struct.
+    - **A fault of before that this part reached:** the direct code of an executable read the result type of an own `==` without a wait for the answer. Before, a call in a body always asked first. An `==` that only `isequal` calls stopped the compiler.
+    - **The edit shows an error and not a warning** when the compiler knows the type of the key, as at each other call without a method.
+  - [ ] **The loop with `iterate`.**
+  - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
   and all parts of this step in the random programs of the comparisons.

@@ -123,6 +123,8 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
     written = tree.children[2]
     if is_maintained_condition(tree)
         return get_text(program.names, NAME_BOOL)
+    elseif get_needed_result(tree) != 0
+        return get_text(program.names, get_needed_result(tree))
     elseif written.kind == NODE_NONE && !has_result(tree.children[3])
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
@@ -145,6 +147,26 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
         return get_text(program.names, written.name)
     end
     return ""
+end
+
+# The type that each method of a function gives, or 0 when a method can give each type. `hash` gives a `UInt64` and `isequal` a `Bool`, so a call has its type before the
+# check of the method. A method of a struct can then call the function for a value of an open type or for an array of such structs, which can select the method itself.
+function get_needed_result(tree::Node)
+    if tree.name != NAME_HASH && tree.name != NAME_ISEQUAL
+        return 0
+    end
+    count = 0
+    for argument in tree.children[1].children
+        if argument.kind != NODE_KEYWORD
+            count = count + 1
+        end
+    end
+    if tree.name == NAME_HASH
+        return NAME_UINT64
+    elseif count == 2
+        return NAME_BOOL
+    end
+    return 0
 end
 
 # Whether a type exists.
@@ -637,10 +659,17 @@ function check_function_once!(checker::FunctionChecker)
     elseif has_keywords(tree) && length(body.children) > 0 && body.children[1].kind == NODE_KEEPS
         add_check_error!(checker, body.children[1], "a `keeps` of a method with keywords is not in the language yet")
     end
+    needed_result = get_needed_result(tree)
     if tree.children[2].kind != NODE_NONE
         checker.result_type = find_type!(checker, tree.children[2].name, tree)
+    elseif needed_result != 0 && has_result(tree.children[3])
+        checker.result_type = needed_result
     elseif !has_result(tree.children[3])
         checker.result_type = NAME_NOTHING
+    end
+    if needed_result != 0 && checker.result_type != 0 && checker.result_type != needed_result
+        add_check_error!(checker, tree, combine_texts(["a method of `", get_method_name(program.names, tree.name), "` gives a ", get_text(program.names, needed_result),
+            "; write `::", get_text(program.names, needed_result), "` behind its arguments, and give such a value"]))
     end
     check_statements!(checker, tree.children[3])
     # Each result can be in code that never runs. Then each path ends with `error` or never ends.
@@ -2099,6 +2128,12 @@ function check_result!(checker::FunctionChecker, node::Node)
     is_written = checker.tree.children[2].kind != NODE_NONE
     if checker.is_request
         add_request_value!(checker, node, type)
+    elseif !is_written && get_needed_result(checker.tree) != 0
+        # Julia changes a result only when its type is written.
+        if type != 0 && type != checker.result_type && !checker.has_unknown_types
+            add_check_error!(checker, node, combine_texts(["a method of `", get_method_name(program.names, checker.tree.name), "` gives a ",
+                get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ", get_text(program.names, type)]))
+        end
     elseif checker.result_type == 0 && !is_written
         checker.result_type = type
     elseif type == 0 || checker.result_type == 0
@@ -2578,11 +2613,14 @@ end
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    is_own = has_own_type(names, types) || length(types) == 1 && is_comparison_name(name)
+    is_own = has_own_type(names, types) || length(types) == 1 && compares_with_one(name)
     if has_number(types, 0) && (is_own || has_open_value(checker, types))
         return 0
     elseif has_number(types, 0)
         return NO_METHOD
+    elseif name == NAME_HASH && length(types) == 1
+        # No program has a method for one value, so this is a call of the language for each type.
+        return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
     elseif has_open_type(program, types)
         return find_open_method_type!(checker, node, name, types)
     elseif !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
@@ -2600,8 +2638,16 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
         if language == LANGUAGE_TREE
             supertype = find_stopping_supertype(program, name, types)
             if supertype != 0
-                add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), ", and Julia needs one for two values below ",
+                values = "two values below "
+                if name == NAME_HASH
+                    values = "a value below "
+                end
+                add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), ", and Julia needs one for ", values,
                     get_text(names, supertype), "; write `", get_method_name(names, name), "`"]))
+                return 0
+            elseif name == NAME_HASH && find_own_equality(program, types[1]) != 0
+                add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), ", and two equal values need one hash: the program has the method ",
+                    get_text(names, get_shown_method(names, find_own_equality(program, types[1]))), "; write `Base.hash`, which uses only what this method compares"]))
                 return 0
             end
             return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
@@ -3476,6 +3522,19 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
                 get_text(program.names, types[1]), " and ", get_text(program.names, types[2])]))
         end
         return NAME_BOOL
+    elseif node.name == NAME_HASH
+        if length(types) > 2
+            add_check_error!(checker, node, "`hash` needs 1 or 2 values, as in `hash(x)` and `hash(x, seed)`")
+        elseif length(types) == 2 && types[2] != 0 && types[2] != NAME_UINT64
+            add_check_error!(checker, node, combine_texts(["the seed of `hash` is a UInt64, ", describe_value(checker, node.children[2]), " gives ", get_text(program.names, types[2])]))
+        end
+        return NAME_UINT64
+    elseif node.name == NAME_ISEQUAL && length(types) == 2
+        return NAME_BOOL
+    elseif node.name == NAME_ISEQUAL && length(types) == 1
+        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(program.names, get_slot!(program.names, node.name, types)),
+            "; the language compares two values, and `isequal(value)` needs a method of the program, such as `function Base.isequal(value)`, or a closure `x -> isequal(x, value)`"]))
+        return 0
     end
     count = get_argument_count(node.name)
     if is_wait_name(node.name)

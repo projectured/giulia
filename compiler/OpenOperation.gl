@@ -42,6 +42,8 @@ const OPERATION_LESS_EQUAL = 33
 const OPERATION_GREATER = 34
 const OPERATION_GREATER_EQUAL = 35
 const OPERATION_IS_LESS = 36
+const OPERATION_IS_EQUAL = 37                 # `isequal`
+const OPERATION_HASH = 38                     # compares nothing, but `test_operation` says who computes it, as for a comparison
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -51,7 +53,7 @@ function find_open_operation(name::Int, count::Int)
         return OPERATION_WRITE
     elseif name == NAME_GETINDEX && count != 2 || name == NAME_SETINDEX || name == NAME_PUSH && count != 2 || name == NAME_CODEUNIT && count == 1 ||
            name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1 ||
-           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR || is_comparison_name(name))
+           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR || compares_with_one(name))
         return OPERATION_OTHER_COUNT
     elseif count == 1
         return find_single_operation(name)
@@ -59,10 +61,11 @@ function find_open_operation(name::Int, count::Int)
         return 0
     end
     names = [NAME_PLUS, NAME_MINUS, NAME_TIMES, NAME_DIVIDE, NAME_POWER, NAME_AMPERSAND, NAME_BAR, NAME_XOR, NAME_SHIFT_LEFT, NAME_SHIFT_RIGHT, NAME_DIV, NAME_REM,
-             NAME_EQUAL, NAME_NOT_EQUAL, NAME_LESS, NAME_LESS_EQUAL, NAME_GREATER, NAME_GREATER_EQUAL, NAME_ISLESS, NAME_GETINDEX, NAME_PUSH, NAME_CODEUNIT, NAME_ROUND]
+             NAME_EQUAL, NAME_NOT_EQUAL, NAME_LESS, NAME_LESS_EQUAL, NAME_GREATER, NAME_GREATER_EQUAL, NAME_ISLESS, NAME_GETINDEX, NAME_PUSH, NAME_CODEUNIT, NAME_ROUND,
+             NAME_ISEQUAL, NAME_HASH]
     operations = [OPERATION_ADD, OPERATION_SUBTRACT, OPERATION_MULTIPLY, OPERATION_DIVIDE, OPERATION_POWER, OPERATION_AND, OPERATION_OR, OPERATION_XOR, OPERATION_SHIFT_LEFT,
                   OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST, OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER,
-                  OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_READ, OPERATION_PUSH, OPERATION_BYTE, OPERATION_ROUND_TO]
+                  OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_READ, OPERATION_PUSH, OPERATION_BYTE, OPERATION_ROUND_TO, OPERATION_IS_EQUAL, OPERATION_HASH]
     place = find_number_place(names, name)
     if place == 0
         return 0
@@ -162,7 +165,7 @@ end
 # a value of each type.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
-    return can_have_methods(program, types) || length(types) == 1 && is_comparison_name(find_function_name(program, call))
+    return can_have_methods(program, types) || length(types) == 1 && compares_with_one(find_function_name(program, call))
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.
@@ -272,8 +275,10 @@ function find_open_result(program::Program, call::Int)
         return 0
     end
     types = get_selecting_types(names, call)
-    if operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL
+    if operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL || operation == OPERATION_IS_EQUAL
         return NAME_BOOL
+    elseif operation == OPERATION_HASH
+        return choose_type(is_subtype(program, NAME_UINT64, types[2]), NAME_UINT64)
     elseif operation == OPERATION_WRITE || operation == OPERATION_PUSH
         return choose_type(can_be_array(names, types[1]), NAME_NOTHING)
     elseif operation == OPERATION_LENGTH
@@ -398,8 +403,14 @@ function find_open_tree(program::Program, call::Int)
         return 0
     end
     types = get_selecting_types(names, call)
-    needs_tree = operation != OPERATION_EQUAL && can_have_methods(program, types)
-    if operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL
+    if operation == OPERATION_HASH
+        if !can_be_collection(names, types[1])
+            return 0
+        end
+        return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, NAME_HASH, [NAME_ANY, NAME_UINT64]))
+    end
+    needs_tree = operation != OPERATION_EQUAL && operation != OPERATION_IS_EQUAL && can_have_methods(program, types)
+    if operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL || operation == OPERATION_IS_EQUAL
         # The run process compares each two values with `==` itself, but not two arrays and not two tuples.
         needs_tree = needs_tree || can_be_collection(names, types[1]) && can_be_collection(names, types[2])
     end
@@ -407,6 +418,15 @@ function find_open_tree(program::Program, call::Int)
         return 0
     end
     return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, find_function_name(program, call), [NAME_ANY, NAME_ANY]))
+end
+
+# The call `a == b` that `isequal` of two values of open types makes when no method of the program takes them, or 0 for each other call. The tree of `isequal` has only the
+# comparison of the elements of two arrays or tuples.
+function find_called_equality(program::Program, call::Int)
+    if find_call_operation(program, call) != OPERATION_IS_EQUAL || !can_have_methods(program, get_selecting_types(program.names, call))
+        return 0
+    end
+    return make_selection_slot(program.names, SELECT_SLOT_START, get_slot!(program.names, NAME_EQUAL, [NAME_ANY, NAME_ANY]))
 end
 
 # Whether the language can give a value for a call with values of open types: it computes the operation itself for some of the values, or its tree of an order, such as
@@ -451,15 +471,20 @@ end
 # of two tuples calls `==(Any, Any)`, so the answer about this call does not wait for the one about the tree.
 function ask_tree_result(program::Program, call::Int, tree::Int)::String
     if is_open_equality(program, call)
-        return get_text(program.names, NAME_BOOL)
+        return get_text(program.names, find_tree_result(program, tree))
     end
     return ask(program, ASK_RESULT_TYPE, tree)
 end
 
-# Whether a call is `==(Any, Any)`.
+# Whether a call is `==(Any, Any)`, `isequal(Any, Any)` or `hash(Any, UInt64)`. The tree of each one makes the same call for the elements.
 function is_open_equality(program::Program, call::Int)
-    types = get_selecting_types(program.names, call)
-    return find_function_name(program, call) == NAME_EQUAL && length(types) == 2 && types[1] == NAME_ANY && types[2] == NAME_ANY
+    names = program.names
+    types = get_selecting_types(names, call)
+    name = find_function_name(program, call)
+    if length(types) != 2 || types[1] != NAME_ANY
+        return false
+    end
+    return name == NAME_HASH || (name == NAME_EQUAL || name == NAME_ISEQUAL) && types[2] == NAME_ANY
 end
 
 # The error in the tree of a call with values of open types, or "" without one, as while the program waits for an answer. The tree itself does not ask about its own call.
@@ -475,10 +500,13 @@ function find_tree_error(program::Program, call::Int, asking_slot::Int)::String
     return get_call_error(text)
 end
 
-# The type that a tree of a comparison gives, or 0 while it is not known. The answer about `==` needs no body, so a body can compare two values again.
+# The type that a tree of a comparison gives, or 0 while it is not known. The answer about `==`, `isequal` and `hash` needs no body, so a body can make the same call again.
 function find_tree_result(program::Program, tree::Int)
-    if find_function_name(program, get_inner_slot(program.names, tree)) == NAME_EQUAL
+    name = find_function_name(program, get_inner_slot(program.names, tree))
+    if name == NAME_EQUAL || name == NAME_ISEQUAL
         return NAME_BOOL
+    elseif name == NAME_HASH
+        return NAME_UINT64
     end
     return find_known_result_type(program, tree)
 end
@@ -493,7 +521,7 @@ function write_language_types!(writer::LlvmWriter)
         for type in FIRST_TYPE:NAME_BOOL
             push!(types, type)
         end
-        for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER]
+        for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
             push!(types, type)
         end
         numbers = String[]
@@ -531,6 +559,10 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
     if tree != 0
         add_slot!(checker, tree)
     end
+    equality = find_called_equality(program, call)
+    if equality != 0
+        add_slot!(checker, equality)
+    end
     number = make_label_number!(writer)
     ways = String[]
     if has_whole_way(operation) && can_be_whole(program, types)
@@ -554,12 +586,25 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
         add_label!(writer, "selected", number)
         add_way!(writer, ways, write_entry_result!(writer, entry, length(types), result, is_boxed), "selected", number)
         add_label!(writer, "missing", number)
-        write_language_way!(writer, call, operation + OPERATION_WITHOUT_METHOD, tree, result, number, "missing", false, ways)
+        if equality != 0
+            # The run process looks for the types that Julia compares with its own method, and ends the run for them.
+            write_operation_test!(writer, operation + OPERATION_WITHOUT_METHOD)
+            add_way!(writer, ways, write_converted!(writer, write_equality_call!(writer, equality), NAME_BOOL, result), "missing", number)
+        elseif operation == OPERATION_HASH
+            write_equality_question!(writer, call, is_direct, keys)
+            add_way!(writer, ways, write_converted!(writer, write_open_hash!(writer), NAME_UINT64, result), "missing", number)
+        else
+            write_language_way!(writer, call, operation + OPERATION_WITHOUT_METHOD, tree, result, number, "missing", false, ways)
+        end
     end
     if tree != 0
         add_label!(writer, "tree", number)
         tree_result = find_tree_result(program, tree)
-        value = add_value!(writer, ["call ", get_llvm_type!(checker, tree_result), " @f\$", make_number_text(find_number_place(checker.called_slots, tree)), write_pointer_arguments(2)])
+        arguments = write_pointer_arguments(2)
+        if operation == OPERATION_HASH
+            arguments = combine_texts(["(ptr %table, ptr %a1, i64 ", write_open_hash!(writer), ")"])
+        end
+        value = add_value!(writer, ["call ", get_llvm_type!(checker, tree_result), " @f\$", make_number_text(find_number_place(checker.called_slots, tree)), arguments])
         add_way!(writer, ways, write_converted!(writer, value, tree_result, result), "tree", number)
     end
     add_label!(writer, "end", number)
@@ -567,6 +612,60 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
         return "zeroinitializer"
     end
     return add_value!(writer, ["phi ", get_llvm_type!(checker, result), " ", join_texts(ways, ", ")])
+end
+
+# Ask the run process who computes an operation, or whether a comparison holds.
+function write_operation_test!(writer::LlvmWriter, operation::Int)
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_TEST_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr %a2, ptr ",
+        write_language_types!(writer), ")"])
+end
+
+# The hash of the first value, which the run process computes. The second value is the seed.
+function write_open_hash!(writer::LlvmWriter)
+    seed = add_value!(writer, ["load i64, ptr %a2"])
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_HASH), "(ptr %table, ptr %a1, i64 ", seed, ", ptr ", write_language_types!(writer), ")"])
+end
+
+# The call `a == b` of `isequal`. A method of the program can give a value of each type, and `isequal` needs a `Bool`.
+function write_equality_call!(writer::LlvmWriter, equality::Int)
+    checker = writer.checker
+    result = find_known_result_type(checker.program, equality)
+    value = add_value!(writer, ["call ", get_llvm_type!(checker, result), " @f\$", make_number_text(find_number_place(checker.called_slots, equality)), write_pointer_arguments(2)])
+    if result != NAME_BOOL
+        write_type_check!(writer, value, result, NAME_BOOL)
+    end
+    return write_converted!(writer, value, result, NAME_BOOL)
+end
+
+# Throw the `MethodError` of `hash` when the program has its own `==` or `isequal` for two values with the type of the first one. The question needs no code of these methods.
+# The code asks also when the program has no such method, so a new one changes the answer for its type, and the code for the other types stays. Direct code is for one program.
+function write_equality_question!(writer::LlvmWriter, call::Int, is_direct::Bool, keys::String)
+    program = writer.checker.program
+    names = program.names
+    type = get_selecting_types(names, call)[1]
+    type_number = "0"
+    if is_open_type(program, type)
+        type_number = write_value_type_number!(writer, "%a1")
+    else
+        type_number = get_type_number!(writer, type)
+    end
+    for index in 0:1
+        key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index)])
+        add_line!(writer, ["store i64 ", type_number, ", ptr ", key])
+    end
+    for name in [NAME_EQUAL, NAME_ISEQUAL]
+        equality = get_slot!(names, name, [type, type])
+        if !is_direct || length(find_possible_methods(program, equality)) > 0
+            block = make_number_text(add_slot!(writer.checker, make_selection_slot(names, HAS_SLOT_START, equality)))
+            has_equality = add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_METHOD), "(ptr %table, i64 \$", block, ", i64 \$", block, ", ptr ", keys, ", i64 2)"])
+            number = make_label_number!(writer)
+            add_line!(writer, ["br i1 ", has_equality, ", label %own_equality", number, ", label %no_equality", number])
+            add_label!(writer, "own_equality", number)
+            write_operation_test!(writer, OPERATION_HASH + OPERATION_WITHOUT_METHOD)
+            add_line!(writer, ["unreachable"])
+            add_label!(writer, "no_equality", number)
+        end
+    end
 end
 
 # End a way through the code of an operation with its value. The code of the value can have labels, so the way ends at a label of its own. `start` names the way.
@@ -579,7 +678,8 @@ end
 
 # Whether the code of a slot computes an operation itself for two values of the type `Int`.
 function has_whole_way(operation::Int)
-    return operation <= OPERATION_MULTIPLY || operation == OPERATION_AND || operation == OPERATION_OR || operation == OPERATION_XOR || is_comparison(operation)
+    return operation <= OPERATION_MULTIPLY || operation == OPERATION_AND || operation == OPERATION_OR || operation == OPERATION_XOR ||
+           is_comparison(operation) && operation != OPERATION_HASH
 end
 
 function can_be_whole(program::Program, types::Vector{Int})
@@ -627,7 +727,7 @@ function get_whole_instruction(operation::Int)
         return "or "
     elseif operation == OPERATION_XOR
         return "xor "
-    elseif operation == OPERATION_EQUAL
+    elseif operation == OPERATION_EQUAL || operation == OPERATION_IS_EQUAL
         return "icmp eq "
     elseif operation == OPERATION_NOT_EQUAL
         return "icmp ne "
@@ -675,7 +775,7 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         add_way!(writer, ways, value, start, number)
         return
     end
-    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_TEST_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr %a2, ptr ", write_language_types!(writer), ")"])
+    answer = write_operation_test!(writer, operation)
     if has_method || tree != 0
         unknown = combine_texts([start, "_unknown"])
         is_known = add_value!(writer, ["icmp sge i64 ", answer, ", 0"])
@@ -690,6 +790,10 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
             add_line!(writer, ["br label %tree", number])
         end
         add_label!(writer, known, number)
+    end
+    if operation == OPERATION_HASH
+        add_way!(writer, ways, write_converted!(writer, write_open_hash!(writer), NAME_UINT64, result), start, number)
+        return
     end
     value = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
     add_way!(writer, ways, write_converted!(writer, value, NAME_BOOL, result), start, number)

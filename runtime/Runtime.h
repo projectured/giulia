@@ -528,11 +528,15 @@ typedef struct {
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // The entries 141 and 142 are empty.
     void *empty_entries[2];
-    // The random numbers use the last three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
+    // The random numbers use the next three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
     // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
     void (*fill_array)(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types);
     void (*seed_numbers)(char **table, int64_t seed);
+    // The entries 146 to 172 are empty.
+    void *more_empty_entries[27];
+    // `hash` of a value of an open type, which `test_operation` does not leave to a method of the program. For an array or a tuple, it is the start for the tree of the elements.
+    int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads

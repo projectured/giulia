@@ -289,6 +289,10 @@ function has_no_method(checker::FunctionChecker, node::Node)
         return lacks_operation(checker, node.name, types)
     elseif node.name == NAME_PUSH && length(types) == 2 && is_vector_type(names, types[1])
         return has_no_conversion(program, types[2], get_element_type(names, types[1]))
+    elseif node.name == NAME_HASH
+        return length(types) > 2 || length(types) == 2 && types[2] != NAME_UINT64 && !is_open_type(program, types[2]) || find_own_equality(program, types[1]) != 0
+    elseif node.name == NAME_ISEQUAL
+        return length(types) > 2
     elseif takes_methods(node.name)
         return node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && lacks_methods(names, types[1])
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION

@@ -129,6 +129,53 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "a new equality of a struct runs the tests that hash its values" begin
+        program = """
+            struct Color
+                red::Int
+            end
+            struct Point
+                x::Int
+            end
+            function has_one_hash(a, b)
+                return hash(a) == hash(b)
+            end
+            function is_same(a, b)
+                return isequal(a, b)
+            end
+            function test_color()
+                return has_one_hash(Color(1), Color(1)) && !has_one_hash(Color(1), Color(2))
+            end
+            function test_point()
+                return has_one_hash(Point(1), Point(1))
+            end
+            function test_same()
+                return is_same(Color(1), Color(1)) && !is_same(Color(1), Color(2))
+            end
+            function test_same_point()
+                return is_same(Point(1), Point(1))
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 4")
+            answer = set("function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend")
+            @test contains(answer, "no method fits the call hash(Color, UInt64)") && find_failed(answer) == Set(["color"]) && last(find_edit_counts(answer)) == 2
+            answer = set("function Base.hash(color::Color, seed::UInt64)\n    return hash(color.red, seed)\nend")
+            @test contains(answer, "\"passed\": 4") && last(find_edit_counts(answer)) == 1
+            answer = set("function Base.hash(color::Color, seed::UInt64)\n    return hash(1, seed)\nend")
+            @test find_failed(answer) == Set(["color"]) && last(find_edit_counts(answer)) == 1
+            # `isequal` calls the own `==` until the struct has an own `isequal`, which hashes nothing.
+            answer = set("function Base.isequal(a::Color, b::Color)\n    return true\nend")
+            @test find_failed(answer) == Set(["color", "same"]) && last(find_edit_counts(answer)) == 1
+            # A call with an exact type has the error at the edit.
+            answer = set("function hash_color(color::Color)\n    return hash(color)\nend")
+            @test find_edit_counts(answer)[2] == 0 && !contains(answer, "there is no method hash(Color, UInt64)")
+            @test contains(ask("delete", "hash(Color, UInt64)"), "there is no method hash(Color, UInt64), and two equal values need one hash: the program has the method ==(Color, Color)")
+        end
+    end
+
     @testset "an error in an own operation blocks its callers, and names its definition" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM)

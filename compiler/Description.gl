@@ -250,7 +250,7 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
     if is_value_function(name)
         for count in 1:2
             operation = find_open_operation(name, count)
-            if operation != 0
+            if operation != 0 || name == NAME_HASH
                 push!(counts, count)
             end
         end

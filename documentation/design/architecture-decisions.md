@@ -1643,6 +1643,7 @@ this type:
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
 | number, `Bool`, address of C | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
 | struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
+| type | its type number, which is the same in each process of a store |
 
 - **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
   takes the number of a value that can change from its address, but in Giulia a search can move the value.
@@ -4326,6 +4327,27 @@ end
 - **Shown by:** "a test has a clock of its own, which jumps when no task can run" in [TestRunTest.jl](../../test/TestRunTest.jl), and "a test has a clock of its own and keeps its result, and one that declares the
   effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
   For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
+
+## 190. `hash` and `isequal` are functions of the language, and a struct with its own equality has no `hash`
+
+**Built in [LanguageMethod.gl](../../compiler/LanguageMethod.gl), [OpenOperation.gl](../../compiler/OpenOperation.gl) and [OpenOperation.h](../../runtime/OpenOperation.h)** by part 3 of step 4 of the
+[plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#loops-pairs-and-hash). **That a struct with its own `==` and without its own `hash` has no hash: the owner, decision 2 of section 18 of this plan. That the two are functions of the
+language and no code of the library: the owner, 2026-12-24. The other points: proposals of the assistant.** [language.md](../package/compiler/language.md#a-key-isequal-and-hash) has the rules for a program.
+
+- **Why the language has them:** a function of the library can not know whether the struct in an array or behind a value of an open type has its own `==`. A probe with library code agreed with Julia for 2,401 pairs of values, and was wrong for two cases: a struct with an own
+  `==`, and `[NaN]`. The functions have the mechanism of `==`: a method of the program wins, and else the language has a tree for the exact types.
+- **How the answer "this struct has its own equality" is found:** at the edit, the compiler asks which method `==(T, T)` and `isequal(T, T)` select. In the run, the code of `select hash(Any, UInt64)` asks the blocks `has ==(Any, Any)` and `has isequal(Any, Any)`,
+  as `hasmethod` does, and only for a struct without its own `hash`. It asks also when the program has no own equality. So the first own `==` changes no code, and an edit runs only the tests that hashed a value of this struct.
+- **An own `hash` has two arguments,** and the seed has the type `UInt64`. In Julia, `hash(x)` calls `hash(x, seed)`. An own `hash(name::Name)` gives a value two hashes there, one alone and one in an array, and `hash(name::Name, seed)` is ambiguous with the method of Julia for each value.
+- **The type of the result is a part of the function:** `UInt64` for `hash`, and `Bool` for `isequal` with two values. So a call has its type before the check of the method, and methods for a tree of objects make no circle. A result of another type is an error at the method.
+- **The numbers:** a whole number is mixed with the seed by the last step of SplitMix64, as in `objectid`. A float with a whole value has the hash of this whole number. As in Julia, `-1` and the `UInt64` with the same bits share a hash. An array and a tuple start with their length, and
+  add the hash of each element. Each other value is `hash(objectid(x), seed)`.
+- **A type has the number of its slot for `objectid`** ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and not the address of its description. So a hash of a type is the same in each process of a store.
+- **`==` of two `WeakRef`** is `isequal` of their values, as in Julia, now that the language has `isequal`.
+- **Rejected: the hash of `objectid` for a struct with its own `==`,** as in Julia. Two equal keys then have two hashes, and a dictionary loses an entry without a message. **Rejected: the numbers of Julia.** They need its code for the bytes of a text, and no program can use them.
+- **Limit:** only an equality of two values of one struct counts. A struct with an own `==(a::Name, b::String)` keeps the hash of `objectid`, so `Name("a")` and `"a"` are equal and have two hashes, as in Julia.
+- **Shown by:** [HashTest.jl](../../test/HashTest.jl). Each pair of 93 values agrees with stock Julia, with exact and with open types, and 10,000 random pairs of nested values keep the rule. "a new equality of a struct runs the tests that hash its values" in
+  [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits, for both servers. The random comparisons `language`, `operations`, `questions` and `binder` have `isequal` too.
 
 ## Open decisions
 

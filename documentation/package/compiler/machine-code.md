@@ -120,7 +120,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   only this code.
 - **The methods of the language.** `a + b` of two numbers is one or more instructions in the code of the caller, with the change of each number into the type of the result before them
   ([decision 165](../../design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values)). `a != b` of two structs has the made slot
-  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, and `isless` of two numbers
+  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, `isless` of two numbers, and `isequal` and `hash`
   ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
   [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
   A caller can hold a copy of such a code, as of each small function.
@@ -189,7 +189,8 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
-| `compute_open_object_id` | for `objectid` of a value of an open type |
+| `compute_open_object_id` | for `objectid` of a value of an open type, and of a type |
+| `compute_open_hash` | for `hash` of a value of an open type that is no array and no tuple. For these two it gives the seed with the count and the names, and the tree `language hash(Any, UInt64)` adds the elements |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
 | `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` ([The memory that a method takes](#the-memory-that-a-method-takes)) |

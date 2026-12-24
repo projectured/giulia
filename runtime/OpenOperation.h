@@ -13,7 +13,8 @@ enum OpenOperation {
     OPERATION_SHIFT_LEFT, OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST,
     OPERATION_NEGATE, OPERATION_NOT, OPERATION_SQRT, OPERATION_ROUND, OPERATION_ROUND_TO, OPERATION_CHANGE, OPERATION_LENGTH, OPERATION_COPY, OPERATION_POP,
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_OTHER_COUNT,
-    OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS
+    OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_IS_EQUAL,
+    OPERATION_HASH
 };
 // The code adds this to the number of an operation when no method of the program takes the values. The function then computes the operation in each case.
 enum { OPERATION_WITHOUT_METHOD = 256 };
@@ -25,12 +26,13 @@ static const char *const operation_names[] = {
     [OPERATION_CHANGE] = "convert", [OPERATION_LENGTH] = "length", [OPERATION_COPY] = "copy", [OPERATION_POP] = "pop!", [OPERATION_POP_FIRST] = "popfirst!",
     [OPERATION_BYTE] = "codeunit", [OPERATION_BYTE_COUNT] = "ncodeunits", [OPERATION_READ] = "getindex", [OPERATION_WRITE] = "setindex!", [OPERATION_PUSH] = "push!",
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
-    [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless"};
+    [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_IS_EQUAL] = "isequal", [OPERATION_HASH] = "hash"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
-// and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer`, which is above a struct too.
+// and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer` and `AbstractFloat`, which are above a struct too.
 enum LanguageType { TYPE_INT, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64, TYPE_FLOAT32, TYPE_CHAR,
-                    TYPE_SYMBOL, TYPE_BOOL, TYPE_NUMBER, TYPE_REAL, TYPE_ABSTRACT_STRING, TYPE_ABSTRACT_CHAR, TYPE_STRING, TYPE_INTEGER };
+                    TYPE_SYMBOL, TYPE_BOOL, TYPE_NUMBER, TYPE_REAL, TYPE_ABSTRACT_STRING, TYPE_ABSTRACT_CHAR, TYPE_STRING, TYPE_INTEGER,
+                    TYPE_ABSTRACT_FLOAT };
 
 // What an operation needs to know about the type of a number. A `Bool` has one bit here.
 typedef struct {
@@ -565,6 +567,77 @@ static int64_t test_equality(char **table, const Operand *first, const Operand *
     return is_same_value(table, first->value, second->value);
 }
 
+// Whether a value is a float of Julia: one of the language, or a struct below `AbstractFloat`.
+static bool is_julia_float(char **table, const Operand *operand, const int64_t *types) {
+    return is_float_kind(operand->kind) || is_struct_below(table, operand, types[TYPE_ABSTRACT_FLOAT]);
+}
+
+static bool has_minus_sign(Number number) { return is_float_kind(number.kind) ? __builtin_signbit(number.real) != 0 : is_negative(number); }
+
+// `isequal` of two values. It is `==` but for floats, for addresses of two types, and for an array, which is equal to itself. The code makes the call `==` for a struct, which
+// can have a method of the program.
+static int64_t test_isequal(char **table, const Operand *first, const Operand *second, bool has_own, const int64_t *types) {
+    if (has_own) {
+        // Julia asks for the sign of two values below `Real` when one of them is a float, and no program can write how.
+        bool has_float = is_julia_float(table, first, types) || is_julia_float(table, second, types);
+        if (has_float && are_own_reals(table, first, second, types)) stop_operation(table, OPERATION_IS_EQUAL, first, second);
+        return TEST_NEEDS_TREE;
+    }
+    if (is_number_kind(first->kind) && is_number_kind(second->kind)) {
+        Number number = read_operand_number(first), other = read_operand_number(second);
+        bool is_nan = number.real != number.real, is_other_nan = other.real != other.real;
+        if (is_nan || is_other_nan) return is_nan && is_other_nan;
+        return has_minus_sign(number) == has_minus_sign(other) && compare_numbers(number, other) == ORDER_EQUAL;
+    }
+    if (first->kind == VALUE_POINTER || first->value == second->value) return is_same_value(table, first->value, second->value);
+    return test_equality(table, first, second, types);
+}
+
+// Who computes `hash(value, seed)`: the run process, a method of the program, or the tree of the language for the elements of an array or of a tuple. The code asks
+// with the number of an operation without a method when the program has its own `==` or `isequal` for the value. Then two equal values can differ in each part, so
+// the language has no hash for them.
+static int64_t test_hash(char **table, int64_t operation, const Operand *first, const Operand *second) {
+    if (second->kind != VALUE_UINT64 || operation >= OPERATION_WITHOUT_METHOD) throw_missing_method(table, OPERATION_HASH, first, second);
+    if (can_have_method(first)) return TEST_NEEDS_METHOD;
+    return first->kind == VALUE_ARRAY || is_open_tuple_kind(first->kind) ? TEST_NEEDS_TREE : true;
+}
+
+// The bits of a number for its hash, which two equal numbers of different types share: those of the whole number, or of the `Float64` when the value is no whole number.
+// `-0.0` has other bits than `0`, and each `NaN` has the same ones.
+static uint64_t read_hash_bits(Number number) {
+    if (!is_float_kind(number.kind)) return (uint64_t)number.whole;
+    double real = number.real;
+    if (real >= -0x1p63 && real < 0x1p63 && real == (double)(int64_t)real && (real != 0 || !__builtin_signbit(real))) return (uint64_t)(int64_t)real;
+    if (real >= 0x1p63 && real < 0x1p64) return (uint64_t)real;
+    return real != real ? 0x7ff8000000000000u : (uint64_t)write_bits(real);
+}
+
+// `compiler/LanguageMethod.gl` has the same two numbers and computes the same hash for each exact type.
+#define HASH_ARRAY_START ((int64_t)1 << 40)
+#define HASH_TUPLE_START ((int64_t)2 << 40)
+
+// `hash(value, seed)` of a value of an open type. For an array or a tuple, it is the hash of its count and of its names, with which the tree of the elements starts.
+static int64_t compute_open_hash(char **table, char *value, int64_t seed, const int64_t *types) {
+    Operand operand = read_operand(table, value);
+    if (is_number_kind(operand.kind)) return mix_object_id(read_hash_bits(read_operand_number(&operand)), seed);
+    if (operand.kind == VALUE_ARRAY) return mix_object_id(HASH_ARRAY_START + count_elements(table, &operand), seed);
+    if (is_open_tuple_kind(operand.kind)) {
+        const Tuple *tuple = (const Tuple *)value;
+        uint64_t hash = mix_object_id(HASH_TUPLE_START + count_elements(table, &operand), seed);
+        if (!is_named_tuple(table, value)) return hash;
+        static const Text no_names = {.count = 0};
+        // The first part of a tuple with names is the symbol of its names.
+        return mix_object_id(compute_text_hash(tuple->count ? *(const Text *const *)find_part(table, tuple, 1) : &no_names), hash);
+    }
+    if (is_struct_kind(operand.kind)) {
+        // Julia reads the parts of a number and the characters of a text, and no program can write how.
+        bool is_julia_value = is_below(table, operand.type, types[TYPE_REAL]) || is_below(table, operand.type, types[TYPE_ABSTRACT_STRING]) ||
+                              is_below(table, operand.type, types[TYPE_ABSTRACT_CHAR]);
+        if (is_julia_value || is_weak(table, &operand)) stop_operation(table, OPERATION_HASH, &operand, NULL);
+    }
+    return mix_object_id(compute_open_object_id(table, value), seed);
+}
+
 // Whether Julia orders two values that the language does not order: two texts, symbols, arrays or tuples, and two values below `Real`, one of which is a struct.
 // It has only `<` for two addresses of different types.
 static bool orders_values(char **table, int64_t operation, const Operand *first, const Operand *second, const int64_t *types) {
@@ -585,9 +658,11 @@ static bool orders_values(char **table, int64_t operation, const Operand *first,
 // A comparison of two values, as 0 or 1, or `TEST_NEEDS_METHOD` or `TEST_NEEDS_TREE`.
 static int64_t test_operation(char **table, int64_t operation, char *first_value, char *second_value, const int64_t *types) {
     Operand first = read_operand(table, first_value), second = read_operand(table, second_value);
+    if (operation % OPERATION_WITHOUT_METHOD == OPERATION_HASH) return test_hash(table, operation, &first, &second);
     bool has_own = can_have_method(&first) || can_have_method(&second);
     if (has_own && operation < OPERATION_WITHOUT_METHOD) return TEST_NEEDS_METHOD;
     operation %= OPERATION_WITHOUT_METHOD;
+    if (operation == OPERATION_IS_EQUAL) return test_isequal(table, &first, &second, has_own, types);
     if (are_two_floats(&first, &second) && operation != OPERATION_IS_LESS) {
         int order = compare_reals(*(const double *)first.value, *(const double *)second.value);
         if (operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL) return (order == ORDER_EQUAL) == (operation == OPERATION_EQUAL);
@@ -969,9 +1044,9 @@ _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t
     case OPERATION_MULTIPLY: takes_value = is_julia_number(table, first, types) || is_julia_text(table, first, types); break;
     case OPERATION_READ: takes_value = kind == VALUE_ARRAY || is_number_kind(kind) || kind == VALUE_CHAR; break;
     case OPERATION_PUSH: takes_value = kind == VALUE_ARRAY || count == 1; break;
-    // `==(x)` gives a function in Julia, for each `x`.
+    // `==(x)` and `isequal(x)` give a function in Julia, for each `x`.
     case OPERATION_EQUAL: case OPERATION_NOT_EQUAL: case OPERATION_LESS: case OPERATION_LESS_EQUAL: case OPERATION_GREATER: case OPERATION_GREATER_EQUAL:
-    case OPERATION_CHANGE: takes_value = true; break;
+    case OPERATION_IS_EQUAL: case OPERATION_CHANGE: takes_value = true; break;
     default: takes_value = kind == VALUE_ARRAY;
     }
     char name[TYPE_NAME_ROOM];

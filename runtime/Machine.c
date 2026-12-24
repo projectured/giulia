@@ -1957,8 +1957,8 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_INT:
     case VALUE_UINT64:
     case VALUE_FLOAT64:
-    case VALUE_POINTER:
-    case VALUE_DATA_TYPE: memcpy(&bits, value, sizeof bits); break;
+    case VALUE_POINTER: memcpy(&bits, value, sizeof bits); break;
+    case VALUE_DATA_TYPE: bits = find_julia_part(*(const TypeDescription *const *)value)->type; break;
     case VALUE_INT32:
     case VALUE_UINT32:
     case VALUE_FLOAT32:
@@ -2573,6 +2573,7 @@ void check_element(char **table, const Array *array, const char *element) {
 _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
 _Static_assert(offsetof(Machine, find_field) == 112 * sizeof(void *), "the code calls `find_field` at the wrong place");
 _Static_assert(offsetof(Machine, compute_operation) == 132 * sizeof(void *), "the code calls `compute_operation` at the wrong place");
+_Static_assert(offsetof(Machine, compute_open_hash) == 172 * sizeof(void *), "the code calls `compute_open_hash` at the wrong place");
 _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code of `unsafe_string` reads the wrong place");
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
@@ -2629,6 +2630,7 @@ MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(compute_operation, "");
 MAKE_ENTRY(test_operation, "");
+MAKE_ENTRY(compute_open_hash, "");
 MAKE_ENTRY(convert_value, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
@@ -2675,7 +2677,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
                      .sleep_task = enter_sleep_task, .read_time = enter_read_time, .read_clock = enter_read_clock,
                      .add_waiter = enter_add_waiter, .monitor_task = enter_monitor_task,
-                     .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
+                     .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .compute_open_hash = enter_compute_open_hash, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .parse_number = enter_parse_number,

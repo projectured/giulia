@@ -75,7 +75,7 @@ function make_random_definition(random, program; operation_chance = 0.0)
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
     end
-    name = rand(random, is_operation ? ("==", "==", "!=", "<", "isless", "+", "getindex", "::", "::") : ("f", "g", "h", "i", "j", "k"))
+    name = rand(random, is_operation ? ("==", "==", "!=", "<", "isless", "isequal", "+", "getindex", "::", "::") : ("f", "g", "h", "i", "j", "k"))
     written = rand(random) < 0.2 ? "::$(type())" : ""
     value = make_any_value()
     block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"

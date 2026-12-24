@@ -695,6 +695,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_popfirst!(writer, node)
     elseif node.name == NAME_COPY
         return write_copy!(writer, node)
+    elseif node.name == NAME_HASH
+        return write_whole_hash!(writer, node)
     elseif node.name == NAME_CODEUNIT
         return write_codeunit!(writer, node)
     elseif node.name == NAME_FIX_ADDRESS
@@ -796,9 +798,17 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
 
+# `hash(x, seed)` of a whole number or of a `Bool`. The number has the 64 bits of its value, so two equal numbers of different types have one hash.
+function write_whole_hash!(writer::LlvmWriter, node::Node)
+    value = write_value!(writer, node.children[1])
+    seed = write_value!(writer, node.children[2])
+    bits = write_extended!(writer, value, node.children[1].type, "i64 ")
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", seed, ")"])
+end
+
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
 # the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
-# a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
+# a type has the number of its slot, so each process of one store gives it the same `objectid`. A struct that can not change mixes the numbers of its fields into the type number of its type, so
 # two such structs with the same shown fields have the same number. Each tuple starts from the number of `type Tuple`, because `Tuple{Int,Any}` and
 # `Tuple{Int,Int}` can be the type of one value. One with names starts from `type NamedTuple` and the symbol with its names. The run process gives the number of a value of an open type from the description
 # of the type of the value, as this code does.
@@ -813,8 +823,8 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
             seed = get_type_number!(writer, type)
         end
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", seed, ")"])
-    elseif is_open_type(checker.program, type)
-        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", value, ")"])
+    elseif is_open_type(checker.program, type) || type == NAME_DATA_TYPE
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", write_converted!(writer, value, type, NAME_ANY), ")"])
     elseif is_vector_type(checker.program.names, type) || (!is_plain_type(type) && get_layout!(checker, type).is_mutable)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OBJECT_NUMBER), "(ptr %table, ptr ", value, ")"])
     elseif is_plain_type(type)

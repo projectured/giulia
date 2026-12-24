@@ -508,7 +508,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `isequal`, `hash`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
 const NO_TYPED_CONDITION = "a `maintains` of a struct with type parameters is not in the language yet"
 
@@ -541,7 +541,7 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !(count == 1 && is_comparison_name(node.name))
+    if !has_own_place && !(count == 1 && compares_with_one(node.name))
         add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, or ",
             "`Function`, so that a call with only types of the language keeps its meaning"]))
     end
@@ -555,7 +555,16 @@ function check_language_method!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has ", needed, ", as the operator"]))
     elseif node.name == NAME_SETINDEX && count == 1
         add_error!(reading, node.line, "a method of `Base.setindex!` has the object, the new value and then the parts of the index")
+    elseif node.name == NAME_HASH && !takes_seed(node.children[1].children, count)
+        add_error!(reading, node.line, "a method of `Base.hash` has the value and then the seed with the type UInt64, as in `Base.hash(name::Name, seed::UInt64)`; `hash(name)` calls it")
     end
+end
+
+# Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A
+# seed of another type is ambiguous there with the `hash(x::Any, seed::UInt)` that Julia has for each value.
+function takes_seed(arguments::Vector{Node}, count::Int)
+    return count == 2 && length(arguments[1].children) == 1 && arguments[2].kind == NODE_TYPED_NAME && length(arguments[2].children) == 1 &&
+           arguments[2].children[1].kind == NODE_NAME && arguments[2].children[1].name == NAME_UINT64
 end
 
 # A method of the call of a value belongs to one struct or to one abstract type of the program. So no edit changes what a call of another value means, and
@@ -632,6 +641,12 @@ function is_comparison_name(name::Int)
     return name == NAME_EQUAL || name == NAME_NOT_EQUAL || name >= NAME_LESS && name <= NAME_GREATER_EQUAL
 end
 
+# Whether a call of a function with one value gives a function in Julia that compares each value with it: `==(x)` or `isequal(x)`. The language gives such a call no
+# meaning, so a method of the program can take a value of each type.
+function compares_with_one(name::Int)
+    return is_comparison_name(name) || name == NAME_ISEQUAL
+end
+
 # Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, of each function
 # that computes a value from its arguments, and of `::`, the function that the call of a value calls. The value is the first argument of `::`.
 function takes_methods(name::Int)
@@ -641,7 +656,7 @@ function takes_methods(name::Int)
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name) || name == NAME_MAINTAINS
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_HASH || is_wait_name(name) || name == NAME_MAINTAINS
 end
 
 # Whether a name is an operator that is a function, such as `+`. `&&`, `===` and `::` are none.
@@ -1889,7 +1904,7 @@ function get_argument_count(name::Int)
        name == NAME_POPFIRST || name == NAME_COPY || name == NAME_NCODEUNITS ||
        name == NAME_TYPEOF || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || name == NAME_SQRT
         return 1
-    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND || is_parse_name(name)
+    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH || is_parse_name(name)
         return 2
     end
     return 0

@@ -6,7 +6,7 @@
 # The operators with the numbers of their arguments, and the ones among them with a result that must be a `Bool`, because other operators use it.
 const OPERATORS = ["+" => 2, "-" => 2, "-" => 1, "*" => 2, "/" => 2, "&" => 2, "|" => 2, "!" => 1, "<<" => 2, ">>>" => 2,
                    "==" => 2, "==" => 2, "==" => 2, "!=" => 2, "<" => 2, "<=" => 2, ">" => 2, ">=" => 2]
-const COMPARISON_NAMES = ["==", "!=", "<", "<=", ">", ">=", "isless"]
+const COMPARISON_NAMES = ["==", "!=", "<", "<=", ">", ">=", "isless", "isequal"]
 
 is_operator_name(name) = any(==(name) ∘ first, OPERATORS)
 is_comparison_name(name) = name in COMPARISON_NAMES
@@ -46,7 +46,7 @@ function can_compare(can_be_same, generator, name, type, other)
     needs_own_method(generator, name, type, other) && return false
     check(name, types...) = can_compare(can_be_same, generator, name, types...)
     name == "==" && return can_be_same(type, other)
-    name == "!=" && return check("==", type, other)
+    name in ("!=", "isequal") && return check("==", type, other)
     name == "<" && return check("isless", type, other)
     name == ">" && return check("<", other, type)
     name == "<=" && return check("<", type, other) && check("==", type, other)

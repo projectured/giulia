@@ -59,7 +59,7 @@ LanguageGenerator(random, structs, constants, functions, types, call_count, coun
     LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], MersenneTwister(0), 0.0, String[])
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
-const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2,
+const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2, "isequal" => 2:2, "isequal" => 2:2,
                        "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "popfirst!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
                        "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1, fill("::" => 1:3, 10)...]
 
@@ -191,7 +191,7 @@ function copy_with_open_types(generator, random)
 end
 
 # The functions that Julia calls for a comparison without an own method, and the comparison itself.
-const FALLBACK_NAMES = Dict("!=" => ["!=", "=="], "<" => ["<", "isless"], ">" => [">", "<", "isless"], "<=" => ["<=", "<", "isless", "=="], ">=" => [">=", "<=", "<", "isless", "=="])
+const FALLBACK_NAMES = Dict("!=" => ["!=", "=="], "isequal" => ["isequal", "=="], "<" => ["<", "isless"], ">" => [">", "<", "isless"], "<=" => ["<=", "<", "isless", "=="], ">=" => [">=", "<=", "<", "isless", "=="])
 
 """
 Whether a call of a function of the language can have a value of an open type. Such a call can reach each method, so all methods stand before it: a method that
@@ -213,7 +213,7 @@ function write_open(write, generator, name, type, values...)
     is_known && generator.open_share > 0 && is_open_name(generator, name) && !any(contains(r"\bend\b"), values) || return write(values...)
     # The compiler refuses a written exponent below 0 for a value of an open type.
     name == "^" && startswith(last(values), '-') && return write(values...)
-    if has_open_chance(generator, generator.open_share / 3) && (is_operator_name(name) || name in ("length", "copy", "div", "rem", "xor", "isless", "sqrt", "ncodeunits"))
+    if has_open_chance(generator, generator.open_share / 3) && (is_operator_name(name) || name in ("length", "copy", "div", "rem", "xor", "isless", "isequal", "sqrt", "ncodeunits"))
         text = "as_Any0($name)($(join(values, ", ")))"
     else
         opened = [open_value(generator, value) for value in values]
@@ -228,7 +228,7 @@ function write_open(write, generator, name, type, values...)
 end
 
 "The operations that take one value or two values of random types."
-const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "getindex", "codeunit",
+const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "isequal", "getindex", "codeunit",
                     "!", "sqrt", "round", "length", "copy", "ncodeunits", "Int", "UInt8", "Int32", "Float64", "Float32", "Char", "Symbol"]
 
 "An operation on values of random types. Most often, both are numbers. Julia has no method for some of them, and for some others only Giulia has none."
@@ -237,7 +237,7 @@ function make_open_operation(generator, variables, depth)
     name = rand(random, filter(name -> is_open_name(generator, name), OPEN_NAMES))
     others = ["Char"; "String"; "Symbol"; filter(type -> is_array(type) && !holds_open_values(type) && find_struct_of(generator, get_element(type)) === nothing, generator.types)]
     # Two structs without an own `==` are not compared, as in `can_be_same`.
-    name in ("==", "!=") || append!(others, (owner.name for owner in generator.structs))
+    name in ("==", "!=", "isequal") || append!(others, (owner.name for owner in generator.structs))
     filter!(type -> !contains(type, "Tuple"), others)
     make_part() = "as_Any0($(make_value(generator, variables, rand(random) < 0.7 ? rand(random, REAL_TYPES) : rand(random, others), depth - 1)))"
     count = findfirst(==(name), OPEN_NAMES) <= findfirst(==("codeunit"), OPEN_NAMES) ? 2 : 1
@@ -662,7 +662,7 @@ function make_operation(generator::LanguageGenerator)
         # A comparison with one value, such as `==(a)`, gives a value of any type.
         return LanguageFunction(name, [make_struct()], 0, LanguageKeyword[], choose(generator, generator.types))
     end
-    is_called = !is_operator && !(name in ("getindex", "setindex!", "isless"))
+    is_called = !is_operator && !(name in ("getindex", "setindex!", "isless", "isequal"))
     free_count = is_called || name == "getindex" ? count - 1 : name == "setindex!" ? count - 2 : 0
     default_count = free_count > 0 && has_chance(generator, 0.25) ? choose(generator, 1:free_count) : 0
     result_type = is_comparison_name(name) ? "Bool" : name == "setindex!" || is_called && has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
@@ -1310,12 +1310,13 @@ end
 
 """
 Whether Julia compares two values only with an own method, because both are below one of its abstract types: `==` of two texts, of two characters and of two
-types of numbers, and `<` and `<=` of two real numbers. Two types of the language have the rules of `can_be_same`.
+types of numbers, `<` and `<=` of two real numbers, and `isequal` of a real number and a float. Two types of the language have the rules of `can_be_same`.
 """
 function needs_own_method(generator::LanguageGenerator, name, type, other)
     find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing && return false
     are_below(upper) = find_upper_type(generator, type) <: upper && find_upper_type(generator, other) <: upper
     name == "==" && return are_below(AbstractString) || are_below(AbstractChar) || type != other && are_below(Number)
+    name == "isequal" && return are_below(Real) && any(type -> find_upper_type(generator, type) <: AbstractFloat, (type, other))
     return name in ("<", "<=") && are_below(Real)
 end
 

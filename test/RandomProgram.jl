@@ -50,7 +50,7 @@ function ProgramGenerator(random, structs, functions, call_count; has_operations
 end
 
 # The functions of the language that get own methods, with the numbers of their arguments. The first argument is always a struct. For `::`, it is the called value.
-const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "div" => 2, "copy" => 1, "Int" => 1,
+const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "isequal" => 2, "div" => 2, "copy" => 1, "Int" => 1,
                              "::" => 1, "::" => 2, "::" => 2, "::" => 3]
 write_method_head(name, arguments) = write_method_head(name, first.(OPERATION_FUNCTIONS), arguments)
 takes_own_methods(name) = is_operator_name(name) || any(==(name) ∘ first, OPERATION_FUNCTIONS)
