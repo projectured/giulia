@@ -38,15 +38,17 @@ has_own_method(generator, name, types...) =
 
 """
 Whether a function can compare two values of two types with an operator now: with an own method that exists, or with a fallback of the language whose own
-methods exist. `can_be_same(type, other)` says whether two values without an own `==` have the same `===` in each system.
+methods exist. `can_be_same(name, type, other)` says whether two values without an own `==` have the same `===` in each system. Its name is the
+function that compares their parts: `==`, or `isequal` for a call of `isequal`.
 """
 function can_compare(can_be_same, generator, name, type, other)
     has_planned(generator, name, type, other) && return false
     has_own_method(generator, name, type, other) && return true
     needs_own_method(generator, name, type, other) && return false
     check(name, types...) = can_compare(can_be_same, generator, name, types...)
-    name == "==" && return can_be_same(type, other)
-    name in ("!=", "isequal") && return check("==", type, other)
+    name == "==" && return can_be_same("==", type, other)
+    name == "!=" && return check("==", type, other)
+    name == "isequal" && return can_compare((_, types...) -> can_be_same("isequal", types...), generator, "==", type, other)
     name == "<" && return check("isless", type, other)
     name == ">" && return check("<", other, type)
     name == "<=" && return check("<", type, other) && check("==", type, other)

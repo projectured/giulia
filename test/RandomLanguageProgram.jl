@@ -550,7 +550,7 @@ function list_tuple_questions(generator, make_value_part)
     questions = Function[]
     types = unique(filter(is_tuple, generator.types))
     ask(form, asked) = isempty(asked) || push!(questions, () -> (type = choose(generator, asked); form(type, () -> make_value_part(type))))
-    ask((_, part) -> "($(part()) $(choose(generator, ("==", "!="))) $(part()))", filter(type -> !holds_open_values(type) && can_compare((one, other) -> can_be_same(generator, one, other), generator, "==", type, type), types))
+    ask((_, part) -> "($(part()) $(choose(generator, ("==", "!="))) $(part()))", filter(type -> !holds_open_values(type) && can_compare(can_be_same(generator), generator, "==", type, type), types))
     ask((_, part) -> "($(part()) $(choose(generator, ("===", "!=="))) $(part()))", filter(type -> !has_parameter(type) && !has_float(generator, type) && has_identity(generator, type), types))
     ask((type, part) -> "($(part()) isa $(choose(generator, types)))", types)
     ask((type, part) -> "(typeof($(part())) === $(choose(generator, filter(is_exact, types))))", filter(is_exact, types))
@@ -1322,10 +1322,9 @@ end
 
 "Add comparisons of two arrays, of two structs, of an array or a struct with another value, and the order of two values with `isless`."
 function add_comparisons!(choices, generator, part)
-    check(type, other) = can_be_same(generator, type, other)
     write_comparison(name, left, right) = write_open((left, right) -> write_call(name, [left, right]), generator, name, "Bool", left, right)
     function add(left, right)
-        operators = list_comparisons(check, generator, left, right)
+        operators = list_comparisons(can_be_same(generator), generator, left, right)
         isempty(operators) || append!(choices, fill(() -> write_comparison(choose(generator, operators), part(left), part(right)), 2))
     end
     types = filter(type -> !holds_open_values(type), generator.types)
@@ -1342,21 +1341,23 @@ end
 
 """
 Whether two values without an own `==` are the same in each system. The bits of a `NaN` are not the same in each compiler (decision 9), so two structs with a
-float in them are not compared, and the language compares no struct with a field of an open type. Two arrays and two tuples compare their elements, which can have an own `==`.
+float in them are not compared, and the language compares no struct with a field of an open type. Two arrays and two tuples compare their elements with the
+function `name`, `==` or `isequal`, and the elements can have an own one.
 """
-function can_be_same(generator, type, other)
+function can_be_same(generator, name, type, other)
+    check(part, other) = can_compare(can_be_same(generator), generator, name, part, other)
     if is_array(type) && is_array(other)
-        return can_compare((one, two) -> can_be_same(generator, one, two), generator, "==", get_element(type), get_element(other))
+        return check(get_element(type), get_element(other))
     end
     if is_tuple(type) && is_tuple(other)
         parts, others = get_parts(type), get_parts(other)
         (is_named_tuple(type) || is_named_tuple(other)) && type != other && return false
-        return length(parts) != length(others) ||
-               all(((part, other),) -> can_compare((one, two) -> can_be_same(generator, one, two), generator, "==", part, other), zip(parts, others))
+        return length(parts) != length(others) || all(((part, other),) -> check(part, other), zip(parts, others))
     end
     find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing && return true
     return type != other || !has_float(generator, type) && !has_open_field(generator, type)
 end
+can_be_same(generator) = (name, type, other) -> can_be_same(generator, name, type, other)
 
 """
 Whether Julia compares two values only with an own method, because both are below one of its abstract types: `==` of two texts, of two characters and of two

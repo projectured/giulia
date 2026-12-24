@@ -335,7 +335,7 @@ function make_expression(generator, variables, type, depth)
             if generator.has_operations && !isempty(generator.structs)
                 left = first(rand(random, generator.structs))
                 right = rand(random) < 0.8 ? left : choose_type(generator)
-                operators = list_comparisons((type, other) -> type != other || !has_open_field(generator, type), generator, left, right)
+                operators = list_comparisons((_, type, other) -> type != other || !has_open_field(generator, type), generator, left, right)
                 isempty(operators) || append!(choices, fill(() -> write_call(rand(random, operators), [part(left), part(right)]), 3))
             end
         end
