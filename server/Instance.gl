@@ -996,7 +996,8 @@ function list_types_below!(bound::BoundProgram, type::Int)
     return below
 end
 
-# Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order.
+# Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order. A field that an old value can have
+# empty and that each `new` of the new program fills is another one, because the new code reads it without a check.
 function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout)
     if !is_layout_valid(newer) || layout.is_mutable != newer.is_mutable || length(layout.field_types) != length(newer.field_types)
         return false
@@ -1006,6 +1007,10 @@ function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layo
             return false
         end
         if get_text(old.names, layout.field_types[index]) != get_text(new.names, newer.field_types[index])
+            return false
+        end
+        type = layout.field_types[index]
+        if index <= newer.filled_count && index > layout.filled_count && layout.is_mutable && can_be_undefined(make_slot_checker(old, type), type)
             return false
         end
     end

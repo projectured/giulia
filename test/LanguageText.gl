@@ -362,6 +362,7 @@ function make_pieces()::Vector{String}
         "[x -> x]", "[x -> begin f(x) end]", "x[y -> begin f(y) end]", "x[y -> y]", "x -> x::Int",
         "x -> x where T", "x --> y", "x[begin]", "[begin f(x) end]", "x[f(end)]", "f(return, 1)",
         "f(x -> return, 1)", " do y\n f(y)\nend", " do\nend", " do; end", " do y f(y) end",
+        " do y (f(y)) end", " do y, z::Int [f(y)] end", " do (y, z) (f(y))\nend", " do (f(y)) end", " do y; (f(y)) end",
         " do y, z::Int\n return y\nend", " do y,\n z\n return y\nend", " do (y, z)\n return y\nend",
         " do y...\n return y\nend", " do y = 1\nend", "\ndo y\nend", " do y\nend.z", " do y\nend(1)",
         " do y\nend + 1", " do y\nend[1]", " do y\nend do z\nend", " f(x) do y f(y) end",

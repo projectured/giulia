@@ -158,6 +158,19 @@ function find_message_definition(program::Program, slot::Int)
     return definition
 end
 
+# The definition whose text the code of a slot comes from, or 0. The small code that computes the default values of the arguments or of the keywords comes from the text of its method.
+function find_text_definition(program::Program, slot::Int)
+    definition = find_message_definition(program, slot)
+    if definition != 0
+        return definition
+    end
+    method = get_general_slot(program.names, get_positional_slot(program.names, slot))
+    if ask(program, ASK_SOURCE, method) == ""
+        return 0
+    end
+    return method
+end
+
 # The nodes of this definition for the nodes of the messages about an exact code. The nodes of the small code belong to a tree that the compiler makes, so each
 # message about it stands at the first line of the method, which has the default values.
 function find_message_nodes(program::Program, slot::Int, nodes::Vector{Int})

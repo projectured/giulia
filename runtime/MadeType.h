@@ -296,10 +296,10 @@ static bool add_union_member(char **table, FormTypes *members, int64_t type) {
     FormTypes made = {0};
     if (is_made_type(type)) {
         if (is_union(get_made_type(type))) made = get_made_type(type)->above;
-    } else if (((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION) {
+    } else {
         const TypeDescription *description = (const TypeDescription *)table[type];
-        above = description->places + description->place_count;
         if (is_any_type(table, type)) return false;
+        if (has_members(description)) above = description->places + description->place_count;
     }
     for (int64_t index = 0; index < made.count; index++) add_union_member(table, members, made.items[index].type);
     for (int64_t index = 1; above && index <= above[0]; index++) add_union_member(table, members, above[index]);

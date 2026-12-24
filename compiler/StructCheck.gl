@@ -209,14 +209,40 @@ function use_given_memory!(writer::LlvmWriter, used::Vector{String}, type::Strin
     return memory
 end
 
-# Whether an argument of a type can be or hold a value that the function puts into the list.
+# Whether an argument of a type can be or hold a value that the function puts into the list. An argument can be a closure of the function, or name one in its type. Only
+# the checker knows the variables of such a closure: the question about them asks for the answer that is computed now.
 function can_hold_touched(checker::FunctionChecker, type::Int)
+    names = checker.program.names
     for step in checker.struct_steps
         if step.kind != BREAK_MAKE && is_subtype(checker.program, type, step.type)
             return true
         end
     end
-    return can_hold_another(checker.program, type, false)
+    if !names_closure(names, type)
+        return can_hold_another(checker.program, type, false)
+    elseif is_vector_type(names, type)
+        return can_change_in_check(checker, get_element_type(names, type))
+    end
+    return is_open_type(checker.program, type) || has_changing_field(checker, get_layout!(checker, type))
+end
+
+# Whether a write can change a value of a type, or an object that it holds, as `can_change` says, also for a type that names a closure of the function.
+function can_change_in_check(checker::FunctionChecker, type::Int)::Bool
+    names = checker.program.names
+    if !names_closure(names, type) || is_vector_type(names, type) || is_open_type(checker.program, type)
+        return can_change(checker.program, type)
+    end
+    layout = get_layout!(checker, type)
+    return layout.is_mutable || has_changing_field(checker, layout)
+end
+
+function has_changing_field(checker::FunctionChecker, layout::Layout)::Bool
+    for type in layout.field_types
+        if can_change_in_check(checker, type)
+            return true
+        end
+    end
+    return false
 end
 
 # The number of bytes in the constant of an open type, such as `Box`, whose values can not change: the run finds the number with the type of the value.

@@ -25,7 +25,7 @@ function draw_type(generator::PrintGenerator, depth::Int)
     kind = choose(generator, 1:(depth > 0 ? 14 : 8))
     kind <= 3 && return choose(generator, PRINTED_NUMBER_TYPES)
     kind == 4 && return choose(generator, ["String", "Symbol", "Char", "Nothing"])
-    kind == 5 && return choose(generator, ["Any", "DataType", "Shape", "Union{Nothing,Int}"])
+    kind == 5 && return choose(generator, ["Any", "DataType", "Type", "Shape", "Union{Nothing,Int}"])
     kind <= 8 && return isempty(generator.structs) ? "Bool" : first(choose(generator, generator.structs))
     kind <= 11 && return "Vector{$(draw_type(generator, depth - 1))}"
     types = [draw_type(generator, depth - 1) for _ in 1:choose(generator, 1:3)]
@@ -70,7 +70,7 @@ function draw_value(generator::PrintGenerator, type::AbstractString, depth::Int)
     elseif type == "Shape"
         (isempty(generator.shapes) || depth <= 0) && return "Corner(1)"
         return draw_value(generator, choose(generator, generator.shapes), depth - 1)
-    elseif type == "DataType"
+    elseif type in ("DataType", "Type")
         return choose(generator, ["Int", "Shape", "Any", "Vector{Any}", "Tuple{Int,Bool}", "String", "Corner"])
     elseif type == "Float64"
         return choose(generator, PRINTED_FLOATS)

@@ -1002,3 +1002,54 @@ end
         @test contains(ask("read_open(1)"), "\\\"true true 2\\\"") && contains(ask("read_text()"), "\\\"true false 1\\\"") && contains(ask("read_open(\"a\")"), "\\\"true false 2\\\"")
     end
 end
+
+# `DataType` is below `Type`, and `Type` is not below `DataType`, although each value of the type `Type` in the language is a `DataType`. The run process keeps this for the tests of a
+# value, for the choice of a method, and for the unions that it makes.
+const ABSTRACT_TYPE_PROGRAM = """
+    struct Box{T}
+        value::T
+    end
+    struct Two{A,B}
+        first::A
+        second::B
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function test_value(value)
+        return string(value isa Box{<:DataType}, " ", value isa Box{<:Type}, " ", value isa Box{Type}, " ", value isa Box{DataType}, " ", value isa Box{<:Union{Nothing,DataType}}, " ",
+                      value isa Box{<:Union{Nothing,Type}}, " ", value isa Vector{<:DataType}, " ", value isa Vector{<:Type}, " ", value isa Two{<:DataType,Int})
+    end
+    function choose(value)
+        return "a value"
+    end
+    function choose(box::Box{T}) where {T<:Type}
+        return "a type"
+    end
+    function choose(box::Box{T}) where {T<:DataType}
+        return "a data type"
+    end
+    function compare(a, b)
+        return "different"
+    end
+    function compare(a::Box{S}, b::Box{T}) where {T,S<:T}
+        return "below"
+    end
+    function compare(a::Box{T}, b::Box{T}) where {T}
+        return "the same"
+    end
+    function test_union(box::Box{T}, other) where {T}
+        made = Box{Union{Nothing,T}}(nothing)
+        open = hide(made)
+        return string(open isa Box{Union{Nothing,Type}}, " ", open isa Box{Union{Nothing,DataType}}, " ", open isa Box{Any}, " ", hide(Box{T}(box.value)) isa Box{DataType}, " ",
+                      other isa Box{Union{Nothing,T}}, " ", other isa T)
+    end
+    """
+const ABSTRACT_TYPE_VALUES = ["Box{Type}(Int)", "Box{DataType}(Int)", "Box{Any}(Int)", "Box{Union{Nothing,Type}}(Int)", "Box{Union{Nothing,DataType}}(Int)", "Box{Int}(1)", "Box{Nothing}(nothing)",
+                              "Type[Int]", "DataType[Int]", "Two{Type,Int}(Int, 1)", "Two{DataType,Int}(Int, 1)", "Int"]
+const ABSTRACT_TYPE_CALLS = [["$name(hide($value))" for name in ("test_value", "choose") for value in ABSTRACT_TYPE_VALUES];
+                             ["$name(hide($value), hide($other))" for name in ("compare", "test_union") for value in ABSTRACT_TYPE_VALUES[1:7] for other in ABSTRACT_TYPE_VALUES]]
+
+@testset "the type Type is not below DataType in a run" begin
+    @test find_call_differences(ABSTRACT_TYPE_PROGRAM, ABSTRACT_TYPE_CALLS) == []
+end

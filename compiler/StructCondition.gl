@@ -102,6 +102,11 @@ function check_held_reads!(checker::FunctionChecker, node::Node)::Int
         return HELD_VALUE
     elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)
         return check_part_read!(checker, node)
+    elseif asks_for_field(node) && !calls_method(node)
+        if check_held_reads!(checker, node.children[1]) == HELD_OTHER
+            add_other_object_error!(checker, node, "this reads", node.children[1].type)
+        end
+        return HELD_NOTHING
     elseif node.kind == NODE_TYPED_VALUE
         held = check_held_reads!(checker, node.children[1])
         if !can_change(program, node.type)

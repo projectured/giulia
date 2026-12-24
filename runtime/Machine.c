@@ -616,6 +616,11 @@ static int64_t get_program_type(int64_t type);
 // The bytes that the name of the type of a thrown tuple can have in the text of a fault.
 enum { TUPLE_NAME_LIMIT = 200 };
 
+// Writes the reason of a run that read a field which a `new` left without a value.
+static RARE void write_undefined_text(char **table, int64_t type, const Text *name) {
+    snprintf(fault_text, sizeof fault_text, "the program reads the field `%s` of %s before its first write", name->bytes, name_type(table, type));
+}
+
 // Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
 // place of the condition for a broken condition, whose text is the value of the method or "". A broken condition of a struct has the value of the struct
 // as its text. A broken declaration keeps the slot of the method with
@@ -679,7 +684,12 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         else set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : first == ARGUMENT_FIELDS ? "the type has no definite number of fields" :
                                "the count of a new array is negative or too large"));
         break;
-    case FAULT_UNDEFINED: set_fault(sprintf(fault_text, "the program reads an element of an array before its first write")); break;
+    case FAULT_UNDEFINED:
+        if (first > 0) write_undefined_text(table, first, get_machine(table)->names[second]);
+        else if (first != UNDEFINED_FIELD) sprintf(fault_text, "the program reads an element %s before its first write", first ? "or a field" : "of an array");
+        set_fault(strlen(fault_text));
+        fault.first = fault.second = 0;
+        break;
     case FAULT_NULL_ADDRESS: set_fault(sprintf(fault_text, "`unsafe_string` of the null address")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
@@ -967,7 +977,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     } else if (has_type_name(table, exception, "OverflowError")) {
         if (is_number_message((const Text *)fields[0], NUMBER_OVERFLOW)) end_run(table, FAULT_OVERFLOW, fields[0], 0);
     } else if (has_type_name(table, exception, "UndefRefError")) {
-        end_run(table, FAULT_UNDEFINED, 0, 0);
+        end_run(table, FAULT_UNDEFINED, UNDEFINED_THROWN, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         end_run(table, FAULT_METHOD, fields[1], 0);
     } else if (has_type_name(table, exception, "TypeError")) {
@@ -2037,8 +2047,8 @@ typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
     const int64_t *selected;            // the types that the selection found for the type parameters of the method, or NULL for a method without them
-    int64_t key_place, count;           // the key of the row beside `methods`, in `selection_keys`
-    int64_t read_count;                 // the types that the selection read, after the key: the type number and the address of the description of each one
+    uint32_t key_place;                 // the place of the key of the row beside `methods`, in `selection_keys`
+    uint16_t count, read_count;         // the words of the key, and the types that the selection read, after the key: the type number and the address of the description of each one
 } Selection;
 
 // The types whose descriptions a comparison reads, each one with the address of its description.
@@ -2211,6 +2221,10 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
+// Whether a type is a union with members. `Any` and `Type` have the description of a union too, with one type in the list: a 0, and `DataType`. A value of the type
+// `Type` can only be a `DataType`, but `Type` itself is not below `DataType`.
+static bool has_members(const TypeDescription *description) { return description->kind == DESCRIPTION_UNION && description->places[description->place_count] > 1; }
+
 // Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
 // description, so the types can be unions and types that leave a part open.
 static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads) {
@@ -2221,10 +2235,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;
     const TypeDescription *description = read_type(table, type, reads);
     const int64_t *above = description->places + description->place_count;
-    if (description->kind == DESCRIPTION_UNION) {
-        // The list of a union has its members, and that of `Any` a 0.
+    if (has_members(description)) {
         for (int64_t index = 1; index <= above[0]; index++)
-            if (above[index] == 0 || !is_type_below(table, above[index], other, reads)) return false;
+            if (!is_type_below(table, above[index], other, reads)) return false;
         return true;
     }
     if (other_description->kind == DESCRIPTION_UNION) {
@@ -2232,6 +2245,8 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
             if (is_type_below(table, type, other_above[index], reads)) return true;
         return false;
     }
+    // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union.
+    if (description->kind == DESCRIPTION_UNION) return false;
     // The list of the supertypes has other types for a tuple type whose last part repeats.
     TupleTypes parts, others;
     if (read_tuple_types(description, &parts)) return read_tuple_types(other_description, &others) && is_tuple_below(table, &parts, &others, reads);
@@ -2655,14 +2670,15 @@ void clear_selections(void) {
     selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
 }
 
-// Puts a new row into the table, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
+// Puts a new row into the table, which grows when it is three quarters full, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
 static Selection *add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const int64_t *selected, const TypeReads *reads) {
     int64_t read_count = reads ? reads->count : 0;
     const int64_t *key = make_key_room(count + 2 * read_count);
     if (read_count) memcpy(selection_keys + selection_keys_count + count, reads->items, 2 * read_count * sizeof *reads->items);
-    if (2 * (selection_count + 1) > selection_room) grow_selections();
+    if (4 * (selection_count + 1) > 3 * selection_room) grow_selections();
+    if (selection_keys_count > UINT32_MAX || count > UINT16_MAX || read_count > UINT16_MAX) fail("the table of selections has too many keys");
     Selection *row = find_empty_row(methods, key, count);
-    *row = (Selection){.methods = methods, .entry = entry, .selected = selected, .key_place = selection_keys_count, .count = count, .read_count = read_count};
+    *row = (Selection){.methods = methods, .entry = entry, .selected = selected, .key_place = (uint32_t)selection_keys_count, .count = (uint16_t)count, .read_count = (uint16_t)read_count};
     selection_keys_count += count + 2 * read_count;
     selection_count++;
     return row;
@@ -2855,9 +2871,24 @@ static char *make_open_value(char **table, int64_t type, const char *place) {
     return box;
 }
 
+static int find_undefined(char **table, int64_t type, const char *place);
+
+// Whether a `new` left a field of an object without a value. The `result` of a task whose code gives no value is the address 0 too, and it is no empty field.
+static bool is_empty_field(char **table, const char *value, const int64_t *field) {
+    return ((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_STRUCT && find_undefined(table, field[1], value + field[0]) == 1;
+}
+
+// Throws an `UndefRefError` for the read of an empty field.
+static void check_field_value(char **table, const char *value, const int64_t *field, const Text *name) {
+    if (!is_empty_field(table, value, field)) return;
+    write_undefined_text(table, get_type(value), name);
+    stop(table, FAULT_UNDEFINED, UNDEFINED_FIELD, 0);
+}
+
 static char *read_field(char **table, int64_t slot, char *value) {
     const int64_t *field = find_field_part(table, slot, value);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getproperty(WeakRef, :value)");
+    check_field_value(table, value, field, get_machine(table)->names[slot]);
     return make_open_value(table, field[1], value + field[0]);
 }
 
@@ -3043,6 +3074,7 @@ static const int64_t *find_called_part(char **table, int64_t slot, const char *v
 static char *take_called_field(char **table, int64_t slot, char *value, const Text *symbol, int64_t gives_address) {
     const int64_t *field = find_called_part(table, slot, value, symbol);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getfield(WeakRef, :value)");
+    check_field_value(table, value, field, symbol ? symbol : get_machine(table)->names[slot]);
     return gives_address ? value + field[0] : make_open_value(table, field[1], value + field[0]);
 }
 
@@ -3100,7 +3132,7 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     const TypeDescription *description = (const TypeDescription *)table[((const int64_t *)entry)[1]];
     const int64_t *members = description->places + description->place_count + 1;
     if (description->kind == DESCRIPTION_UNION && members[0] != 0)
-        stop_field(table, "the field %s of %s has a union as its type, which is no value in the language", name->bytes, name_type(table, type));
+        stop_field(table, "the field %s of %s has a union or `Type` as its type, which is no value in the language", name->bytes, name_type(table, type));
     return (int64_t)description;
 }
 
@@ -3124,6 +3156,7 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     const Text *name = symbol ? symbol : get_machine(table)->names[slot];
     if (question == FIELD_QUESTION_TYPE) return get_called_type(table, type, entry, name);
     if (entry == MORE_FIELDS) stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
+    if (question == FIELD_QUESTION_DEFINED && entry > MORE_FIELDS) return !is_empty_field(table, asked, (const int64_t *)entry);
     return entry != NO_FIELD;
 }
 

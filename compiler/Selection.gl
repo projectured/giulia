@@ -250,6 +250,17 @@ function calls_new(names::TextTable, node::Node)::Bool
     return false
 end
 
+# The least number of values that a call of `new` in a tree gives, or `count` when none gives fewer.
+function count_new_values(names::TextTable, node::Node, count::Int)::Int
+    if node.kind == NODE_CALL && is_name_of_new(names, node.name) && length(node.children) < count
+        count = length(node.children)
+    end
+    for child in node.children
+        count = count_new_values(names, child, count)
+    end
+    return count
+end
+
 # The tree of the default constructor in a slot `new Row(String, Int)`, or of the second one in `new Row(Any, Any)`. The arguments have the names of the fields. A
 # kept program can still ask about the slot after an edit took the struct away, and the slot then has no tree.
 function make_constructor_tree(program::Program, slot::Int)

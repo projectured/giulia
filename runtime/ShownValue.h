@@ -5,7 +5,7 @@
 enum ValueQuestion {
     ASK_FORM = 1,                       // an `enum ValueForm`
     ASK_PART_COUNT,                     // the fields of a struct that a print shows, or the parts of a tuple
-    ASK_IS_ASSIGNED,                    // whether an array has a value at the index
+    ASK_IS_ASSIGNED,                    // whether an array or a struct has a value at the index
     ASK_IS_PRINTABLE,                   // whether a print shows the character with the code point `index`; the value counts for nothing
     ASK_IS_IMPLICIT,                    // whether an array does not show the type of its elements
     ASK_IS_INSTANCE,                    // whether the type whose description is at the address `index` is that of the tuple, or above it
@@ -55,7 +55,7 @@ static enum ValueForm get_value_form(char **table, const JuliaPart *part, const 
     }
 }
 
-// Whether the place of an element of an array has a value: no address in it is 0, as in `is_undefined` of `Print.c`.
+// Whether the place of an element of an array or of a field has a value: no address in it is 0, as in `is_undefined` of `Print.c`.
 static bool is_assigned(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     switch ((enum ValueKind)part->kind) {
@@ -131,7 +131,9 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     switch ((enum ValueQuestion)question) {
     case ASK_FORM: return get_value_form(table, part, value);
     case ASK_PART_COUNT: return part->kind == VALUE_OPEN_TUPLE ? count_shown_parts(table, (const Tuple *)value) : part->count;
-    case ASK_IS_ASSIGNED: return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
+    case ASK_IS_ASSIGNED:
+        if (part->kind != VALUE_ARRAY) return is_assigned(table, part->fields[2 * index - 1], value + part->fields[2 * index - 2]);
+        return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
     case ASK_IS_IMPLICIT: return is_implicit_type(table, part->count);
     case ASK_IS_INSTANCE: return is_tuple_instance(table, (const TypeDescription *)index, value);
     case ASK_HAS_IDENTITY: return has_identity(part);

@@ -1167,7 +1167,7 @@ reaches, and put their results into the answer.
 
 - **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
 - **Why these four:** they can change the code of a test. `rename` and `move` can not, so they stay as fast as they are. A new name of a field can change what an open use finds
-  ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)), and `giulia test` then runs the tests with this use again.
+  ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)), so a `rename` runs the tests when the program has such a use of the old or the new name ([decision 184](#184-a-check-says-which-open-uses-can-mean-a-field)).
 - **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
 - **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
 - **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
@@ -3578,6 +3578,7 @@ have no value.
 - **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes), and 1.8 % more instructions when the compiler
   compiles a fixed source. The program `Bodies`, whose rounds read 10,000 structs from an array, needs 6.6 % more instructions. A time showed no difference outside its noise of about 3 %.
 - **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
+- **A field without a value** has the same form, and only some reads have the check ([decision 206](#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check)).
 - **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
 - **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
 - **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
@@ -4373,7 +4374,7 @@ runs the tests, and only then moves the branch ([server.md](../package/server/se
   it would then refuse a good edit beside other work.
 - **A test is the same one when its function is the same thing,** so a rename makes no new test. A new test must pass. A test that goes away stops nothing, but the answer and the text of the commit
   name it, because it is the way to come around the setting.
-- **Each command that moves the branch runs the tests,** also `rename` and `move`, whose answers have no results without the setting. A rename can make a function a test.
+- **Each command that moves the branch runs the tests,** also `move` and each `rename`, whose answers have no results or seldom have them without the setting. A rename can make a function a test.
 - **A fault in the process of the tests refuses the move,** because nobody knows then whether the setting holds.
 - **Cost:** a request that is refused leaves its program in the store until the next `collect`. A branch without the setting pays nothing.
 - **Shown by:** [BranchRuleTest.jl](../../test/BranchRuleTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl), whose model knows for each move whether the
@@ -4520,6 +4521,37 @@ x86-64 processor.
 - **Rejected:** a comparison of the names of the processors, because a newer processor has another name and runs the code. **Rejected:** both codes in one file, because each file gets larger.
 - **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
 - **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
+
+## 184. A check says which open uses can mean a field
+
+**Built** in parts 1 to 4 of step 5 of [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#17-the-design-of-step-5) ([Query.gl](../../compiler/Query.gl), [Thing.gl](../../compiler/Thing.gl),
+[LostField.gl](../../server/LostField.gl)). **The owner** decided on 2026-12-24 that `uses main Label.size` gives only the [open uses](#53-an-open-use-of-a-field-keeps-its-name) that can mean `Label`, without an option for all of them,
+and that a `rename` runs the tests when the program finds fields by their names. The other points are proposals of the assistant in the work on the step.
+
+- **The binder keeps the names,** and not the types: for each name of a field, the things whose content uses it without a number. The name is in the content, so the table `field_users` needs no answer of the compiler.
+- **A query checks these things again.** The check gives the type of the object of each use. The use is in the list when a value of this type can be a `Label`.
+- **A method with type parameters** has a check for each exact code that a call reaches, and these types count. Without such a code, the limit of the type parameter counts.
+- **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
+- **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
+  When a function has an error, or calls one with an error, the check knows no type from there on, and the answer names no other use in it. So the list has each use there without a type.
+- **The names that a struct lost come from its text before and now,** and not from the changes of the fields. A field that its struct does not have any more keeps its name while a use has its number, so nothing of the field itself
+  changed then.
+- **A merge looks at two programs from before:** that of the branch, and that from which the merge takes its parts. When only the second one had the name, the list has only the definitions whose content the merge changed.
+  An edit in an older program follows the same rule.
+- **The texts and the symbols that are equal to the old name** are in a list of their own, but only when the program has code that gets a field by a name that is a value. **The owner** decided this on
+  2026-12-24. Such code has a mark in `field_users`: a row with the name `getfield`. One query of the store finds the definitions whose text has `"size"` or `:size`, and their trees decide.
+- **A `rename` runs tests only when an open use has the old or the new name, or when the program has this mark.** No run looks for any other name of a field. But a new name can also change a text that a test compares, such as
+  `string(Label(1))`. The answer then runs no test, and the next `giulia test` does. The changes of a `rename` have half of the room in each case, because only the stored program says whether the tests run.
+- **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
+  For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that `fieldnames` gives.
+  In an exact code of a method with type parameters, the compiler answers `hasfield(T, :size)` itself, so the record of the test has no name. A test that used such a code counts too.
+  The small code that computes a default value belongs to its method, and the value of a constant is in the code of each definition that uses it.
+- **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that
+  never runs asks nothing. The check must then ask more, and each edit pays for it.
+- **Rejected:** the names in the table `users`. Each edit of a function with `.size` then reads all other definitions with `.size`.
+- **Cost:** one check for each definition with the name, only in the request that asks. An edit writes one row for each new name in a definition.
+- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), the comparison `queries`, which finds the types a second time in the questions of the compiler, and the comparison `field-renames`, where each test that a new name
+  breaks used a definition of the lists.
 
 ## 185. The signs of `div` and `rem` are other names of these functions
 
@@ -4959,6 +4991,43 @@ the owner approved the design on 2026-12-22, and asked for the loop on 2026-12-2
 - **Shown by:** [IterateTest.jl](../../test/IterateTest.jl), in both kinds of code against stock Julia. "an edit of `iterate` runs the tests with a loop over its values" in [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits. A part of
   the loops in the random programs of the comparisons calls `iterate`.
 
+## 206. An empty field is the address 0, and only a field that a `new` leaves empty has a check
+
+**Built in [Layout.gl](../../compiler/Layout.gl), [LlvmText.gl](../../compiler/LlvmText.gl), [FieldName.gl](../../compiler/FieldName.gl) and [Machine.c](../../runtime/Machine.c)** by step 7 of
+[a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#18-the-design-of-the-fields-without-a-value). **The owner** chose on 2026-12-24 that the language allows a field without a value, as Julia does, and
+approved the design with its differences from Julia. The points below are proposals of the assistant, approved with the design.
+
+```julia
+mutable struct Cell
+    value::String
+    is_valid::Bool
+
+    function Cell()
+        cell = new()                     # `value` is the address 0
+        cell.is_valid = false
+        return cell
+    end
+end
+```
+
+- **The address 0, as for [an element of an array](#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it).** The search for free memory skips it, and an object gets no larger. A number is 0, where Julia gives any
+  bits, so a program has the same result in each run.
+- **The layout holds how many of the first fields always have a value:** the least number of values that a `new` of the struct gives, as in Julia. Only a read of a later field has the check. So a program whose `new` fills all fields has the same
+  machine code as before. An element of an array has no such number, because the type of an array does not say who made it.
+- **A read whose object has an open type** compares the address in the run process, because only the run knows the struct.
+- **A `struct` that can not change must fill each field that is or holds an address.** Such a value lies in the array or in the object that holds it, and its first address tells whether the element has a value. An empty first field would look like
+  an element without a value.
+- **A `new` that leaves a field empty is a change of the object for its `maintains`,** and no finished value. The run checks the condition at the end of the method, after the method filled the fields.
+- **An update of an instance** refuses an old value that can have an empty field which each `new` of the newer program fills, because the new code reads this field without a check.
+- **Cost:** 2 instructions for each read of a field that can be empty: 15.06 against 13.06 in a loop over 1,000 cells. Stock Julia has the same check, with 12.03 against 10.03. The machine code of the 2,884 methods of the compiler from before
+  this step has the same bytes.
+- **Rejected: a mark in the program,** as `value::Union{Nothing,Some{T}}`. The owner chose the other way: cells are read a lot, and much code of Julia uses the empty field.
+- **Rejected: a check at each read of an address in a field.** Each program would pay for a form that few structs use.
+- **Rejected: a bit for each field that says whether it has a value.** An object gets larger and a write slower, and the address 0 says the same.
+- **Rejected: a union with `Nothing` as the type of the field.** `isdefined`, `fieldtype` and the calls that get the value would give other results than in Julia.
+- **Shown by:** [EmptyFieldTest.jl](../../test/EmptyFieldTest.jl), also with a search for free memory at each new value and with a cell that has the form of `ReactiveCell`; the tests of the checker in [CheckerTest.gl](../../test/CheckerTest.gl); and
+  the comparisons `language`, `memory` and `proof`, whose random structs have a `new` that leaves fields empty.
+
 ## 210. One function without machine code takes the result only from the tests that reach it
 
 **Built** in step 3 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
@@ -5019,3 +5088,18 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **Cost:** the time grows with the number of open edits of the source, and with the number of callers of the merged definitions.
   [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
 - **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.
+
+## 215. `Type` is an abstract type above `DataType`, and no value
+
+**Built** on 2026-12-24, before part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), because an exception of the cells of the editor has the field `cell_type::Type`
+([Type.gl](../../compiler/Type.gl), [Description.gl](../../compiler/Description.gl), [FieldName.gl](../../compiler/FieldName.gl)). **The owner** ordered the field on 2026-12-24. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#a-type-as-a-value) has the rules for a program.
+
+- **It stands above `DataType` as `AbstractChar` stands above `Char`.** So the selection of a method, `isa`, a union, a limit of a type parameter and the change of a value in a place need no rule of their own.
+- **It is no other name for `DataType`.** Then `f(kind::Type)` and `f(kind::DataType)` would be one method, and Julia has two. And `Type{Int}`, which selects a method by the type, needs a type above it later.
+- **A place of the type `Type` holds a box,** as each place of an open type does. The value in it is the address of the description, as in a place of the type `DataType`.
+- **`Type` is no value.** In Julia it is a `UnionAll`, so `Type isa DataType` is `false`, and the language has no type for such values. The check refuses the name as a value, as it does for `Vector`. When only the run knows
+  the struct, `fieldtype` of such a field ends the run. For this, the description of `Type` has the kind of a union with the one member `DataType`.
+- **The functions that find fields take a value of the type `Type`,** because each such value is a `DataType` in the language.
+- **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
+- **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
