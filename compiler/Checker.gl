@@ -926,12 +926,14 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         end
         return type
     elseif is_union_type(names, type)
+        # The numbers of the things give the order of the members, so each member is checked: an error of one does not hide behind the obstacle of another one.
+        found = type
         for member in get_member_types(names, type)
             if find_type!(checker, member, node) == 0
-                return 0
+                found = 0
             end
         end
-        return type
+        return found
     elseif holds_tuples(names, type)
         is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
         for part in list_tuple_types(names, type)
