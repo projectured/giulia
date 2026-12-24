@@ -62,36 +62,34 @@ const FIELD_STORE_PROGRAM = """
     end
     """
 
-"The tests that a request ran, and those that did not pass."
-function find_test_lists(answer)
-    list_names(text) = [String(name[1]) for name in eachmatch(r"\"(test_\w+)\(\)\"", text)]
-    return list_names(match(r"\"ran\": \[(.*?)\]", answer)[1]), [String(name[1]) for name in eachmatch(r"\"test\": \"(test_\w+)\(\)\", \"outcome\"", answer)]
-end
+"The tests in an answer that did not pass."
+find_broken_tests(answer) = [String(name[1]) for name in eachmatch(r"\"test\": \"(test_\w+)\(\)\", \"outcome\"", answer)]
 
 @testset "a new name of a field compiles nothing, and repeats only the tests that went through the fields of the struct" begin
     with_both_servers() do ask
         @test contains(ask("set"; input = FIELD_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 7,")
+        find_counts(answer) = parse.(Int, match(r"\"compiled_count\": (\d+), \"ran_count\": (\d+)", answer).captures)
+        # The program gets fields by names that are values, so a `rename` runs the tests. Return how many ran, and which ones did not pass.
         function rename_and_test(old, new)
-            ask("rename", old, new)
-            answer = ask("test")
-            @test contains(answer, "\"compiled\": []")
-            return find_test_lists(answer)
+            answer = ask("rename", old, new)
+            compiled_count, ran_count = find_counts(answer)
+            @test compiled_count == 0 && find_broken_tests(ask("test")) == find_broken_tests(answer)
+            return ran_count, find_broken_tests(answer)
         end
-        @test rename_and_test("Box.size", "width") == (["test_box"], ["test_box"])
+        @test rename_and_test("Box.size", "width") == (1, ["test_box"])
         # The report has the call where the two runs differ, although no code changed.
         @test contains(ask("explain", "test_box()"), "\"first_difference\": {\"call\": \"read_field(Box(2, 3), :size)\", \"before\": \"2\", \"now\": \"a value of Box has no field size\"")
         # The old name gives the old results.
-        @test rename_and_test("Box.width", "size") == ([], [])
-        @test rename_and_test("Ring.size", "width") == (["test_names", "test_ring"], ["test_names", "test_ring"])
+        @test rename_and_test("Box.width", "size") == (0, [])
+        @test rename_and_test("Ring.size", "width") == (2, ["test_names", "test_ring"])
         @test contains(ask("explain", "test_names()"),
                        "\"first_difference\": {\"call\": \"list_names(Ring)\", \"place\": \"result\", \"before\": \"\\\"size \\\"\", \"now\": \"\\\"width \\\"\"")
-        @test rename_and_test("Ring.width", "size") == ([], [])
+        @test rename_and_test("Ring.width", "size") == (0, [])
         # `setfield!` with a name that is a value.
-        @test rename_and_test("Counter.step", "pace") == (["test_change"], ["test_change"])
+        @test rename_and_test("Counter.step", "pace") == (1, ["test_change"])
         @test contains(ask("explain", "test_change()"), "\"reason\": \"a value of Counter has no field step\"")
-        @test rename_and_test("Counter.pace", "step") == ([], [])
+        @test rename_and_test("Counter.pace", "step") == (0, [])
         # No test looks at the new struct. Another order of the fields changes what each name finds.
-        find_counts(answer) = parse.(Int, match(r"\"compiled_count\": (\d+), \"ran_count\": (\d+)", answer).captures)
         @test find_counts(ask("set"; input = "struct Cube <: Shape\n    size::Int\nend\n")) == [0, 0]
         answer = ask("set"; input = "struct Box <: Shape\n    weight::Int\n    size::Int\nend\n")
         @test find_counts(answer) == [0, 2] && contains(answer, "\"test\": \"test_box()\", \"outcome\": \"failed\"")
@@ -99,6 +97,493 @@ end
         # A test keeps a name that the struct did not have, so a field with this name repeats the test.
         answer = ask("set"; input = "struct Ring <: Shape\n    size::Int\n    weight::Int\nend\nfunction test_ring()\n    return read_field(Ring(1, 2), :size) === 1\nend\n")
         @test contains(answer, "\"test\": \"test_weight()\", \"outcome\": \"failed\"") && contains(answer, "\"test\": \"test_names()\", \"outcome\": \"failed\"")
+    end
+end
+
+const OPEN_USE_PROGRAM = """
+    abstract type Item end
+    abstract type Tool end
+    struct Label <: Item
+        size::Int
+        width::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    struct Saw <: Tool
+        size::Int
+    end
+    function get_size(item::Item)
+        requires(item.size > 0)
+        return item.size
+    end
+    function get_tool_size(tool::Tool)
+        return tool.size
+    end
+    function get_symbol_size(value)
+        return getfield(value, :size)
+    end
+    function has_size(type::DataType, tool::Tool)
+        return hasfield(type, :size) && isdefined(tool, :size)
+    end
+    function get_largest(item::Item, others::Vector{Tool})
+        measure = tool::Tool -> tool.size
+        return max(item.size, measure(others[1]))
+    end
+    function get_label_size(label::Label)
+        return label.size
+    end
+    function get_dead_size(count::Int)
+        if count isa Label
+            return count.size
+        end
+        return count
+    end
+    function get_any_size(value::T) where {T}
+        return value.size
+    end
+    function get_unused_size(value::T) where {T<:Tool}
+        return value.size
+    end
+    function add_sizes(value::T, tool::Tool) where {T}
+        return get_any_size(value) + tool.size
+    end
+    function get_wrong_size()
+        return find_nothing().size
+    end
+    function test_sizes()
+        return add_sizes(Label(1, 2), Saw(3)) == 4
+    end
+    """
+
+"The definitions in a list of the answer to `uses`, each one with its lines."
+function find_listed_uses(answer, list)
+    found = match(Regex("\"$list\": \\[\\{\"\\w+\": \"[^\"]*\", \"definitions\": \\[(.*?)\\]\\}\\]"), answer)
+    found === nothing && return Pair{String,Vector{String}}[]
+    return [String(entry[1]) => [String(line[1]) for line in eachmatch(r"\"([^\"]*)\"", entry[2])] for entry in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"lines\": \[(.*?)\]\}", found[1] * "]}")]
+end
+
+@testset "the uses of a field that only the run finds" begin
+    with_both_servers() do ask
+        ask("set"; input = OPEN_USE_PROGRAM)
+        find_slots(reference, list = "open_uses") = first.(find_listed_uses(ask("uses", reference), list))
+        # Only the definitions whose object can be a `Label`. A method with type parameters counts for the types that a call gives it.
+        label_uses = ["get_size(Item)" => ["requires(item.size > 0)", "return item.size"], "get_symbol_size(Any)" => ["return getfield(value, :size)"],
+                      "has_size(DataType, Tool)" => ["return hasfield(type, :size) && isdefined(tool, :size)"],
+                      "get_largest(Item, Vector{Tool})" => ["return max(item.size, measure(others[1]))"], "get_any_size(Any)" => ["return value.size"]]
+        answer = ask("uses", "Label.size")
+        @test find_listed_uses(answer, "uses") == ["get_label_size(Label)" => ["return label.size"]]
+        @test find_listed_uses(answer, "open_uses") == label_uses
+        # The compiler knows nothing about an object with an error, and about code that never runs.
+        unbound = ["get_dead_size(Int)" => ["return count.size"], "get_wrong_size()" => ["return find_nothing().size"]]
+        @test find_listed_uses(answer, "unbound") == unbound
+        @test find_slots("Icon.size") == ["get_size(Item)", "get_symbol_size(Any)", "has_size(DataType, Tool)", "get_largest(Item, Vector{Tool})"]
+        # Without a call, the limit of the type parameter counts.
+        @test find_slots("Saw.size") == ["get_tool_size(Tool)", "get_symbol_size(Any)", "has_size(DataType, Tool)", "get_largest(Item, Vector{Tool})", "get_unused_size(Tool)", "add_sizes(Any, Tool)"]
+        @test contains(ask("uses", "Saw.size"), "\"measure = (tool::Tool) -> tool.size\"")
+        # An abstract type has no field. Its name asks for each struct below it.
+        @test ask("uses", "Item.size") == replace(ask("uses", "Label.size"), r"\"uses\": \[\{.*?\]\}\]\}\]" => "\"uses\": []", "Label.size" => "Item.size")
+        @test contains(ask("uses", "Label.depth"), "the program has no Label.depth") && contains(ask("uses", "Nobody.size"), "the program has no Nobody.size")
+        # The name from before finds the places that have it still.
+        ask("rename", "Label.size", "height")
+        answer = ask("uses", "Label.size")
+        @test contains(answer, "\"uses\": [], ") && find_listed_uses(answer, "open_uses") == label_uses && find_listed_uses(answer, "unbound") == unbound
+        @test isempty(find_slots("Label.height")) && find_slots("Label.height", "uses") == ["get_label_size(Label)"]
+        # A new content of a definition leaves the list, and `--in` and the limit of an answer hold here too.
+        ask("set"; input = "function get_size(item::Item)\n    return 1\nend")
+        @test find_slots("Icon.size") == ["get_symbol_size(Any)", "has_size(DataType, Tool)", "get_largest(Item, Vector{Tool})"]
+        @test contains(ask("uses", "Icon.size", "--in", "other.gl"), "error")
+    end
+end
+
+const LOST_USE_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    struct Box
+        width::Int
+    end
+    function print_size(item::Item)
+        return string(item.size)
+    end
+    function get_size(item::Item)
+        return item.size
+    end
+    function get_width(box::Box)
+        return box.width
+    end
+    function test_label()
+        return get_size(Label(1)) == 1
+    end
+    function test_both()
+        return get_size(Icon(1)) + get_size(Label(2)) == 3
+    end
+    function test_icon()
+        return get_size(Icon(1)) == 1
+    end
+    """
+
+"The definitions in the list `open_uses` of the answer to a change, each one with the number of its tests."
+find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"lines\": \[[^\]]*\], \"tests\": (\d+)\}", answer)]
+
+@testset "an answer lists the uses that only the run finds when a struct loses the name of a field" begin
+    # A test ran `get_size` with a `Label`, so it is the first one.
+    lost = ["get_size(Item)" => 2, "print_size(Item)" => 0]
+    with_both_servers() do ask
+        ask("set"; input = LOST_USE_PROGRAM)
+        answer = ask("rename", "Label.size", "height")
+        @test find_lost_uses(answer) == lost
+        @test contains(answer, "\"open_uses\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"get_size(Item)\", \"lines\": [\"return item.size\"], \"tests\": 2}, ")
+        @test contains(answer, "\"tests\": {\"passed\": 1, ") && contains(answer, "\"ran_count\": 2}")
+        # The old name comes back. No use has the name that goes away, and the results of the tests are there.
+        answer = ask("rename", "Label.height", "size")
+        @test !contains(answer, "open_uses") && contains(answer, "\"tests\": {\"passed\": 3, ") && contains(answer, "\"ran_count\": 0}")
+        # A new name that no use looks for runs no test.
+        foreach(((thing, name),) -> @test(!contains(ask("rename", thing, name), r"open_uses|passed")), ("Box.width" => "depth", "Label" => "Tag", "Tag" => "Label", "get_width" => "get_depth"))
+        # A text without the field takes the name too. With `delete`, no value has the struct any more.
+        answer = ask("set"; input = "struct Label <: Item\n    height::Int\nend")
+        @test find_lost_uses(answer) == lost
+        ask("rename", "Label.height", "size")
+        @test !contains(ask("delete", "Label"), "open_uses")
+        # A use that no struct answers any more is an error, and it is not in the list.
+        ask("set"; input = "struct Label <: Item\n    size::Int\nend")
+        ask("rename", "Label.size", "height")
+        answer = ask("rename", "Icon.size", "height")
+        @test !contains(answer, "open_uses") && contains(answer, "\"slot\": \"get_size(Item)\", \"line\": 2")
+        # `get_next` calls a function with an error, so its check knows no type, and the answer does not show an error of it. The list has its use.
+        ask("rename", "Icon.height", "size"), ask("rename", "Label.height", "size")
+        ask("set"; input = "function make_label(size::Int)\n    return Label(size)\nend\nfunction find_first(size::Int)\n    return make_label(size).size\nend\n" *
+                           "function get_next(item::Item)\n    first = find_first(1)\n    other = choose_item(item)\n    return other.size + first\nend\nfunction choose_item(item::Item)\n    return item\nend")
+        ask("set"; input = "function find_first(size::Int)\n    return missing_name\nend")
+        answer = ask("rename", "Label.size", "height")
+        @test contains(answer, "\"slot\": \"find_first(Int)\"") && Set(first.(find_lost_uses(answer))) == Set(["get_size(Item)", "print_size(Item)", "get_next(Item)"])
+        # The list has the limit of the answer, and the definitions with a test stay in it.
+        ask("set", "--whole"; input = "# group main.gl\n\n$LOST_USE_PROGRAM")
+        ask("set"; input = join("function get_size_$index(item::Item)\n    return item.size + $index\nend\n" for index in 1:300) * "function test_last()\n    return get_size_300(Label(1)) == 301\nend")
+        answer = ask("rename", "Label.size", "height")
+        shown = find_lost_uses(answer)
+        @test shown[1:3] == ["get_size(Item)" => 2, "get_size_300(Item)" => 1, "print_size(Item)" => 0]
+        @test contains(answer, "\"left_out\": {\"open_uses\": $(302 - length(shown))}") && 20 < length(shown) < 200 && length(answer) < 11_000
+    end
+    # A branch with the setting `tests` runs them before it has the program, and the list has their numbers too.
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = LOST_USE_PROGRAM), send("branch-settings", "main", "tests=no-worse")
+        code, answer = send("rename", "main", "Label.size", "height")
+        @test code != 0 && contains(answer, "\"refused\"") && find_lost_uses(answer) == lost
+    end
+end
+
+const EXACT_USE_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    function get_size(item::T) where {T}
+        return item.size
+    end
+    function has_size(item::T) where {T}
+        return hasfield(T, :size)
+    end
+    function test_get()
+        return get_size(Label(1)) == 1
+    end
+    function test_has()
+        return has_size(Label(1))
+    end
+    function test_icon()
+        return has_size(Icon(1))
+    end
+    """
+
+@testset "a use in a method with type parameters is in the warnings or has the tests of its exact codes" begin
+    with_both_servers() do ask
+        ask("set"; input = EXACT_USE_PROGRAM)
+        answer = ask("rename", "Label.size", "height")
+        # The compiler answers `hasfield` in the exact code for `Label`, so the run looks for no name.
+        @test find_lost_uses(answer) == ["has_size(Any)" => 1] && find_broken_tests(answer) == ["test_get", "test_has"]
+        @test contains(answer, "\"warnings\": [{\"slot\": \"test_get()\", \"line\": 2, \"message\": \"get_size(T) with T = Label, line 2: Label has no field size, so the run stops there\"}]")
+    end
+end
+
+const NAME_TEXT_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function make_name()
+        return "size"
+    end
+    function join_names(name::String)
+        return "\$(name)size"
+    end
+    function choose_name(is_first::Bool)
+        if is_first
+            return :size
+        end
+        return :sizes
+    end
+    function get_label_size(label::Label)
+        return getfield(label, :size)
+    end
+    function get_symbol_size(item::Item)
+        return getfield(item, :size)
+    end
+    function test_symbol()
+        return choose_name(true) === :size
+    end
+    """
+
+const NAME_READER = """
+    function read_value(item::Item, name::Symbol)
+        return getfield(item, name)
+    end
+    function test_read()
+        return read_value(Label(1), Symbol(make_name())) === 1
+    end
+    function test_choice()
+        return read_value(Icon(1), choose_name(true)) === 1
+    end
+    """
+
+const NAME_SEARCH = """
+    function has_name(item::Item, name::Symbol)
+        for other in fieldnames(typeof(item))
+            if other === name
+                return true
+            end
+        end
+        return false
+    end
+    function test_search()
+        return has_name(Label(1), :size)
+    end
+    """
+
+@testset "an answer lists the texts with a lost name only when code gets a field by a name that is a value" begin
+    find_texts(answer) = find_lost_uses(split(answer, "\"texts\": ")[2])
+    with_both_servers() do ask
+        ask("set"; input = NAME_TEXT_PROGRAM)
+        answer = ask("rename", "Label.size", "height")
+        @test find_lost_uses(answer) == ["get_symbol_size(Item)" => 0] && !contains(answer, "\"texts\": ")
+        ask("rename", "Label.height", "size"), ask("set"; input = NAME_READER)
+        # The test that made the name from the text comes first. A part of a text and another symbol are no names.
+        answer = ask("rename", "Label.size", "height")
+        @test find_texts(answer) == ["make_name()" => 1, "choose_name(Bool)" => 0, "test_symbol()" => 0]
+        @test contains(answer, "\"texts\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"make_name()\", \"lines\": [\"return \\\"size\\\"\"], \"tests\": 1}, ")
+        @test contains(answer, "\"open_uses\": [{\"field\": \"Label.size\", ") && contains(answer, "\"test\": \"test_read()\", \"outcome\": \"stopped\"")
+        # A name that no text has gives no list, but the tests run, because the code can make each name.
+        answer = ask("rename", "Label.height", "width")
+        @test !contains(answer, r"open_uses|texts") && contains(answer, "\"tests\": {")
+        # `fieldnames` gives names as values too, and code can compare each one with a text. So a test that read all names of the struct counts.
+        ask("rename", "Label.width", "size"), ask("delete", "test_read"), ask("delete", "test_choice"), ask("delete", "read_value")
+        ask("set"; input = NAME_SEARCH)
+        @test find_texts(ask("rename", "Label.size", "height")) == ["test_search()" => 1, "make_name()" => 0, "choose_name(Bool)" => 0, "test_symbol()" => 0]
+    end
+end
+
+"""
+Call a function with the commands of each server, so that a command can name each branch. Both servers must give equal answers. They draw the same long numbers, because these
+decide the order of two definitions that two branches put at the end of the program.
+"""
+function with_all_branches(action)
+    program_count = Ref{Function}()
+    with_server(; draw_seed = () -> UInt64(7 + program_count[]())) do server
+        program_count[] = () -> first(only(Giulia.run_query!(server.store.database, "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'programs'")))
+        with_new_server(mktempdir(); seed = 7) do send
+            function ask(arguments...; input = "")
+                expected, (code, text) = ask_server(server, arguments...; input), send(arguments...; input)
+                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                return text
+            end
+            action(ask)
+        end
+    end
+end
+
+const KNOWN_USE_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        width::Int
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function get_size(item::Item)
+        return item.size
+    end
+    function read_size(item::Item)
+        name = :size
+        return getfield(item, name)
+    end
+    function make_label()::Item
+        return Label(1, 2)
+    end
+    function test_get()
+        return get_size(make_label()) == 2
+    end
+    function test_read()
+        return read_size(make_label()) == 2
+    end
+    """
+
+@testset "the lists of a lost name are the same with and without uses that the compiler knows" begin
+    struct_text(field) = "struct Label <: Item\n    width::Int\n$(field)end\n"
+    make_lists(count) = "\"open_uses\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"get_size(Item)\", \"lines\": [\"return item.size\"], \"tests\": $count}]}], " *
+                        "\"texts\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"read_size(Item)\", \"lines\": [\"name = :size\"], \"tests\": $count}]}]"
+    known_uses = ["function get_label_size(label::Label)\n    return label.size\nend\n", "function has_size()\n    return hasfield(Label, :size)\nend\n"]
+    with_all_branches() do ask
+        for (index, uses) in enumerate((String[], known_uses[1:1], known_uses[2:2], known_uses))
+            branch(name) = "$name-$index"
+            ask("branch", branch("all"), "main"), ask("set", branch("all"); input = KNOWN_USE_PROGRAM * join(uses))
+            foreach(name -> ask("branch", branch(name), branch("all")), ("lost", "named", "renamed", "whole", "target", "named-target"))
+            # Without the field, `make_label` is an error too, so no test runs.
+            @test contains(ask("set", branch("lost"); input = struct_text("")), make_lists(0))
+            @test contains(ask("set", branch("named"); input = struct_text("    height::Int\n")), make_lists(1))
+            @test contains(ask("rename", branch("renamed"), "Label.size", "height"), make_lists(1))
+            # In a new whole text, no name has the number of the field, so `hasfield(Label, :size)` is an open use too.
+            answer = ask("set", branch("whole"), "--whole"; input = "# group main.gl\n\n" * replace(KNOWN_USE_PROGRAM, "    size::Int\nend\nstruct Icon" => "    height::Int\nend\nstruct Icon") * join(uses))
+            @test find_lost_uses(answer) == ["get_size(Item)" => 1; index < 3 ? [] : ["has_size()" => 0]; "read_size(Item)" => 1]
+            @test contains(ask("merge", branch("lost"), branch("target")), make_lists(0))
+            @test contains(ask("merge", branch("named"), branch("named-target")), make_lists(1))
+            # The source gave the field another name and then took it away. The struct of the target lost the name that it had, and not the other one.
+            ask("branch", branch("gone"), branch("renamed")), ask("set", branch("gone"); input = struct_text(""))
+            ask("branch", branch("gone-target"), branch("all"))
+            ask("set", branch("gone-target"); input = "struct Box <: Item\n    height::Int\nend\nfunction get_height(item::Item)\n    return item.height\nend")
+            answer = ask("merge", branch("gone"), branch("gone-target"))
+            @test contains(answer, make_lists(0)) && !contains(answer, "\"field\": \"Label.height\"")
+            # The next edit of the struct lost nothing, although the field keeps its name for the known uses.
+            @test !contains(ask("set", branch("named"); input = struct_text("    height::Int\n    depth::Int\n")), "\"field\": \"Label.size\"")
+        end
+    end
+end
+
+const RUN_USE_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    const NAME = :size
+    function read_first(item, size = item.size)
+        return size
+    end
+    function read_keyword(item; size = item.size)
+        return size
+    end
+    function read_constant(item)
+        return getfield(item, NAME)
+    end
+    function test_first()
+        return read_first(Label(3)) == 3
+    end
+    function test_keyword()
+        return read_keyword(Label(3)) == 3
+    end
+    function test_constant()
+        return read_constant(Label(3)) == 3
+    end
+    """
+
+@testset "a use in a default value or in a constant has the number of the tests that ran it" begin
+    with_both_servers() do ask
+        ask("set"; input = RUN_USE_PROGRAM)
+        @test Set(find_lost_uses(ask("rename", "Label.size", "height"))) == Set(["read_first(Any, Any)" => 1, "read_keyword(Any)" => 1, "NAME" => 1])
+    end
+end
+
+@testset "a merge lists the uses of a lost name" begin
+    make_use(name) = "function $name(item::Item)\n    return item.size\nend"
+    find_names(answer) = first.(find_lost_uses(answer))
+    find_number(answer) = match(r"\"program\": (\d+)", answer)[1]
+    with_all_branches() do ask
+        ask("set", "main"; input = LOST_USE_PROGRAM)
+        foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol"))
+        ask("rename", "bob", "Label.size", "height")
+        ask("set", "alice"; input = "$(make_use("find_size"))\n$(make_use("find_more"))\nfunction test_more()\n    return find_more(Label(1)) == 1\nend")
+        # The agent of `bob` saw the other uses with the new name, so the answer has only the definitions that the merge brings.
+        @test find_lost_uses(ask("merge", "alice", "bob")) == ["find_more(Item)" => 1, "find_size(Item)" => 0]
+        @test isempty(find_names(ask("merge", "alice", "bob")))
+        # A line about a condition can bring a use too, and then the whole definition counts.
+        ask("set", "alice"; input = "function find_more(item::Item)\n    requires(item.size > 0)\n    return item.size\nend")
+        @test find_names(ask("merge", "alice", "bob")) == ["find_more(Item)"]
+        # The merge brings the new name into a branch with the old one, so the answer has all uses.
+        ask("set", "carol"; input = make_use("ask_size"))
+        @test sort(find_names(ask("merge", "bob", "carol"))) == ["ask_size(Item)", "find_more(Item)", "find_size(Item)", "get_size(Item)", "print_size(Item)"]
+        @test length(find_names(ask("merge", "bob", "alice"))) == 4
+        # An edit in an older program follows the same rule.
+        number = find_number(ask("branch", "erin", "main"))
+        ask("rename", "erin", "Label.size", "height")
+        @test find_names(ask("set", "erin", "--from", number; input = make_use("late_size"))) == ["late_size(Item)"]
+        answer = ask("set", "erin"; input = make_use("next_size"))
+        @test isempty(find_names(answer))
+        # With code that gets a field by a name that is a value, the texts count too.
+        ask("set", "erin"; input = "function read_value(item::Item, name::Symbol)\n    return getfield(item, name)\nend")
+        @test find_names(ask("set", "erin", "--from", number; input = "$(make_use("other_size"))\nfunction make_name()\n    return \"size\"\nend")) == ["other_size(Item)", "make_name()"]
+        # So does a text alone.
+        @test find_names(ask("set", "erin", "--from", number; input = "function make_other_name()\n    return :size\nend")) == ["make_other_name()"]
+        ask("branch", "frank", "main"), ask("set", "frank"; input = "function make_third_name()\n    return :size\nend")
+        @test find_names(ask("merge", "frank", "erin")) == ["make_third_name()"]
+        foreach(name -> ask("delete", "erin", name), ("read_value", "other_size", "make_name", "make_other_name", "make_third_name"))
+        number = find_number(answer)
+        ask("set", "erin"; input = make_use("last_size"))
+        # Without `size` in both structs, each use is an error and not in the list.
+        answer = ask("rename", "erin", "--from", number, "Icon.size", "width")
+        @test isempty(find_names(answer)) && contains(answer, "\"slot\": \"last_size(Item)\", \"line\": 2")
+    end
+    with_new_server(mktempdir(); seed = 7) do send
+        send("set", "main"; input = LOST_USE_PROGRAM), send("branch", "alice", "main"), send("branch", "bob", "main"), send("rename", "bob", "Label.size", "height")
+        send("set", "alice"; input = "$(make_use("find_size"))\n$(make_use("find_more"))")
+        @test find_names(last(send("merge", "alice", "bob", "--only", "find_size"))) == ["find_size(Item)"]
+    end
+    # A struct that comes back has the names of its fields, so the answer lists no use of them.
+    with_all_branches() do ask
+        ask("set", "main"; input = "struct Point\n    x::Int\nend\nfunction get_x(item)\n    return item.x\nend\nfunction keep(x::Int)\n    return x\nend")
+        foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol"))
+        number = find_number(ask("branch", "dora", "main"))
+        ask("delete", "alice", "Point"), ask("set", "bob"; input = "function Point(x::Bool)\n    return Point(1)\nend")
+        ask("branch", "erin", "alice")
+        for answer in (ask("merge", "alice", "bob"), ask("set", "erin", "--from", number; input = "function Point(x::Bool)\n    return Point(2)\nend"))
+            @test contains(answer, "\"errors\": []") && isempty(find_names(answer))
+        end
+        foreach(branch -> @test(contains(ask("show", branch, "Point"), "x::Int")), ("bob", "erin"))
+        # One side deletes the struct, and the other one gives its field a new name.
+        ask("rename", "carol", "Point.x", "place"), ask("delete", "dora", "Point")
+        @test isempty(find_names(ask("merge", "carol", "dora"))) && isempty(find_names(ask("merge", "dora", "carol")))
+    end
+end
+
+@testset "an answer lists the fields of a struct that got one name" begin
+    program = "struct Point\n    left::Int\n    top::Int\n    depth::Int\nend\nfunction get_top(point)\n    return point.top\nend\n"
+    has_pair(answer, name) = contains(answer, Regex("\"same_names\": \\[\\[\"Point\\.$name[₀-₉]+\", \"Point\\.$name[₀-₉]+\"\\]\\]"))
+    with_server() do server
+        with_new_server(mktempdir()) do send
+            ask_first(arguments...; input = "") = ask_server(server, arguments...; input).text
+            ask_second(arguments...; input = "") = last(send(arguments...; input))
+            for ask in (ask_first, ask_second)
+                ask("set", "main"; input = program)
+                foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol", "dora"))
+                @test has_pair(ask("rename", "carol", "Point.left", "top"), "top")
+                # The next edit gives no field this name. The use can mean both fields, and `uses` has it one time.
+                @test !contains(ask("rename", "carol", "Point.depth", "size"), "same_names")
+                @test count("get_top(Any)", ask("uses", "carol", "Point.top")) == 1
+                ask("rename", "alice", "Point.left", "place")
+                foreach(branch -> ask("rename", branch, "Point.top", "place"), ("bob", "dora"))
+                # The server in Julia has no merge of single definitions.
+                ask === ask_second && @test has_pair(ask("merge", "alice", "dora", "--only", "Point"), "place")
+                @test has_pair(ask("merge", "alice", "bob"), "place")
+            end
+        end
     end
 end
 
@@ -131,7 +616,7 @@ const TYPE_PARAMETER_STORE_PROGRAM = """
         @test contains(ask("set"; input = TYPE_PARAMETER_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,")
         ask("rename", "Slot.value", "content")
         answer = ask("test")
-        @test contains(answer, "\"compiled\": []") && find_test_lists(answer) == (["test_name"], ["test_name"])
+        @test contains(answer, "\"compiled\": []") && find_broken_tests(answer) == ["test_name"]
         @test contains(ask("show", "get_value"), "return getfield(slot, :content)")
         shown = ask("show", "set_value!")
         @test contains(shown, "setfield!(slot, :content, value)") && contains(shown, "isdefined(slot, :content) && hasfield(Slot{T}, :content) &&") && contains(shown, "fieldtype(Slot{T}, :content) === T")
@@ -156,9 +641,9 @@ end
         @test contains(answer, "{\"slot\": \"get_total(Counter)\", \"line\": 2, ") && contains(answer, "{\"slot\": \"set_total!(Counter, Int)\", \"line\": 3, ")
         # A symbol of a field that the struct never had is `false`, and it gets the number of the field that comes later.
         ask("set"; input = "function has_depth(ring::Ring)\n    return hasfield(typeof(ring), :depth)\nend\nfunction test_depth()\n    return has_depth(Ring(1))\nend\n")
-        @test "test_depth" in last(find_test_lists(ask("test")))
+        @test "test_depth" in find_broken_tests(ask("test"))
         ask("set"; input = "struct Ring <: Shape\n    depth::Int\nend\n")
-        @test !("test_depth" in last(find_test_lists(ask("test"))))
+        @test !("test_depth" in find_broken_tests(ask("test")))
         ask("rename", "Ring.depth", "height")
         @test contains(ask("show", "has_depth"), "hasfield(typeof(ring), :height)")
     end

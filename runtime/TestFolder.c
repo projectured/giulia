@@ -63,18 +63,44 @@ static struct timespec read_test_time(TaskLine *tasks) {
 
 // ------------------------------------------------------------------------------------------------------------------------ the real folder
 
-// Deletes a file or a folder with all that is in it. A folder gets the right to read and write first.
-static void delete_tree(int parent, const char *name) {
-    if (unlinkat(parent, name, 0) == 0 || errno != EISDIR) return;
-    // `name` is a folder and no link. A folder whose rights do not change stays, as its `openat` says.
-    int folder = fchmodat(parent, name, 0700, 0) < 0 ? -1 : openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+// Takes all names out of a folder in the open folder `root`. A folder in it that is not empty moves into `root`, where it gets a number as its name, and waits
+// for its own turn there. The result says whether a name went.
+static bool empty_folder(int root, const char *name, int64_t *moved_count) {
+    int folder = openat(root, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     DIR *list = folder < 0 ? NULL : fdopendir(folder);
+    bool is_changed = false;
+    if (!list) return false;
+    for (struct dirent *entry; (entry = readdir(list));) {
+        const char *inner = entry->d_name;
+        if (strcmp(inner, ".") == 0 || strcmp(inner, "..") == 0) continue;
+        bool is_gone = unlinkat(folder, inner, 0) == 0 || unlinkat(folder, inner, AT_REMOVEDIR) == 0;
+        if (!is_gone && errno == ENOTEMPTY) {   // a folder and no link. A test can take its rights, and the move needs them.
+            char number[24];
+            snprintf(number, sizeof number, "%lld", (long long)++*moved_count);
+            is_gone = fchmodat(folder, inner, 0700, 0) == 0 && renameat(folder, inner, root, number) == 0;
+        }
+        is_changed = is_changed || is_gone;
+    }
+    closedir(list);
+    return is_changed;
+}
+
+// Deletes the real folder, which holds only folders. Two folders are open at a time, for any depth, because a process can have few open files. A folder that
+// changes while a process reads it can leave out names, so it is read again as long as something goes. This has an end: each thing goes one time, and each
+// folder moves at most one time.
+static void delete_folder(const char *path) {
+    int root = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    DIR *list = root < 0 ? NULL : fdopendir(root);
     if (!list) return;
-    // A folder that changes while a process reads it can leave out names, so it is read again until it is empty.
-    for (int round = 0; round < 100 && unlinkat(parent, name, AT_REMOVEDIR) < 0 && errno != ENOENT; round++) {
+    int64_t moved_count = 0;
+    for (bool is_changed = true; is_changed && rmdir(path) < 0;) {
+        is_changed = false;
         rewinddir(list);
-        for (struct dirent *entry; (entry = readdir(list));)
-            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) delete_tree(folder, entry->d_name);
+        for (struct dirent *entry; (entry = readdir(list));) {
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+            bool is_emptied = empty_folder(root, entry->d_name, &moved_count), is_gone = unlinkat(root, entry->d_name, AT_REMOVEDIR) == 0;
+            is_changed = is_changed || is_emptied || is_gone;
+        }
     }
     closedir(list);
 }
@@ -95,7 +121,7 @@ static int start_cleaner(const char *path) {
         if (dup2(ends[0], STDIN_FILENO) < 0 || syscall(SYS_close_range, STDIN_FILENO + 1, ~0U, 0) < 0) _exit(1);
         char byte;
         while (read(STDIN_FILENO, &byte, 1) < 0 && errno == EINTR) continue;
-        delete_tree(AT_FDCWD, path);
+        delete_folder(path);
         _exit(0);
     }
     close(ends[0]);
@@ -460,7 +486,18 @@ static int64_t draw_bytes(struct TestFolder *folder, Array *array) {
 
 static char compared_path[PATH_MAX];    // of the place that the comparison looks at, or that differs
 
-static const char *name_kind(const struct stat *status) {
+// Opens the place in the files of one run, and follows no link there. The result is -1 when the run has nothing there, or when nobody can open it.
+static int open_compared(const struct TestFolder *folder, int flags) {
+    int64_t file = folder && folder->root >= 0 ? open_in_root(folder, compared_path, flags | O_NOFOLLOW, 0) : -ENOENT;
+    if (file < 0 && file != -ENOENT && file != -EACCES) fail("cannot read a file of a test");
+    return file < 0 ? -1 : (int)file;
+}
+
+static const char *find_kind(const struct TestFolder *folder, struct stat *status) {
+    int file = open_compared(folder, O_PATH);
+    if (file < 0) return "nothing";
+    if (fstat(file, status) < 0) fail("cannot read a file of a test");
+    close(file);
     return S_ISDIR(status->st_mode) ? "a folder" : S_ISLNK(status->st_mode) ? "a link" : "a file";
 }
 
@@ -470,20 +507,21 @@ static bool set_states(FileDifference *difference, const char *state, const char
 }
 
 // The bytes of a file or of a link. They stay until the process ends, and a file that nobody can read has none.
-static const char *map_content(int folder, const char *name, const struct stat *status, int64_t *count) {
+static const char *map_content(const struct TestFolder *folder, const struct stat *status, int64_t *count) {
+    bool is_link = S_ISLNK(status->st_mode);
+    int file = open_compared(folder, is_link ? O_PATH : O_RDONLY);
     *count = 0;
-    if (S_ISLNK(status->st_mode)) {
-        char *target = allocate(PATH_MAX, 1);
-        *count = readlinkat(folder, name, target, PATH_MAX);
-        return target;
-    }
-    int file = openat(folder, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (file < 0) return "";
-    void *bytes = status->st_size > 0 ? mmap(NULL, status->st_size, PROT_READ, MAP_PRIVATE, file, 0) : MAP_FAILED;
+    char *bytes;
+    if (is_link) {
+        bytes = allocate(PATH_MAX, 1);
+        *count = readlinkat(file, "", bytes, PATH_MAX);
+    } else {
+        bytes = status->st_size > 0 ? mmap(NULL, status->st_size, PROT_READ, MAP_PRIVATE, file, 0) : MAP_FAILED;
+        if (bytes != MAP_FAILED) *count = status->st_size;
+    }
     close(file);
-    if (bytes == MAP_FAILED) return "";
-    *count = status->st_size;
-    return bytes;
+    return bytes == MAP_FAILED ? "" : bytes;
 }
 
 static void free_content(const char *bytes, const struct stat *status, int64_t count) {
@@ -491,27 +529,21 @@ static void free_content(const char *bytes, const struct stat *status, int64_t c
     else if (count > 0) munmap((char *)bytes, count);
 }
 
-static bool compare_folders(int folder, int other, FileDifference *difference);
-
-// Compares the things with one name in two folders. `folder` or `other` is -1 when only the other one has the name.
-static bool compare_names_in(int folder, int other, const char *name, FileDifference *difference) {
+// Compares what two runs have at the place. `is_folder` says whether both have a folder there, whose names are not compared yet.
+static bool compare_place(const struct TestFolder *const folders[2], bool *is_folder, FileDifference *difference) {
     static char rights[16], other_rights[16];
-    struct stat status, other_status;
-    if (folder >= 0 && fstatat(folder, name, &status, AT_SYMLINK_NOFOLLOW) < 0) fail("cannot read a file of a test");
-    if (other >= 0 && fstatat(other, name, &other_status, AT_SYMLINK_NOFOLLOW) < 0) fail("cannot read a file of a test");
-    const char *kind = folder < 0 ? "nothing" : name_kind(&status), *other_kind = other < 0 ? "nothing" : name_kind(&other_status);
-    if (kind != other_kind) return set_states(difference, kind, other_kind);
+    struct stat status = {0}, other_status = {0};
+    const char *kind = find_kind(folders[0], &status), *other_kind = find_kind(folders[1], &other_status);
+    *is_folder = S_ISDIR(status.st_mode);
+    if (strcmp(kind, other_kind) != 0) return set_states(difference, kind, other_kind);
     if (status.st_mode != other_status.st_mode) {
         snprintf(rights, sizeof rights, "mode 0o%o", status.st_mode & 07777);
         snprintf(other_rights, sizeof other_rights, "mode 0o%o", other_status.st_mode & 07777);
         return set_states(difference, rights, other_rights);
     }
-    if (S_ISDIR(status.st_mode)) {
-        int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
-        return compare_folders(openat(folder, name, flags), openat(other, name, flags), difference);
-    }
+    if (*is_folder || status.st_mode == 0) return false;        // the kind of a place that nobody can open has no mode
     int64_t count, other_count;
-    const char *bytes = map_content(folder, name, &status, &count), *other_bytes = map_content(other, name, &other_status, &other_count);
+    const char *bytes = map_content(folders[0], &status, &count), *other_bytes = map_content(folders[1], &other_status, &other_count);
     if (count != other_count || memcmp(bytes, other_bytes, count) != 0) {
         *difference = (FileDifference){.path = compared_path, .bytes = bytes, .other_bytes = other_bytes, .count = count, .other_count = other_count};
         return true;
@@ -521,39 +553,37 @@ static bool compare_names_in(int folder, int other, const char *name, FileDiffer
     return false;
 }
 
-// Whether two open folders differ. It closes both. A folder that is not open has no names, also when it exists and nobody can read it.
-static bool compare_folders(int folder, int other, FileDifference *difference) {
+// Whether the folders of two runs at the place differ. A folder that nobody can read has no names. No file stays open for the look into a folder, because
+// a process can have few of them. A path that is too long for a call of the test is no place.
+static bool compare_folders(const struct TestFolder *const folders[2], FileDifference *difference) {
     size_t size = strlen(compared_path);
-    FileNames names = read_file_names(folder < 0 ? -1 : fcntl(folder, F_DUPFD_CLOEXEC, 0)), other_names = read_file_names(other < 0 ? -1 : fcntl(other, F_DUPFD_CLOEXEC, 0));
+    FileNames names = read_file_names(open_compared(folders[0], O_RDONLY | O_DIRECTORY)), other_names = read_file_names(open_compared(folders[1], O_RDONLY | O_DIRECTORY));
     int64_t index = 0, other_index = 0;
     bool is_different = false;
     while (!is_different && (index < names.count || other_index < other_names.count)) {
         int order = index == names.count ? 1 : other_index == other_names.count ? -1 : strcmp(names.texts[index], other_names.texts[other_index]);
         const char *name = order <= 0 ? names.texts[index] : other_names.texts[other_index];
-        snprintf(compared_path + size, sizeof compared_path - size, "/%s", name);
-        is_different = compare_names_in(order <= 0 ? folder : -1, order >= 0 ? other : -1, name, difference);
         if (order <= 0) index++;
         if (order >= 0) other_index++;
+        if (size + 1 + strlen(name) >= sizeof compared_path) continue;
+        sprintf(compared_path + size, "/%s", name);
+        bool is_folder;
+        is_different = compare_place(folders, &is_folder, difference) || (is_folder && compare_folders(folders, difference));
     }
     if (!is_different) compared_path[size] = 0;
     free_file_names(&names);
     free_file_names(&other_names);
-    if (folder >= 0) close(folder);
-    if (other >= 0) close(other);
     return is_different;
 }
 
 // Two runs that changed no file since the last look have no difference. A run without a folder has an empty one.
 bool find_file_difference(const TaskLine *tasks, const TaskLine *other, FileDifference *difference) {
     struct TestFolder *folders[2] = {tasks->folder, other->folder};
-    int files[2] = {-1, -1};
     bool is_changed = false;
     for (int index = 0; index < 2; index++) is_changed = is_changed || (folders[index] && folders[index]->change_count != folders[index]->compared_count);
     if (!is_changed) return false;
-    for (int index = 0; index < 2; index++)
-        if (folders[index]) files[index] = openat(folders[index]->root, TEST_PLACE + 1, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     strcpy(compared_path, TEST_PLACE);
-    if (compare_folders(files[0], files[1], difference)) return true;
+    if (compare_folders((const struct TestFolder *const *)folders, difference)) return true;
     for (int index = 0; index < 2; index++)
         if (folders[index]) folders[index]->compared_count = folders[index]->change_count;
     return false;

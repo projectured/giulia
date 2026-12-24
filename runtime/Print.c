@@ -307,6 +307,17 @@ static void show_struct(Printer *printer, int64_t type, const char *bytes, const
     put(printer, ")");
 }
 
+// The type that is known of the part where a walk is, or 0. The tuple is in a place with the type `typeinfo`: in a `Vector{Tuple{Vararg{Bool}}}`, each part is a
+// `Bool`, and in a `Vector{Tuple}`, nothing is known about the parts.
+static int64_t find_known_part_type(Printer *printer, const PartWalk *walk, int64_t typeinfo) {
+    if (!typeinfo) return 0;
+    const TypeDescription *description = get_description(printer, typeinfo);
+    if (description->kind == DESCRIPTION_REPEATED) return get_repeated_type(description, walk->index);
+    const JuliaPart *part = find_julia_part(description);
+    bool has_parts = part->kind == VALUE_TUPLE || (part->kind == VALUE_NAMED_TUPLE && !has_parts_limit(part));
+    return has_parts && part->count == walk->count ? get_field_type(part, walk->index - 1) : 0;
+}
+
 // Shows `(1, "a")`. Where the type of the tuple is known, as in an array, the types of its parts are known too.
 static void show_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
     put(printer, "(");
@@ -315,7 +326,7 @@ static void show_tuple(Printer *printer, int64_t type, const char *value, int64_
         PartWalk walk = start_parts(printer, type, value);
         while (read_next_part(printer, &walk)) {
             if (walk.index > 1) put(printer, ", ");
-            show(printer, walk.part_type, walk.part_value, typeinfo == type && !walk.names ? walk.part_type : typeinfo);
+            show(printer, walk.part_type, walk.part_value, walk.names ? 0 : find_known_part_type(printer, &walk, typeinfo));
         }
         if (walk.count == 1) put(printer, ",");
         printer->shown_count--;
@@ -352,7 +363,7 @@ static RARE void show_named_tuple(Printer *printer, int64_t type, const char *va
         name += size + 1;
         put(printer, " = ");
         // An array with elements of the type `NamedTuple` says nothing about the parts.
-        show(printer, walk.part_type, walk.part_value, typeinfo == type && !walk.open.tuple && is_written ? walk.part_type : 0);
+        show(printer, walk.part_type, walk.part_value, find_known_part_type(printer, &walk, typeinfo));
     }
     put(printer, walk.count == 1 ? ",)" : ")");
 }

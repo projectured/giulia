@@ -48,12 +48,13 @@ end
 
 # Run the tests of the candidate that this request wrote, and let the branch have it when the setting holds. Otherwise the branch keeps the program `known`. Return whether
 # the branch has the new program now. Without the setting, it has it already. The entries of the answer about the tests have at most `room` characters together.
-function try_candidate!(store::Store, branch::String, known::Int, bound::BoundProgram, number::Int, room::Int)
+# `lost_uses` gets the counts of its tests.
+function try_candidate!(store::Store, branch::String, known::Int, bound::BoundProgram, number::Int, lost_uses::Vector{LostUse}, room::Int)
     move = store.move
     if move.rule == ""
         return true
     end
-    move.check = check_candidate(bound, number, Candidate(move.rule, known, move.test_slots), room)
+    move.check = check_candidate(bound, number, Candidate(move.rule, known, move.test_slots), lost_uses, room)
     start_writing!(store)
     state = find_branch_state(store, branch)
     # Only `delete-branch` does not wait for the lock.
@@ -109,9 +110,9 @@ end
 # ----------------------------------------------------------------------------------------------------------------------------------- the check
 
 # Run the tests of the program `number`, which is a candidate, and say what the setting finds.
-function check_candidate(bound::BoundProgram, number::Int, candidate::Candidate, room::Int)
+function check_candidate(bound::BoundProgram, number::Int, candidate::Candidate, lost_uses::Vector{LostUse}, room::Int)
     part = get_change_room(room, true)
-    answer = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, Int[], part, candidate))
+    answer = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, Int[], part, candidate, lost_uses))
     refusal = make_json_writer()
     open_object!(refusal)
     write_text_field!(refusal, "setting", combine_texts([TESTS_SETTING, "=", candidate.rule]))

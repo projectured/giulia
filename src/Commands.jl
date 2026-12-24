@@ -163,7 +163,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_branch_end!(server, parameters[1])
     elseif command in ("set", "rename", "delete", "move", "bind") && length(parameters) >= 3 && parameters[2] == "--from"
         edit = make_edit(command, filter(!=("--all"), parameters[4:end]), input)
-        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3], read_answer_limit(parameters[4:end]); has_tests = command in ("set", "delete", "bind"))
+        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3], read_answer_limit(parameters[4:end]), command)
     elseif command == "show" && length(parameters) >= 1
         return answer_text!(server, parameters[1], filter(!=("--numbers"), parameters[2:end]), "--numbers" in parameters[2:end])
     elseif command in ("uses", "list", "compare") && length(parameters) >= 1
@@ -281,19 +281,45 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
     program = number == known.number ? known.checked.program : get_old_program(server, branch, known, number, from)
     edited = edit_program(edit, known.checked.questions, program, seed, server.store.last_number)
     while true
-        merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number)
-        stored = put_branch_state!(server, branch, known, [known.number], merged, room)
+        is_merged = number != known.number
+        merged = is_merged ? merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number) : edited
+        stored = put_branch_state!(server, branch, known, [known.number], merged, room; source = is_merged ? edited.program : nothing)
         stored === nothing || return stored
         # Another agent was faster.
         known = get_branch_state!(server, branch)
     end
 end
 
-"Make an edit, and say what it did. The entries of the answer have at most `limit` characters together."
-function answer_edit!(edit::Function, server::Server, branch::String, from::String, limit::Int; has_tests::Bool)
-    room = get_change_room(limit, has_tests)
+"""
+What an answer says about the changes of a request, before the tests of the request ran. The two lists of `lost_uses` can have `use_room` characters of entries together, and `field_names` has the
+names that fields got or lost. The number of the program is not here, because the store gives it later.
+"""
+struct EditAnswer
+    fields::NamedTuple
+    left_out::NamedTuple
+    lost_uses::Vector{LostUse}
+    use_room::Int
+    field_names::Set{String}
+end
+
+"""
+Make an edit, and say what it did. The entries of the answer have at most `limit` characters together. A `move` can not change the result of a test, and a `rename` only when the
+program finds a field by its name.
+"""
+function answer_edit!(edit::Function, server::Server, branch::String, from::String, limit::Int, command::String)
+    room = get_change_room(limit, command != "move")
     (; state, answer) = edit_branch!(edit, server, branch, from, room)
-    return has_tests ? answer_tested_edit!(server, state, answer, room) : make_answer(true, answer)
+    is_tested = command == "rename" ? has_field_users(state.checked, answer.field_names) : command != "move"
+    return is_tested ? answer_tested_edit!(server, state, answer, room) : make_answer(true, finish_edit_answer(state, answer))
+end
+
+"""
+Whether the run can look for a field with one of some names: the program has an open use of it, or gets a field by a name that is a value. Then a new name of the field can change
+what a test finds.
+"""
+has_field_users(checked::CheckedProgram, names::Set{String}) = !isempty(names) && use_things(checked) do bound
+    has_users(name) = !isempty(Compiler.load_field_users!(bound, Compiler.get_number!(bound.program.names, name)))
+    return !isempty(Compiler.load_name_value_users!(bound)) || any(has_users, names)
 end
 
 """
@@ -303,19 +329,22 @@ the tests the other half.
 get_change_room(limit::Int, has_tests::Bool) = has_tests && limit != typemax(Int) ? div(limit, 2) : limit
 
 "The answer of an edit that can change the results of tests, from the answer that describes it. It runs each test that has no result yet."
-answer_tested_edit!(server::Server, state::BranchState, answer::NamedTuple, room::Int) =
-    make_answer(true, (; answer..., tests = describe_edit_tests!(server, state, room)))
+function answer_tested_edit!(server::Server, state::BranchState, answer::EditAnswer, room::Int)
+    tests, counts = describe_edit_tests!(server, state, answer.lost_uses, room)
+    return make_answer(true, (; finish_edit_answer(state, answer, counts)..., tests))
+end
 
-# The program is in the store already, so a fault in the run of the tests is no fault of the edit.
-function describe_edit_tests!(server::Server, state::BranchState, limit::Int)
+"The results of the tests, and the number of the tests of each lost use. The program is in the store already, so a fault in the run of the tests is no fault of the edit."
+function describe_edit_tests!(server::Server, state::BranchState, lost_uses::Vector{LostUse}, limit::Int)
     try
         report = run_state_tests!(server, state)
         shown, left_out = share_room(list_test_faults(report), limit)
-        return (; passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        tests = (; passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        return tests, count_use_tests(report, lost_uses)
     catch exception
         exception isa InterruptException && rethrow()
         report_fault!(server, "the tests after an edit gave a fault in the server", exception)
-        return (; error = describe_fault(exception))
+        return (; error = describe_fault(exception)), zeros(Int, length(lost_uses))
     end
 end
 
@@ -339,37 +368,53 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
         end
         if bases === nothing
             edited = EditedProgram(known.checked.program, [], Set())
-            return answer_tested_edit!(server, known, (; program = known.number, describe_edit(known.checked, known.checked, edited, room)...), room)
+            return answer_tested_edit!(server, known, describe_edit(known.checked, known.checked, edited, room), room)
         end
         if bases == [known.number]
             changes = find_changes(known.checked.program, source_state.checked.program)
             edited = EditedProgram(source_state.checked.program, changes, Set(change.thing for change in changes))
-            answer = (; program = source_state.number, describe_edit(known.checked, source_state.checked, edited, room)...)
+            answer = describe_edit(known.checked, source_state.checked, edited, room)
             state = move_branch_state!(server, target, known, source_state)
             stored = state === nothing ? nothing : (; state, answer)
         else
             edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed(),
                                     server.store.last_number)
-            stored = put_branch_state!(server, target, known, [known.number, source_state.number], edited, room)
+            stored = put_branch_state!(server, target, known, [known.number, source_state.number], edited, room; source = source_state.checked.program)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
         stored === nothing || return answer_tested_edit!(server, stored.state, stored.answer, room)
     end
 end
 
-"""
-Say what an edit changed, and what is wrong now. The entries have at most `room` characters together. The number of the program is not in this answer, because
-the store gives it later.
-"""
-function describe_edit(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram, room::Int)
+"Say what an edit changed, and what is wrong now. The entries have at most `room` characters together. `source` is the program from which a merge took its parts."
+function describe_edit(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram, room::Int; source::Union{Program,Nothing} = nothing)
     changes = sort!(show_names(after, describe_changes(before, after, edited), before.program); by = change -> change.slot)
     (; errors, blocked_count, warnings) = find_faults(after)
     lists = (; changes = AnswerList(changes, map(shorten_change, changes)), errors = AnswerList(errors), warnings = AnswerList(warnings),
              same_names = AnswerList(find_same_names(before, after, edited.changes)))
-    shown, left_out = share_room(lists, room)
+    lost_uses = find_lost_uses(before, after, edited.changes, source)
+    find_entries(is_text) = AnswerList([describe_lost_use(use) for use in lost_uses if use.is_text == is_text])
+    shown, left_out = share_room((; lists..., open_uses = find_entries(false), texts = find_entries(true)), room)
+    left_out = Base.structdiff(left_out, NamedTuple{(:open_uses, :texts)})
+    use_room = room - sum(measure_entries(shown[name]) for name in keys(lists))
     # An answer names the warnings and the equal names only when there are some.
     others = NamedTuple(name => shown[name] for name in (:warnings, :same_names) if !isempty(lists[name].entries))
-    return (; shown.changes, shown.errors, blocked_count, others..., describe_left_out(left_out)...)
+    fields = (; shown.changes, shown.errors, blocked_count, others...)
+    return EditAnswer(fields, left_out, lost_uses, use_room, find_changed_field_names(before, after, edited.changes))
+end
+
+"The fields of the answer to an edit. `counts` has the number of the tests of each lost use, and those with a test come first for their field."
+function finish_edit_answer(state::BranchState, answer::EditAnswer, counts::Vector{Int} = zeros(Int, length(answer.lost_uses)))
+    order = sort(collect(eachindex(counts)); by = place -> (answer.lost_uses[place].field, counts[place] == 0))
+    places = map(is_text -> filter(place -> answer.lost_uses[place].is_text == is_text, order), (; open_uses = false, texts = true))
+    shown, left_out = share_room(map(list -> AnswerList([describe_lost_use(answer.lost_uses[place], counts[place]) for place in list]), places), answer.use_room)
+    groups = map(places, shown) do list, entries
+        fields = [answer.lost_uses[place].field for place in list[eachindex(entries)]]
+        return [(; field, definitions = entries[fields .== field]) for field in unique(fields)]
+    end
+    # An answer names a list only when it has entries.
+    lists = NamedTuple(name => groups[name] for name in keys(groups) if !isempty(places[name]))
+    return (; program = state.number, answer.fields..., lists..., describe_left_out((; answer.left_out..., left_out...))...)
 end
 
 "The short form of a change. It has the number of the callers and not their names."
@@ -397,14 +442,25 @@ end
 
 """
 The names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
-functions for one purpose after a merge, and no error says so.
+functions for one purpose after a merge, and no error says so. The name of a field counts in its struct.
 """
 function find_same_names(before::CheckedProgram, after::CheckedProgram, changes::Vector{PartChange})
     is_named(program, thing, name) = haskey(program.contents, thing) && get(program.names, thing, nothing) == name
     names = Set(name for (; thing) in changes for name in (get(after.program.names, thing, nothing),)
                 if name !== nothing && is_named(after.program, thing, name) && !is_named(before.program, thing, name))
-    found = [find_things(after, name) for name in names]
-    return sort!([sort!(show_names(after, "~" .* things)) for things in found if length(things) > 1])
+    found = ["~" .* find_things(after, name) for name in names]
+    # A field has no content of its own.
+    has_new_name(thing) = !haskey(after.program.contents, thing) && get(before.program.names, thing, nothing) != get(after.program.names, thing, nothing)
+    fields = unique(find_same_fields(after.program, change.thing) for change in changes if has_new_name(change.thing))
+    return sort!([sort!(show_names(after, things)) for things in [found; fields] if length(things) > 1])
+end
+
+"The fields of the struct of a field that have its name, as `get_thing_slot` names them."
+function find_same_fields(program::Program, field::String)
+    owner = find_field_owner(program, field)
+    owner === nothing && return String[]
+    get_name(thing) = get(program.names, thing, nothing)
+    return ["$owner.$(other.name)" for other in program.contents[owner].definition.fields if get_name(other.name) == get_name(field)]
 end
 
 """

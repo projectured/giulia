@@ -1973,7 +1973,9 @@ end
 
 function write_for!(writer::LlvmWriter, node::Node)
     values = node.children[1]
-    if values.kind == NODE_CALL && values.name == NAME_COLON
+    if has_iteration(node)
+        write_iteration!(writer, node)
+    elseif is_range(values)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
@@ -1993,12 +1995,18 @@ end
 # before the last pass, as a number without a sign.
 function write_range_loop!(writer::LlvmWriter, node::Node)
     values = node.children[1]
-    first = write_value!(writer, values.children[1])
+    first = "1"
     step = ""
-    if length(values.children) == 3
-        step = write_value!(writer, values.children[2])
+    last = ""
+    if values.name == NAME_EACHINDEX
+        last = write_length!(writer, write_value!(writer, values.children[1]))
+    else
+        first = write_value!(writer, values.children[1])
+        if length(values.children) == 3
+            step = write_value!(writer, values.children[2])
+        end
+        last = write_value!(writer, values.children[length(values.children)])
     end
-    last = write_value!(writer, values.children[length(values.children)])
     start = first
     has_pass = ""
     if step == ""
@@ -2725,17 +2733,22 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
     value = write_value!(writer, node.children[1])
     if !is_subtype(writer.checker.program, type, test)
         note_node!(writer, node)
-        number = make_label_number!(writer)
-        is_good = write_known_type_test!(writer, value, type, test)
-        add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
-        add_label!(writer, "wrong", number)
-        address = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, value, type, NAME_ANY), " to i64"])
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_TYPE), ", i64 ", address, ", i64 ",
-            get_type_number!(writer, test), ")"])
-        add_line!(writer, ["unreachable"])
-        add_label!(writer, "fits", number)
+        write_type_check!(writer, value, type, test)
     end
     return write_converted!(writer, value, type, node.type)
+end
+
+# Throw a `TypeError` for a value of the type `type` that does not have the type `test`.
+function write_type_check!(writer::LlvmWriter, value::String, type::Int, test::Int)
+    number = make_label_number!(writer)
+    is_good = write_known_type_test!(writer, value, type, test)
+    add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
+    add_label!(writer, "wrong", number)
+    address = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, value, type, NAME_ANY), " to i64"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_TYPE), ", i64 ", address, ", i64 ",
+        get_type_number!(writer, test), ")"])
+    add_line!(writer, ["unreachable"])
+    add_label!(writer, "fits", number)
 end
 
 # Whether an expression is a call that can give no value. A function gives none when it has the result type `Any` and passes on the value of a call that gave

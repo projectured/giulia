@@ -15,18 +15,18 @@ const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_an
     ("give_$name(a)" for name in ("int", "float", "byte", "char", "bool", "text", "symbol", "item", "numbers", "color", "pair", "open_pair"))...,
     "set_width(a)", "set_item(a)", "set_open_width(a)", "set_open_item(a)", "set_element(a)", "add_element(a)", "make_floats(a)", "make_choices(a)", "give_scale(a)",
     "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)",
-    ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless"))...,
-    ("call_two($name, a, b)" for name in ("+", "==", "<", "isless", "length"))..., "call_two_only(push!, a, b)", "call_three(+, a, a, a)", "call_three(-, a, a, a)"]
+    ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless", "isequal"))...,
+    ("call_two($name, a, b)" for name in ("+", "==", "<", "isless", "isequal", "length"))..., "call_two_only(push!, a, b)", "call_three(+, a, a, a)", "call_three(-, a, a, a)"]
 
 "The operations with one value whose type the compiler knows."
-const KNOWN_ACTIONS = ["a < Color(2)", "Color(2) >= a", "a <= Color(2)", "Color(2) > a", "a == Color(2)", "Color(2) != a", "isless(Color(2), a)", "a + Color(2)", "Color(2) + a",
+const KNOWN_ACTIONS = ["a < Color(2)", "Color(2) >= a", "a <= Color(2)", "Color(2) > a", "a == Color(2)", "Color(2) != a", "isless(Color(2), a)", "isequal(a, Color(2))", "isequal(2, a)", "a + Color(2)", "Color(2) + a",
     "a + 1", "1.5 * a", "2 < a", "a >= 1.5", "a == [1, 2]", "a[1]", "[1, 2][a]"]
 
 "The operations on `a`, `b` and `c`. After one that changes `a`, the result is `a`."
-const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "a ÷ b", "a % b", "a ∘ b", "a |> b", "a == b", "a != b", "a < b",
-    "a <= b", "a > b", "a >= b", "isless(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
+const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "a ÷ b", "a % b", "a ∘ b", "a |> b", "a in b", "a == b", "a != b", "a < b",
+    "a <= b", "a > b", "a >= b", "isless(a, b)", "isequal(a, b)", "describe_keys(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
     "-a", "!a", "a ^ 2", "a ^ 3", "sqrt(a)", "round(a)", "length(a)", "copy(a)", "ncodeunits(a)", "pop!(a)", "popfirst!(a)", "Int(a)", "UInt8(a)", "Int32(a)", "UInt32(a)", "UInt64(a)", "Int8(a)",
-    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", "==(a)", "!=(a)", "<(a)", ">=(a)", KNOWN_ACTIONS..., PLACE_ACTIONS...]
+    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "ismutable(a)", "isbits(a)", "a[c] = b", "==(a)", "!=(a)", "<(a)", ">=(a)", KNOWN_ACTIONS..., PLACE_ACTIONS...]
 count_action_values(action) = occursin("c]", action) ? 3 : occursin(r"\bb\b", action) ? 2 : 1
 changes_value(action) = occursin(r"push!|c\]", action)
 
@@ -52,6 +52,9 @@ const OPEN_PROGRAM = """
     end
     function Base.isless(a::Color, b::Color)::Bool
         return a.red < b.red
+    end
+    function Base.hash(a::Color, seed::UInt64)
+        return hash(a.red, seed)
     end
     function Base.length(a::Color)::Int
         return a.red
@@ -126,7 +129,7 @@ const OPEN_PROGRAM = """
     function Base.:(!=)(a::UInt16)::Int
         return a + 800
     end
-    # `∘` and `|>` have no meaning in the language either.
+    # `∘`, `|>` and `in` have no meaning in the language either.
     function Base.:∘(a::Color, b)::Int
         return a.red + 300
     end
@@ -138,6 +141,12 @@ const OPEN_PROGRAM = """
     end
     function Base.:|>(a::Int, b::Int)::Int
         return b - a
+    end
+    function Base.in(a, b::Color)::Int
+        return b.red + 500
+    end
+    function Base.in(a::Pen, b::Union{Int,String})::Int
+        return b + 500
     end
     # The operations on functions. The language has none for them but `==`.
     function Base.:(>=)(a::Function)::Int
@@ -281,6 +290,15 @@ $(join("    function give_$name(a)::$type\n        return a\n    end\n" for (nam
         row = OwnRow(a, b)
         return Float64[row.width, row.size]
     end
+    # Whether two values are one key: 0 when they are not equal, 1 when their hashes are equal too, and 2 when they are not. A hash itself is another number than in Julia.
+    function describe_keys(a, b)::Int
+        if !isequal(a, b)
+            return 0
+        elseif hash(a) == hash(b) && hash(a, UInt64(3)) == call_two(hash, b, UInt64(3)) && call_one(hash, a) == hash(b)
+            return 1
+        end
+        return 2
+    end
     function call_one(action, a)
         return action(a)
     end
@@ -395,7 +413,7 @@ function run_action_in_julia(program_module, action, values)
     end
 end
 
-const ACTION_FUNCTIONS = Dict("==" => ==, "!=" => ==, "<" => isless, "<=" => isless, ">" => isless, ">=" => isless, "a[b]" => getindex, "a[c] = b" => setindex!)
+const ACTION_FUNCTIONS = Dict("describe_keys" => isequal, "==" => ==, "!=" => ==, "<" => isless, "<=" => isless, ">" => isless, ">=" => isless, "a[b]" => getindex, "a[c] = b" => setindex!)
 
 # The types of the places that change an array, a tuple or an address in Julia, and then find no method for an element, for a part or for the next place.
 const CHANGED_PLACES = Dict("give_numbers(a)" => Vector{Int}, "give_pair(a)" => Tuple{Int,Int}, "give_open_pair(a)" => Tuple{Any,Int}, "make_row(a)" => Int)

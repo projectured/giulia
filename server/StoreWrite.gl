@@ -246,10 +246,9 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int)
             write_user!(link.store, used, number)
         end
     end
-    has_open_field = 0
-    if thing.has_open_field
-        has_open_field = 1
-        add_to_list!(link.store, LIST_OPEN_FIELDS, number)
+    open_fields = store_names!(program, thing.open_fields)
+    for name in open_fields
+        write_field_user!(link.store, name, number)
     end
     statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     bind_number!(statement, 1, store_text!(link.store, thing.content))
@@ -263,13 +262,21 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int)
     bind_numbers!(statement, 9, uses)
     bind_numbers!(statement, 10, members)
     bind_numbers!(statement, 11, open_names)
-    bind_number!(statement, 12, has_open_field)
+    bind_numbers!(statement, 12, open_fields)
     run_statement!(statement)
 end
 
 function write_user!(store::Store, used::Int, user::Int)
     statement = prepare_query!(store, QUERY_ADD_USER, "INSERT OR IGNORE INTO users VALUES (?, ?)")
     bind_number!(statement, 1, used)
+    bind_number!(statement, 2, user)
+    run_statement!(statement)
+end
+
+# A thing used a field with a name without a number, in any program.
+function write_field_user!(store::Store, name::Int, user::Int)
+    statement = prepare_query!(store, QUERY_ADD_FIELD_USER, "INSERT OR IGNORE INTO field_users VALUES (?, ?)")
+    bind_number!(statement, 1, name)
     bind_number!(statement, 2, user)
     run_statement!(statement)
 end

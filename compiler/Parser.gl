@@ -5,7 +5,7 @@
 const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
-const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `∘` and `|>`"
+const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `∘` and `|>`"
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
@@ -2538,7 +2538,7 @@ end
 function parse_language_name!(parser::Parser)
     take_token!(parser)
     token = take_token!(parser)
-    if token.kind == TOKEN_NAME
+    if token.kind == TOKEN_NAME || is_sign(token, NAME_IN)
         return token.name
     elseif !is_sign(token, NAME_COLON) || !is_adjacent(parser)
         return 0

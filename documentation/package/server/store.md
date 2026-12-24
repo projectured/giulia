@@ -67,7 +67,7 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The database has 28 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The database has 29 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -103,19 +103,20 @@ or removes one.
 - **Three values are computed and stay for ever:** the hash of a text, the line of a program, and the long number of a group, which comes from its name.
   [StoreFormTest.jl](../../../test/StoreFormTest.jl) has some of them, so their functions can not change.
 
-**The system computed the data of the other 15 tables,** and it can compute them again. So a new version can change their form.
+**The system computed the data of the other 16 tables,** and it can compute them again. So a new version can change their form.
 
 | Table | What a row is |
 | --- | --- |
 | `slots` | the number in the program table for a slot |
-| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
+| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and the names of the fields that it uses without a number |
 | `users` | which thing used another one, or a name, in any program |
+| `field_users` | which thing used a field by its name, without a number, in any program; the name `getfield` is the mark of a thing that gets a field by a name that is a value |
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
 | `records` | all known answers: what a question read, with the answers, and what it gives |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
-| `lists` | what a request must find without a name, in any program: the groups, the things with an open use of a field, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
+| `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
 | `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
@@ -129,7 +130,7 @@ each constant whose value is in a row or in the code file, such as the kind of a
 
 1. It drops each computed table and each index, and makes its own.
 2. It deletes each text that no row of `changes` and `origins` names. These were the answers of the other compiler.
-3. It writes `contents`, `users` and two of the `lists` from the text of each definition, and `places` from the table `changes`. A request needs these before
+3. It writes `contents`, `users`, `field_users` and the groups in `lists` from the text of each definition, and `places` from the table `changes`. A request needs these before
    the compiler answers something.
 4. It takes a new code file, because a process of the server before can still use the old one.
 

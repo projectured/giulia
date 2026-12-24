@@ -53,16 +53,18 @@ mutable struct LanguageGenerator
     const language_types::Dict{String,String}     # the abstract type of the language above an abstract type of the program, for each one that has it
     const planned::Vector{Tuple{String,Vector{String}}}      # the own methods of comparisons that come after the function: the name and the types
     const parameter_structs::Vector{ParameterStruct}
+    const passed_types::Vector{String}       # the types of the elements of each loop that calls `iterate`
+    can_add_structs::Bool                    # whether the program can still get the structs for these loops
     const open_random::MersenneTwister       # the random numbers for the operations with open types
     open_share::Float64                      # how many values of an operation get an open type
     closed_names::Vector{String}             # the functions of the language whose calls have only values of exact types
 end
 
 LanguageGenerator(random, structs, constants, functions, types, call_count, count) =
-    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], MersenneTwister(0), 0.0, String[])
+    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], [], true, MersenneTwister(0), 0.0, String[])
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
-const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2,
+const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2, "isequal" => 2:2, "isequal" => 2:2,
                        "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "popfirst!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
                        "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1, fill("::" => 1:3, 10)...]
 
@@ -219,9 +221,19 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     generator.closed_names = closed_names
     runs = ["run_$index" for index in 1:3]
     append!(parts, [make_run(generator, name, has_open_tuples && rand(tuple_random) < 0.6) for name in runs])
+    if has_open_tuples
+        push!(runs, "run_mixed_calls")
+        push!(parts, make_mixed_calls(tuple_random, last(runs)))
+    end
+    if has_parameters
+        push!(runs, "run_known_calls")
+        push!(parts, make_known_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(1)) % UInt32), last(runs)))
+    end
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     append!(parts, (make_named_helpers(type) for type in setdiff(filter(has_open_part, types), named_types)))
+    append!(parts, make_passed_struct.(generator.passed_types))
+    generator.can_add_structs = false        # a request to an instance of the program can use only the structs that are here
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) *
            join(make_field_description(place) for place in 1:maximum(owner -> length(owner.field_types), generator.structs; init = 0)) * make_open_descriptions(generator), runs, generator
@@ -266,7 +278,7 @@ function copy_with_open_types(generator, random)
 end
 
 # The functions that Julia calls for a comparison without an own method, and the comparison itself.
-const FALLBACK_NAMES = Dict("!=" => ["!=", "=="], "<" => ["<", "isless"], ">" => [">", "<", "isless"], "<=" => ["<=", "<", "isless", "=="], ">=" => [">=", "<=", "<", "isless", "=="])
+const FALLBACK_NAMES = Dict("!=" => ["!=", "=="], "isequal" => ["isequal", "=="], "<" => ["<", "isless"], ">" => [">", "<", "isless"], "<=" => ["<=", "<", "isless", "=="], ">=" => [">=", "<=", "<", "isless", "=="])
 
 """
 Whether a call of a function of the language can have a value of an open type. Such a call can reach each method, so all methods stand before it: a method that
@@ -288,7 +300,7 @@ function write_open(write, generator, name, type, values...; is_statement = fals
     is_known && generator.open_share > 0 && is_open_name(generator, name) || return write(values...)
     # The compiler refuses a written exponent below 0 for a value of an open type.
     name == "^" && startswith(last(values), '-') && return write(values...)
-    if has_open_chance(generator, generator.open_share / 3) && (is_operator_name(name) || name in ("length", "copy", "div", "rem", "xor", "isless", "sqrt", "ncodeunits"))
+    if has_open_chance(generator, generator.open_share / 3) && (is_operator_name(name) || name in ("length", "copy", "div", "rem", "xor", "isless", "isequal", "sqrt", "ncodeunits"))
         text = "as_Any0($name)($(join(values, ", ")))"
     else
         opened = [open_value(generator, value) for value in values]
@@ -303,7 +315,7 @@ function write_open(write, generator, name, type, values...; is_statement = fals
 end
 
 "The operations that take one value or two values of random types."
-const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "getindex", "codeunit",
+const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "isequal", "getindex", "codeunit",
                     "!", "sqrt", "round", "length", "copy", "ncodeunits", "Int", "UInt8", "Int32", "Float64", "Float32", "Char", "Symbol"]
 
 "An operation on values of random types. Most often, both are numbers. Julia has no method for some of them, and for some others only Giulia has none."
@@ -312,7 +324,7 @@ function make_open_operation(generator, variables, depth)
     name = rand(random, filter(name -> is_open_name(generator, name), OPEN_NAMES))
     others = ["Char"; "String"; "Symbol"; filter(type -> is_array(type) && !holds_open_values(type) && find_struct_of(generator, get_element(type)) === nothing, generator.types)]
     # Two structs without an own `==` are not compared, as in `can_be_same`.
-    name in ("==", "!=") || append!(others, (owner.name for owner in generator.structs))
+    name in ("==", "!=", "isequal") || append!(others, (owner.name for owner in generator.structs))
     filter!(type -> !contains(type, "Tuple"), others)
     make_part() = "as_Any0($(make_value(generator, variables, rand(random) < 0.7 ? rand(random, REAL_TYPES) : rand(random, others), depth - 1)))"
     count = findfirst(==(name), OPEN_NAMES) <= findfirst(==("codeunit"), OPEN_NAMES) ? 2 : 1
@@ -658,13 +670,13 @@ function list_tuple_questions(generator, make_value_part)
     questions = Function[]
     types = unique(filter(is_tuple, generator.types))
     ask(form, asked) = isempty(asked) || push!(questions, () -> (type = choose(generator, asked); form(type, () -> make_value_part(type))))
-    ask((_, part) -> "($(part()) $(choose(generator, ("==", "!="))) $(part()))", filter(type -> !holds_open_values(type) && can_compare((one, other) -> can_be_same(generator, one, other), generator, "==", type, type), types))
+    ask((_, part) -> "($(part()) $(choose(generator, ("==", "!="))) $(part()))", filter(type -> !holds_open_values(type) && can_compare(can_be_same(generator), generator, "==", type, type), types))
     ask((_, part) -> "($(part()) $(choose(generator, ("===", "!=="))) $(part()))", filter(type -> !has_parameter(type) && !has_float(generator, type) && has_identity(generator, type), types))
     ask((type, part) -> "($(part()) isa $(choose(generator, types)))", types)
     # The language compares two tuples of each length with `==` when all parts have one exact type. This is a call with values of open types.
     signs = generator.open_share > 0 ? filter(sign -> is_open_name(generator, sign), ["==", "!="]) : String[]
     isempty(signs) || ask((type, part) -> "(as_$(make_tag(type))($(part())) $(choose(generator, signs)) as_$(make_tag(type))($(part())))",
-        filter(type -> (part = find_only_part(type)) !== nothing && !holds_open_values(part) && can_compare((one, other) -> can_be_same(generator, one, other), generator, "==", part, part),
+        filter(type -> (part = find_only_part(type)) !== nothing && !holds_open_values(part) && can_compare(can_be_same(generator), generator, "==", part, part),
                unique(filter(is_open_tuple, generator.types))))
     ask((type, part) -> "(typeof($(part())) === $(choose(generator, filter(is_exact, types))))", filter(is_exact, types))
     return questions
@@ -779,7 +791,7 @@ function make_operation(generator::LanguageGenerator)
         # A comparison with one value, such as `==(a)`, gives a value of any type.
         return LanguageFunction(name, [make_struct()], 0, LanguageKeyword[], choose(generator, generator.types))
     end
-    is_called = !is_operator && !(name in ("getindex", "setindex!", "isless"))
+    is_called = !is_operator && !(name in ("getindex", "setindex!", "isless", "isequal"))
     free_count = is_called || name == "getindex" ? count - 1 : name == "setindex!" ? count - 2 : 0
     default_count = free_count > 0 && has_chance(generator, 0.25) ? choose(generator, 1:free_count) : 0
     result_type = is_comparison_name(name) ? "Bool" : name == "setindex!" || is_called && has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
@@ -840,7 +852,7 @@ function make_new_text(generator, index)
     planned = [(other.name, types) for other in generator.functions[index:end] if is_comparison_name(other.name) for types in list_method_types(other)]
     closed_names = [generator.closed_names; [other.name for other in generator.functions[index:end]]]
     before = LanguageGenerator(generator.random, generator.structs, generator.constants, functions, generator.types, 3, generator.count, true, generator.abstracts,
-                               generator.language_types, planned, generator.parameter_structs, generator.open_random, generator.open_share, closed_names)
+                               generator.language_types, planned, generator.parameter_structs, generator.passed_types, false, generator.open_random, generator.open_share, closed_names)
     variables = Dict{String,String}()
     type_count = length(generator.types)
     text = make_arguments_text(before, callee, variables)
@@ -1097,7 +1109,8 @@ function make_loop(generator, variables, result_type, depth)
             array_type = choose(generator, filter(type -> is_array(type) || is_open_tuple(type) && find_only_part(type) !== nothing, generator.types))
             type = is_open_tuple(array_type) ? find_only_part(array_type) : get_element(array_type)
             names = is_tuple(type) && has_chance(generator, 0.7) ? ["i$(generator.count)_$place" for place in eachindex(get_parts(type))] : String[]
-            head = "for $(isempty(names) ? name : write_tuple(names)) in $(is_open_tuple(array_type) ? make_variable_value(generator, variables, array_type, 2) : make_value(generator, variables, array_type, 2))"
+            source = is_open_tuple(array_type) ? make_variable_value(generator, variables, array_type, 2) : pass_through_struct!(generator, make_value(generator, variables, array_type, 2), type)
+            head = "for $(isempty(names) ? name : write_tuple(names)) in $source"
             if !isempty(names)
                 merge!(loop_variables, Dict(zip(names, get_parts(type))))
                 name = ""
@@ -1108,6 +1121,53 @@ function make_loop(generator, variables, result_type, depth)
     body, continues = make_statements(generator, loop_variables, result_type, depth + 1, false, true)
     count = "$indent    $counter = $counter + 1\n$indent    if $counter > 6\n$indent        break\n$indent    end\n"
     return "$indent$counter = 0\n$indent$head\n$count$body$(indent)end\n"
+end
+
+"""
+The array of a loop, or in a third of the loops a struct with the array whose `iterate` gives the same elements. The text of the array chooses, so a program is the same in all
+other parts.
+"""
+function pass_through_struct!(generator, array, type)
+    is_new = !(type in generator.passed_types)
+    is_chosen = rem(foldl((code, byte) -> rem(31code + byte, 1000003), codeunits(array); init = 0), 3) == 0
+    (!is_chosen || has_parameter(type) || is_new && !generator.can_add_structs) && return array
+    is_new && push!(generator.passed_types, type)
+    return "I$(make_tag(type))($array)"
+end
+
+"""
+The struct with an array of a type that a loop goes through, and its methods of `iterate`: with the index as the state, with the state of the language, or with the elements that are
+left as the state.
+"""
+function make_passed_struct(type)
+    name = "I$(make_tag(type))"
+    kind = rem(length(type), 3)
+    methods = kind == 0 ? """
+        function Base.iterate(items::$name, state::Int = 1)
+            if state > length(items.items)
+                return nothing
+            end
+            return (items.items[state], state + 1)
+        end
+        """ : kind == 1 ? """
+        function Base.iterate(items::$name)
+            return iterate(items.items)
+        end
+        function Base.iterate(items::$name, state)
+            return iterate(items.items, state)
+        end
+        """ : """
+        function Base.iterate(items::$name)
+            return iterate(items, $name(copy(items.items)))
+        end
+        function Base.iterate(items::$name, state::$name)
+            if length(state.items) == 0
+                return nothing
+            end
+            return (popfirst!(state.items), state)
+        end
+        """
+    return "struct $name\n    items::Vector{$type}\nend\n$methods"
 end
 
 """
@@ -1421,10 +1481,9 @@ end
 
 "Add comparisons of two arrays, of two structs, of an array or a struct with another value, and the order of two values with `isless`."
 function add_comparisons!(choices, generator, part)
-    check(type, other) = can_be_same(generator, type, other)
     write_comparison(name, left, right) = write_open((left, right) -> write_call(name, [left, right]), generator, name, "Bool", left, right)
     function add(left, right)
-        operators = list_comparisons(check, generator, left, right)
+        operators = list_comparisons(can_be_same(generator), generator, left, right)
         isempty(operators) || append!(choices, fill(() -> write_comparison(choose(generator, operators), part(left), part(right)), 2))
     end
     types = filter(type -> !holds_open_values(type), generator.types)
@@ -1441,30 +1500,33 @@ end
 
 """
 Whether two values without an own `==` are the same in each system. The bits of a `NaN` are not the same in each compiler (decision 9), so two structs with a
-float in them are not compared, and the language compares no struct with a field of an open type. Two arrays and two tuples compare their elements, which can have an own `==`.
+float in them are not compared, and the language compares no struct with a field of an open type. Two arrays and two tuples compare their elements with the
+function `name`, `==` or `isequal`, and the elements can have an own one.
 """
-function can_be_same(generator, type, other)
+function can_be_same(generator, name, type, other)
+    check(part, other) = can_compare(can_be_same(generator), generator, name, part, other)
     if is_array(type) && is_array(other)
-        return can_compare((one, two) -> can_be_same(generator, one, two), generator, "==", get_element(type), get_element(other))
+        return check(get_element(type), get_element(other))
     end
     if is_tuple(type) && is_tuple(other)
         parts, others = get_parts(type), get_parts(other)
         (is_named_tuple(type) || is_named_tuple(other)) && type != other && return false
-        return length(parts) != length(others) ||
-               all(((part, other),) -> can_compare((one, two) -> can_be_same(generator, one, two), generator, "==", part, other), zip(parts, others))
+        return length(parts) != length(others) || all(((part, other),) -> check(part, other), zip(parts, others))
     end
     find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing && return true
     return type != other || !has_float(generator, type) && !has_open_field(generator, type)
 end
+can_be_same(generator) = (name, type, other) -> can_be_same(generator, name, type, other)
 
 """
 Whether Julia compares two values only with an own method, because both are below one of its abstract types: `==` of two texts, of two characters and of two
-types of numbers, and `<` and `<=` of two real numbers. Two types of the language have the rules of `can_be_same`.
+types of numbers, `<` and `<=` of two real numbers, and `isequal` of a real number and a float. Two types of the language have the rules of `can_be_same`.
 """
 function needs_own_method(generator::LanguageGenerator, name, type, other)
     find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing && return false
     are_below(upper) = find_upper_type(generator, type) <: upper && find_upper_type(generator, other) <: upper
     name == "==" && return are_below(AbstractString) || are_below(AbstractChar) || type != other && are_below(Number)
+    name == "isequal" && return are_below(Real) && any(type -> find_upper_type(generator, type) <: AbstractFloat, (type, other))
     return name in ("<", "<=") && are_below(Real)
 end
 

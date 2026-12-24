@@ -389,7 +389,8 @@ mutable struct TypeMatch
     equal_types::Vector{Int}                 # the type that it is, because it stands in braces, or 0
     upper_places::Vector{Int}                # the type parameters that must be below a type, because they stand in a union in braces
     upper_types::Vector{Int}                 # and this type
-    value_counts::Vector{Int}                # how many values have the type parameter itself as their type
+    value_counts::Vector{Int}                # how many places of the group of the match have the type parameter itself as their type (`count_group_uses`)
+    largest_counts::Vector{Int}              # the largest of these counts of the groups that the match left
     single_types::Vector{Int}                # the unknown types that stand for one exact type
     choices::Vector{Int}
     choice_counts::Vector{Int}               # how many ways each union has
@@ -398,7 +399,7 @@ end
 
 function make_match(program::Program, signature::MethodSignature, single_types::Vector{Int})
     count = length(signature.parameters)
-    return TypeMatch(program, signature.parameters, make_zeros(count), make_zeros(count), Int[], Int[], make_zeros(count), single_types, Int[], Int[], 0)
+    return TypeMatch(program, signature.parameters, make_zeros(count), make_zeros(count), Int[], Int[], make_zeros(count), make_zeros(count), single_types, Int[], Int[], 0)
 end
 
 # The type of each type parameter of a method for a call with some types, or an empty list when the call does not fit the method. A 0 stands for a type parameter
@@ -406,8 +407,8 @@ end
 #
 # - A type parameter in braces is the type that stands there. Each other place takes a type below it.
 # - Without a place in braces, it is the type of the values: their union, when they have more than one.
-# - When it is the type of two values or more, and stands nowhere in braces, it is one exact type. So `f(1, "a")` does not fit `f(a::T, b::T)`. The unknown types
-#   in `single_types` count as exact.
+# - When it is the type of two values or more, and stands nowhere in braces, it is one exact type. So `f(1, "a")` does not fit `f(a::T, b::T)`. The same is so for two
+#   parts of a tuple in one limit, as in `Vector{<:Tuple{T,T}}`. The unknown types in `single_types` count as exact.
 function find_parameter_types(program::Program, types::Vector{Int}, signature::MethodSignature, single_types::Vector{Int})
     if length(types) != length(signature.types)
         return Int[]
@@ -446,7 +447,7 @@ end
 
 function fit_arguments!(match::TypeMatch, types::Vector{Int}, method_types::Vector{Int})
     for index in 1:length(types)
-        if !fit_type!(match, types[index], method_types[index], true)
+        if !fit_type!(match, types[index], method_types[index])
             return false
         end
     end
@@ -473,8 +474,8 @@ function close_parameter!(match::TypeMatch, place::Int, method_types::Vector{Int
     end
     if type == 0
         return true
-    elseif match.value_counts[place] > 1 && !stands_in_braces(match, match.parameters[place].name, method_types) && !is_exact_type(program, type) &&
-           !has_number(match.single_types, type)
+    elseif get_larger(match.value_counts[place], match.largest_counts[place]) > 1 && !is_exact_type(program, type) && !has_number(match.single_types, type) &&
+           !stands_in_braces(match, match.parameters[place].name, method_types)
         return false
     end
     for index in 1:length(match.upper_places)
@@ -484,7 +485,7 @@ function close_parameter!(match::TypeMatch, place::Int, method_types::Vector{Int
     end
     match.equal_types[place] = type
     limit = match.parameters[place].children[1].name
-    return limit == NAME_ANY || fit_type!(match, type, limit, false)
+    return limit == NAME_ANY || fit_limit!(match, type, limit)
 end
 
 # Whether a type parameter stands in braces, and not only as a limit there, in a type of the method or in the limit of another type parameter.
@@ -526,28 +527,39 @@ function names_parameter(match::TypeMatch, type::Int)::Bool
     return find_parameter(match, type) != 0
 end
 
-# Whether each value of `type` can have the type `other` of the method, and keep what this says about its type parameters. `is_value` says that the type is that of
-# a value, and not the limit of another type.
-function fit_type!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+# Whether a type is below a limit of the method, and keep what this says about its type parameters. The places of a type parameter in a limit are a group of their own.
+function fit_limit!(match::TypeMatch, type::Int, limit::Int)::Bool
+    counts = match.value_counts
+    match.value_counts = make_zeros(length(counts))
+    if !fit_type!(match, type, limit)
+        return false
+    end
+    for index in 1:length(counts)
+        match.largest_counts[index] = get_larger(match.largest_counts[index], match.value_counts[index])
+    end
+    match.value_counts = counts
+    return true
+end
+
+# Whether each value of `type` can have the type `other` of the method, and keep what this says about its type parameters.
+function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     program = match.program
     names = program.names
     index = find_parameter(match, other)
     if index != 0
         add_lower_type!(match, index, open_filled_type(names, type))
-        if is_value
-            match.value_counts[index] = match.value_counts[index] + 1
-        end
+        match.value_counts[index] = match.value_counts[index] + 1
         return true
     elseif !names_parameter(match, other)
         return is_subtype(program, type, other)
     elseif is_union_type(names, type)
-        return fit_each_member!(match, type, other, is_value)
+        return fit_each_member!(match, type, other)
     elseif is_union_type(names, other)
-        return fit_member!(match, type, other, is_value)
+        return fit_member!(match, type, other)
     elseif is_unknown_type(names, type)
-        return fit_type!(match, get_unknown_limit(names, type), other, is_value)
+        return fit_type!(match, get_unknown_limit(names, type), other)
     elseif holds_tuples(names, other) && grows_with_parts(names, other)
-        return holds_tuples(names, type) && grows_with_parts(names, type) && fit_tuple!(match, type, other, is_value)
+        return holds_tuples(names, type) && grows_with_parts(names, type) && fit_tuple!(match, type, other)
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_family(names, other))
     if above == 0
@@ -564,7 +576,7 @@ function fit_type!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Boo
             if !equal_type!(match, parts[place], other_parts[place])
                 return false
             end
-        elseif is_type_value(names, parts[place]) || !fit_type!(match, parts[place], get_limit_type(names, other_parts[place]), false)
+        elseif is_type_value(names, parts[place]) || !fit_limit!(match, parts[place], get_limit_type(names, other_parts[place]))
             return false
         end
     end
@@ -572,18 +584,16 @@ function fit_type!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Boo
 end
 
 # The same for a union: each member must fit. They are the types of one value, so they count as one.
-function fit_each_member!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+function fit_each_member!(match::TypeMatch, type::Int, other::Int)::Bool
     first_counts = match.value_counts
     counts = copy(first_counts)
     for member in get_member_types(match.program.names, type)
         match.value_counts = copy(first_counts)
-        if !fit_type!(match, member, other, is_value)
+        if !fit_type!(match, member, other)
             return false
         end
         for index in 1:length(counts)
-            if match.value_counts[index] > counts[index]
-                counts[index] = match.value_counts[index]
-            end
+            counts[index] = get_larger(counts[index], match.value_counts[index])
         end
     end
     match.value_counts = counts
@@ -592,7 +602,7 @@ end
 
 # The same for a union of the method. The order of the members is that of Julia: first those without a type parameter, so `f(nothing)` leaves the `T` of
 # `Union{Nothing,T}` without a type, and last a type parameter itself.
-function fit_member!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+function fit_member!(match::TypeMatch, type::Int, other::Int)::Bool
     names = match.program.names
     open_members = Int[]
     parameters = Int[]
@@ -614,23 +624,23 @@ function fit_member!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::B
     if length(open_members) == 0
         return false
     end
-    return fit_type!(match, type, open_members[choose_member!(match, length(open_members))], is_value)
+    return fit_type!(match, type, open_members[choose_member!(match, length(open_members))])
 end
 
-function fit_tuple!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+function fit_tuple!(match::TypeMatch, type::Int, other::Int)::Bool
     parts = read_tuple_parts(match.program.names, type)
     others = read_tuple_parts(match.program.names, other)
     if !fits_part_count(parts, others)
         return false
     end
     for index in 1:length(parts.types)
-        if !fit_type!(match, parts.types[index], get_part_type_at(others, index), is_value)
+        if !fit_type!(match, parts.types[index], get_part_type_at(others, index))
             return false
         end
     end
     # A part that repeats stands for two parts or more, so a type parameter that it gives a type two times takes only one exact type.
     return parts.repeated == 0 ||
-           fit_type!(match, parts.repeated, others.repeated, is_value) && fit_type!(match, parts.repeated, others.repeated, is_value)
+           fit_type!(match, parts.repeated, others.repeated) && fit_type!(match, parts.repeated, others.repeated)
 end
 
 function add_lower_type!(match::TypeMatch, index::Int, type::Int)
@@ -659,7 +669,7 @@ function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
         return is_same_type(program, type, other)
     elseif is_limit(names, other)
         # A limit in two braces gives a type parameter no type, as in Julia.
-        return is_limit(names, type) && fit_type!(copy_match(match), get_limit_type(names, type), get_limit_type(names, other), false)
+        return is_limit(names, type) && fit_type!(copy_match(match), get_limit_type(names, type), get_limit_type(names, other))
     elseif is_union_type(names, other)
         return equal_union!(match, type, other)
     elseif is_limit(names, type) || is_type_value(names, type) || get_type_name(names, type) != get_type_family(names, other)
@@ -717,7 +727,7 @@ function equal_union!(match::TypeMatch, type::Int, other::Int)::Bool
     end
     push!(match.upper_places, find_parameter(match, parameter))
     push!(match.upper_types, type)
-    return length(left_members) == 0 || fit_type!(match, make_union_type(names, left_members), parameter, false)
+    return length(left_members) == 0 || fit_type!(match, make_union_type(names, left_members), parameter)
 end
 
 # The types of a list that are not below a type.
@@ -748,7 +758,7 @@ end
 # A copy that a test can change.
 function copy_match(match::TypeMatch)
     return TypeMatch(match.program, match.parameters, copy(match.lower_types), copy(match.equal_types), copy(match.upper_places), copy(match.upper_types),
-                     copy(match.value_counts), match.single_types, Int[], Int[], 0)
+                     copy(match.value_counts), copy(match.largest_counts), match.single_types, Int[], Int[], 0)
 end
 
 # A type with a limit again at each place that `fill_open_parts` filled: `Box{<:Item}` for `Box{#1 {Item}}`, and `Item` for `#1 {Item}` itself. A type in braces is
@@ -846,13 +856,13 @@ function make_general_call(program::Program, signature::MethodSignature)
     unknown_types = list_unknown_types(names, signature.parameters)
     match = make_match(program, signature, Int[])
     single_types = Int[]
+    limits = Int[]
+    for parameter in signature.parameters
+        push!(limits, parameter.children[1].name)
+    end
     for index in 1:length(signature.parameters)
         name = signature.parameters[index].name
-        count = 0
-        for type in signature.types
-            count = count + count_uses(names, type, name, USE_ALONE)
-        end
-        if count > 1 && !stands_in_braces(match, name, signature.types)
+        if count_group_uses(names, signature.types, limits, name) > 1 && !stands_in_braces(match, name, signature.types)
             push!(single_types, unknown_types[index])
         end
     end
@@ -866,7 +876,7 @@ end
 # The type of one value with an open type: `Vector{#+1 {Item}}` for `Vector{<:Item}`, because each value has one type there. `place` is that of its argument.
 function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
-    if is_repeated_part(names, type)
+    if type == NAME_TUPLE || is_repeated_part(names, type)
         return type                          # its parts can have more than one type in one value
     elseif grows_with_parts(names, type)
         parts = Int[]

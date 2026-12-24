@@ -386,6 +386,17 @@ function show_output(output)
 end
 
 """
+The items of a part, such as `2/3` for the second of three parts: the test files of a machine, or the seeds of a comparison. Of three parts, each one takes
+each third item, so all of them get some of the long files, which come first. Stop the command when the text is no part, or when the part has no item.
+"""
+function select_part(items, text)
+    found = match(r"^(\d+)/(\d+)$", text)
+    number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
+    1 <= number <= min(count, length(items)) || (println(stderr, "$text is no part of $(length(items)) files or rounds. A part is a text such as 2/3"); exit(2))
+    return items[number:count:end]
+end
+
+"""
 The options and the other arguments of a command. `defaults` has the name and the value of each option, for example
 `(; limit = 60)` for `--limit 60`. The value of an option is a number above 0, or a text when its default is a text. An option with the default `false`
 has no value, and it is `true` when it is there. A `--` is only there for the reader.

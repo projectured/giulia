@@ -115,52 +115,93 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- uses
 
-# Say where some things are used. `unbound` has the definitions with the same name where it has no thing yet.
+# The fields that a request can mean, in the order of their names, as `find_sorted_things` gives the things.
+function find_sorted_fields(bound::BoundProgram, reference::String)
+    fields = find_field_references(bound, reference)
+    names = String[]
+    for field in fields
+        push!(names, show_field_reference(bound, field))
+    end
+    sorted = FieldReference[]
+    for place in compute_text_order(names)
+        push!(sorted, fields[place])
+    end
+    return sorted
+end
+
+# Write an entry of a list of the uses: the name of a thing or of a field under `key`, and the definitions.
+function write_uses!(list::JsonWriter, entries::AnswerEntries, bound::BoundProgram, key::String, name::String, texts::Vector{FoundText})
+    start_value!(list)
+    open_object!(list)
+    write_text_field!(list, key, name)
+    write_key!(list, "definitions")
+    write_found_texts!(list, entries, bound, texts)
+    close_object!(list)
+end
+
+# Say where some things are used. `open_uses` has the definitions where only the run finds the field, in an object that can have it, and `unbound` those with the same
+# name where it has no thing yet.
 function answer_uses(store::Store, holder::Holder, branch::String, query::QueryParameters)
     number = get_read_program(store, holder, branch)
     bound = open_read_program(store, holder, branch, number)
     groups = find_query_groups(bound, query)
     entries = make_answer_entries(query)
     uses = make_json_writer()
+    open_uses = make_json_writer()
     unbound = make_json_writer()
     open_list!(uses)
+    open_list!(open_uses)
     open_list!(unbound)
+    has_open = false
     has_unbound = false
     for reference in query.references
         things = find_sorted_things(bound, reference)
-        open_uses = find_open_uses(bound, reference, groups, query.limit)
-        if length(things) == 0 && length(open_uses) == 0
+        fields = find_sorted_fields(bound, reference)
+        field_uses = FieldUses[]
+        unbound_uses = find_unbound_uses(bound, reference, groups, query.limit)
+        count = length(things) + length(unbound_uses)
+        for field in fields
+            found = find_open_field_uses(bound, field, groups, query.limit)
+            push!(field_uses, found)
+            count = count + length(found.open) + length(found.unbound)
+        end
+        if count == 0
             refuse_request(store, combine_texts(["the program has no ", reference]))
         end
         for index in things
             if load_thing!(bound, index).kind == KIND_GROUP
                 refuse_request(store, combine_texts([reference, " is a group, and no definition uses a group"]))
             end
-            found = find_uses(bound, index, groups, query.limit)
-            start_value!(uses)
-            open_object!(uses)
-            write_text_field!(uses, "thing", show_slot(bound, index))
-            write_key!(uses, "definitions")
-            write_found_texts!(uses, entries, bound, found)
-            close_object!(uses)
+            write_uses!(uses, entries, bound, "thing", show_slot(bound, index), find_uses(bound, index, groups, query.limit))
         end
-        if length(open_uses) > 0
+        if length(unbound_uses) > 0
             has_unbound = true
-            start_value!(unbound)
-            open_object!(unbound)
-            write_text_field!(unbound, "name", reference)
-            write_key!(unbound, "definitions")
-            write_found_texts!(unbound, entries, bound, open_uses)
-            close_object!(unbound)
+            write_uses!(unbound, entries, bound, "name", reference, unbound_uses)
+        end
+        for place in 1:length(fields)
+            name = show_field_reference(bound, fields[place])
+            if length(field_uses[place].open) > 0
+                has_open = true
+                write_uses!(open_uses, entries, bound, "field", name, field_uses[place].open)
+            end
+            if length(field_uses[place].unbound) > 0
+                has_unbound = true
+                write_uses!(unbound, entries, bound, "name", name, field_uses[place].unbound)
+            end
         end
     end
     close_list!(uses)
+    close_list!(open_uses)
     close_list!(unbound)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
     write_key!(writer, "uses")
     write_made_value!(writer, uses)
+    if has_open
+        write_key!(writer, "open_uses")
+        write_made_value!(writer, open_uses)
+    end
     if has_unbound
         write_key!(writer, "unbound")
         write_made_value!(writer, unbound)

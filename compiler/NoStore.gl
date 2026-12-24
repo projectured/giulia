@@ -122,9 +122,9 @@ function find_short_thing!(bound::BoundProgram, number::Int)
     return get_entry(bound.short_places, number)
 end
 
-# The things with a use of a field that has no number.
-function load_open_field_users!(bound::BoundProgram)
-    return bound.open_field_users
+# The things whose content uses a field with a name without a number.
+function load_field_users!(bound::BoundProgram, name::Int)
+    return get_named_things!(bound, name).field_users
 end
 
 # The groups of the program.

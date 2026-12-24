@@ -146,6 +146,7 @@ Each of the two runs has [files of its own](runtime.md#the-files-of-a-test). The
 
 - **What the comparison looks at:** the names in each folder, the kind of each name, its rights, the bytes of a file and the text of a link. The first path in the order of the names that differs is the place. When only one run has it, the
   values are `a file`, `a folder` or `a link` for this run, and `nothing` for the other one.
+- **What it leaves out:** the names in a folder that nobody can read, a name that nobody can open in both runs, and a path of 4,096 bytes or more, which no call of a test can name either.
 - **It looks only when a run changed a file** since the last look, so a test that only reads pays nothing.
 - **The time of a file is no difference.** It comes from the clock of the test, which moves with each read. The place in an open file is none either. The report then names the first call that gives another value because of it.
 

@@ -154,7 +154,8 @@ history of the branch. When another agent changed the same part of a definition,
 
 `from` is what the request wants, and `into` is what program 14 has. Both texts have the names of program 14, so the agent can change one of them and send it with
 `--from 14`. `null` is a definition that is deleted. `part` says what the two sides changed: `name`, `place`, `content`, `requires`, `provides`, `declares` or `keeps`. With the part `struct`, the two
-sides have one field in two structs, and the texts are those of the structs ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). When an edit gives more than one thing the same name, the answer lists them under `same_names`.
+sides have one field in two structs, and the texts are those of the structs ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). When an edit gives more
+than one thing the same name, the answer lists them under `same_names`. Two fields of one struct with the same name are there too, such as `["Point.top₁₂", "Point.top₁₃"]`.
 
 ## A git branch that follows
 
@@ -216,7 +217,7 @@ entries are not in the answer:
 - **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`.
 - **An edit, a merge and `test`,** also with `--only` and `--again`, have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
 
-In the answer of an edit that runs tests, the changes, the errors, the warnings and the equal names have one half of the room, and the results of the tests
+In the answer of an edit that can run tests, the changes, the errors, the warnings, the equal names, the open uses and the texts have one half of the room, and the results of the tests
 have the other half. The lists of a merge with `--only` or `--known`, such as `missing`, share the first half too. A list that needs less than an equal part of its
 half is complete, and the others share the rest. A list that is not complete has numbers in place of long lists of names:
 
@@ -251,6 +252,16 @@ giulia compare main agent-a
   it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
   select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. An `invoke` uses the method that its types select, as a call does. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
+- **`uses` of a field** also has the list `open_uses`: the definitions where [only the run finds the field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), and where the object can have this type.
+
+  ```
+  giulia uses main Label.size
+  {"program": 2, "uses": [{"thing": "Label.size", "definitions": [{"slot": "get_label_size(Label)", "lines": ["return label.size"]}]}], "open_uses": [{"field": "Label.size", "definitions": [{"slot": "get_size(Item)", "lines": ["return item.size"]}]}]}
+  ```
+
+  `getfield(item, :size)`, `setfield!`, `hasfield`, `fieldtype` and `isdefined` with a symbol count too. A method with type parameters counts for the types that its calls give it. Without a call, the limit of the type parameter
+  counts. Under `unbound` are the uses with an object about which the compiler knows nothing: it has an error, or its code never runs. `Item.size` with an abstract type asks for each struct below it. The name of a
+  field from before a `rename` still finds the places that have it.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
 - **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
   `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
@@ -272,9 +283,32 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 ```
 
 The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
-things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no code.
-A new name of a field can change the result of a test that finds the field by its name
-([language.md](../package/compiler/language.md#a-field-of-a-value-of-an-open-type)). `giulia test` runs these tests again, and no other one. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `move` runs no test, because it changes no code. A
+`rename` runs tests only when [the run finds a field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type) by the old or the new name, or by a name that is a value. A new name can make a function a test, such as `test_wrap` for `check_wrap`, or change a text that a test compares, such as
+`string(Label(1)) == "Label(1)"`. `giulia test` then runs this test. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+
+When a struct loses the name of a field, the uses that the compiler knows get the new name, or have an error. A use such as `item.size` with a value of an open type keeps the old name, and the
+run looks for it. So the answer to `rename`, `set` and `merge` lists these uses under `open_uses`, when the value can have the struct:
+
+```
+giulia rename main --from 2 Label.size height
+{"program": 3, "changes": [{"slot": "Label", "change": "changed", "caller_count": 2}], "errors": [], "blocked_count": 0,
+ "open_uses": [{"field": "Label.size", "definitions": [{"slot": "get_size(Item)", "lines": ["return item.size"], "tests": 2}, {"slot": "print_size(Item)", "lines": ["return string(item.size)"], "tests": 0}]}],
+ "tests": {"passed": 1, "problems": […], "blocked": [], "compiled_count": 0, "ran_count": 2}}
+```
+
+`tests` in an entry is the number of the tests that this command ran, that used the definition, and that looked for the name in the struct. A test with a kept result did not run, so it does not count.
+The definitions with such a test come first. `0` says that no test of this command shows what the use does now. A use that `errors` or `warnings` has is not in the list, and such a use takes no other one out of
+it. In a function that calls one with an error, the list can have a use that means another struct, because the compiler does not know the type of the object there. `delete` of a struct has no such
+list, because no value has the struct any more.
+
+Code can also get a field by a name that is a value, as `getfield(item, name)` does, or go through `fieldnames`. When the program has such code, the answer has the list `texts` too, in the same form:
+the definitions with a text or a symbol that is equal to the old name, such as `"size"` and `:size`. Not each of them means the field, so the agent reads them. For a text, a test that went through all
+names of the struct counts too. The entry of a constant counts the tests of the definitions that use it. A name that the code makes from parts, such as `Symbol("si", part)`, is in no list, and neither is a
+text that writes a letter of the name as an escape, such as `"\x73ize"`. A test that looks for such a name runs again, so the results of the tests show it when a test covers it.
+
+A merge can bring only one half of the change. When it brings the new name into the branch, the answer lists all uses of the old one. When the branch got the new name before, its agent saw these uses then. So the
+answer lists only the definitions that the merge brought or changed. An edit with `--from` an older program is a merge too.
 
 `errors` holds each error of the program, and `blocked_count` is the number of the other functions that can not run because of them. `load` gives both too. When a
 call with values of open types can fit two methods without a winner, the answer has the field `warnings` after `blocked_count`, in the form of `errors`. A warning

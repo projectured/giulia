@@ -101,6 +101,26 @@ test files for each land, and `main` takes only a commit that passed there. A jo
 rounds and the runs with faults, and a difference opens an issue. The way from 69 s to 60 s and the first three nights are open
 ([the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md)).
 
+## The next goal
+
+**The tests of the cells of the projectured editor run in Giulia.** A cell holds a value or a computation. When a value changes, each cell that read it computes again, and the
+whole editor stands on this. On 2026-12-24, 1 of the 90 tests of the cells can run. They need seven forms of Julia, and these
+forms count only together. With all seven, 40 tests can run. This number is an upper limit, from a count of the definitions that Giulia accepts ([the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md)).
+
+| Form | Plan | State on 2026-12-24 |
+| --- | --- | --- |
+| `isdefined(cell, :value)` | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 3 | built, before its land |
+| A `new` that leaves a field without a value | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 7 | built, before its land |
+| `ismutable(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
+| `isbits(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
+| The functions of arrays: `isempty`, `eachindex`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!` | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), part 2 of step 5 | built, before its land |
+| `IdSet` | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), part 4 of step 4 | designed; it needs the general code of the type parameters, part 3 of step 4 of the plan in the next row |
+| A field that holds a type as a value, such as `cell_type::Type` | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), part 4 of step 4 | open |
+
+For `convert(T, value)` and for a field with `@atomic`, the converter of the editor writes a form that Giulia has. This part of the converter is built, before its land.
+
+A step of a plan that brings one of these forms goes before the other steps. After this goal comes the JSON editor.
+
 ## In work
 
 Each line names the plan that carries it, and how far the plan is.
@@ -126,7 +146,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
 | The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | 9 steps of 12: what a method writes, no effect outside of the program, the declared writes, the end of a method, the same result each time, the exceptions that can leave a method, whether a method makes or keeps a value, a fresh result, and the condition of a struct |
 | Named sets of restrictions, which a function or one method of it keeps: an edit that leaves the set is an error, and a function that comes in as an argument must keep the set too | [a-function-keeps-a-set-of-restrictions.md](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | 3 steps of 4: a method, a function, a condition and a test keep a set, and each edit that leaves the set is an error. An argument that is a function comes next. |
-| A part of a program can run without a search: an arena has memory of its own, which one task at a time enters, and `Owned` and `Counted` values have a known end. Each program uses less memory when values become free at the end of a call | [a-part-of-a-program-runs-without-a-search.md](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) | 1 step of 7, the probe. The other steps wait for the JSON editor. Step 7, the open arenas for a piece of work that reads the rest of the program, also waits for the divided check of the check on all processors. |
+| A part of a program can run without a search: an arena has memory of its own, which one task at a time enters, and `Owned` and `Counted` values have a known end. | [a-part-of-a-program-runs-without-a-search.md](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) | 1 step of 6, the probe. The owner dropped the early release of values, because its facts cost more than the searches. The other steps wait for the JSON editor. Step 7, the open arenas for a piece of work that reads the rest of the program, also waits for the divided check of the check on all processors. |
 | One program gives the same answers in each store, whatever random numbers its things have: the compiler names all methods that a call waits for, and each method of a group that calls itself gets the error | [the-compiler-names-all-and-never-picks-one.md](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) | no step of 3. Step 1, the probe, waits for nothing. Step 2 waits for part 6 of step 2 of the plan of the calls. |
 | A struct is a function, `(limit::AtLeast)(value)`; the short forms `==(x)`, `!test` and `f ∘ g` as code of the library; and `popfirst!` in the same time for each length | [a-struct-is-a-function-and-a-list-drops-its-first-item.md](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) | 2 steps of 3: `popfirst!` is a function of the language, and the other items stay at their places; and a struct with a method `(limit::AtLeast)(value)` is a function, as in Julia. Step 3 waits for the type parameters, step 4 of the plan of the calls. |
 | A store takes a new version of Giulia: the tables with the data that somebody made only grow, a server skips and keeps what it does not know, and a new server comes only by a word and has a way back | [a-store-takes-a-new-version-of-giulia.md](../../plan/pending/a-store-takes-a-new-version-of-giulia.md) | 1 step of 3, the two kinds of tables. Step 2 waits for nothing, and it comes before step 2 of the plan of the copy between two stores. |

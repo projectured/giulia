@@ -55,7 +55,7 @@ mutable struct ProgramStore
     read_answer_places::NumberMap            # the place in `read_answer_texts` of a number in the store
     questions::Vector{StoredQuestion}        # by their places in the memory
     things::Vector{StoredThing}
-    has_open_field_users::Bool
+    open_field_names::Vector{Int}            # the names whose entry has each thing that uses a field with this name without a number
     written_states::Vector{Int}              # four numbers for each state that the last write stored: its place, its number, its record and its answer
     collect_count::Int                       # the number of collects of the store when the memory read the program
     last_text::Int                           # the largest number of a text of the store when the memory last took the numbers of new texts
@@ -67,7 +67,7 @@ end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0, Int[], -1, 0)
+                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], Int[], Int[], 0, 0, Int[], -1, 0)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines

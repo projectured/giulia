@@ -710,6 +710,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_popfirst!(writer, node)
     elseif node.name == NAME_COPY
         return write_copy!(writer, node)
+    elseif node.name == NAME_HASH
+        return write_whole_hash!(writer, node)
     elseif node.name == NAME_CODEUNIT
         return write_codeunit!(writer, node)
     elseif node.name == NAME_FIX_ADDRESS
@@ -725,6 +727,10 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return "zeroinitializer"
     elseif node.name == NAME_OBJECTID
         return write_object_id!(writer, write_value!(writer, node.children[1]), node.children[1].type)
+    elseif node.name == NAME_ISMUTABLE
+        return write_identity_test!(writer, write_value!(writer, node.children[1]), node.children[1].type)
+    elseif node.name == NAME_ISBITS
+        return write_bits_test!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     elseif node.name == NAME_TYPEOF
         return write_typeof!(writer, node)
     elseif finds_fields(node.name)
@@ -829,9 +835,17 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
 
+# `hash(x, seed)` of a whole number or of a `Bool`. The number has the 64 bits of its value, so two equal numbers of different types have one hash.
+function write_whole_hash!(writer::LlvmWriter, node::Node)
+    value = write_value!(writer, node.children[1])
+    seed = write_value!(writer, node.children[2])
+    bits = write_extended!(writer, value, node.children[1].type, "i64 ")
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", seed, ")"])
+end
+
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
 # the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
-# a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
+# a type has the number of its slot, so each process of one store gives it the same `objectid`. A struct that can not change mixes the numbers of its fields into the type number of its type, so
 # two such structs with the same shown fields have the same number. Each tuple starts from the number of `type Tuple`, because `Tuple{Int,Any}` and
 # `Tuple{Int,Int}` can be the type of one value. One with names starts from `type NamedTuple` and the symbol with its names. The run process gives the number of a value of an open type from the description
 # of the type of the value, as this code does.
@@ -846,8 +860,8 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
             seed = get_type_number!(writer, type)
         end
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", seed, ")"])
-    elseif is_open_type(checker.program, type)
-        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", value, ")"])
+    elseif is_open_type(checker.program, type) || type == NAME_DATA_TYPE
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", write_converted!(writer, value, type, NAME_ANY), ")"])
     elseif is_vector_type(checker.program.names, type) || (!is_plain_type(type) && get_layout!(checker, type).is_mutable)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OBJECT_NUMBER), "(ptr %table, ptr ", value, ")"])
     elseif is_plain_type(type)
@@ -881,6 +895,49 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", field_id, ", i64 ", id, ")"])
     end
     return id
+end
+
+# The questions of `describe_value` for a value of an open type. `runtime/ShownValue.h` has the same numbers.
+const ASK_HAS_IDENTITY = 7
+const ASK_IS_BITS = 8
+
+# `ismutable(x)`. The code has the answer for an exact type. The run process reads it in the description of the type of a value of an open type.
+function write_identity_test!(writer::LlvmWriter, value::String, type::Int)
+    if is_open_type(writer.checker.program, type)
+        return write_type_question!(writer, ASK_HAS_IDENTITY, value)
+    elseif is_function_type(writer.checker.program.names, type) || !has_own_identity(writer.checker.program, type)
+        return "false"
+    end
+    return "true"
+end
+
+# `isbits(x)`. A part of a tuple and a variable of a closure have in Julia the type of their value, also where the compiler knows only an open type. So the
+# code tests this value. Each other field has the type that the program wrote.
+function write_bits_test!(writer::LlvmWriter, value::String, type::Int)::String
+    checker = writer.checker
+    names = checker.program.names
+    if is_open_type(checker.program, type)
+        return write_type_question!(writer, ASK_IS_BITS, value)
+    end
+    answer = "true"
+    if !has_value_types(names, type)
+        if !is_bits_type(checker.program, type)
+            answer = "false"
+        end
+        return answer
+    end
+    layout = get_layout!(checker, type)
+    for index in 1:length(layout.field_types)
+        field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
+        answer = add_value!(writer, ["and i1 ", answer, ", ", write_bits_test!(writer, field, layout.field_types[index])])
+    end
+    return answer
+end
+
+# The answer of the run process to a question about the type of a value of an open type.
+function write_type_question!(writer::LlvmWriter, question::Int, value::String)
+    number = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_DESCRIBE_VALUE), "(ptr %table, i64 ", make_number_text(question), ", ptr ", value, ", i64 0)"])
+    return add_value!(writer, ["icmp ne i64 ", number, ", 0"])
 end
 
 # `/` of two whole numbers divides their values as `Float64`, as in Julia.
@@ -1220,7 +1277,7 @@ function write_joined_text!(writer::LlvmWriter, node::Node)::String
     elseif length(parts) == 1 && is_whole_text(parts[1])
         return write_value!(writer, parts[1])
     end
-    write_text_parts!(writer, parts)
+    write_text_parts!(writer, node)
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_JOIN_PARTS), "(ptr %table, ptr %parts, i64 ", make_number_text(length(parts)), ", i64 ",
         get_type_number!(writer, NAME_STRING), ")"])
@@ -1229,7 +1286,7 @@ end
 # `print(a, b)` and `println(a, b)`: the run process gives the texts of the values to the output of the program.
 function write_print!(writer::LlvmWriter, node::Node)::String
     values = list_joined_parts(writer.checker.program.names, node)
-    write_text_parts!(writer, values)
+    write_text_parts!(writer, node)
     parts = "null"
     if length(values) > 0
         parts = "%parts"
@@ -1265,26 +1322,54 @@ function write_parse!(writer::LlvmWriter, node::Node)::String
     return add_value!(writer, ["phi ptr [ ", found, ", %", found_label, " ], [ ", missed, ", %", missed_label, " ]"])
 end
 
-# Compute the values of a text, and then put each one with its kind into `%parts`, which the start of the function makes. A value can use `%parts` for a text
-# of its own.
-function write_text_parts!(writer::LlvmWriter, parts::Vector{Node})
+# Compute the values of a joined text or of a print, and then put each one with its kind into `%parts`, which the start of the function makes. A value can use
+# `%parts` for a text of its own.
+function write_text_parts!(writer::LlvmWriter, node::Node)
     words = String[]
     kinds = String[]
-    for part in parts
-        if is_shown_part(part)
-            push!(words, write_shown_word!(writer, part))
-            push!(kinds, write_shown_kind!(writer, part))
-        else
-            push!(words, write_part_word!(writer, part.type, write_value!(writer, part)))
-            push!(kinds, make_number_text(get_part_kind(part.type)))
-        end
-    end
-    for index in 1:length(parts)
+    add_part_words!(writer, node.children, words, kinds)
+    for index in 1:length(words)
         place = add_value!(writer, ["getelementptr { i64, i64 }, ptr %parts, i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store i64 ", kinds[index], ", ptr ", place])
         word_place = add_value!(writer, ["getelementptr i64, ptr ", place, ", i64 1"])
         add_line!(writer, ["store i64 ", words[index], ", ptr ", word_place])
     end
+end
+
+# Add the word and the kind of each part that `list_value_parts` gives. As in Julia, the code computes all values of a text first, and then makes the text of each one
+# that is not plain, because a later value can change an earlier one. A joined text among the values is whole before the next value.
+function add_part_words!(writer::LlvmWriter, values::Vector{Node}, words::Vector{String}, kinds::Vector{String})
+    texts = Node[]
+    places = Int[]
+    for value in values
+        if is_joined_text(value)
+            add_part_words!(writer, value.children, words, kinds)
+        elseif is_made_text(value)
+            push!(texts, value)
+            push!(words, write_value!(writer, value.children[1]))
+            push!(kinds, make_number_text(PART_TEXT))
+            push!(places, length(words))
+        elseif is_shown_part(value)
+            push!(words, write_shown_word!(writer, value))
+            push!(kinds, write_shown_kind!(writer, value))
+        elseif !is_empty_text(writer.checker.program.names, value)
+            push!(words, write_part_word!(writer, value.type, write_value!(writer, value)))
+            push!(kinds, make_number_text(get_part_kind(value.type)))
+        end
+    end
+    for index in 1:length(texts)
+        words[places[index]] = write_part_word!(writer, NAME_STRING, write_made_text!(writer, texts[index], words[places[index]]))
+    end
+end
+
+# The call `%text(x)` with the value of `x`.
+function write_made_text!(writer::LlvmWriter, node::Node, value::String)
+    types = get_called_types(writer.checker, writer.checker.called_slots[node.target])
+    outer = writer.node
+    writer.node = node.number
+    text = write_call_of!(writer, node, [write_argument!(writer, value, node.children[1].type, types[1])])
+    writer.node = outer
+    return text
 end
 
 # The parts of a joined text or of a print, without each written text that is empty. A part that is a joined text itself gives its own parts, so the run
@@ -1301,11 +1386,20 @@ function list_value_parts(names::TextTable, values::Vector{Node})::Vector{Node}
             for part in list_joined_parts(names, value)
                 push!(parts, part)
             end
-        elseif value.kind != NODE_TEXT || get_text(names, value.name) != ""
+        elseif !is_empty_text(names, value)
             push!(parts, value)
         end
     end
     return parts
+end
+
+function is_empty_text(names::TextTable, value::Node)
+    return value.kind == NODE_TEXT && get_text(names, value.name) == ""
+end
+
+# Whether a part of a text is the call of a method that makes the text of a value.
+function is_made_text(part::Node)
+    return part.kind == NODE_CALL && part.name == NAME_TEXT && calls_method(part)
 end
 
 # Whether a part of a text is a text already, so that a text with only this part is this part.

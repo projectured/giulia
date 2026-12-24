@@ -910,6 +910,8 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         if length(statement.children) > 0
             add_value_steps!(facts, checker, statement.children[1])
         end
+    elseif kind == NODE_RETURN && length(statement.children) > 0 && statement.children[1].kind == NODE_STOP
+        add_value_steps!(facts, checker, statement.children[1])
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
@@ -1647,17 +1649,20 @@ end
 # A `for` over a range or over a text has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
 # its body, because the body can give the array more elements.
 function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    if has_iteration(node)
+        add_iteration_steps!(facts, checker, node)
+        return
+    end
     values = node.children[1]
     type = get_pass_type(checker, values)
     loop = 0
     is_repeated = facts.is_repeated
-    if values.kind == NODE_CALL && values.name == NAME_COLON
+    if is_range(values)
         for value in values.children
             add_value_steps!(facts, checker, value)
         end
         facts.is_repeated = true
-        step = values.children[2]
-        if length(values.children) == 3 && (step.kind != NODE_INTEGER || step.name == 0)
+        if length(values.children) == 3 && (values.children[2].kind != NODE_INTEGER || values.children[2].name == 0)
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, values)
         end
         add_pass_steps!(facts, checker, 0, type, node.target, node)
@@ -1672,17 +1677,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_pass_steps!(facts, checker, array, type, node.target, node)
         add_undefined_throws!(facts, checker, values.type, values)
         if node.name == 0
-            add_part_throws!(facts, checker, checker.variable_types[node.target], length(list_given_places(node)), node)
-            pass = 0
-            if can_hold_object(checker.program, type)
-                pass = node.target
-            end
-            places = list_given_places(node)
-            for index in 1:length(places)
-                if places[index].target != 0 && type != 0
-                    add_pass_steps!(facts, checker, pass, get_read_type(checker, type, index), places[index].target, node)
-                end
-            end
+            add_loop_part_steps!(facts, checker, node, type)
         end
         if values.type != 0 && holds_tuples(checker.program.names, values.type)
             add_chosen_part_step!(facts, checker, values.type, node)
@@ -1692,6 +1687,21 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     facts.is_repeated = is_repeated
     if loop != 0
         facts.targets[loop] = length(facts.kinds)
+    end
+end
+
+# Give the variables of `for (a, b) in values` the parts of the element, whose type is `type`.
+function add_loop_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, type::Int)
+    places = list_given_places(node)
+    add_part_throws!(facts, checker, checker.variable_types[node.target], length(places), node)
+    pass = 0
+    if can_hold_object(checker.program, type)
+        pass = node.target
+    end
+    for index in 1:length(places)
+        if places[index].target != 0 && type != 0
+            add_pass_steps!(facts, checker, pass, get_read_type(checker, type, index), places[index].target, node)
+        end
     end
 end
 
@@ -1713,7 +1723,7 @@ end
 # The type of the value that each pass of a loop over some values gets, or 0 when an error hides it.
 function get_pass_type(checker::FunctionChecker, values::Node)
     names = checker.program.names
-    if values.kind == NODE_CALL && values.name == NAME_COLON
+    if is_range(values)
         return NAME_INT
     elseif values.type == NAME_STRING
         return NAME_CHAR
@@ -1855,7 +1865,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     kind = node.kind
     if kind == NODE_STOP
         for part in node.children
-            add_value_steps!(facts, checker, part)
+            if part.kind != NODE_NONE        # the object of an index, for its `end`
+                add_value_steps!(facts, checker, part)
+            end
         end
         if is_method_stop(node.target)
             add_throw!(facts, checker, NAME_METHOD_ERROR, node)
@@ -1898,10 +1910,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for child in node.children
             push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
         end
-        slot = checker.called_slots[node.target]
-        add_select_step!(facts, checker, slot, node)
-        place_arguments!(facts, checker, slot, arguments, node.children)
-        return add_call_step!(facts, checker, node, slot, arguments)
+        return add_method_steps!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
@@ -2077,13 +2086,18 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     return value
 end
 
+# The steps of the call of a method behind those of its arguments.
+function add_method_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, arguments::Vector{Int})::Int
+    slot = checker.called_slots[node.target]
+    add_select_step!(facts, checker, slot, node)
+    place_arguments!(facts, checker, slot, arguments, node.children)
+    return add_call_step!(facts, checker, node, slot, arguments)
+end
+
 # `"$a: $b"` and `string(a, b)` make a text, as in `write_joined_text!`. The text of one text is this text.
 function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     parts = list_joined_parts(checker.program.names, node)
-    value = 0
-    for part in parts
-        value = add_value_steps!(facts, checker, part)
-    end
+    value = add_text_steps!(facts, checker, node.children)
     if length(parts) == 0
         return get_constant_value!(facts, node)
     elseif length(parts) == 1 && is_whole_text(parts[1])
@@ -2091,6 +2105,28 @@ function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     add_make!(facts, checker, NAME_STRING, node)
     return add_new_value!(facts, 0, node)
+end
+
+# The steps of the values of a joined text or of a print, in the order of `add_part_words!`: the texts of the values come after all values. Return the value of the
+# last part.
+function add_text_steps!(facts::LocalFacts, checker::FunctionChecker, values::Vector{Node})::Int
+    texts = Node[]
+    objects = Int[]
+    last = 0
+    for value in values
+        if is_joined_text(value)
+            last = add_text_steps!(facts, checker, value.children)
+        elseif is_made_text(value) && !is_block_slot(checker.program.names, checker.called_slots[value.target])
+            push!(texts, value)
+            push!(objects, add_value_steps!(facts, checker, value.children[1]))
+        elseif !is_empty_text(checker.program.names, value)
+            last = add_value_steps!(facts, checker, value)
+        end
+    end
+    for index in 1:length(texts)
+        last = add_method_steps!(facts, checker, texts[index], [objects[index]])
+    end
+    return last
 end
 
 # What a print asks about a value of an open type. `%part(x, index)` gives an object that the value holds, and a field with a number gets a box. The steps have
@@ -2362,8 +2398,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     end
     values = node.children
     if is_print_name(name)
-        # A print makes no text of its values, and none of a joined text among them, as in `write_print!`.
-        values = list_joined_parts(program.names, node)
+        # A print makes no text of its plain values, and none of a joined text among them, as in `write_print!`.
+        add_text_steps!(facts, checker, values)
+        values = Node[]
     end
     for child in values
         value = add_value_steps!(facts, checker, child)
@@ -2385,7 +2422,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # Each C function can write its memory between two reads.
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
-    if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0
+    if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
+       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)

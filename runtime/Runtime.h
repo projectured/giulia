@@ -71,6 +71,12 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
+// The type number of the part at a place of a tuple, from 1 on, in a description of the kind `DESCRIPTION_REPEATED`.
+static inline int64_t get_repeated_type(const TypeDescription *description, int64_t index) {
+    const int64_t *types = description->places + description->place_count + 1, count = types[-1];
+    return types[(index < count ? index : count) - 1];
+}
+
 // The part for Julia of a description, which the print and `objectid` read. It follows the parts of `===`, and `compiler/Description.gl` writes it.
 // It holds no name: the print reads the name of a type in the names of the program, by the type number.
 enum ValueKind {
@@ -93,7 +99,7 @@ static inline bool is_address_kind(int64_t kind) {
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
-    int64_t seed;                       // the number with which `objectid` starts for the type
+    int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
     int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
@@ -618,11 +624,14 @@ typedef struct {
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
     char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type);
-    // The entries 163 to 168 are empty, and so are those from 170 to 178.
+    // The entries 163 to 168 are empty, and so are those from 170 to 172 and from 174 to 178.
     void *next_empty_entries[6];
     // `holds_value` says whether a value is one of a type.
     bool (*holds_value)(char **table, int64_t type, const char *value);
-    void *last_empty_entries[9];
+    void *more_empty_entries[3];
+    // `hash` of a value of an open type, which `test_operation` does not leave to a method of the program. For an array or a tuple, it is the start for the tree of the elements.
+    int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
+    void *last_empty_entries[5];
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
     // `are_lists` has a 1 gives its elements, and each other value is one part.
     char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists);

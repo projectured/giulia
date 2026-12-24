@@ -337,6 +337,29 @@ function measure_renames()
     end
 end
 
+"""
+Give a field another name many times, in a program of `FUNCTION_COUNT` functions where only the run finds the field in `CALLER_COUNT` of them. The answer lists these uses. The old name comes back after each
+measure.
+"""
+function measure_field_renames()
+    get_body(index) = index <= CALLER_COUNT ? "item.size + $index" : "$index"
+    program = EXAMPLE * "abstract type Item end\nstruct Label <: Item\n    size::Int\nend\nstruct Icon <: Item\n    size::Int\nend\n" *
+              join("function read_$index(item::Item)\n    return $(get_body(index))\nend\n" for index in 1:FUNCTION_COUNT-8)
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = program)
+        samples = RequestSamples()
+        warm_count, counted_count = SMALL_EDIT_RUNS
+        for index in 1:warm_count+counted_count
+            answer = Ref("")
+            measure_run!(() -> answer[] = send_edit(server.folder, "rename", "Label.size", "height"), samples, server, index, warm_count)
+            listed = count("\"tests\": 0}", answer[]) + parse(Int, something(match(r"\"open_uses\": (\d+)", answer[]), ["0"])[1])
+            listed == CALLER_COUNT || push!(CHECK_FAILURES, "the answer to a new name of a field has $listed open uses in place of $CALLER_COUNT")
+            send_edit(server.folder, "rename", "Label.height", "size")
+        end
+        return make_request_results("a rename of a field with $CALLER_COUNT open uses, $FUNCTION_COUNT functions", samples)
+    end
+end
+
 "Make the edit many times, each time from a program after which another agent made `edit_count` edits."
 function measure_late_edits(edit_count)
     with_counted_server(; program = REACHING_PROGRAM) do server
@@ -792,7 +815,7 @@ because the other work of the machine can make one search longer. A run without 
 function measure_longest_search(command::Cmd)
     times = map(1:3) do _
         path = tempname()
-        read(addenv(command, "GIULIA_SEARCH_REPORT" => path))
+        run(pipeline(addenv(command, "GIULIA_SEARCH_REPORT" => path); stdout = devnull))
         report = match(r"^searches (\d+) longest_ns (\d+)\n$", read(path, String))
         rm(path)
         return parse(Int, report[2]) / 1e6
@@ -807,7 +830,8 @@ compute_memory_ratio(giulia, julia) = round(max(giulia, 1024) / max(julia, 1024)
 The programs of the measure (section 6 of the plan). The cost of a round in instructions and in processor time, and the memory of the work: the
 largest memory of a run with R rounds, less that of a run with no round. An exact run measures Giulia with one run at each count. A run of the
 times measures both systems with 5 runs at each count, compares the two, and measures the longest search for free memory of a run with R rounds.
-It also checks that a round of Giulia does the same work at each count, with one run at R, 2R and 4R with fixed addresses.
+It also checks that a round of Giulia does the same work at each count, with one run at R, 2R and 4R with fixed addresses. A program with a version in C has
+the processor time of a round in C too. The lines of a program that prints them go to `/dev/null` in each counted run.
 """
 function measure_programs(programs)
     folder = mktempdir()
@@ -824,9 +848,10 @@ function measure_program(path, program)
     results = MeasureResult[]
     name, rounds = get_program_name(program), program.round_count
     make_command(count) = make_giulia_command(path, program, count)
+    options = (has_fixed_addresses = IS_EXACT, keeps_output = !program.prints_lines)
     # `MeasureProgramTest` compares the small programs with stock Julia, but not the compiler, whose build costs too much for a test.
     julia_text = IS_EXACT && program.is_compiler ? @async(readchomp(make_julia_command([(program, 1)]))) : nothing
-    giulia = asyncmap(count -> count_program_runs(make_command, count, run_count; has_fixed_addresses = IS_EXACT), [0, rounds, 2rounds]; ntasks = IS_EXACT && program.is_compiler ? 3 : 1)
+    giulia = asyncmap(count -> count_program_runs(make_command, count, run_count; options...), [0, rounds, 2rounds]; ntasks = IS_EXACT && program.is_compiler ? 3 : 1)
     all(runs -> allequal(runs.outputs), giulia) || push!(CHECK_FAILURES, "$name: two runs of one count write two numbers")
     giulia_instructions = round(compute_round_cost(giulia[2], giulia[3], :instructions, rounds))
     giulia_memory = max(0, giulia[2].largest_kB - giulia[1].largest_kB)
@@ -836,7 +861,7 @@ function measure_program(path, program)
     julia_text === nothing || readchomp(make_command(1)) == fetch(julia_text) || push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
     IS_EXACT && return results
     push!(results, MeasureResult("$name: longest search for free memory", measure_longest_search(make_command(rounds))))
-    single, double, quadruple = [count_program_runs(make_command, count, 1; has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
+    single, double, quadruple = [count_program_runs(make_command, count, 1; options..., has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
     first_cost = compute_round_cost(single, double, :instructions, rounds)
     later_cost = compute_round_cost(double, quadruple, :instructions, 2rounds)
     # A round of the compiler makes about 300 MB of values in R = 3 rounds, so one search for free memory more or less in a run moves
@@ -845,7 +870,7 @@ function measure_program(path, program)
     is_within_step(rule_step, first_cost, later_cost) ||
         push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(first_cost)) instructions from R to 2R and " *
                               "$(format_value(later_cost)) from 2R to 4R")
-    julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count; has_fixed_addresses = IS_EXACT) for count in (0, rounds, 2rounds)]
+    julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count; options...) for count in (0, rounds, 2rounds)]
     first.(getfield.(julia, :outputs)) == first.(getfield.(giulia, :outputs)) ||
         push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
     giulia_time = compute_round_cost(giulia[2], giulia[3], :processor_ns, rounds) / 1000
@@ -857,6 +882,13 @@ function measure_program(path, program)
                       MeasureResult("$name: memory of the work in Julia", julia_memory),
                       MeasureResult("$name: processor time of a round, Giulia against Julia", round(giulia_time / julia_time; digits = 3)),
                       MeasureResult("$name: memory of the work, Giulia against Julia", compute_memory_ratio(giulia_memory, julia_memory))])
+    if program.c_file !== nothing
+        c_path = build_c_version(dirname(path), program)
+        c = [count_program_runs(count -> `$c_path $count`, count, run_count; options...) for count in (rounds, 2rounds)]
+        c_time = compute_round_cost(c..., :processor_ns, rounds) / 1000
+        append!(results, [MeasureResult("$name: processor time of a round in C", round(c_time; digits = 2)),
+                          MeasureResult("$name: processor time of a round, Giulia against C", round(giulia_time / c_time; digits = 3))])
+    end
     return results
 end
 
@@ -966,7 +998,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "whole-texts" => [measure_whole_texts], "renames" => [measure_renames],
+                "quiet-edits" => [measure_quiet_edits], "whole-texts" => [measure_whole_texts], "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
                 "long-chain" => [measure_long_chain], "work" => [measure_work]]

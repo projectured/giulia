@@ -33,6 +33,7 @@ compiler/Checker.gl
 compiler/StructStep.gl
 compiler/ClosureCheck.gl
 compiler/TupleCheck.gl
+compiler/LanguageError.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/StructCheck.gl
@@ -51,6 +52,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/Iteration.gl
 compiler/Task.gl
 compiler/Random.gl
 compiler/File.gl
@@ -96,6 +98,7 @@ server/AnswerList.gl
 server/TestRun.gl
 server/ShowAnswer.gl
 server/EditAnswer.gl
+server/LostField.gl
 server/BranchRule.gl
 server/MergeAnswer.gl
 server/MergeReport.gl
