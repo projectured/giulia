@@ -64,10 +64,10 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
     return LANGUAGE_NONE
 end
 
-# Whether the language has the elements of a value: of an array, of a text and of a tuple, also when only the run knows the count of its parts. A loop takes them
-# without a call of `iterate`.
+# Whether the language has the elements of a value: of an array, of a text and of a tuple, also when only the run knows the type of the elements or the count of the parts. A loop takes
+# them without a call of `iterate`.
 function gives_elements(names::TextTable, type::Int)
-    return type == NAME_STRING || is_vector_type(names, type) || holds_tuples(names, type)
+    return type == NAME_STRING || is_array_type(names, type) || holds_tuples(names, type)
 end
 
 # Whether a value of a type can be the state of `iterate` for an array, a text or a tuple, which is an `Int`. The state that a struct passes on can have an open type.

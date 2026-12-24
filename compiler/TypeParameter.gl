@@ -186,7 +186,7 @@ end
 
 const NOT_CHECKED_YET = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-const NOT_IN_RUN_YET = " is not in the language yet: part 3 of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+const NOT_IN_RUN_YET = " is not in the language yet: a later part of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
 # Whether a type has two lists in braces, as `Slot{<:Item}{Int}`, which a name for the type `Slot{<:Item}` makes of `Low{Int}`.
 function has_two_lists(names::TextTable, type::Int)

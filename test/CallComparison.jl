@@ -16,3 +16,24 @@ function find_call_differences(definitions, calls)
     @test find_errors(ask_about(text)) == []
     return [calls[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in find_differences(text, runs)]
 end
+
+"The general codes that the calls of a program reach, without an answer about one of their facts."
+function find_missing_facts(definitions, calls)
+    text, _ = make_call_program(definitions, calls)
+    slots = filter(contains(" where {*"), collect(keys(compile_program(text).slot_numbers)))
+    slots = filter(slot -> !startswith(slot, r"(select|methods|open|called|forms) "), slots)
+    @test !isempty(slots)
+    program = ask_about(text)
+    kinds = (Compiler.ASK_LOCAL_FACTS, Compiler.ASK_SUMMARY, Compiler.ASK_CHANGED_READS, Compiler.ASK_TRACED_CODE)
+    return [(slot, kind, exception) for slot in slots for kind in kinds for exception in [find_answer_fault(program, kind, slot)] if exception !== nothing]
+end
+
+"The exception of a question, or `nothing`."
+function find_answer_fault(program, kind, slot)
+    try
+        get_answer(program, kind, slot)
+        return nothing
+    catch exception
+        return sprint(showerror, exception)
+    end
+end
