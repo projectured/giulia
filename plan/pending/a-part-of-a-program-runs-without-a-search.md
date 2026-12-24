@@ -1,8 +1,7 @@
 # A part of a program runs without a search
 
-> **Status (2026-12-24):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done. On 2026-12-24 the owner said yes to a new measurement on the `main` of that
-> day and to the design of step 2, before the JSON editor. The measurement is done, and [section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24) has it. **The assistant proposes to drop step 2,** and the word of the owner is open. Nothing of step 2 is
-> built. The design is in [memory without a search](../../documentation/design/memory-without-a-search.md).
+> **Status (2026-12-24):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done. **The owner dropped step 2, the early release, on 2026-12-24.**
+> A second measurement showed that its facts cost about 20 times as much as all searches of the run ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). Nothing of the other steps is built. The design is in [memory without a search](../../documentation/design/memory-without-a-search.md).
 >
 > **The open arenas** came to this plan on 2026-12-24: P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner approved them on the same day. Nothing of them is built. Step 7 starts with a probe,
 > and it waits for the JSON editor and for the divided check.
@@ -18,7 +17,7 @@ This plan answers one question:
 
 | Goal | What this plan gives | Step |
 |---|---|---|
-| less memory | values become free at the end of a call, without a word in the program | 1, 2 |
+| less memory | ~~values become free at the end of a call, without a word in the program~~ dropped; step 7 now has this goal | ~~1, 2~~ |
 | data that no search stops | an arena: memory of its own, which one task at a time enters | 3 |
 | less memory and fewer searches for a piece of work that reads the rest of the program | an open arena: the memory of one block, whose values can refer to older ones | 7 |
 | values with a known end | `Owned` and `Counted`, with a loan that is visible | 4 |
@@ -76,6 +75,8 @@ steps 2 to 4 here is larger than one of these steps, and step 4 the most.
 
 ## 4. The early release
 
+**Dropped by the owner on 2026-12-24** ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). The section stays, because the results of the probe use its words.
+
 Three forms are possible. Each one frees more than the one before, and needs more work:
 
 | Form | What becomes free at the end of a call | What it needs |
@@ -128,7 +129,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   3. *What a release costs,* in a C program: forms A and C beside a search with limits of 256, 64 and 16 MB.
 
   *Done when* section 9 has the numbers and a proposal of one form, or the proposal to leave step 2 out.
-- [ ] **Step 2: the early release** in the chosen form. **Proposal of 2026-12-24: drop it** ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). Form A needs step 1. The forms B and C also need steps 7 and 8 of [the facts](the-summary-of-a-method-holds-its-facts.md). Three parts:
+- ~~**Step 2: the early release**~~ **Dropped by the owner on 2026-12-24,** for the reasons in [section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24). No other step needs it. It was: the early release in the chosen form. Form A needs step 1. The forms B and C also need steps 7 and 8 of [the facts](the-summary-of-a-method-holds-its-facts.md). Three parts:
   1. *The answer* "leaves no value behind", with its cause in `explain`.
   2. *The release,* in the machine and in the code, and the new limit for a search.
   3. *The old block of an array* that outgrew its room, when it has pages of its own.
@@ -166,7 +167,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 **The proof.** Four things must hold for 10,000 random programs:
 
-1. a program gives the same result with and without the early release, and with a search after each 100 new values;
+1. a program gives the same result as without the new words, also with a search after each 100 new values;
 2. each program gives the result of stock Julia, in which the new words are plain structs, functions and locks;
 3. free memory has a pattern, and no run reads it;
 4. at the end of a run without a search, the live values and the values in use by the machine are the same.
@@ -174,7 +175,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 **For the open arenas,** the first three must hold too, with blocks in each other and with writes that break the rule. The tests also have a check at the end of each block: no value outside refers to
 a page that becomes free. Faults on purpose in the proof of the compiler show that this check finds them.
 
-**The measures.** The limits are proposals of the assistant.
+**The measures.** The limits are proposals of the assistant. Measures 1 to 4 were those of step 2, which is dropped.
 
 | | Measure | Limit |
 |---|---|---|
@@ -203,7 +204,7 @@ a page that becomes free. Faults on purpose in the proof of the compiler show th
 
 ## 8. Risks
 
-- **The gain of step 2 is small.** Many functions give a new value back or change an argument, so form A frees little. This is the reason for the probe and for measure 1.
+- ~~**The gain of step 2 is small.**~~ This occurred, and the step is dropped. Many functions give a new value back or change an argument, so form A frees little. This is the reason for the probe and for measure 1.
 - **The compiler refuses correct programs.** Steps 4 and 5 stand on what it can show. The probe of [the restrictions](a-function-keeps-a-set-of-restrictions.md#14-the-results-of-the-probe) found that it could not
   show for 32 of 50 methods that they end. The same can occur for loans.
 - **An edit reaches more functions.** Whether a method releases depends on all that it calls. Measure 4 counts it.
@@ -216,8 +217,8 @@ a page that becomes free. Faults on purpose in the proof of the compiler show th
 
 ## 9. The results of the probe
 
-**The probe ran two times.** Sections 9.1 to 9.5 are the first run, of 2026-12-22. [Section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24) is the second one, of 2026-12-24, with the real facts of the compiler, and its
-proposal is the one that counts: drop step 2.
+**The probe ran two times.** Sections 9.1 to 9.5 are the first run, of 2026-12-22. [Section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24) is the second one, of 2026-12-24, with the real facts of the compiler, and the
+owner dropped step 2 after it.
 
 **The proposal after the first run was: form C is the only form that is worth its work, but it can wait.** A small change comes first, because it gives more for less:
 
@@ -351,7 +352,7 @@ python3 probe/early-release-times.py <folder> 3 3000,256,128,64,32 compiler
 
 ### 9.7 The probe again, on the `main` of 2026-12-24
 
-**The proposal of the assistant: drop step 2.** The facts that form C needs cost about 20 times as much as all searches of the run. The open arenas of step 7 aim at the same memory. In this run, 83 % of the bytes die at the end of their
+**The owner dropped step 2 on 2026-12-24,** as the assistant proposed. The facts that form C needs cost about 20 times as much as all searches of the run. The open arenas of step 7 aim at the same memory. In this run, 83 % of the bytes die at the end of their
 question, against 50 % that form C can show, and an arena needs no proof for each value.
 
 The program is the same: the compiler compiles its own source one time. The source grew from 1,332 to 2,635 methods. The commit is 0c4d2133, with the hooks of the probe.
@@ -421,9 +422,9 @@ The last three columns are the instructions against today, without the cost of t
 **What this means for step 7.** P14 uses the same facts to leave out the check of a write. So its proof can not read the summary of each method in each compile, and the probe of step 7 must count this too (question 6 of
 [section 10.6](#106-what-the-probe-must-answer)).
 
-### 9.8 The design of form C, if the owner keeps the step
+### 9.8 The design of form C, which nobody builds
 
-Nothing of this is built. All points are proposals of the assistant.
+Step 2 is dropped, so nothing of this is planned. All points were proposals of the assistant.
 
 1. **The question.** `ASK_PLACES` says for each place of a method that makes a value, and for each call, where the new value goes: to this method, to the result, to what an argument holds, or to the heap. The code changes only when this answer
    changes. The summary gets the second object for the other new values.
@@ -516,7 +517,7 @@ become pages of the memory around it. A report of the run names the write.
 1. The machine copies the result into the memory around the block. The copy takes only values of this arena, one time each, also when they refer to each other. It keeps each older value as it is.
 2. It frees all pages of the arena, and keeps one of them for the next block. It clears the part that the block used.
 
-**LLVM must see the end of a block as a write of all memory,** as in point 7 of [section 9.8](#98-the-design-of-form-c-if-the-owner-keeps-the-step): an address of the arena gets a new use there without a search.
+**LLVM must see the end of a block as a write of all memory,** as in point 7 of [section 9.8](#98-the-design-of-form-c-which-nobody-builds): an address of the arena gets a new use there without a search.
 
 **No step reads the stack.** The block is a function that ended, so no variable of it lives. What it could leave behind is its result, an exception, or a write, and each one has its rule. The regions of stock Julia have windows
 without this form, so their end must stop all threads and read all stacks: 27 µs in the median with one thread.
@@ -542,8 +543,8 @@ one did, nothing is copied.
 
 **Beside the other parts of this plan:**
 
-- **The early release in form C** needs no word in the program, and a proof for each value: 56 % of the bytes in the probe. An open arena needs one word, and a value without a proof costs a check and not its early end. Both use
-  the same pages and the same growth of an array, so the second one that is built is less work.
+- **The early release in form C** is dropped. It needs no word in the program, but a proof for each value, which reaches 50 % of the bytes in the probe. An open arena needs one word, and a value without a proof costs a check and not
+  its early end.
 - **A closed arena** is for data that moves between tasks and that no search stops. An open arena is for one piece of work of one task.
 - **The divided check** gives each part of the check a process of its own, and the memory of a process goes back at its end. So it has the effect of an open arena for the time of the check. What remains for the open arenas is the
   memory of all processes together.
