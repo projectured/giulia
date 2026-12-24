@@ -1974,7 +1974,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         end
         add_make_step!(facts, checker, STEP_MAKE, name, node, bytes)
         return add_new_value!(facts, 0, node)
-    elseif node.target == 0 && node.type != 0 && (is_name_of_new(program.names, name) || has_layout(program, name))
+    elseif makes_struct(program, node)
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.
         layout = ask_layout(program, node.type)

@@ -2139,6 +2139,54 @@ end
     @test (read_start("find_first"), read_start("limit"), read_start("walk")) == (["BoundsError", "ConditionError"], [], ["DivideError"])
 end
 
+@testset "a call of a struct without the braces of its type parameters has the facts of the call with them" begin
+    source = """
+        struct Box{T}
+            value::T
+        end
+        mutable struct Holder{T}
+            value::T
+        end
+        struct Pair{A,B}
+            first::A
+            second::B
+        end
+        const Other = Box
+        mutable struct Counter
+            count::Int
+        end
+        """
+    # Each call without braces, the same call with them, the objects that the result holds, and the bytes of the call.
+    calls = [("Box(counter)", "Box{Counter}(counter)", 1, 0), ("Other(counter)", "Box{Counter}(counter)", 1, 0), ("Holder(counter)", "Holder{Counter}(counter)", 1, 16),
+             ("Holder(1)", "Holder{Int}(1)", 0, 16), ("Pair(1, counter)", "Pair{Int,Counter}(1, counter)", 1, 0), ("Box(Box(counter))", "Box{Box{Counter}}(Box{Counter}(counter))", 1, 0),
+             ("[Box(counter)]", "[Box{Counter}(counter)]", 1, 56), ("(Holder(counter), 1)", "(Holder{Counter}(counter), 1)", 1, 16), ("Box(1)", "Box{Int}(1)", 0, 0)]
+    make_method(name, call) = "function $name(counter::Counter)\n    return $call\nend\n"
+    program = ask_about(source * join(make_method("make$index", call) * make_method("name$index", named) for (index, (call, named, _, _)) in enumerate(calls)))
+    @test find_errors(program) == []
+    function read_facts(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        return (summary.is_known, summary.values, summary.changed, summary.given, summary.held, only(read_made_bytes(program, [slot])))
+    end
+    for (index, (call, _, held, bytes)) in enumerate(calls)
+        facts = read_facts("make$index(Counter)")
+        @test (call, facts) == (call, read_facts("name$index(Counter)"))
+        @test (call, facts[1], facts[5], facts[6]) == (call, true, held, bytes)
+    end
+    # A condition can not change the counter through the new value.
+    program = ask_about(source * """
+        function is_ready(counter::Counter)
+            box = Box(counter)
+            box.value.count = box.value.count + 1
+            return true
+        end
+        function get_count(counter::Counter)
+            requires(is_ready(counter))
+            return counter.count
+        end
+        """)
+    @test find_errors(program) == [("get_count(Counter)", 2, "a `requires` only reads, is_ready(Counter) can change counter")]
+end
+
 @testset "a call of a method of a struct has the facts of this method" begin
     # `Holder(number)` calls the method with an `Int`, and `Holder(values)` makes the value from its fields.
     program = ask_about("""

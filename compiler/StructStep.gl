@@ -209,7 +209,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         end
     elseif node.kind == NODE_CALL && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST)
         add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[1]), 0)
-    elseif node.kind == NODE_CALL && node.type != 0 && (node.name == NAME_NEW || has_layout(checker.program, node.name)) && has_struct_condition(checker, node.type)
+    elseif makes_struct(checker.program, node) && has_struct_condition(checker, node.type)
         push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
     elseif node.kind == NODE_C_CALL
         for index in 4:length(node.children)
