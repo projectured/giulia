@@ -1371,7 +1371,13 @@ Each struct gets at most 10 places. Two places that differ only in the index of 
 
 ### The parts
 
-- [ ] **Part 1: the instance counts, and finds the ways.** `runtime/OldValue.h`, and the request `update` of the run process, with the tests of the process alone.
+- [x] **Part 1: the instance counts, and finds the ways.** `runtime/OldValue.h`, and the request `update` of the run process, with the tests of the process alone. Done on 2026-12-24 on the branch
+  `check-before-update`.
+  - `test/OldValueTest.jl` has one test for each place where a value can be, and 12 random graphs. The test runs each way of a random graph as code and gets the value there. It also counts the values of
+    each graph with a program, and the check gives the same count.
+  - A build for the tests has the function `giulia_send_old_values`, which makes the check in the middle of a run. Without it, no test can see a value on a stack, because an update waits for the end of
+    a run.
+  - The machine keeps the last exception until the next run. No variable names it, so the check forgets it first.
 - [ ] **Part 2: the server compares the types.** `server/Instance.gl`, with the answer above and the tests of the command.
 - [ ] **Part 3: the documents, the measures and the search for missed faults.**
 

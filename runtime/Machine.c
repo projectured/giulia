@@ -4314,9 +4314,6 @@ void free_kept_tasks(Program *program) {
     search_memory(program->table, INT64_MAX);
 }
 
-// The count of the values whose address C keeps.
-int64_t get_fixed_count(void) { return fixed_count; }
-
 // The values that `words` point into live in the next runs, and their pages do not move, as for the words of the stack. `size` is in bytes, and
 // the words stay where they are until the next call of this function.
 void hold_words(const char *words, int64_t size) {
@@ -4324,6 +4321,8 @@ void hold_words(const char *words, int64_t size) {
     memory.held_words = (const char *const *)words;
     memory.held_word_count = size / 8;
 }
+
+#include "OldValue.h"
 
 // The bytes of the pages that hold values, or of the region that the runs use without pages.
 size_t get_used_memory(void) {
