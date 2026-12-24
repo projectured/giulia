@@ -1242,6 +1242,95 @@ place of the loop would need a correction at each move.
 **The first functions:** `haskey`, `get`, `get!`, `delete!`, `pop!`, `empty!`, `keys`, `values`, `length`, `isempty`, `in`, `push!`, `merge`, `merge!`, `filter`, `filter!`, `union`, `union!`, `setdiff`, `intersect`, `issubset`,
 `copy`, `==`, and the brackets. `Dict(name => length(name) for name in names)` waits for the lists from a rule, step 4 of plan A.
 
+### `IdSet` comes first
+
+> **Status (2026-12-24):** the owner asked for this design, and has not approved it. Nothing is built. Each point is a proposal of the assistant.
+
+**The problem.** The next goal is that the tests of the cells of the editor run in Giulia ([the roadmap](../../documentation/requirement/delivery-roadmap.md)). They need `IdSet`, a set that asks "is it the
+same object?" with `===`. The cells use it at one place, when a cell has more than 32 dependencies:
+
+```julia
+seen = IdSet{AbstractCell}()
+for dependency in dependencies
+    dependency.cell in seen && continue               # the same cell stands in the list two times
+    push!(seen, dependency.cell)
+end
+```
+
+`IdSet` is in part 4 with `Dict`, `IdDict` and `Set`. This part is large, and it waits for `Pair`. **Can `IdSet` come first and alone, in a form that the three others keep?**
+
+**The answer: yes, as plain code of the library, with no change of the compiler.** It needs `===`, `objectid` and own methods of `push!` and `in`, which exist. For the cells, it also needs part 3 of
+[the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the measures below show.
+
+**The table of keys** is the one form that all four share. It is the form of section 9 without the values:
+
+```julia
+mutable struct KeyTable{K}
+    keys::Vector{K}                 # in the order in which the program put them in
+    hashes::Vector{UInt32}          # the hash of each key; 0 says that the key was removed
+    places::Vector{UInt32}          # for a hash, the number of its key in `keys`; 0 says that the place is empty
+    count::Int                      # the keys that are there
+    added::Int                      # the new keys since the start, for the exception of a loop (decision 1 above)
+end
+
+mutable struct IdSet{T} <: AbstractSet{T}
+    table::KeyTable{T}
+end
+```
+
+| Type | What it holds | How it finds a key |
+|---|---|---|
+| `IdSet{T}` | a `KeyTable{T}` | `objectid` and `===` |
+| `Set{T}` | a `KeyTable{T}` | `hash` and `isequal` |
+| `IdDict{K,V}` | a `KeyTable{K}`, and a `Vector{V}` with the values in the same order | `objectid` and `===` |
+| `Dict{K,V}` | the same | `hash` and `isequal` |
+
+So part 4 adds a second function that finds a key, the remove with its gaps, the values and the loop. It changes no line of the table that exists.
+
+**The points:**
+
+| Point | Proposal | Rejected |
+|---|---|---|
+| The set and the dictionary | A set has no values. This changes one sentence of "Dictionaries" above, "`Set{T}` and `IdSet{T}` hold a dictionary whose values are `nothing`". | A set that holds a dictionary. `IdSet` then needs `IdDict` first, and that is most of part 4. The `IdSet` of Julia holds no dictionary either. |
+| The order | The order in which the program put the keys in, as decision 9 says for the others. The `IdSet` of Julia 1.14 has this order too, so the tests compare it directly. | |
+| The growth | 8 places at first, and two times the places when two thirds are full. The hashes stay, so a growth asks no `objectid` again. | |
+| `==` of two sets | It is in this part: two sets with the same keys are equal, as in Julia. | Without it, `==` compares two sets as objects and gives `false`, where Julia gives `true`. No message says so. |
+| A key of another type | `push!(IdSet{Float64}(), 1)` throws an exception and leaves the set as it was. Julia 1.14 throws a `TypeError`. | A change of the number to `1.0`, as an array does. The key would then not be `===` to the value of the program. |
+| The type of the key in a method | `Base.in(key::S, set::IdSet{T}) where {T, S}`. A key of an exact type then has exact code. | `Base.in(key, set::IdSet{T}) where {T}`. The code sees each key as an `Any`, also an `Int`. In the probe, each search for a key then waited for part 3 of the type parameters. |
+
+**What this part has:** `IdSet{T}()`, `push!(set, key)`, `key in set`, `length`, `isempty` and `==`. **What stays in part 4:** `delete!`, `pop!`, `empty!`, the loop over a set, `IdSet()`,
+`IdSet{T}(items)`, `union!`, `copy`, `hash` of a set and the print. The probe asked for each of them: until then, each one is an error at the edit and never another result, but for the print, which shows the fields of the set. The one of Julia does this too.
+
+**What `objectid` gives for each kind of key** ([decision 98](../../documentation/design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)):
+
+| The key | Its number | So in a set |
+|---|---|---|
+| a struct that can change, an array | the next number of the run, at the first ask; it stays when a search moves the object | each object is a key of its own |
+| a number, a text, a struct that can not change | a mix of its contents and its type | two values with the same contents are one key, and `1` and `1.0` are two |
+
+After 2^31 objects, the numbers start again. This does no harm, because the set also compares with `===`.
+
+**What the probe showed.** [identity-set.jl](../../probe/identity-set.jl) ran 14 tests on a6d062ec. The `IdSet` of Julia passes each one but the control, which must fail.
+
+| | Type parameters, as above | A table with keys of the type `Any` |
+|---|---|---|
+| numbers, texts, both kinds of structs, 10,000 objects with searches of the memory between | pass | pass |
+| the cells: keys of an abstract type | **refused** until part 3 of the type parameters | pass |
+| a key of another type; two equal sets | the first one is refused until then, and sets with exact keys pass | wrong |
+| one `push!` or `in`, exact keys; Julia needs 33 to 38 ns | 13 to 19 ns | 39 to 44 ns |
+| the same with keys of an abstract type; Julia needs 36 to 51 ns | not known yet | 47 to 70 ns |
+
+- **The type parameters have one more fault in the way.** On their branch `general-codes` (a7090dcd), the run selects the method, and then it stops at the field `set.table`: "the use holds the field table of one struct". The smallest program has 17 lines, and the
+  session of the type parameters has it.
+- **The cells wait for part 3 in any case.** They also need a field with the type `Type{T}`, which is part 4 of the type parameters. So `IdSet` makes them wait for nothing new.
+- **If part 3 comes late,** the second form can run the cells before it. It gives up the check of the type of a key, and `==` with it, and `Dict` can not keep its table. So this plan does not take it, unless the owner says that the cells
+  can not wait.
+
+**Limits:**
+
+- **A method that uses a set of objects can not declare `same_result`,** because `objectid` of an object can give another number each time. The result of the set does not depend on the number, but the compiler does not know this.
+- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key would stay alive in `keys` until the table closes its gaps. This is a question for part 4.
+
 ### The parts of step 4
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
@@ -1332,7 +1421,11 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The merge with the tuples whose count only the run knows** ([decision 194](../../documentation/design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)):
       an own `iterate` can give such a tuple, and `iterate` of the language takes one. A program with a tuple of one part showed that the loop read the state after the body, and Julia reads it before. The state has a hidden variable now.
   - [ ] **`Pair` and `a => b`.**
-- [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
+- [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Proposed on 2026-12-24, and not approved: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
+  - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
+    the memory at each place; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most two times the time of Julia; and a program without a set has the
+    same machine code as before. *Needs* part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and the own methods of `in` on `main`. It does not need `Pair`, `hash` or `iterate`.
+  - *Part 4.2, and the whole part, are done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
   and all parts of this step in the random programs of the comparisons.
 
