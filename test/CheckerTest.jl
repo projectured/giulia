@@ -1418,6 +1418,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                (3, keeps("fresh_result") * "the compiler can not say whether the result is fresh after this call: it selects its method when the program runs")]
         @test find_check_errors(shapes * kept("promise(box)", "no_outside_effect, reads_only"))["f(Box, Shape)"] ==
               [(3, keeps(word) * "this call keeps it only by a promise: promise(Shape) declares `$word`") for word in ("reads_only", "no_outside_effect")]
+        for number in ("measure = n", "depth = 50")
+            text = "function g(n::Int)::Int\n declares(ends, $number)\n if n <= 0\n  return 0\n end\n return g(n - 1)\nend\nfunction f(n::Int)\n keeps(ends)\n return g(n)\nend\n"
+            @test find_check_errors(text) == Dict("f(Int)" => [(3, "`f(Int)` keeps `ends`, and this call keeps it only by a promise: g(Int) declares `ends`")])
+        end
         # A box of an argument comes before the call, so it is the cause.
         @test find_check_errors(shapes * kept("promise(box)", "makes_nothing"))["f(Box, Shape)"] ==
               [(3, keeps("makes_nothing") * "this puts a value of the type `Box` into a box, because its place has an open type")]
@@ -1835,7 +1839,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         grow(bytes) = "function f(items::Vector{Int})::Vector{Int}\n declares(makes, bytes = $bytes)\n if length(items) == 0\n  return [1]\n end\n return f(copy(items))\nend\n"
         @test find_own(grow("length(f(items))")) == errors((2, "a number of bytes can not call f(Vector{Int}), which is in the cycle of calls of the method"))
         @test find_own(grow("1000")) == none
-        # Such a call has one error, also when the method changes its argument.
+        # Such a call has one error, also when the method changes its argument, and an expression with an error of another kind has only that one.
+        @test find_own(grow("length(f(items)) + missing_name")) == errors((2, "there is no variable or constant missing_name"))
         @test find_own(replace(grow("length(f(items))"), "return f(copy(items))" => "push!(items, 1)\n return f(items)")) ==
               errors((2, "a number of bytes can not call f(Vector{Int}), which is in the cycle of calls of the method"))
         # The compiler does not need the declaration of a number that it finds, and of a method that makes nothing. A smaller number is right for some calls.
