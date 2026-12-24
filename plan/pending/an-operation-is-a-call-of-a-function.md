@@ -428,6 +428,9 @@ The points here are proposals of the assistant.
   - `subtypes(Holder{Int})` has an answer for a type in the text. When only the run knows `Holder{Int}`, it ends the run.
   - `list_argument_types` takes no function that is no value, such as one with methods that differ only in the types of tuples.
 
+- *With the general code for type parameters* (branch `general-codes`), the run process compares two types with the same function for `<:`, for `isa` and for the selection of a method. A description says which types stand in the braces. So
+  `type <: Vector` and `type <: Box{<:Integer}` have an answer also for a type of the run, and so has each question about a type parameter `T` in a general code.
+
 - *The proof.* Each question has the answer of stock Julia for 60 types: in the text, for `typeof` of a value, and for a type of the run. 18 rounds of the comparison `prints`, with 900 pairs of random types, gave no difference.
   120 random faults in `TypeQuestion.gl` gave 99 different ones, and the tests found 85. Three of the other 14 led to new tests, ten change no result, and one makes one list too many, which the count of the blocks in the server test
   shows. Twelve faults by hand in `TypeQuestion.h` gave 11 found ones. The last one was in code that no program can reach, and this code is gone.
