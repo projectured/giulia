@@ -4461,11 +4461,14 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **A `rename` runs tests only when an open use has the old or the new name, or when the program has this mark.** Each other new name changes the result of no test. The changes of a `rename` have half of the room in each case, because only the stored program says
   whether the tests run.
 - **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
+  For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that `fieldnames` gives.
+  In an exact code of a method with type parameters, the compiler answers `hasfield(T, :size)` itself, so the record of the test has no name. A test that used such a code counts too.
 - **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that
   never runs asks nothing. The check must then ask more, and each edit pays for it.
 - **Rejected:** the names in the table `users`. Each edit of a function with `.size` then reads all other definitions with `.size`.
 - **Cost:** one check for each definition with the name, only in the request that asks. An edit writes one row for each new name in a definition.
-- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), and the comparison `queries`, which finds the types a second time in the questions of the compiler.
+- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), the comparison `queries`, which finds the types a second time in the questions of the compiler, and the comparison `field-renames`, where each test that a new name
+  breaks used a definition of the lists.
 
 ## 185. The signs of `div` and `rem` are other names of these functions
 

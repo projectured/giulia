@@ -9,6 +9,7 @@ mutable struct LostUse
     nodes::Vector{Int}                       # its uses
     is_text::Bool                            # they are texts or symbols with the name
     slot::String                             # of the definition. Its text holds in the process of the tests too.
+    codes::Vector{String}                    # its codes in which the compiler answers a use, so their runs look for no name
     found::Vector{String}                    # the starts of the names in the record of a test that count for it: `found size(Label`, and for a text also `found (Label`, all names
     test_count::Int                          # the tests that this command ran, that used the definition, and that looked for the name in the struct
 end
@@ -127,13 +128,17 @@ function list_lost_uses(bound::BoundProgram, changed::ChangedThings, sources::Ve
         found = combine_texts([FOUND_NAME_START, get_text(names, field.reference.name), "(", type])
         users = choose_definitions(field, load_field_users!(bound, field.reference.name), brought)
         for use in find_lost_field_uses(bound, field.reference, users)
-            push!(uses, LostUse(field.shown, use.thing, use.nodes, false, get_text(names, load_thing!(bound, use.thing).slot), [found], 0))
+            codes = String[]
+            for code in use.codes
+                push!(codes, get_text(names, code))
+            end
+            push!(uses, LostUse(field.shown, use.thing, use.nodes, false, get_text(names, load_thing!(bound, use.thing).slot), codes, [found], 0))
         end
         if length(load_name_value_users!(bound)) > 0
             # Code can compare the text with each name that `fieldnames` gives.
             all_names = combine_texts([FOUND_NAME_START, "(", type])
             for use in find_name_texts(bound, field.reference.name, choose_definitions(field, load_text_users!(bound, field.reference.name), brought))
-                push!(uses, LostUse(field.shown, use.thing, use.nodes, true, get_text(names, load_thing!(bound, use.thing).slot), [found, all_names], 0))
+                push!(uses, LostUse(field.shown, use.thing, use.nodes, true, get_text(names, load_thing!(bound, use.thing).slot), String[], [found, all_names], 0))
             end
         end
     end
@@ -153,7 +158,8 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------------- the tests
 
-# Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too.
+# Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too. So does a
+# test that used a code in which the compiler answers the use.
 function count_use_tests(program::Program, report::TestReport, uses::Vector{LostUse})
     counts = make_zeros(length(uses))
     is_run = make_number_map()
@@ -169,9 +175,23 @@ function count_use_tests(program::Program, report::TestReport, uses::Vector{Lost
                     counts[place] = counts[place] + find_value(definitions, get_number!(program.names, uses[place].slot))
                 end
             end
+            for place in 1:length(uses)
+                if length(uses[place].codes) > 0 && !has_number(looked, place) && has_used_code(program.names, result.used, uses[place].codes)
+                    counts[place] = counts[place] + 1
+                end
+            end
         end
     end
     return counts
+end
+
+function has_used_code(names::TextTable, used::Vector{Int}, codes::Vector{String})
+    for code in codes
+        if has_number(used, get_number!(names, code))
+            return true
+        end
+    end
+    return false
 end
 
 # The places of the uses whose field a test looked for in their struct.

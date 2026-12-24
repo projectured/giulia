@@ -3,7 +3,7 @@
 """
 A definition with open uses of a field that its struct does not have any more; or, with `is_text`, with texts or symbols that are equal to the old name. `field` and `slot` are as
 the answer names them, and `definition` has its long numbers. `found` has the starts of the names in the record of a test that count for it: `found size(Label`, and for a text also `found (Label`, which
-stands for all names of the struct.
+stands for all names of the struct. `codes` has the codes of the definition in which the compiler answers a use, so their runs look for no name.
 """
 struct LostUse
     is_text::Bool
@@ -11,6 +11,7 @@ struct LostUse
     slot::String
     lines::Vector{String}
     definition::String
+    codes::Vector{String}
     found::Vector{String}
 end
 
@@ -73,7 +74,7 @@ function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::
                 starts = [Compiler.FOUND_NAME_START * looked * "($owner" for looked in (is_text ? (name, "") : (name,))]
                 for use in found
                     slot, lines = Compiler.show_slot(bound, use.thing), collect(Compiler.find_node_lines(bound, use.thing, use.nodes))
-                    push!(uses, LostUse(is_text, Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], starts))
+                    push!(uses, LostUse(is_text, Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], names.texts[use.codes], starts))
                 end
             end
             add_uses!(Compiler.find_lost_field_uses(bound, field, users), false)
@@ -86,7 +87,10 @@ function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::
     end
 end
 
-"Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too."
+"""
+Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct. For a text, a test that read all names of the struct counts too. So does a
+test that used a code in which the compiler answers the use.
+"""
 function count_use_tests(report::TestReport, uses::Vector{LostUse})
     counts = zeros(Int, length(uses))
     isempty(uses) && return counts
@@ -96,6 +100,8 @@ function count_use_tests(report::TestReport, uses::Vector{LostUse})
     for result in report.results
         result.test in report.ran || continue
         looked = findall(use -> has_looked(result, use), uses)
+        answered = findall(use -> !isdisjoint(use.codes, result.used_slots), uses)
+        foreach(place -> counts[place] += 1, setdiff(answered, looked))
         isempty(looked) && continue
         definitions = @lock COMPILER_LOCK begin
             (; program) = use_questions!(report.checked)

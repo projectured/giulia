@@ -270,6 +270,40 @@ find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in 
     end
 end
 
+const EXACT_USE_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    function get_size(item::T) where {T}
+        return item.size
+    end
+    function has_size(item::T) where {T}
+        return hasfield(T, :size)
+    end
+    function test_get()
+        return get_size(Label(1)) == 1
+    end
+    function test_has()
+        return has_size(Label(1))
+    end
+    function test_icon()
+        return has_size(Icon(1))
+    end
+    """
+
+@testset "a use in a method with type parameters is in the warnings or has the tests of its exact codes" begin
+    with_both_servers() do ask
+        ask("set"; input = EXACT_USE_PROGRAM)
+        answer = ask("rename", "Label.size", "height")
+        # The compiler answers `hasfield` in the exact code for `Label`, so the run looks for no name.
+        @test find_lost_uses(answer) == ["has_size(Any)" => 1] && find_broken_tests(answer) == ["test_get", "test_has"]
+        @test contains(answer, "\"warnings\": [{\"slot\": \"test_get()\", \"line\": 2, \"message\": \"get_size(T) with T = Label, line 2: Label has no field size, so the run stops there\"}]")
+    end
+end
+
 const NAME_TEXT_PROGRAM = """
     abstract type Item end
     struct Label <: Item

@@ -403,7 +403,7 @@ function find_open_field_uses(bound::BoundProgram, field::FieldReference, groups
     unbound = make_found_texts(size_limit)
     for user in sort_by_groups(bound, load_field_users!(bound, field.name), groups)
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
-        objects = find_object_types(bound, load_thing!(bound, user).slot, false)
+        objects = find_object_types(bound, list_checked_codes(bound, load_thing!(bound, user).slot), false)
         add_fitting_nodes!(open, bound, user, list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_FITS))
         add_fitting_nodes!(unbound, bound, user, list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_UNKNOWN))
     end
@@ -429,10 +429,12 @@ function list_fitting_nodes(program::Program, nodes::Vector{Int}, objects::Vecto
     return fitting
 end
 
-# A definition and its open uses of a field.
+# A definition and its open uses of a field. `codes` has the slots of its codes in which the compiler answers a use itself, as `hasfield(T, :size)` in the exact code of a method for
+# `T = Label`. A run of such a code looks for no name.
 struct DefinitionUses
     thing::Int
     nodes::Vector{Int}
+    codes::Vector{Int}
 end
 
 # The open uses in some definitions that can mean a field which its struct does not have any more, in the order of the program. A use that the check reports is not there,
@@ -442,13 +444,28 @@ function find_lost_field_uses(bound::BoundProgram, field::FieldReference, users:
     uses = DefinitionUses[]
     for user in sort_by_groups(bound, users, Int[])
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
-        objects = find_object_types(bound, load_thing!(bound, user).slot, true)
+        codes = list_checked_codes(bound, load_thing!(bound, user).slot)
+        objects = find_object_types(bound, codes, true)
         fitting = list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_FITS)
         if length(fitting) > 0
-            push!(uses, DefinitionUses(user, fitting))
+            push!(uses, DefinitionUses(user, fitting, list_answered_codes(bound.program, codes, objects, fitting, type)))
         end
     end
     return uses
+end
+
+# Those of the codes in which the compiler knows that the object of a node is a value of a struct, or the struct itself.
+function list_answered_codes(program::Program, codes::Vector{Int}, objects::Vector{Vector{Int}}, nodes::Vector{Int}, type::Int)
+    answered = Int[]
+    for place in 1:length(codes)
+        for node in nodes
+            object = objects[place][node]
+            if object != 0 && object != REPORTED_USE && !names_unknown_type(program.names, object) && is_exact_type(program, object) && can_meet(program, object, type)
+                add_number!(answered, codes[place])
+            end
+        end
+    end
+    return answered
 end
 
 # The definitions among some things with a text or a symbol that is equal to a name, such as `"size"` and `:size`, in the order of the program. Code can give such a value to
@@ -462,7 +479,7 @@ function find_name_texts(bound::BoundProgram, name::Int, things::Vector{Int})
             add_name_texts!(nodes, ask_written_tree(bound.program, slot), name)
         end
         if length(nodes) > 0
-            push!(uses, DefinitionUses(index, nodes))
+            push!(uses, DefinitionUses(index, nodes, Int[]))
         end
     end
     return uses
@@ -510,14 +527,19 @@ function compute_object_fit(program::Program, objects::Vector{Vector{Int}}, node
     return fit
 end
 
-# The type of the object of each use of a field in the text of a definition, at the number of the node: one list for each exact code that a call reaches, and one for the
-# check of the definition itself. The type is 0 when the check does not know it. With `marks_reported`, a use that the check reports has the mark `REPORTED_USE`.
-function find_object_types(bound::BoundProgram, slot::Int, marks_reported::Bool)
+# The slots whose check says what the objects in the text of a definition are: each exact code that a call reaches, and then the definition itself.
+function list_checked_codes(bound::BoundProgram, slot::Int)
+    codes = list_reached_codes(bound, slot)
+    push!(codes, slot)
+    return codes
+end
+
+# The type of the object of each use of a field in the text of a definition, at the number of the node: one list for each of its codes. The type is 0 when the check does not know it. With `marks_reported`, a use that the check reports has the mark `REPORTED_USE`.
+function find_object_types(bound::BoundProgram, codes::Vector{Int}, marks_reported::Bool)
     lists = Vector{Int}[]
-    for code in list_reached_codes(bound, slot)
+    for code in codes
         push!(lists, list_object_types(bound.program, code, marks_reported))
     end
-    push!(lists, list_object_types(bound.program, slot, marks_reported))
     return lists
 end
 

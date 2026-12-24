@@ -1,0 +1,171 @@
+# The random comparison of the lists in the answer to a new name of a field: a test that a new name breaks ran a definition that the answer lists.
+
+load_helpers("InstanceUse", "NewServerUse", "RandomEdit", "ServerUse", "SystemComparison")
+
+"Functions that find a field in a value of an open type, or by a name that is a value, with a test for each one. `W1` to `W3` and `take_named` are in the programs of the helper `SystemComparison`."
+const FOUND_FIELD_PROGRAM = """
+    function read_first(holder)
+        return holder.x1
+    end
+    function has_second(holder)
+        return hasfield(typeof(holder), :x2)
+    end
+    function get_type_name(holder)
+        return fieldtype(typeof(holder), :x2) === Int
+    end
+    function is_second_defined(holder)
+        return isdefined(holder, :x2)
+    end
+    function change_first!(holder)
+        return setfield!(holder, :x1, W1(7))
+    end
+    function choose_field(is_first::Bool)
+        if is_first
+            return :x1
+        end
+        return :x2
+    end
+    function make_field_name()
+        return "x2"
+    end
+    function find_or_zero(holder)
+        try
+            return holder.x2
+        catch
+            return 0
+        end
+    end
+    function has_named_second(type::DataType)
+        return hasfield(type, :x2)
+    end
+    function get_exact_first(holder::T) where {T}
+        return holder.x1
+    end
+    function has_exact_first(holder::T) where {T}
+        return hasfield(T, :x1)
+    end
+    function test_found_1()
+        return read_first(W1(3)) === 3 && read_first(W2(4, 5)) === 4
+    end
+    function test_found_2()
+        return has_second(W2(1, 2)) && !has_second(W1(1))
+    end
+    function test_found_3()
+        return get_type_name(W3(1, W1(2)))
+    end
+    function test_found_4()
+        return is_second_defined(W3(1, W1(2))) && !is_second_defined(W1(1))
+    end
+    function test_found_5()
+        return change_first!(W2(1, 2)) === W1(7) && change_first!(W3(1, W1(2))) === W1(7)
+    end
+    function test_found_6()
+        return take_named(W2(3, 4), choose_field(true)) === 3 && take_named(W2(3, 4), Symbol(make_field_name())) === 4
+    end
+    function test_found_7()
+        return find_or_zero(W2(3, 4)) === 4 && find_or_zero(W1(3)) === 0
+    end
+    function test_found_8()
+        return has_named_second(typeof(W2(1, 2))) && has_named_second(W3) && !has_named_second(W1)
+    end
+    function test_found_9()
+        return get_exact_first(W2(5, 2)) === 5 && get_exact_first(W1(6)) === 6
+    end
+    function test_found_10()
+        return has_exact_first(W2(5, 2)) && has_exact_first(W1(6))
+    end
+    """
+
+"The entries of one list of an answer, each definition with the number of its tests."
+get_listed_uses(answer, list) = [(; field = found["field"], slot = entry["slot"], tests = entry["tests"]) for found in get(answer, list, []) for entry in found["definitions"]]
+
+"The tests in an answer that do not pass."
+list_problems(answer) = Set(problem["test"] for problem in get(answer, "tests", Dict("problems" => []))["problems"])
+
+"""
+Give each field of a random program another name, in a random order, and then the old one again, in both servers. After the old name, the tests that passed before pass again. After a new name:
+
+- Each other test that does not pass used a definition of the lists `open_uses` and `texts`, and the entry of the definition counts tests. Or the answer has a warning about a definition that it used.
+- When its run stopped because a struct has no such field, the place where it stopped is in such an entry. Only a function that gets the name from its caller is not.
+- An entry counts no more tests than those that ran.
+
+Sometimes another branch gets a new open use before the new name. Its merge then lists this definition, and no use that the branch had before. Return how often each of these occurred.
+"""
+function compare_field_renames(random)
+    counts = Dict(name => 0 for name in (:different, :renames, :broken, :stopped, :open_uses, :texts, :counted, :reported, :merges))
+    seed, last_number = rand(random, 1:1_000_000), Ref{Function}(() -> 0)
+    with_server(; draw_seed = () -> UInt64(seed + last_number[]())) do server
+        last_number[] = () -> first(only(Giulia.run_query!(server.store.database, "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'programs'")))
+        with_new_server(mktempdir(); seed) do send
+            function ask(arguments...; input = "")
+                words = arguments[1] in ("branch", "delete-branch") ? arguments : (arguments..., "--all")
+                expected = ask_server(server, words...; input)
+                code, text = send(words...; input)
+                compare_results("in the answer to $(join(arguments, ' '))", string(code == 0, text), string(expected.is_good, expected.text)) || (counts[:different] += 1)
+                return read_json_answer((code, text))
+            end
+            program = join([make_tested_program(random), OPEN_WRITE_PROGRAM, FIELD_NAME_PROGRAM, FOUND_FIELD_PROGRAM], "\n")
+            answer = ask("set", "main"; input = program)
+            answer["code"] == 0 && isempty(answer["errors"]) || error("the first program is not good: $answer")
+            # Some tests of the helper `SystemComparison` stop in Julia too.
+            old_problems = list_problems(answer)
+            definitions = make_named_program(Giulia.get_branch_state!(server, "main").checked).definitions
+            fields = sort!([(slot, field.name) for (slot, definition) in definitions if definition isa StructDefinition for field in definition.fields])
+            # A second new name of a field finds kept results, and the lists count only the tests that ran.
+            for (index, (owner, name)) in enumerate(shuffle(random, fields))
+                counts[:different] > 0 && break
+                is_merged = rand(random) < 0.2
+                is_merged && ask("branch", "agent-$index", "main")
+                answer = ask("rename", "main", "$owner.$name", "z$index")
+                check_lost_uses!(counts, answer, "$owner.$name", old_problems)
+                if is_merged
+                    ask("set", "agent-$index"; input = "function late_$index(value)\n    return value.$name\nend")
+                    late = get_listed_uses(ask("merge", "agent-$index", "main"), "open_uses")
+                    # Another struct with the name keeps the use good. Without one, it is an error.
+                    is_known = any(((other, field),) -> field == name && other != owner, fields)
+                    [(use.field, use.slot) for use in late] == (is_known ? [("$owner.$name", "late_$index(Any)")] : []) || error("the merge of late_$index lists $late")
+                    ask("delete", "main", "late_$index"), ask("delete-branch", "agent-$index")
+                    counts[:merges] += 1
+                end
+                answer = ask("rename", "main", "$owner.z$index", name)
+                haskey(answer, "open_uses") || haskey(answer, "texts") ? error("the old name of $owner.$name leaves something behind") : nothing
+                issubset(list_problems(answer), old_problems) || error("a test does not pass with the old name of $owner.$name: $answer")
+                counts[:renames] += 1
+            end
+        end
+    end
+    return counts
+end
+
+"Stop when a test that a new name of a field broke ran no definition of the lists."
+function check_lost_uses!(counts, answer, field, old_problems)
+    open_uses, texts = get_listed_uses(answer, "open_uses"), get_listed_uses(answer, "texts")
+    counts[:open_uses] += length(open_uses)
+    counts[:texts] += length(texts)
+    all(use -> use.field == field, [open_uses; texts]) || error("the lists of $field have another field")
+    # A program without an open use of the name has no results in its answer.
+    tests = get(answer, "tests", nothing)
+    tests === nothing && return isempty(open_uses) || error("the answer has open uses of $field and no results of tests")
+    counted = Set(use.slot for use in [open_uses; texts] if use.tests > 0)
+    counts[:counted] += length(counted)
+    all(use -> use.tests <= tests["ran_count"], [open_uses; texts]) || error("an entry of $field counts more tests than ran")
+    # In a method with type parameters, the check of an exact code can find the use. The answer then has a warning or an error about the caller, and no open use.
+    name = last(split(field, '.'))
+    reported = [entry["slot"] for list in ("errors", "warnings") for entry in get(answer, list, []) if contains(entry["message"], "has no field $name")]
+    for problem in tests["problems"]
+        problem["test"] in old_problems && continue
+        counts[:broken] += 1
+        isdisjoint(reported, problem["used"]) || (counts[:reported] += 1; continue)
+        # An exact code has the name of its method, such as `has_exact_first(Any) where {W1}`.
+        used = [replace(slot, r" where \{.*" => "") for slot in problem["used"]]
+        isdisjoint(counted, used) && error("$(problem["test"]) does not pass after the new name of $field, and the lists have no definition that it used: $problem\nopen uses: $open_uses\ntexts: $texts")
+        if problem["outcome"] == "stopped" && contains(problem["reason"], "has no field")
+            counts[:stopped] += 1
+            # The call at the end of a function is a jump, so the first entry can be the call of the function that stopped. `take_named` gets the name from its caller.
+            call = first(problem["calls"])
+            is_listed = call["method"] in counted || any(slot -> startswith(get(call, "expression", ""), first(split(slot, '(')) * "("), counted)
+            is_listed || call["method"] == "take_named(Any, Symbol)" ||
+                error("$(problem["test"]) stopped in $(call["method"]) after the new name of $field, and the lists do not have it: $problem\nopen uses: $open_uses\ntexts: $texts")
+        end
+    end
+end
