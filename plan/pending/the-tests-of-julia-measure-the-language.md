@@ -1,7 +1,8 @@
 # The tests of Julia measure the language
 
 > **Status (2026-12-24):** written after three answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
-> owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is in work.
+> owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done, and its four answers stand in section 5.1.
+> Steps 2 to 4 are not started, and each one needs a word of the owner.
 
 ## 1. The goal
 
@@ -45,27 +46,26 @@ The other decisions are proposals of the assistant. The owner approved them on 2
 **The tests of Julia 1.14.0-beta2,** counted on 2026-12-24 with its parser. The count ran no test. A check is a written `@test`, `@test_throws` or another mark of this kind, and a check
 in a loop counts one time.
 
-| Group | Files | Checks | Can count | Ask the compiler in the run | Name the implementation | Broken in Julia |
-|---|---|---|---|---|---|---|
-| the language | 27 | 8,430 | 5,620 | 906 | 1,833 | 71 |
-| the functions of `Base` | 51 | 21,141 | 20,273 | 210 | 619 | 39 |
+| Group | Files | Checks | Count | Can not be cut | Ask the compiler | Implementation | Refused by Julia | Broken in Julia | No check |
+|---|---|---|---|---|---|---|---|---|---|
+| the language, measured by step 1 | 27 | 8,430 | 4,892 | 221 | 805 | 2,188 | 241 | 77 | 6 |
+| the functions of `Base`, an estimate | 51 | 21,141 | 20,273 | not known | 210 | 619 | in the other columns | 39 | not known |
 
-The column "can count" is a first estimate. It comes from a list of about 60 names, such as `ccall`, `code_typed` and `Core`. The list looks at the check, at the statements before it and at the definitions that they
-need. Step 1 tests it by hand.
+The row of `Base` comes from a list of about 60 names, such as `ccall`, `code_typed` and `Core`. The same list gave 5,620 checks for the language, so the real count of `Base` is probably lower too.
 
-The files of the language, with the checks that can count:
+The files of the language, with the checks that count and the checks that can not be cut:
 
-| File | Can count | Of | File | Can count | Of | File | Can count | Of |
-|---|---|---|---|---|---|---|---|---|
-| `core.jl` | 1,412 | 2,110 | `ambiguous.jl` | 168 | 334 | `exceptions.jl` | 61 | 69 |
-| `subtype.jl` | 663 | 1,030 | `operators.jl` | 166 | 184 | `staged.jl` | 54 | 98 |
-| `syntax.jl` | 615 | 1,488 | `keywordargs.jl` | 149 | 157 | `deprecation_exec.jl` | 50 | 132 |
-| `tuple.jl` | 458 | 494 | `specificity.jl` | 127 | 139 | `scopedvalues.jl` | 46 | 56 |
-| `atomics.jl` | 406 | 722 | `typegroup.jl` | 113 | 190 | `goto.jl` | 42 | 62 |
-| `missing.jl` | 377 | 381 | `functional.jl` | 106 | 113 | `error.jl` | 41 | 47 |
-| `namedtuple.jl` | 238 | 270 | `enums.jl` | 95 | 105 | `triplequote.jl` | 29 | 29 |
-| `some.jl` | 87 | 87 | `copy.jl` | 73 | 81 | `simdloop.jl` | 20 | 23 |
-| `euler.jl` | 12 | 12 | `vecelement.jl` | 8 | 11 | `interpreter.jl` | 4 | 6 |
+| File | Counts | Not cut | Of | File | Counts | Not cut | Of | File | Counts | Not cut | Of |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `core.jl` | 1,286 | 81 | 2,110 | `functional.jl` | 105 | 0 | 113 | `scopedvalues.jl` | 41 | 9 | 56 |
+| `subtype.jl` | 613 | 3 | 1,030 | `typegroup.jl` | 105 | 1 | 190 | `staged.jl` | 41 | 9 | 98 |
+| `syntax.jl` | 518 | 48 | 1,488 | `some.jl` | 87 | 0 | 87 | `triplequote.jl` | 29 | 0 | 29 |
+| `tuple.jl` | 435 | 1 | 494 | `enums.jl` | 84 | 14 | 105 | `specificity.jl` | 14 | 0 | 139 |
+| `missing.jl` | 367 | 2 | 381 | `ambiguous.jl` | 72 | 4 | 334 | `simdloop.jl` | 14 | 0 | 23 |
+| `atomics.jl` | 312 | 27 | 722 | `exceptions.jl` | 64 | 0 | 69 | `euler.jl` | 12 | 0 | 12 |
+| `namedtuple.jl` | 220 | 1 | 270 | `copy.jl` | 60 | 0 | 81 | `deprecation_exec.jl` | 11 | 16 | 132 |
+| `operators.jl` | 161 | 2 | 184 | `goto.jl` | 42 | 0 | 62 | `vecelement.jl` | 9 | 2 | 11 |
+| `keywordargs.jl` | 149 | 0 | 157 | `error.jl` | 41 | 1 | 47 | `interpreter.jl` | 0 | 0 | 6 |
 
 The 51 files of `Base` are:
 
@@ -101,11 +101,14 @@ The tool puts each check of a file into one of these classes. Only the first one
 |---|---|---|
 | counts | all that is in no other class | `@test (1, 2) == (1, 2)` |
 | implementation | The check, a statement before it or a definition that it needs names a part of the implementation. | `@test code_typed(f, (Int,))[1][2] == Int` |
-| asks the compiler | The check gives a text or a tree to the compiler while it runs, with `eval`, `@eval`, `Meta.parse` or `include_string`. | `@test Meta.parse("1 + 1") == :(1 + 1)` |
+| asks the compiler | The check gives a text or a tree to the compiler while it runs, with `eval`, `@eval`, `Meta.parse` or `include_string`. Or it stands in a quote or in a macro, so only the compiler can make it run. | `@test Meta.parse("1 + 1") == :(1 + 1)` |
+| no check | It marks a place that the run must not reach. | `@test false` in a `try`, before its `catch` |
 | refused by Julia | A text that Julia itself must refuse: `@test_parseerror` and `@test_loweringerror`, 241 checks | `@test_parseerror "a b"` |
 | broken in Julia | `@test_broken` and `@test_skip` | |
 | can not be cut | Stock Julia does not pass the made function (P2). | |
 
+- **Julia itself says what belongs to the implementation.** `Base.ispublic` is `false` for a name such as `Base.uniontypes`, so no list must name it. A list by hand names only what this rule can not find: functions
+  such as `ccall` and `code_typed`, and the fields of a type, such as `.body` and `.types`.
 - **The texts that Julia refuses** get a row of their own: how many of them Giulia refuses too. They are not in the share, because a language that refuses each text gets all of them right.
 - **A message is no part of the language.** A check that compares the text of an error or of a print of a type goes into the class "implementation" by the second list, with this reason.
 
@@ -116,14 +119,27 @@ The tool finds the place of each check in the file with the parser of Julia, and
 | In the file | In the function of the check |
 |---|---|
 | `@test value` | `return (value)`, or `if !(value) return false end` in three lines when the check stands inside a loop or a `let` |
-| `@test_throws Type value` | a `try` with the value, and a `catch` that asks for the type |
+| `@test_throws Type value` | a `try` with the value, and a `catch` that asks for the type. For `@test_throws BoundsError(a, 3) value` it also asks only for the type. |
+| `@test a ≈ b atol = 1` | `≈(a, b; atol = 1)` |
+| a check inside a function or a closure | `if !(value) error("this check failed") end`, because a `return` does not reach the test. The function gets its first later call too. |
 | `@testset "title" begin … end` | the statements of its body. The function gives the scope that the test set has in Julia. |
 | `@testset for name in values` | `for name in values` |
 | `@inferred value` | `value`, because what the compiler finds about a type is no part of the language |
 | another check in the same scopes | nothing, or the plain value by P2 |
 
-A struct, a function and a `const` at the top level of the file stay definitions of the program. Another statement at the top level goes into the function. So a variable of the file becomes a variable of the function, and P2
+A struct, a function and a `const` at the top level of the file stay definitions of the program. A type in a test set goes to the top level too, because a function can not hold it. Another statement at the top level goes into the function. So a variable of the file becomes a variable of the function, and P2
 finds the check for which this is wrong.
+
+**The function gets only what the check needs.** The tool takes a statement before the check when it gives a value to a name that the check needs, or when it can change such a value. Without this rule, Giulia refuses a check for a statement that has
+nothing to do with it. When stock Julia does not pass this short function, the tool takes more, in four levels: all statements before the check in its own scopes; the checks there, as plain values; the statements at the
+top level that name something needed; and the checks among them. In step 1, 4,628 of the 4,892 checks need only the first level.
+
+**A second run shows that the check runs.** The tool also makes each function with the opposite of its check, and stock Julia must fail it. A check in a function that nobody calls passes both times, so it is out.
+
+**Stock Julia runs a check without compilation.** Each check runs one time, so the compilation costs more than the run. The module of a check has the option `compile=min`. It is also necessary: Julia 1.14.0-beta2.37 does not end when it compiles
+`invoke(getfield, Tuple{Any, Symbol}, (a = 42,), :a)` in a function.
+
+**A call such as `GC.gc(false)` goes away** from each statement that the tool takes. It changes no value. Before this rule, 218 checks were out for this reason.
 
 For example, [`syntax.jl`](https://github.com/JuliaLang/julia/blob/v1.14.0-beta2/test/syntax.jl) has this check in a test set:
 
@@ -178,7 +194,7 @@ The record has a row for each check. Its key is the file and the hash of the tex
 
 The count of the steps is fixed. Each step ends with its measures in this file, the documents up to date, and one land with the word of the owner.
 
-- [ ] **Step 1: the probe,** in `probe/`, with `keywordargs.jl`, `some.jl` and `tuple.jl`. They have 738 checks, and 694 of them can count.
+- [x] **Step 1: the probe,** in [tests-of-julia.jl](../../probe/tests-of-julia.jl), with `keywordargs.jl`, `some.jl` and `tuple.jl`. They have 738 checks, and 671 of them count.
   It answers four questions:
   1. How many checks can be cut out, so that stock Julia passes them alone?
   2. How much time does a check need, with 4 cores?
@@ -195,6 +211,64 @@ The count of the steps is fixed. Each step ends with its measures in this file, 
   *Done when* three nights gave a report, and a planted difference made a run red.
 - [ ] **Step 4: the number of `Base`,** for the 51 files, with the same tool.
   *Done when* the conditions of step 2 hold for these files.
+
+### 5.1 The answers of step 1
+
+Measured on 2026-12-24 with Giulia e78a9d29 and Julia 1.14.0-beta2.37, on the machine of the owner, with 2 cores. Other jobs used the machine at the same time. The coordinator allowed 2 cores and not the 4 of the question.
+
+**1. The checks can be cut out.** In the three files, 1 of 672 checks can not be cut, and in all 27 files 221 of 5,113, which is 4.3 %. The limit is 10 %. The first version of the tool failed for 17 % of a sample of the 27 files, so the three files alone
+were a bad measure. Frequent causes for the 221 checks:
+
+- A function writes a variable of the file, or the check reads the variable through its module.
+- The file needs a helper file of the tests, such as `OffsetArrays`.
+- The check asks for something that only the top level can have, such as a `const` that is written later.
+
+**2. A check needs about 17 ms in Giulia,** when two commands run at the same time.
+
+| What | Checks | Time |
+|---|---|---|
+| the first start of the server, and the library | | 28 s |
+| the three files in Giulia | 671 | 10.7 s |
+| a sample of the 27 files in Giulia, each seventh check | 710 | 12.0 s |
+| all 27 files in stock Julia, each check with its opposite, two processes | 8,430 | 53 s |
+
+So the number of the language needs about 3 minutes here, and both numbers about 11 minutes. This is a calculation from the time of one check, and not a run. A check that passes needs about two times as long as a refused one, so the time grows when Giulia accepts more. When
+all checks pass and a runner of GitHub is two times slower, the calculation gives about 36 minutes. The limit is 45.
+
+**3. The choice is right for most checks.** The assistant read 50 random checks that count and 50 that do not, from all 27 files:
+
+- 2 of the 50 that count are wrong: `core.jl:63` writes the field `name` of the type `Int`, and `functional.jl:107` reads the field `iter` of a generator. The tool can not know the type of the value. They belong into the list of single checks of step 2.
+- 4 of the 50 that do not count were wrong, from two faults of the tool: it took the type variables of a `where` for variables of the file, and it did not remove the calls of `GC`. Both are corrected, and 82 more checks count now.
+
+Before that, the assistant read 50 checks of the three files that count, and all 72 that do not. One was wrong: `tuple.jl:123` reads `Tuple.name.n_uninitialized`. A rule for the fields of a type takes such checks out now.
+
+**4. The messages group, with many rare reasons behind the frequent ones.** The table counts the reasons of the refused checks. A check can have more than one, and the reader stops before the checker, so a check can have more reasons than the answer shows.
+
+| | The three files | The sample of the 27 files |
+|---|---|---|
+| refused checks | 664 of 671 | 694 of 710 |
+| checks that pass | 7 | 15 |
+| checks that differ | 0 | 1 |
+| different reasons | 109 | 176 |
+| the share of the 10 most frequent reasons | 45 % | 51 % |
+| the share of the 30 most frequent reasons | 75 % | 76 % |
+| checks with no reason but these 30 | 470 | 433 |
+
+The most frequent reasons in the sample of the 27 files:
+
+| Checks that have it | Checks with no other reason | Reason |
+|---|---|---|
+| 131 | 85 | the form `let` |
+| 102 | 32 | a function without `function`, `return` and `end`, such as `f(x) = x` |
+| 99 | 17 | the top level holds only definitions |
+| 66 | 2 | a line in a struct that is not `name` or `name::Type` |
+| 59 | 13 | a macro of `Base` |
+| 46 | 10 | a type with a `where` of its own |
+
+**The one check that differs** is `namedtuple.jl:272`: Julia throws a `FieldError` for a name that no part of the tuple has, and Giulia ends the run. It is a documented exception
+([the document of the language](../../documentation/package/compiler/language.md#tuples-with-names) says that no `catch` takes it).
+
+**The share of the checks that pass is small today:** 1 % in the three files, and 2 % in the sample. A check needs each form around it, so one missing form refuses the whole check. The number says little about a program that somebody writes for Giulia.
 
 **The place of this work.** It serves no step to the JSON editor, so it comes behind that work: one job at a time, and the session "Giulia coordinator" says when.
 
