@@ -4799,6 +4799,25 @@ end
 - **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers; and the random comparison `repeats`, in which each run of a test gives the same values in the same
   order.
 
+## 202. A request that gives a program to an instance gives it a row first
+
+**Built** in step 1 of [the plan](../../plan/pending/a-command-tells-the-truth-beside-another-one.md) ([Instance.gl](../../server/Instance.gl), [Collect.gl](../../server/Collect.gl)). **The owner** asked on 2026-12-24
+for the repair. **The form is a proposal.**
+
+An instance is a process, and only this process knows its program. `collect` asks each instance and then deletes the other programs. A request can start an instance, give it another program, or copy it between
+the question and the deletion. Without a rule, `collect` deletes the program that the instance runs, and its variables are lost.
+
+- **A row in `kept` comes before the program reaches the instance,** in the transaction that finds or stores this program. So no state of the store has the program without its row.
+- **The rows go away when no such request runs.** The shared lock of the folder `instances/` says it, and the system frees the lock at the end of a process. So a request that dies needs no repair.
+- **`collect` never waits for the lock alone.** Requests about instances can follow each other without a gap. `collect` then keeps some programs more until a later one.
+- **A `collect` that sees a new row begins again,** because it did not look which code and which results this program needs.
+- **Rejected: a row with the number of the process of the instance.** The backup takes the place of an instance after a request that failed, and it has another number.
+- **Rejected: `collect` holds one lock against all requests about instances.** An instance can run code for minutes, and `collect` would wait for it, or the requests would wait for `collect`.
+- **Rejected: `collect` asks the instances again in its transaction.** An instance can wait for the store then, and each of the two waits for the other one.
+- **What it costs:** one short transaction for a `copy-instance`, an `exchange-instances`, and a `start` whose program the store has.
+- **Shown by:** "an instance keeps its program when it gets it beside a collect" and "the row of a request about an instance goes away with the first collect that no such request is beside" in
+  [CollectTest.jl](../../test/CollectTest.jl).
+
 ## Open decisions
 
 | Question | Used now |
