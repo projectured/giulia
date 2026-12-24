@@ -519,6 +519,17 @@ end
         @test contains(answer, "{\"slot\": \"label(Box)\", \"line\": 2, \"message\": \"measure(T) with T = Box, line 1: there is no measure(Box, Box); measure exists as measure(Any, Int), so the run stops there\"}]")
         @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"slot\": \"label(Box)\", \"line\": 2")
     end
+    # The same for the default value of a keyword. The test runs until the stop, so no function is blocked.
+    for (parameters, call) in (("; scale::Int = shape", "measure(shape)"), ("; name::Int = 1, scale::Int = shape", "measure(shape; name = 2)")), result in ("", "::Int")
+        with_both_servers() do ask
+            answer = ask("set"; input = replace(label, "measure(shape)" => call) * "function measure(shape::T$parameters)$result where {T}\n    return scale\nend\n" *
+                                              "function test_label()\n    label(Box(1))\n    return true\nend\nfunction test_scale()\n    return measure(Box(1); scale = 2) == 2\nend")
+            @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ") && contains(answer, "\"passed\": 1, ")
+            warning = "with T = Box, line 1: the keyword scale needs Int, shape gives Box, so the run stops there\"}"
+            @test contains(answer, "{\"slot\": \"label(Box)\", \"line\": 2, \"message\": \"measure(T) $warning")
+            @test contains(ask("test"), "\"outcome\": \"stopped\", \"exception\": \"MethodError\", \"reason\": \"no method fits the call measure(Any, Any")
+        end
+    end
 end
 
 # The compiler has no layout for `Type{Int}` yet. The written result type of the method, or its body without a result, says what the call gives without a look at the arguments.

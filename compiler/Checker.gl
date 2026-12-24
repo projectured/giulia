@@ -586,6 +586,7 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     end
     if runs_exact_code(checker)
         add_stop_warnings!(checker, tree.children[3])
+        add_default_warning!(checker, tree.children[3].children)
     end
     if checker.has_dead_code
         cut_block!(checker, tree.children[3])

@@ -819,6 +819,21 @@ function add_stop_warnings!(checker::FunctionChecker, node::Node)
     end
 end
 
+# Add the warning of an exact code whose run stops at a default value, because the value never fits its keyword. The assignment of the value names the type of the keyword.
+function add_default_warning!(checker::FunctionChecker, statements::Vector{Node})
+    names = checker.program.names
+    for statement in statements
+        if has_stop(statement)
+            return
+        elseif statement.kind == NODE_ASSIGNMENT && statement.name != 0 && statement.children[2].type != 0 && !can_meet(checker.program, statement.children[2].type, statement.name)
+            push!(checker.warning_nodes, statement.number)
+            push!(checker.warning_messages, combine_texts(["the keyword ", get_text(names, statement.children[1].name), " needs ", get_text(names, statement.name), ", ",
+                describe_value(checker, statement.children[2]), " gives ", get_text(names, statement.children[2].type), ", so the run stops there"]))
+            return
+        end
+    end
+end
+
 # The code of a stop: its parts, and then the fault.
 function write_stop!(writer::LlvmWriter, node::Node)
     values = String[]
