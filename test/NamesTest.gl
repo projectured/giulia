@@ -66,18 +66,6 @@ function split_words(text::String)::Vector{String}
     return words
 end
 
-# A text that comes before another one when their bytes are compared one after the other.
-function is_text_before(left::String, right::String)::Bool
-    index = 1
-    while index <= ncodeunits(left) && index <= ncodeunits(right)
-        if get_byte(left, index) != get_byte(right, index)
-            return get_byte(left, index) < get_byte(right, index)
-        end
-        index = index + 1
-    end
-    return ncodeunits(left) < ncodeunits(right)
-end
-
 function test_names_have_their_texts()
     return find_wrong_name_text([
         NamedText(NAME_BAREMODULE, "baremodule"),
