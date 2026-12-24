@@ -1648,8 +1648,9 @@ seed has the code of 4,305 functions in 4,101,614 bytes. What the merges needed:
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
 - [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and `later-search` ebc2b78d.
 - [x] The merge with the small entry (c), 5ee773ec and 3dcd7f58, with `operation-value-errors` 1d4354ae, and with `small-entry-compiler` 5fe00d89.
-- [ ] The merge with one more commit of `later-search`, about the answer of `profile`. `own-show` enters the queue only when `later-search` is on `main`.
-- [ ] After the last merge: the new seed, all test files, all random comparisons, and the exact measures against the table above.
+- [x] The merge with the last commit of `later-search`, 5bc118e4, about the answer of `profile`. It changes only the run process in C, and not the seed. `own-show` enters the queue only when `later-search` is on `main`.
+- [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
+- [ ] After the last merge: all test files, all random comparisons, and the exact measures against the table above.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
