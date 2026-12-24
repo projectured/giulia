@@ -3954,10 +3954,10 @@ function check_declared_end!(checker::FunctionChecker)
 end
 
 # The rule for the number that a `declares` gives: a measure, a depth, or the bytes that a call can make. `user` names the number in an error, and `members`
-# are the methods of the cycle of calls of the method.
+# are the methods of the cycle of calls of the method. The method has no error of another kind.
 function check_declared_number!(checker::FunctionChecker, statement::Node, user::String, members::Vector{Int})
     for value in statement.children
-        if checker.program.needed == 0 && !has_error_inside(checker, statement)
+        if checker.program.needed == 0
             check_number_calls!(checker, statement, get_argument(value), user, members)
         end
         if checker.program.needed == 0 && !has_error_inside(checker, statement)
