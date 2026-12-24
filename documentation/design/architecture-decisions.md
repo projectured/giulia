@@ -157,7 +157,7 @@ compiles the same source to the same bytes. The server that agents use is a prog
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
   is a test of this code, and a test can read the records of the compiler.
-- **Shown by:** [SelfCompileTest.jl](../../test/SelfCompileTest.jl).
+- **Shown by:** the kind `compiler` of [comparison/](../../comparison/compare.jl).
 - **Agents use the server in the language although it does not hold each limit of the measures.** The owner, 2026-12-22. In the first comparison with agents,
   in a small program, 95 % of the time was the model.
 - **Rejected:** agents use the server in Julia until the other one holds each limit. A person then needs Julia for this time, and the work with the
@@ -592,7 +592,7 @@ comments and the spelling of some numbers and texts, such as `1_000`, `"\x41"` a
 - **A text in `"""…"""` is in the list without the spaces that its lines share.** The printer gives the lines the spaces of the new place. So the tree holds only the bytes of the
   text, and `"a\nb"` and its long form have one key. A text in a place that must stay in one line, such as the head of an `if`, loses the long form.
 - **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
+- **Shown by:** [PrinterTest.gl](../../test/PrinterTest.gl), the kind `printer` of [comparison/](../../comparison/compare.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
 
 ## 40. The tree alone decides how the code looks
 
@@ -610,7 +610,7 @@ which the owner approved.** The printer makes each line end and each space. The 
   because few people know this order.
 - **Rejected:** one element of a list in each line. The database does the merge, so a merge by lines does not decide the form.
 - **Result:** of the 6,546 lines of the compiler, 353 change, and nearly all of them were longer than 100 characters.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl): the reader makes the same tree of the printed text, and Julia reads the same program.
+- **Shown by:** [PrinterTest.gl](../../test/PrinterTest.gl): the reader makes the same tree of the printed text; and the kind `printer` of [comparison/](../../comparison/compare.jl): Julia reads the same program.
 
 ## 41. One machine code for each method, and more only where the program asks
 
@@ -2274,7 +2274,7 @@ compiler in Julia runs them: a proposal.**
 - **Rejected:** a `requires` and a `provides` that do nothing in Julia. The machine code of the compiler comes from a run of the compiler in
   Julia, so a fault there would reach the machine code without a stop.
 - **Cost:** a call of a method with a condition runs its checks at each level of the compiler, which is 2. Measure 6 of the plan has the time.
-- **Shown by:** "the compiler compiles itself" in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the source with its
+- **Shown by:** the kind `compiler` of [comparison/](../../comparison/compare.jl), where the machine code of the compiler and stock Julia compile the source with its
   conditions, and each test file, which runs the machine code of the compiler with its checks.
 
 ## 117. The answer about a method has two layers: the check of its body, and the rules that need facts
@@ -3677,7 +3677,7 @@ end
 - **Cost:** a new kind of node, one name of the language, and one entry of the machine. A program with an own function `string` gets an error with this version of Giulia, and
   a `rename` of the function repairs it.
 - **Shown by:** "the text of 10,000 random values of each type is that of stock Julia" and the functions `run_text_of_values` to `run_same_texts` in
-  [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.jl](../../test/ReaderTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl), "the names in a text" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.gl](../../test/ReaderTest.gl) and [PrinterTest.gl](../../test/PrinterTest.gl), "the names in a text" in
   [BinderTest.jl](../../test/BinderTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
 
 ## 158. A run gets the names of the fields beside its table
@@ -4331,7 +4331,7 @@ of a method of the library, and the rule for the own methods of an operation get
 - **Rejected:** a type that only the compiler knows, for the result of `==(x)`. It needs a rule in each part of the system, and a struct that is a function needs none.
 - **Cost:** `<(a)` was an error of the reader, and it is one of the checker now. A program can write a method such as `length(::Function)`, which also takes the structs below `Function` of others. This is as in Julia.
 - **Shown by:** [ShortFormTest.jl](../../test/ShortFormTest.jl), which compares the methods of the library, as text without type parameters, with those of stock Julia; the texts in
-  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
+  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.gl](../../test/PrinterTest.gl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
   which have own comparisons with one value and own operations on functions.
 
 ## 178. A branch says what its tests must show, and a program is a candidate until then
