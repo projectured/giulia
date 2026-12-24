@@ -344,8 +344,8 @@ Some kinds of tests are special:
   the programs that run and of the server, and the executables. It compares each number with its row in [record.tsv](../../measure/record.tsv).
 - **The cost of an edit with selections:** [run-selection-measures.jl](../../test/run-selection-measures.jl) with `edits` makes the edits of a program with abstract types and
   100 callers of each kind, and prints how many functions each edit checks and compiles and how many tests it runs. `NewServerTest` compares the names with 3 callers.
-- **The limits of the selection:** the same script with `limits` measures an edit of one of 400 methods, a call that selects one of them against stock Julia, the compile of the
-  compiler against an older commit, and the memory of 10,000 selections. It needs a machine without other work, about 6 minutes, and a job with 4 cores and 8 GB.
+- **The limits of the selection:** the same script with `limits` measures an edit of one of 400 methods, a call that selects one of them against stock Julia, and the memory
+  of 10,000 selections. It needs a machine without other work, about 4 minutes, and a job with 4 cores and 8 GB.
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
