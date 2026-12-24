@@ -986,10 +986,13 @@ end
 - **Each other step** is one of those that [`explain --facts`](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct) gives. The check runs at the end of the method with the step.
   A step through [a field that the run finds](#a-field-of-a-value-of-an-open-type), as `value.count = 5` with `value::Any`, counts too, for each struct whose condition reads a field with this name. A method that
   only gets the array, as `clear!(list.items)`, has no check, and the method that gave the array to it has one.
-- **A call of a method also checks the values that the method before it changed,** because a method gets no value with a broken condition. In `add!`, a call `show(list)` between the two steps ends the run: the
-  value is broken there. The same holds for a call that gets the list inside another value, as `show((1, list))` or a closure that uses the list. A call that gets only `list.items` or another list can stand there, and so can an
-  operation that the language computes, as `push!(lists, list)`.
+- **A call of a method also checks the values that the method before it changed,** because a method gets no value with a broken condition before the run named it. In `add!`, a call `show(list)` between the two
+  steps ends the run: the value is broken there. The same holds for a call that gets the list inside another value, as `show((1, list))` or a closure that uses the list. A call that gets only `list.items` or
+  another list can stand there, and so can an operation that the language computes, as `push!(lists, list)`.
 - **A `catch` checks the values of the methods that the exception left,** because the program can still use them. A `finally` lets the exception through and checks nothing, so it can make a condition true again.
+- **A `catch` ends the error about its value.** The run names a broken value one time. After a `catch` took the error, no later call and no end of a method says it again, until a method changes the value again. So
+  a method can then get this value while its condition is false. A change counts when the method assigns a field of the value or reads the array from it again, as in `pop!(list.items)`. A change through a variable
+  that got the array before the `catch` does not count.
 - **A task checks its own values,** each at the end of its method. When an exception leaves the function of a task, the run checks the values as a `catch` does. A method that waits, as with `yield()`, `wait` or `fetch`,
   checks nothing there, and neither does the start of a task. So another task can read a value whose condition is false: a method must not wait while it breaks the condition of a value that another task uses.
 - **The exception** is a `ConditionError` with the kind `:maintains` and the broken value. An exception of the condition itself, such as the `BoundsError` of `queue.items[queue.first] > 0`, goes out of the method as it is.

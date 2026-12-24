@@ -4207,9 +4207,9 @@ end
 
 - **The end of a method checks each value that a step of the method can break,** and a call that makes a value checks it at once. The fault names the method, the condition and the value:
   `` `drop!(List)` broke `list.count <= length(list.items)` of `List`, with list = List([1], 2) ``. **Rejected: a check after each step,** because `push!` and the new count are two steps.
-- **A method gives no value with a broken condition to another method.** So a method can rely on the condition of each value that it gets, and a later proof can use it. The run checks the values that the
-  method can have broken before each call whose arguments can hold one. A value that lies inside an argument counts too, as the list in `show(program)`. **Rejected: only a value that is the argument itself.**
-  Then the called method could reach a broken list through its program.
+- **A method gives no value with a broken condition to another method,** until a `catch` takes the error about this value. So a method can rely on the condition of each value that it gets in a run without such a
+  `catch`, and a later proof can use it. The run checks the values that the method can have broken before each call whose arguments can hold one. A value that lies inside an argument counts too, as the list in
+  `show(program)`. **Rejected: only a value that is the argument itself.** Then the called method could reach a broken list through its program.
 - **The method that broke the value gets the fault, and only when it gives this value.** It can call a method with another list while the condition is broken, or with the array `list.items` alone.
 - **A `ConditionError` can hold a broken value,** because it names it. So a `catch` can give the exception to a method that describes it, and the check does not look into this exception.
 - **The condition is the method `maintains(List)`** of a function of the language, as `length(Stack)` is for `length(stack)`. So the store, the merge and the names need no new form, and an edit of the
@@ -4226,8 +4226,15 @@ end
   there each call that gets an array of the value causes a check, unless the set of the called function has `reads_only`, as in `keeps(measure, reads_only)`.
 - **A `catch` checks what the methods that the exception left have touched,** because the program can still use these values. So a `catch` around such a call can throw a `ConditionError`, and the facts of the
   method say so. An exception that leaves the program needs no check.
-- **Each task has its own list of these values.** When an exception leaves the function of a task, the run checks the list as a `catch` does, because another task can still use the values. So the `ConditionError` stands in the
-  place of the exception of the task.
+- **A `catch` ends the error about its value.** The run names a broken value one time and says nothing more about it, at no call and at no end of a method, until a method changes it again. This holds for each
+  method that waits, so the error names only the method that broke the value. **The owner** approved on 2026-12-24 that the rule follows the run here. **Rejected: a second stop** when the method gives the value away
+  or ends. A program that takes the error on purpose, such as a test, could then not go on without a repair of the value. A later proof must treat each `catch` that can take such an error as a place where the
+  condition can be false.
+- **After such a `catch`, a change through an array that a variable got before does not count.** The list has the value from the read of the array, and the `catch` takes it out. **Rejected: to keep the entry of a
+  read.** Then a method that changed the array rightly before the call gets the error of the called method. **Rejected: a number of the content at the `catch`.** It needs a walk through the value at each such
+  error.
+- **Each task has its own list of these values.** So the error of a task ends no check in another one. When an exception leaves the function of a task, the run checks the list as a `catch` does, because another
+  task can still use the values. So the `ConditionError` stands in the place of the exception of the task.
 - **A wait checks nothing, and the start of a task neither.** So another task can read a value while its condition is false. **Rejected: a check at each wait.** The run does not know which values another task has, so it would
   stop a correct program that waits with a value of its own. **Rejected: a check at `@async`.** The task runs later, and the condition can be true again then. A later proof must treat each wait as a place where another task can read the value.
 - **A check is a test and no proof.** The compiler does not follow an array that another method gives as its result, nor one that a tuple in a variable, a closure or another struct holds.
