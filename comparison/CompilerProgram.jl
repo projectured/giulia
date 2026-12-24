@@ -65,10 +65,15 @@ function ask_compiler(question, texts = String[])
     foreach(text -> print(request, ncodeunits(text), '\n', text), texts)
     process = get_compiler()
     write(process, take!(request))
+    return read_answers(process)
+end
+
+"Read the answers to a question, up to the line `end`."
+function read_answers(output)
     answers = String[]
-    while (size = readline(process)) != "end"
-        isempty(size) && error("the compiler ended at the question `$question`")
-        push!(answers, String(read(process, parse(Int, size))))
+    while (size = readline(output)) != "end"
+        isempty(size) && error("the compiler ended at a question")
+        push!(answers, String(read(output, parse(Int, size))))
     end
     return answers
 end

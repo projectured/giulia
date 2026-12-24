@@ -111,12 +111,12 @@ function append_comparison_node!(bytes::Vector{UInt8}, names::TextTable, node::N
     return nothing
 end
 
-# `t` and the trees of the definitions of a text, or `e` and the messages of its errors, one in each line.
+# `t` and the trees of the definitions of a text, or `e` and a line for each of its errors.
 function describe_comparison_trees(text::String)
     names = make_names()
     reading = read_definitions(text, names)
     if length(reading.error_lines) > 0
-        return combine_texts(["e", join_texts(reading.error_messages, "\n")])
+        return describe_comparison_errors("e", reading.error_lines, reading.error_messages)
     end
     bytes = UInt8[]
     append_text!(bytes, "t")
@@ -135,6 +135,18 @@ function answer_comparison_definitions(text::String, is_slot::Bool)
             print_comparison_answer(get_text(names, reading.definitions[index].slot))
         else
             print_comparison_answer(get_read_definition_text(reading, index))
+        end
+    end
+    return nothing
+end
+
+# The comment of a text, and then each note of its definitions: the number of the definition, the number of the node, the kind and the text.
+function answer_comparison_notes(text::String)
+    reading = read_definitions(text, make_names())
+    print_comparison_answer(reading.comment)
+    for index in 1:length(reading.definitions)
+        for note in reading.definitions[index].notes
+            print_comparison_answer(combine_texts([make_number_text(index), " ", make_number_text(note.node), " ", make_number_text(note.kind), " ", note.text]))
         end
     end
     return nothing
@@ -181,9 +193,10 @@ function answer_comparison_program(text::String)::Program
     return program
 end
 
-function describe_comparison_errors(slot::String, lines::Vector{Int}, messages::Vector{String})::String
+# A text, and then a line for each error with the line of the error and its message.
+function describe_comparison_errors(start::String, lines::Vector{Int}, messages::Vector{String})::String
     bytes = UInt8[]
-    append_text!(bytes, slot)
+    append_text!(bytes, start)
     for index in 1:length(messages)
         append_text!(bytes, combine_texts(["\n", make_number_text(lines[index]), " ", messages[index]]))
     end
@@ -202,9 +215,14 @@ end
 # A question about the program. A text is the number of a question of the compiler and a name, the number of a step and a slot, or a slot alone.
 function answer_comparison_question(program::Program, question::String, text::String)
     names = program.names
-    if question == "result is open"
+    if question == "results"
+        # `open` or `exact`, and the type of the result.
         answer = read_function_answer(program, ask_comparison(program, ASK_FUNCTION, text))
-        print_comparison_answer(string(is_open_type(program, answer.result_type)))
+        kind = "exact "
+        if is_open_type(program, answer.result_type)
+            kind = "open "
+        end
+        print_comparison_answer(combine_texts([kind, get_text(names, answer.result_type)]))
         return nothing
     end
     space = find_comparison_space(text)
@@ -248,30 +266,40 @@ function answer_comparison_body(text::String)
     return nothing
 end
 
+# Answers a question about each text. A text of the question `program` makes the open program, which the next questions are about.
+function answer_comparison_texts(opened::Program, question::String, texts::Vector{String})::Program
+    program = opened
+    if question == "names"
+        answer_comparison_names()
+    end
+    for text in texts
+        if question == "trees"
+            print_comparison_answer(describe_comparison_trees(text))
+        elseif question == "definitions"
+            answer_comparison_definitions(text, false)
+        elseif question == "slots"
+            answer_comparison_definitions(text, true)
+        elseif question == "notes"
+            answer_comparison_notes(text)
+        elseif question == "prints"
+            print_comparison_answer(print_definitions(read_definitions(text, make_names())))
+        elseif question == "body slots"
+            answer_comparison_body(text)
+        elseif question == "program"
+            program = answer_comparison_program(text)
+        else
+            answer_comparison_question(program, question, text)
+        end
+    end
+    return program
+end
+
 function answer_comparison(arguments::Vector{String})::Int
     input = make_comparison_input()
     program = make_program()
     question = read_comparison_line!(input)
     while question != ""
-        texts = read_comparison_texts!(input)
-        if question == "names"
-            answer_comparison_names()
-        end
-        for text in texts
-            if question == "trees"
-                print_comparison_answer(describe_comparison_trees(text))
-            elseif question == "definitions"
-                answer_comparison_definitions(text, false)
-            elseif question == "slots"
-                answer_comparison_definitions(text, true)
-            elseif question == "body slots"
-                answer_comparison_body(text)
-            elseif question == "program"
-                program = answer_comparison_program(text)
-            else
-                answer_comparison_question(program, question, text)
-            end
-        end
+        program = answer_comparison_texts(program, question, read_comparison_texts!(input))
         print("end\n")
         # The output of an executable waits in a buffer.
         ccall((:fflush, COMPARISON_LIBRARY), Int32, (Ptr{Nothing},), C_NULL)

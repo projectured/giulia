@@ -13,6 +13,7 @@ load_definitions(joinpath(ROOT_FOLDER, "compiler", "Text.gl"); into = @__MODULE_
 load_compiler_definitions("Token", "is_digit")
 load_compiler_definitions("Node", "TextReader", "read_integer")
 load_compiler_definitions("Field", "skip_field!", "read_field!", "read_number_field!")
+load_compiler_definitions("Printer")
 load_compiler_definitions("Question")
 load_compiler_definitions("Summary", "Summary", "fill_facts", "make_unknown_summary", "read_keepers!", "read_texts!", "read_summary", "read_fact_value", "has_object",
                           "is_make_step", "is_outside_keeper")
@@ -70,16 +71,47 @@ function read_node(input)
     return Node(kind, number, [read_node(input) for _ in 1:parse(Int, readuntil(input, ' '))])
 end
 
-"The trees of the definitions of a text, and the messages of its errors, from an answer of the driver."
+"The definitions of a text, each one with its tree and its notes, or the errors of the text. `comment` is the one of the whole text."
+struct Reading
+    text::String
+    names::NameTable
+    comment::String
+    definitions::Vector{@NamedTuple{tree::Node, notes::Vector{@NamedTuple{node::Int, kind::Int, text::String}}}}
+    error_lines::Vector{Int}
+    error_messages::Vector{String}
+end
+
+"The lines and the messages of the errors behind the first line of an answer."
+function read_errors(answer)
+    errors = split.(split(answer, '\n')[2:end], ' '; limit = 2)
+    return parse.(Int, first.(errors)), String.(last.(errors))
+end
+
+"The trees of the definitions of a text, or `nothing` for a text with errors, from an answer to the question `trees`."
 function read_trees(answer)
     input = IOBuffer(answer)
-    read(input, Char) == 'e' && return nothing, split(read(input, String), '\n')
+    read(input, Char) == 'e' && return nothing
     trees = Node[]
     while !eof(input)
         push!(trees, read_node(input))
     end
-    return trees, SubString{String}[]
+    return trees
 end
+
+function read_definitions(text, names)
+    answer = only(ask_compiler("trees", [text]))
+    trees = read_trees(answer)
+    trees === nothing && return Reading(text, NAMES, "", [], read_errors(answer)...)
+    comment, notes... = ask_compiler("notes", [text])
+    definitions = [(; tree, notes = @NamedTuple{node::Int, kind::Int, text::String}[]) for tree in trees]
+    for note in notes
+        definition, node, kind, note_text = split(note, ' '; limit = 4)
+        push!(definitions[parse(Int, definition)].notes, (; node = parse(Int, node), kind = parse(Int, kind), text = String(note_text)))
+    end
+    return Reading(text, NAMES, comment, definitions, Int[], String[])
+end
+
+print_definitions(reading) = only(ask_compiler("prints", [reading.text]))
 
 # The questions about the program that is open in the process of the compiler. A name of the program is its text here.
 get_number!(names, text) = text

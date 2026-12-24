@@ -15,9 +15,8 @@ const OPEN_TEXT = Ref("")
 function ask_about(text::String)
     slots, errors = String[], Tuple{String,Int,String}[]
     for answer in ask_compiler("program", [text])
-        slot, lines... = split(answer, '\n')
-        push!(slots, slot)
-        foreach(line -> push!(errors, (slot, parse(Int, first(split(line, ' '))), last(split(line, ' '; limit = 2)))), lines)
+        push!(slots, first(split(answer, '\n')))
+        append!(errors, ((last(slots), line, message) for (line, message) in zip(Compiler.read_errors(answer)...)))
     end
     OPEN_TEXT[] = text
     first(slots) == "" && error(join(("line $line: $message" for (_, line, message) in errors), '\n'))
@@ -33,7 +32,7 @@ end
 get_answer(program::AskedProgram, kind, slot) = ask_program(program, "answers", "$kind $slot")
 get_slots(program::AskedProgram) = program.slots
 find_errors(program::AskedProgram) = program.errors
-is_open_result(program::AskedProgram, slot) = ask_program(program, "result is open", slot) == "true"
+is_open_result(program::AskedProgram, slot) = startswith(ask_program(program, "results", slot), "open ")
 
 "The slot of the body of a method from its head: the types of the arguments, and then each keyword with its type."
 describe_body_slot(head) = only(ask_compiler("body slots", ["function $(write_head(head))\nend\n"]))
@@ -62,25 +61,27 @@ struct CallResult
 end
 
 const EXECUTABLE_FILE = joinpath(WORK_FOLDER, "program")
+const ARGUMENT_FILE = joinpath(WORK_FOLDER, "argument")
 const RESULT_FILE = joinpath(WORK_FOLDER, "result")
 const INSTANCE_NAME = "calls"
 
 """
-The start function of a program. Its arguments are the name of a function that gets a text and gives a text, and the argument of the call. It writes the
-processor time of the call in microseconds and the result into the file of the result. When an exception ends the call, only the time stands there. With a third
-argument, the reason of the run is the type of the exception: `print` takes no type, and the reason shows each value that a program throws. `typeof` of a tuple
-ends the run before the file.
+The start function of a program. Its first argument is the name of a function that gets a text and gives a text. The argument of the call is in a file, and the
+start function writes the processor time of the call in microseconds and the result into another one, because each of them can have any byte. When an exception
+ends the call, only the time stands there. With a second argument, the reason of the run is the type of the exception: `print` takes no type, and the reason
+shows each value that a program throws. `typeof` of a tuple ends the run before the file.
 """
 write_start_function(names) = """
     const COMPARISON_LIBRARY = "libc.so.6"
 
     function start_comparison_run(arguments::Vector{String})::Int
+        text = read_comparison_argument()
         start = ccall((:clock, COMPARISON_LIBRARY), Int, ())
         result = ""
         try
-            $(join(("if arguments[1] == \"$name\"\n            result = $name(arguments[2])\n        end" for name in names), "\n        "))
+            $(join(("if arguments[1] == \"$name\"\n            result = $name(text)\n        end" for name in names), "\n        "))
         catch exception
-            if length(arguments) == 2
+            if length(arguments) == 1
                 write_comparison_result(start, "")
                 rethrow()
             elseif exception isa NamedTuple
@@ -93,6 +94,16 @@ write_start_function(names) = """
         end
         write_comparison_result(start, result)
         return 0
+    end
+
+    function read_comparison_argument()::String
+        file = ccall((:open, COMPARISON_LIBRARY), Int32, (Ptr{UInt8}, Int32), $(repr(ARGUMENT_FILE)), Int32(0))
+        size = ccall((:lseek, COMPARISON_LIBRARY), Int, (Int32, Int, Int32), file, 0, Int32(2))
+        ccall((:lseek, COMPARISON_LIBRARY), Int, (Int32, Int, Int32), file, 0, Int32(0))
+        bytes = Vector{UInt8}(undef, size)
+        ccall((:read, COMPARISON_LIBRARY), Int, (Int32, Ptr{UInt8}, Int), file, bytes, size)
+        ccall((:close, COMPARISON_LIBRARY), Int32, (Int32,), file)
+        return String(copy(bytes))
     end
 
     function write_comparison_result(start::Int, result::String)
@@ -108,6 +119,8 @@ write_start_function(names) = """
 "The number of the last program of the branch of the random programs. The first use makes the branch."
 const get_program_number = OncePerProcess{Base.RefValue{String}}(() -> Ref(read_program_number(send_command("branch", "program", "main"))))
 const HAS_INSTANCE = Ref(false)
+"The program that the executable or the instance has."
+const PREPARED_PROGRAM = Ref{Any}(nothing)
 
 "Give the branch of the random programs the text of a program with a start function for some of its functions, and make the executable or the instance."
 function prepare_calls!(program::CompiledProgram, names)
@@ -122,6 +135,7 @@ function prepare_calls!(program::CompiledProgram, names)
         HAS_INSTANCE[] = true
     end
     program.called_names = names
+    PREPARED_PROGRAM[] = program
     return program
 end
 
@@ -131,7 +145,7 @@ must be one of those that the compiler finds for the function: this is the proof
 """
 function run_calls(program::CompiledProgram, calls; time_limit = 10.0)
     names = unique(first.(calls))
-    issubset(names, program.called_names) || prepare_calls!(program, names)
+    PREPARED_PROGRAM[] === program && issubset(names, program.called_names) || prepare_calls!(program, names)
     return map(calls) do (name, argument)
         result = run_call(program, name, argument, time_limit)
         result.exception in ("", "StackOverflowError", "InterruptException", "DeclarationError", "FieldError", "LimitError") || can_throw(program.questions, "$name(String)", result.exception) ||
@@ -142,10 +156,11 @@ end
 
 "Run one call. A second run names the type of the exception that ended the first one."
 function run_call(program, name, argument, time_limit)
-    outcome, text, has_file = run_start_function(program, [name, argument], time_limit)
+    write(ARGUMENT_FILE, argument)
+    outcome, text, has_file = run_start_function(program, [name], time_limit)
     outcome in (Giulia.stopped, Giulia.stack_full) || return CallResult(outcome, text, "")
     if has_file
-        type_outcome, type, has_type = run_start_function(program, [name, argument, "the type"], time_limit)
+        type_outcome, type, has_type = run_start_function(program, [name, "the type"], time_limit)
         type_outcome == Giulia.time_over && return CallResult(type_outcome, type, "")
         return CallResult(outcome, text, has_type ? type : "Tuple")
     end

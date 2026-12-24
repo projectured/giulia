@@ -8,11 +8,11 @@ load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "T
 load_test_definitions("JuliaReader", "JuliaReader", "describe_node", "describe_closure_block", "describe_single_statement", "describe_float")
 load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "HIDDEN_QUESTION", "HIDDEN_WITH", "is_stricter", "JULIA_TOKENS", "compare_random_texts")
 
+"The files of the compiler, in the order of its groups."
+list_compiler_files() = filter(startswith("compiler/"), readlines(joinpath(ROOT_FOLDER, "test", "groups")))
+
 "The text of each definition of the compiler."
-const read_compiler_definitions = OncePerProcess{Vector{String}}() do
-    files = filter(startswith("compiler/"), readlines(joinpath(ROOT_FOLDER, "test", "groups")))
-    return ask_compiler("definitions", [read(joinpath(ROOT_FOLDER, file), String) for file in files])
-end
+const read_compiler_definitions = OncePerProcess{Vector{String}}(() -> ask_compiler("definitions", [read(joinpath(ROOT_FOLDER, file), String) for file in list_compiler_files()]))
 
 """
 Read texts with the compiler and with the parser of Julia. Return how many texts both accept with equal trees, both reject, only the compiler rejects because of a rule
@@ -22,10 +22,10 @@ function compare_readers(texts)
     texts = collect(String, texts)
     accepted = rejected = stricter = different = 0
     for (text, answer) in zip(texts, ask_compiler("trees", texts))
-        trees, messages = Compiler.read_trees(answer)
+        trees = Compiler.read_trees(answer)
+        messages = trees === nothing ? last(Compiler.read_errors(answer)) : String[]
         result = trees === nothing ? nothing : [describe_node(Compiler.NAMES, tree) for tree in trees]
-        # The parser of Julia prints a long message about each of its own errors.
-        expected = with_logger(() -> JuliaReader.describe_definitions(text), NullLogger())
+        expected = JuliaReader.describe_definitions(text)
         if expected === nothing && result === nothing
             rejected += 1
         elseif expected !== nothing && (expected == result || result !== nothing && occursin(HIDDEN_QUESTION, text))
@@ -43,5 +43,4 @@ end
 
 find_slot(signature) = only(ask_compiler("slots", ["function $signature\n return 1\nend"]))
 
-"The comparisons of chosen texts, one time in each run."
 compare_chosen_readers() = load_test_definitions("ReaderComparisonTest", "the reader agrees with the parser of Julia", "two methods with type parameters have one slot when their types are equal in Julia")
