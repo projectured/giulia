@@ -1077,6 +1077,46 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an update is refused when a place can not hold a type any more because of a struct in its braces" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                side::Int
+            end
+            struct Held{T}
+                count::Int
+            end
+            mutable struct Frame
+                held::Held{<:Shape}
+            end
+            mutable struct Row
+                shapes::Vector{<:Shape}
+            end
+            mutable struct Deep
+                held::Held{<:Vector{<:Shape}}
+            end
+            function hold(value::Any)
+                return value
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            # No value of the struct itself lives, and only the braces name it.
+            code = "frame = Frame(Held{Box}(1))\nhelds = Held{<:Shape}[]\npush!(helds, Held{Box}(2))\ndeep = Deep(Held{Vector{Box}}(3))\nfree = hold(Held{Box}(4))\nnothing"
+            @test ask_json(send, "evaluate", "a", code)["code"] == 0
+            newest = set_program!(send, replace(program, "struct Box <: Shape" => "struct Box"))
+            @test list_old_values(ask_json(send, "update", "a")) == [("Held{Box}", 2, ["frame.held", "helds[1]"]), ("Held{Vector{Box}}", 1, ["deep.held"])]
+            @test ask_json(send, "forget", "a", "frame", "helds", "deep")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "row = Row([Box(1)])\nempty = Row(Box[])\nnothing")["code"] == 0
+            @test list_old_values(ask_json(send, "update", "a")) == [("Vector{Box}", 2, ["empty.shapes", "row.shapes"])]
+            ask_json(send, "forget", "a", "row", "empty")
+            # A place of the type `Any` keeps its value.
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "free")["value"] == "Held{Box}(4)"
+        end
+    end
+
     @testset "an update takes a struct with another supertype whose call has an error, and the next update repairs it" begin
         make_program(head, body) = """
             abstract type Shape end

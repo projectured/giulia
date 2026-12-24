@@ -357,8 +357,9 @@ function lies_in_place(program::Program, type::Int)
     return is_type_known(program, type) && !is_pointer_type(program, type)
 end
 
-# Whether a struct has other supertypes in the newer program.
-function has_new_supertypes(comparison::TypeComparison, type::Int)
+# Whether a type, or a type in its braces, has other supertypes in the newer program: a `Held{Box}` is a `Held{<:Shape}` only as long as `Box` is below `Shape`.
+# The instance can have a value of `Held{Box}` and no entry for `Box`, so the type itself must say it.
+function has_new_supertypes(comparison::TypeComparison, type::Int)::Bool
     old = comparison.old.program
     new = comparison.new.program
     supertypes = find_supertypes(old, type)
@@ -369,6 +370,13 @@ function has_new_supertypes(comparison::TypeComparison, type::Int)
     for index in 1:length(supertypes)
         if get_text(old.names, supertypes[index]) != get_text(new.names, new_supertypes[index])
             return true
+        end
+    end
+    if has_braces(old.names, type)
+        for part in get_type_arguments(old.names, type)
+            if !is_type_value(old.names, part) && has_new_supertypes(comparison, get_part_type(old.names, part))
+                return true
+            end
         end
     end
     return false

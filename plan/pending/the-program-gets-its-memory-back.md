@@ -1390,6 +1390,10 @@ another number for it, or a new order after an update. Section 10 says that such
     makes a full search.
   - The update does not run `GC.gc()` as a request any more. The search of the check does the same work.
   - Some updates pass now that an earlier version refused. An example is `holder.item::Any` with a `Box` in it, when the edit changed `Round`.
+  - **A type has other supertypes also when a type in its braces has them.** A place of the type `Held{<:Shape}` has a `Held{Box}`, and an edit takes `Box` away from `Shape`. The instance can have no
+    entry for `Box`, so a look at the types of its table alone found no change, and the update passed. Found and corrected on 2026-12-24, with a test.
+  - **Open until the general codes are on `main`:** a closure of a method with type parameters keeps the types of its call, as a number that is the address of a list. The check sees only the number. A test
+    must show what an update does when such a type is gone.
 - [ ] **Part 3: the documents, the measures and the search for missed faults.** The documents are done.
   - **38 faults in the C code of the check,** one after the other: the first round missed 14. One of these lines was superfluous, and it is gone. The other 13 showed places without a test: a constant
     in a `with`, a task that waits, an address that C keeps, the elements of an array without the array, and a tuple in a place of an open type. After the new tests, the second round found all 13.
