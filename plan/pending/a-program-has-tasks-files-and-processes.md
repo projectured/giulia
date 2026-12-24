@@ -361,6 +361,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
 - [ ] **Step 4: processes, sockets and watched files.** Section 7, and `@cfunction` of section 8.
+  [Section 22](#22-programs-streams-sockets-and-watched-folders-step-4) has the design, a proposal that the owner did not see yet.
   *Done when* each function of section 4 has a test, and a test that starts a program has an error without `declares(outside_effect)`.
 - [ ] **Step 5: threads.** `@spawn`, the pools, atomic values, the search and the table of selections with many threads, and `--threads`.
   The turns of 10,000 checks in a test come here, for the tasks of `@spawn`. A `while` loop will read a page and count no passes
@@ -1384,3 +1385,135 @@ The record of this test has the functions that ran, and two more names:
 
 **What it needs:** about 10 entries of the run process, 7 for files and 3 for random numbers, and no new kind of question if the keys of the inputs can come from the server alone. Part 4 checks this first. The names of the language are in the
 seed, so a part with new names needs a new seed only when [CloneTest.jl](../../test/CloneTest.jl) passes its limit.
+
+## 22. Programs, streams, sockets and watched folders: step 4
+
+**Status: a proposal of the assistant of 2026-12-24.** Nothing of it is built. [Four points](#four-points-for-the-owner) need the word of the owner: three changes of the approved plan and one new form of the language.
+
+```julia
+function read_branch(folder::String)::String
+    command = Cmd(`git branch --show-current`; dir = folder)
+    return readchomp(pipeline(command; stderr = devnull))   # other tasks go on while git runs
+end
+
+function follow_log(path::String)
+    process = open(`tail -f $path`, "r")                    # a path with a space stays one word
+    for line in eachline(process)
+        println(stderr, "log: ", line)
+    end
+end
+```
+
+Today a program can write neither of them: the language has no commands, no `stderr`, and no task can wait for something outside. The library can start a program only through C, and then all tasks stand still.
+
+### What the editor uses
+
+A search of `source/` of the editor on 2026-12-24, without the lines that are only a comment:
+
+| Part | What it uses | What it does not use |
+|---|---|---|
+| commands | `` `…` `` with values in it, `Cmd` with `dir` and `detach`, `addenv`, `setenv`, `ignorestatus`, `pipeline` with `stdin`, `stdout` and `stderr`, and `pipeline(a, b, path)` in the tool for the builds | `&`, `cpu_affinity` |
+| a program that runs | `run`, `open` with `"r"` and `"r+"`, `read`, `readchomp`, `success`, `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, `exitcode`, `termsignal` | |
+| streams | `stdin`, `stdout`, `stderr`, `devnull`, `Pipe`, `eachline`, `readavailable`, `bytesavailable` | |
+| the environment | `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `withenv`, `homedir` | |
+| watched folders | `FolderMonitor`, with `wait` and `close` | `watch_folder` and `watch_file` of Julia. The names in the editor are functions of its own. |
+| sockets | `listenany` and `getaddrinfo` in one place. All others are inside of the package HTTP. | UDP |
+| C code that calls the program | `@cfunction` in two places: the workload that warms up the precompile of Julia, and a window of macOS | |
+
+### One wait for all of them
+
+**A task waits until an open file is ready.** This is the only new wait, because Linux gives an open file for each thing of the outside:
+
+| A task waits for | The open file that becomes ready |
+|---|---|
+| the text of a program, a terminal, a socket | the pipe, the terminal or the socket itself |
+| room for more bytes to write | the same |
+| a new connection, or the end of a `connect` | the socket |
+| the end of a program | the one of `pidfd_open` |
+| a change in a folder | the one of `inotify` |
+| the address of a name | a pipe. The slow function of C runs on a thread that sees nothing of the program, and writes its answer there. |
+
+- **`call_system(:poll, file, events)`** is the wait. The task stands in a list, as a task that sleeps, and the others go on. It is the only name of `call_system` that gives other tasks a turn, so the compiler treats it as a `sleep`.
+- **When no task can run,** the run process waits in `epoll_pwait2` until the first file is ready or the first sleep ends. When tasks can run, it looks at the files without a wait, at most once in a millisecond, so a busy task does not keep the
+  others from their data.
+- **Ctrl-C** ends this wait, as it ends a sleep.
+- **`close` wakes each task that waits for the file.** Its call gives -9, and the library makes the result of Julia from it: `eof` gives `true`, and the `wait` of a `FolderMonitor` throws an `EOFError`, which the editor uses.
+- **A process that copies itself** makes a new list of `epoll` at its first wait, because the copy shares the old one ([section 18](#what-the-probe-found)). Step 6 gives the waits to the backup of an instance.
+- **A wait that nothing can end:** a task that waits for a file can always go on, so the answer "each task waits" does not come for it. A test with such a wait ends at its time limit, and another run waits, as in Julia.
+
+**Everything else is code of the library** on new names of `call_system`. The run process knows no `Process`, no buffer and no command:
+
+| For | New names |
+|---|---|
+| the wait | `:poll` |
+| programs | `:spawn`, `:waitid`, `:kill`, `:getpid`, `:pipe` |
+| streams | `:write`, which writes what fits now and gives the count of the bytes, and `:print_error` |
+| the environment | `:getenv`, `:setenv`, `:unsetenv`, `:environ` |
+| watched folders | `:inotify_init`, `:inotify_add_watch` |
+| sockets | `:socket`, `:bind`, `:listen`, `:accept`, `:connect`, `:getsockname`, `:lookup` |
+
+`:spawn` takes two values, because a call has room for two addresses: one text with the words, the folder and the environment, each one with a byte 0 after it, and one `Vector{Int}` with the numbers of the three files and the flags. The number of the process
+and of its `pidfd` come back in the same array.
+
+### Commands
+
+- **`` `git log $name` `` is a value of the type `Cmd`,** and no shell reads it. The words end at spaces, quotes keep a space, and a value never splits: a `String`, a number, a `Symbol` and a `Char` are a part of one word, a `Vector{String}` gives a word for each
+  element, and a `Cmd` gives its words. These are the rules of Julia, also the error for a sign such as `|` or `*` without quotes.
+- **The literal calls a function of the library,** as a `for` calls `iterate`. The store keeps its form, so `giulia show` gives the text that the agent wrote.
+- **`Cmd`, `pipeline` and `Process` are types of the library.** `run` throws the `ProcessFailedException` of Julia with its text, and a program that is not there gives its `IOError`.
+- **Each program that runs has a task of the library,** which waits for its end and notes the exit code. So Linux keeps no dead program, `process_running` needs no call, and many tasks can wait for one end.
+- **The new program gets** only its three files, the signals as at the start of a process, and with `detach` a session of its own.
+
+### `stdout`, `stderr`, `stdin` and `ENV`
+
+- **`stdout` and `stderr` are values of a type below `IO`,** so `show(stderr, value)`, `println(stderr, …)` and `io::IO = stdout` work. `print(stdout, x)` is `print(x)`.
+- **A text for `stderr` is an effect as a print:** a test can write it without a statement. An executable writes it at once to file 2. The answer of `evaluate` and `explain` has it in the field `error_output`, beside `output`, and `giulia run` gives it a line of its own.
+- **`stdin`** is file 0 of an executable. In each run of the server it is empty, so `readline()` gives `""` and does not wait.
+- **`ENV`** is the environment of the process that runs the program. For an executable it is that of the person who starts it. For a run of the server it is that of the server, and not that of the agent who sent the command.
+- **They need a new form of a constant.** Today a constant holds a number, a text or a type. The proposal: it can also hold a struct that can not change, made from such values, as `const stderr = StandardStream(2)`. Each use makes the value, and `===` sees
+  no difference. The editor has 195 constants whose value is a call of a type. Nobody counted yet how many of them fit.
+
+**Rejected:** `stdout`, `stderr`, `stdin`, `devnull` and `ENV` as five words of the language, because each one costs a name, a check and its code.
+
+### In a test
+
+- **Each new name of the table is the outside,** but `:print_error` is none. A test that reaches one of them needs `declares(outside_effect)`. Without it, the test has an error at the step that is the cause, as for a C function ([section 9](#a-test-that-needs-the-outside)).
+- **A test with the statement** has the real clock, real programs and the environment of the server, and it runs each time.
+- **At the end of a test, the run process ends each program that the test started and that still runs,** with `SIGKILL`, also the group of one with `detach`. A forgotten `sleep 1000` then does not stay on the machine. In each other run the programs go on, as in Julia.
+
+### Sockets and watched folders
+
+- **Sockets:** `listen`, `listenany`, `accept`, `connect`, `getsockname`, `getaddrinfo`, `IPv4`, `IPv6` and `closewrite`, for addresses and for paths. `TCPSocket` and the pipe of a program share one code for `read`, `readline`, `eof`, `write` and `close`.
+- **Watched folders:** `FolderMonitor(path)`, `wait(monitor)`, which gives `name => FileEvent`, and `close(monitor)`.
+
+### Four points for the owner
+
+1. **`@cfunction` leaves step 4 and waits until a program needs it** (a change of the plan). No run of the editor on Linux uses it. Section 8 stays its design.
+2. **`FolderMonitor` comes in place of `watch_folder` and `watch_file`** (a change of section 4), because the editor uses only this one.
+3. **`redirect_stdout`, `redirect_stderr` and `atexit` are not in step 4.** The editor uses them in 3 and 2 places. Giulia runs no code at the end of a run, so a program that must end its programs does it in a `finally`.
+4. **A constant can hold a struct that can not change** (a new form of the language).
+
+### The parts of step 4
+
+The number is fixed. Each part ends with green tests, the documents up to date and one commit, and can come to `main` alone. The order follows the port: the JSON editor asks the environment, and it starts `xrdb` and `xrandr` for the size of its text.
+
+- [ ] **Part 1: the wait, the streams and the environment.** `:poll`, the constant with a struct, `stdout`, `stderr`, `stdin`, `devnull`, `ENV`, `withenv`, `homedir`, `getpid`.
+  *Done when* each function has a test against stock Julia, a task that waits for `stdin` lets another task run, Ctrl-C ends the wait, and a test that reads `ENV` without the statement has an error at this step.
+- [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
+  *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
+- [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
+- [ ] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
+- [ ] **Part 5: the proof.** A random comparison `programs` with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and sockets between tasks. Then these measures:
+
+| Measure | Limit | Julia |
+|---|---|---|
+| a program that does nothing | 0.19 ms | 0.17 to 0.19 ms |
+| run a program and read its text | 1.0 ms | 0.76 to 0.80 ms |
+| a value to another task through a pipe, and back | that of Julia, which part 5 measures first | |
+| the compile of the compiler by itself | 2 % slower | |
+
+**What can go wrong:**
+
+- **`SIGPIPE`.** It ends a process that writes into a pipe without a reader, and a program must get the error 32 and an `IOError` in place of it. The run process then ignores the signal, and only its own output keeps the end of today, so `./program | head` still stops.
+- **A stream that another program also uses,** such as the terminal, must not change to a file that never waits. So `stdin` is read only after `:poll` said that it is ready, and only the pipes and sockets of the program itself get the flag.
+- **The compile of a program that uses one command** brings the code of the library for it. Part 2 measures the size of an executable with one `run`, before and after.
