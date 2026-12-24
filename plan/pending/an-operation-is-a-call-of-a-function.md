@@ -588,7 +588,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       for each number from -512 to 511, and Giulia makes a new one. The loop alone needs 1.4 ns less in Giulia. Without the loop, three more rows need more time than Julia: `a < b` of two `Float64` 1.0 ns,
       `length` 0.7 ns and `a[2]` of a `Vector{Any}` 0.9 ns. This difference is not exact, because the processor does a part of the loop and of the operation at the same time. Giulia needs fewer instructions
       there, but it finds the kind of each value with six reads, one after the other: the type, the place of its description, three counts in it, and the kind behind them. The two rows outside of measure 2
-      have more instructions than Julia without the loop, as the list above says.
+      have more instructions than Julia without the loop, as the list above says. **The owner accepted these times on 2026-12-24.**
   - *The parts:*
     - [x] Part 1: the operators and the comparisons, with the fallbacks and the message of P2 (2026-12-23).
     - [x] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type (2026-12-23).

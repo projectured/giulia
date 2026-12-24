@@ -3,7 +3,7 @@
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is done: measures 1 to 3
 > hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
-> Step 3, the names as values, is built on the branch `names-as-values` since 2026-12-23, and its cost is open. [Section 16](#16-the-design-of-step-3) has its design.
+> Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
@@ -239,7 +239,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 2: the open uses.** Done on 2026-12-22. Section 5, with the record and the `FieldError`.
   *Done when* the rows of section 9 without names as values come from the real server, and each rule of section 5 has a test that compares with stock Julia.
   *Needs* step 2 of plan B, the symbols of plan A, and the exceptions of plan C.
-- [ ] **Step 3: the names as values.** Sections 4 and 6.
+- [x] **Step 3: the names as values.** Done on 2026-12-24. Sections 4, 6 and 16.
   *Done when* each function of section 4 has a test that compares with stock Julia, and a new name repeats each test that went through the fields of the struct, and no other one.
   A field in a macro call, such as `@reference ::SyntaxNode.children`, is not in this step. It comes with step 4 of
   [the plan of the macros](the-macros-are-a-program-of-their-own.md), which starts after the JSON editor runs.
@@ -496,7 +496,8 @@ Their number is fixed. Each part ends with its test files green and one commit. 
   The large rounds of the night then found one wrong fact: the compiler said that `setfield!(x, name, value)` makes no value, and the run made a box for a part of a tuple. The plain write
   `x.pair = value` had the same fault since step 2. They also found two gaps in the comparisons themselves: the check of a fresh result did not know that a part of a tuple can lie in a box, and the
   comparison `proof` did not know that stock Julia stops at a condition without a `Bool`.
-- [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.
+- [x] **Part 6: the cost.** *(done 2026-12-24)* The seed and the exact measures were made one time for three branches together: this one, `four-signs` and `own-show`. Their table, with the worse rows, is in
+  [the plan of the values](the-language-gets-the-values-of-julia.md). The owner accepted these rows and approved the land on 2026-12-24.
 
 ### Methods with type parameters
 
