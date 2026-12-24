@@ -162,7 +162,7 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 - **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs.
 - **A job can stop without an answer,** for example when its processes fill the memory of the machine on GitHub. The entries behind it wait too. When a job works longer than
-  its limit of 15 minutes, stop your command, remove your entry with `git push origin :queue/<number>-facts`, and start the command again. When the same kind of
+  its limit of 20 minutes, stop your command, remove your entry with `git push origin :queue/<number>-facts`, and start the command again. When the same kind of
   comparison stops two times, look for the cause before the next start.
 - **No kind with an open fault on `main` is in `--compare`,** because its result would be red without a fault of the branch.
 - **GitHub refuses each other push to `main`,** also from the owner. So nobody commits on `main` or merges a branch there by hand.
@@ -174,14 +174,14 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
 [tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then three jobs run the test files at
-the same time, each with a third of them (`runtests.jl --part 1/3`). The limit of a job is 15 minutes.
+the same time, each with a third of them (`runtests.jl --part 1/3`). The limit of a job is 20 minutes.
 
 | It starts | What it runs |
 | --- | --- |
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of about 450 s. A comparison that needs more than 450 s alone, such as `collect`, has parts in different jobs. |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `builds`, has parts in different jobs. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
