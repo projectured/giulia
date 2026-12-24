@@ -808,7 +808,7 @@ builds the driver as an executable. The driver reads a file with many questions 
 | the reader | `start`, `branch`, `set`, `build` | reads each text, and prints its trees or its errors | **built on 2026-12-24** |
 | the names | the same | prints the names that no function can have, and the rank of each operator | **built on 2026-12-24** |
 | the compiler | the same | compiles a text, and prints the text for LLVM of each function and the type of its result | not built; a probe of the executables already builds the compiler as a file |
-| the language and its library | `start`, `branch`, `set`, and `build` or `evaluate` | nothing: the random program itself is the program of the branch | not measured |
+| the language and its library | `start`, `branch`, `set`, `build` | nothing: the random program itself is the program of the branch, with a start function | measured, not built |
 
 **The measures of the reader,** on 2 cores with a peak of 0.8 GB:
 
@@ -834,4 +834,15 @@ So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and
   in the rank of the shifts in a copy of the compiler, the comparison of the names fails. The chosen texts of `ReaderComparisonTest.jl` and the 1,500 slots pass too. The names, the reader and 3 rounds need 52 s with 2 cores and 0.9 GB.
 - **The definitions of `test/` call the compiler as the module `Compiler`.** `comparison/Compiler.jl` is a module with this name, whose answers come from the executable. So the old and the new comparison have one copy of each rule.
 - **What stays of `NamesTest.jl`:** the check of the numbers of `runtime/Runtime.h` against those of the compiler asks nothing of stock Julia. It needs another place in the rest of part 7.
-- **Next:** a probe of the language. It must show if one program is cheaper with `build` or with `evaluate`, and how many programs a minute allows.
+- **The language, measured on 2026-12-24** with 10 random programs and 60 calls on 2 cores. Both ways gave a value for the same calls. Times for one program:
+
+  | Step | `build` | `evaluate` |
+  |---|---|---|
+  | `set` of the program | 193 ms | 193 ms |
+  | make it ready | 428 ms for the build | 39 ms for the start of the instance |
+  | 6 calls | 6.5 ms, one process for each call | 332 ms, with the code of each request |
+
+  So each way runs about 100 programs in a minute. **The comparison uses `build`:** its output has no limit, an error ends only the process of its call, and the comparison can end a call that runs too long after each time. An instance
+  gives at most 10,000 bytes of a value, and its shortest limit is 1 s.
+- **Next:** the comparison of the language with `build`. The start function of each program calls the function that its first argument names. The facts of the methods, which the old comparison also checks against each run, come
+  from the executable of the compiler as a new question.
