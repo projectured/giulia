@@ -269,22 +269,23 @@ The most frequent reasons in the sample of the 27 files:
 
 | Form | State | Where |
 |---|---|---|
-| `let` | no plan | No other plan or document names it. The converter of the editor writes it in another form. |
-| a short function `f(x) = x` | no plan, and a rule against it | [The guide of the agent](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`, and the message of the parser says the same. No decision of the owner about it is written down. |
+| `let` | in a plan | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 3, written on 2026-12-24 and not approved |
+| a short function `f(x) = x` | in a plan, and a rule against it | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 1. [The guide of the agent](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`. No decision of the owner about it is written down. |
 | code at the top level | a decision against it | The owner, 2026-12-16, in [the smallest language](../done/the-smallest-language-runs-the-whole-cycle.md): the top level holds only definitions. |
 | a default value of a field | in a plan | Section 10 of [the macros](the-macros-are-a-program-of-their-own.md) names it. |
 | an `@atomic` field | in a plan | Step 5 of [the tasks](a-program-has-tasks-files-and-processes.md) |
-| a `const` field | no plan | |
+| a `const` field | in a plan | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 4 |
 | a macro of a program | in a plan | [The macros](the-macros-are-a-program-of-their-own.md), of which step 1 is done. The others come after the JSON editor. |
-| a macro of `Base` | in a plan only in part | `@lock` and `@sync` come with the macros. No plan names `@inline`, `@inbounds`, `@simd` or `@isdefined` as a part of the language. |
+| a macro of `Base` | in a plan only in part | `@lock` and `@sync` come with the macros. `@inline`, `@inbounds` and `@simd` are in step 1 of the simple forms, as marks that change nothing. No plan names `@isdefined`. |
 | a type with its own `where` | no plan | The message of the parser names the `where` of the method as the other form. `Vector{<:Point}` is in the language, and it is another type. |
 
-So `let`, the first reason, and the short function, the second one, wait for no plan. A plan for one of them needs a word of the owner.
+The owner asked for the plan of the simple forms on 2026-12-24, after a first version of this table.
 
 **The one check that differs** is `namedtuple.jl:272`: Julia throws a `FieldError` for a name that no part of the tuple has, and Giulia ends the run. It is a documented exception
 ([the document of the language](../../documentation/package/compiler/language.md#tuples-with-names) says that no `catch` takes it).
 
-**The share of the checks that pass is small today:** 1 % in the three files, and 2 % in the sample. A check needs each form around it, so one missing form refuses the whole check. The number says little about a program that somebody writes for Giulia.
+**The share of the checks that pass is small today:** 1 % in the three files, and 2 % in the sample. A run of all 4,892 checks gave 89 with Giulia e78a9d29, which is 1.8 %, in 81 s, and 104 with 446afa66, the branches of the
+next land. A check needs each form around it, so one missing form refuses the whole check. The number says little about a program that somebody writes for Giulia.
 
 **The place of this work.** It serves no step to the JSON editor, so it comes behind that work: one job at a time, and the session "Giulia coordinator" says when.
 
