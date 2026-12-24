@@ -481,10 +481,27 @@ result was 1,820 kB then.
 
 **How to continue.** The owner agreed on 2026-12-24 to these three proposals of the assistant:
 
-1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decides about this change after a probe.
+1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decided on 2026-12-24, after a probe, to build
+   this change ([decision 94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
    The probe of 2026-12-24 has this change in `find_test_answer`, on `main` fe293417. An edit in the program of the measure then needs 75 ms in place of 464 ms, as the median of 25 edits for each
    version, one version after the other on a machine with other jobs. So the change reaches the limit. With 1,000 functions, the median is 53 ms in place of 287 ms with 400 methods, 25 ms in place of
    45 ms with 100, and 19 ms in place of 16 ms with 10. The second edit after a load still needs 286 ms.
+
+   Built on 2026-12-25 in `keep_test_plan!` of [TestRun.gl](../../server/TestRun.gl). The proposals of the assistant in it:
+   - The request makes the whole plan of the tests: which tests must run, and what they reach. The copy takes this plan, so no search runs two times. This removes the loss of the probe with 10 methods.
+   - The next edit writes the new answers into the store. Nothing new was necessary for this, because the answers of a read go the same way.
+   - After a fault in the search, the memory counts as one from before a `collect`. So the copy for the tests, a commit of git that waits, and each later request open the program again.
+
+   The same machine with other jobs, one version after the other, the median of 25 edits, the third edit after a load, the own memory of the holder and the size of the store after 30 edits:
+
+   | Methods, functions | Edit | Third edit | Holder | Store |
+   |---|---|---|---|---|
+   | 400, 10,000 | 484 → 59 ms | 466 → 46 ms | 219 → 215 MB | 56.0 → 51.5 MB |
+   | 400, 1,200 | 324 → 31 ms | 309 → 32 ms | 68 → 66 MB | 20.6 → 15.1 MB |
+   | 100, 1,000 | 40 → 16 ms | 39 → 16 ms | 45 → 31 MB | 9.6 → 10.3 MB |
+   | 10, 1,000 | 13.3 → 13.1 ms | 12.9 → 11.9 ms | 44 → 49 MB | 8.3 → 8.6 MB |
+
+   With 400 methods and 10,000 functions, the first edit after a load needs 657 ms in place of 798 ms, and the second 279 ms in place of 456 ms: it writes the answers of the first search into the store.
 2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
    source of 2bb1785, instructions" of `measure/record.tsv` already finds each change that makes the compiler slower, because its source stays the same. Done on 2026-12-24.
 3. *Measure 6:* a row gets 24 bytes, and the table grows when it is three quarters full. 10,000 rows then need 16,384 places, which are 384 kB, so the result is about 930 kB. One of the two changes

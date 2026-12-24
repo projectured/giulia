@@ -1545,10 +1545,17 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
   holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
   the changes of each edit from the store.
+- **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that selects
+  a method for a call, and the block of the methods of a name, are answers that only the tests ask for. In a program with 10,000 functions, where one function has 400
+  methods, each edit computed them again and took 484 ms. With the search in the request, it takes 59 ms, on a machine with other jobs. With 10 methods, both ways take 13 ms.
+  The next edit writes these answers into the store, as it does with the answers of a read. The memory of the holder stays the same. **The owner** decided this
+  on 2026-12-24, after a probe. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
+  from before a `collect`, so no later request uses it.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
   edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. A read after a refused read and after a fault, an
-  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. The kinds `servers` and `store` of
+  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. The next holder has what the tests of the edit need, and a fault in the
+  search for them loses no edit. The kinds `servers` and `store` of
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
   [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers of steps 1 and 2, and [holder-memory.jl](../../probe/holder-memory.jl) the memory.
