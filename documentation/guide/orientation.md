@@ -26,7 +26,7 @@ a test file in Julia.
 | what the language accepts | `compiler/Parser.gl`, `Reader.gl`, `Checker.gl` | [language.md](../package/compiler/language.md) | `ReaderTest.gl`, `CheckerTest.gl`, `LanguageTest` |
 | names, edits, a merge, a query | `compiler/Binder.gl`, `Edit.gl`, `Merge.gl`, `Query.gl` | [program.md](../package/compiler/program.md) | `BinderTest`, `MergeTest`, `QueryTest` |
 | what the compiler keeps after an edit | `compiler/Question.gl` | [questions.md](../package/compiler/questions.md) | `QuestionTest.gl`, `KeptAnswerTest`, `ProofTest` |
-| the machine code | `compiler/Llvm*.gl`, `CodeText.gl` | [machine-code.md](../package/compiler/machine-code.md) | `CodeTest`, `CodeTextTest.gl`, `LanguageTest`, `SelfCompileTest` |
+| the machine code | `compiler/Llvm*.gl`, `CodeText.gl` | [machine-code.md](../package/compiler/machine-code.md) | `CodeTest`, `CodeTextTest.gl`, `LanguageTest`, and [comparison/](../../comparison/compare.jl) |
 | a run, the memory, a limit | `runtime/` | [runtime.md](../package/runtime/runtime.md), [memory.md](../package/runtime/memory.md) | `TestRunTest`, `LanguageTest`, `ProgramRunTest` |
 | a command, the store, a process of the server | `server/`, and `src/` for the server in Julia | [server.md](../package/server/server.md), [store.md](../package/server/store.md) | `NewServerTest`, `ServerTest`, `StoreTest` |
 | an instance | `runtime/InstanceRun.c`, `server/Instance.gl`, `compiler/Request.gl` | [instance.md](../package/runtime/instance.md) | `InstanceTest`, `InstanceCommandTest`, `RequestTest.gl` |

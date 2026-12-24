@@ -157,7 +157,7 @@ compiles the same source to the same bytes. The server that agents use is a prog
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
   is a test of this code, and a test can read the records of the compiler.
-- **Shown by:** [SelfCompileTest.jl](../../test/SelfCompileTest.jl).
+- **Shown by:** the kind `compiler` of [comparison/](../../comparison/compare.jl).
 - **Agents use the server in the language although it does not hold each limit of the measures.** The owner, 2026-12-22. In the first comparison with agents,
   in a small program, 95 % of the time was the model.
 - **Rejected:** agents use the server in Julia until the other one holds each limit. A person then needs Julia for this time, and the work with the
@@ -592,7 +592,7 @@ comments and the spelling of some numbers and texts, such as `1_000`, `"\x41"` a
 - **A text in `"""…"""` is in the list without the spaces that its lines share.** The printer gives the lines the spaces of the new place. So the tree holds only the bytes of the
   text, and `"a\nb"` and its long form have one key. A text in a place that must stay in one line, such as the head of an `if`, loses the long form.
 - **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
+- **Shown by:** [PrinterTest.gl](../../test/PrinterTest.gl), the kind `printer` of [comparison/](../../comparison/compare.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
 
 ## 40. The tree alone decides how the code looks
 
@@ -610,7 +610,7 @@ which the owner approved.** The printer makes each line end and each space. The 
   because few people know this order.
 - **Rejected:** one element of a list in each line. The database does the merge, so a merge by lines does not decide the form.
 - **Result:** of the 6,546 lines of the compiler, 353 change, and nearly all of them were longer than 100 characters.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl): the reader makes the same tree of the printed text, and Julia reads the same program.
+- **Shown by:** [PrinterTest.gl](../../test/PrinterTest.gl): the reader makes the same tree of the printed text; and the kind `printer` of [comparison/](../../comparison/compare.jl): Julia reads the same program.
 
 ## 41. One machine code for each method, and more only where the program asks
 
@@ -2279,7 +2279,7 @@ compiler in Julia runs them: a proposal.**
 - **Rejected:** a `requires` and a `provides` that do nothing in Julia. The machine code of the compiler comes from a run of the compiler in
   Julia, so a fault there would reach the machine code without a stop.
 - **Cost:** a call of a method with a condition runs its checks at each level of the compiler, which is 2. Measure 6 of the plan has the time.
-- **Shown by:** "the compiler compiles itself" in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the source with its
+- **Shown by:** the kind `compiler` of [comparison/](../../comparison/compare.jl), where the machine code of the compiler and stock Julia compile the source with its
   conditions, and each test file, which runs the machine code of the compiler with its checks.
 
 ## 117. The answer about a method has two layers: the check of its body, and the rules that need facts
@@ -3359,27 +3359,21 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   invoke it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl), and the random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), whose calls of families have both forms.
 
-## 146. The tests before a land have a budget, and GitHub does the heavy work
+## 146. GitHub does the heavy work of the tests
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
 of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [its plan](../../plan/pending/the-tests-of-a-land-run-on-github.md). **The owner**, on
-2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, the budget is 60 s with 8 free cores, one file can use
-13 % of it, and GitHub refuses a commit on `main` without a green run. **Proposals of the assistant**, approved with the plans: the rest.
+2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, and GitHub refuses a commit on `main` without a green run. The limits of the
+test files are in [decision 211](#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none). **Proposals of the assistant**, approved with the plans: the rest.
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
-  changes the budget.
 - **Fourteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
   `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
   `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest` and `ReaderProgramTest`. **The owner**, on
-  2026-12-23, for the first ten, and on 2026-12-24 for the last four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`. The budget does not count these files, and the
-  check of each day also gives the share of all files.
+  2026-12-23, for the first ten, and on 2026-12-24 for the last four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
-- **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
-  session whose land added the most makes room. The last run counts, because the first run of new code also pays for the work of Julia to compile it. There are two runs, and up
-  to four when the second one is over the limit, until two runs differ by less than 1 point.
 - **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
 - **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The one of a night
   is the most rounds that a night makes.
@@ -3391,14 +3385,14 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
-- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A smaller count of a night for each slow kind, because
+- **Rejected:** a smaller count of a night for each slow kind, because
   its speed changes with each change of the compiler, and a count that is too large opens a false issue again. A runner on the machine of the agents, because a
   pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
   fault of a night. A complete run on this machine before each land, because on 2026-12-22 a land waited 10 minutes for free cores. The queue of GitHub, because
   a public repository needs an organization for it. A second try for each red run, because it hides the tests that fail by chance.
-- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. The budget can be over its limit for one day. A
+- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. A
   land needs about 5 minutes, and a land behind a red one needs two runs. A fault that only this machine shows is found after the land.
-- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
+- **Shown by:** [LandTest.jl](../../test/LandTest.jl) for the queue, and sections 14 to 16 of
   the first plan and 11 to 13 of the second one for the measures.
 
 ## 147. A read of the memory of C is one instruction, and its function counts as a C function
@@ -3681,7 +3675,7 @@ end
 - **Cost:** a new kind of node, one name of the language, and one entry of the machine. A program with an own function `string` gets an error with this version of Giulia, and
   a `rename` of the function repairs it.
 - **Shown by:** "the text of 10,000 random values of each type is that of stock Julia" and the functions `run_text_of_values` to `run_same_texts` in
-  [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.jl](../../test/ReaderTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl), "the names in a text" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.gl](../../test/ReaderTest.gl) and [PrinterTest.gl](../../test/PrinterTest.gl), "the names in a text" in
   [BinderTest.jl](../../test/BinderTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
 
 ## 158. A run gets the names of the fields beside its table
@@ -4335,7 +4329,7 @@ of a method of the library, and the rule for the own methods of an operation get
 - **Rejected:** a type that only the compiler knows, for the result of `==(x)`. It needs a rule in each part of the system, and a struct that is a function needs none.
 - **Cost:** `<(a)` was an error of the reader, and it is one of the checker now. A program can write a method such as `length(::Function)`, which also takes the structs below `Function` of others. This is as in Julia.
 - **Shown by:** [ShortFormTest.jl](../../test/ShortFormTest.jl), which compares the methods of the library, as text without type parameters, with those of stock Julia; the texts in
-  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
+  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.gl](../../test/PrinterTest.gl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
   which have own comparisons with one value and own operations on functions.
 
 ## 178. A branch says what its tests must show, and a program is a candidate until then
@@ -4952,6 +4946,26 @@ answer on 2026-12-24: it names the function, only the tests that reach it have n
 - **The store keeps nothing about the fault.** The next request tries again.
 - **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), and "a process of the server that
   gets SIGKILL stops only its own work".
+
+## 211. A test file has a limit, and the sum of all files has none
+
+**Built** in step 1 of [the plan of the limits](../../plan/pending/the-tests-have-a-limit-for-one-file-and-for-one-job.md) ([TestFiles.jl](../../test/TestFiles.jl),
+[check-test-files.sh](../../test/check-test-files.sh)). **The owner**, on 2026-12-24: one test file has a limit, and one job on GitHub has a limit of 10 minutes of tests, in place of a limit for the sum of all
+files. The limit of the jobs is **not built** yet. **Proposals of the assistant**, approved with the plan: the rest.
+
+- **Why:** each feature of the language adds tests, so a limit for the sum breaks again and again. In two days, 14 files moved out of the sum, and it still grew from 103 to 136 % of its limit. But nobody waits for the sum.
+  An agent waits for the files that its change reaches, and a land waits for the longest job.
+- **A file has 429 G instructions, and `CloneTest` has 462 G.** The limit counts instructions in user mode, because the clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the
+  owner changes a limit.
+- **The line of a file shows its share of its own limit,** so an agent sees how near it is.
+- **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
+  file too expensive makes room. All files run two times and the last run counts, because the first run of new code also pays for the work of Julia to compile it.
+- **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
+- **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
+- **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says
+  nothing about the limit of the file.
+- **Cost:** a file that reaches its limit can be divided, so the work of all files can grow. Only the time and the number of the jobs on GitHub stop this growth. A file can be over its limit on `main` for one day.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count and the limits, and [LandTest.jl](../../test/LandTest.jl) for the check of each day.
 
 ## 212. A write to an open file goes to the file at once
 

@@ -72,8 +72,8 @@ database, and they call neither LLVM nor git. A server does this work.
 
 - **Stands on:** [decision 10](../design/architecture-decisions.md#10-the-compiler-is-written-in-giulia-and-julia-runs-it-first).
 - **If the compiler needs a feature that the language does not have,** stop and name the feature. Do not use a feature of Julia.
-- **Kept by:** [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the compiler with its own machine code and compares the result
-  with Julia.
+- **Kept by:** the kind `compiler` of [comparison/](../../comparison/compare.jl), which compares the machine code of the compiler with its source in stock Julia. Each server of
+  the tests runs this machine code too.
 
 ### GAR-TREE-DECIDES-TEXT
 
@@ -82,7 +82,7 @@ beside the tree as notes.
 
 - **Stands on:** [decision 39](../design/architecture-decisions.md#39-a-comment-stands-beside-the-tree),
   [decision 40](../design/architecture-decisions.md#40-the-tree-alone-decides-how-the-code-looks).
-- **Kept by:** [PrinterTest.jl](../../test/PrinterTest.jl) and the random comparison `printer`: the printed text gives the same tree, the same
+- **Kept by:** [PrinterTest.gl](../../test/PrinterTest.gl) and the kind `printer` of [comparison/](../../comparison/compare.jl): the printed text gives the same tree, the same
   notes and the same bytes again.
 
 ## The program and the store
@@ -161,7 +161,7 @@ each process, and the hash of its text for LLVM can be its key.
 - **In the code:** the text for LLVM must not name a function of the C library, and each thing in the text that can differ between two runs
   must be a part of the text ([machine-code.md](../package/compiler/machine-code.md)).
 - **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) in both servers, which refuses a block that needs something
-  outside it, and [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the compiler two times to the same bytes.
+  outside it, and the kind `compiler` of [comparison/](../../comparison/compare.jl), which makes the same text for LLVM two times, as machine code and in stock Julia.
 
 ### GAR-CODE-STAYS-WHILE-CALLED
 
@@ -183,7 +183,7 @@ program of Julia. It can not accept one and give another result. The only except
   [decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
 - **A new part of the language** needs a test that compares it with stock Julia, also at its limits.
 - **Kept by:** [LanguageTest.jl](../../test/LanguageTest.jl), [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl),
-  [MutationTest.jl](../../test/MutationTest.jl), and the random comparisons `language`, `memory` and `reader`.
+  the kinds `language`, `types` and `code` of [comparison/](../../comparison/compare.jl), and the random comparisons `language`, `memory` and `reader`.
 
 ### GAR-RESULT-DEPENDS-ON-CODE
 

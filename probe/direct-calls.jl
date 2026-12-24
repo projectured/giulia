@@ -19,7 +19,7 @@ load_helpers("LanguageRun")
 using Giulia: GENERAL_PROCESSOR, OBJECT_FILE, libllvm, parse_llvm_text, take_llvm_message!
 using Statistics: median
 
-const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(dirname(@__DIR__), "test", "SelfCompileTest.jl"), String))[1]
+const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(dirname(@__DIR__), "test", "CompilerExecutable.jl"), String))[1]
 const SOURCE = CompilerInJulia.SOURCE * COMPILE_TEXT * "\n"
 const START = "compile_text(String)"
 const CALLER = r"define internal ([^\n]*@f\d+\([^\n]*\)) alwaysinline #0 \{\n  %e = .*?\n\}\n"s       # the code that calls a function through the table
