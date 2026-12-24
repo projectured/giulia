@@ -361,3 +361,28 @@ end
         @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
     end
 end
+
+@testset "a definition with an error before its call is a caller too" begin
+    calls = """
+        function make_broken()
+            return find_nothing()
+        end
+        function count_items(items::Vector{T}, first::Int = 1) where {T}
+            return length(items) - first
+        end
+        function add_size(size::Int, other::Int = 2)
+            return size + other
+        end
+        function use_calls()
+            start = find_start(1)
+            broken = make_broken()
+            return find_nothing(broken, count_items([1]), add_size(3))
+        end
+        """
+    with_both_servers() do ask
+        ask("set"; input = calls)
+        for method in ("count_items(Vector,Int)", "add_size(Int,Int)")
+            @test contains(ask("show", method), "\"callers\": [\"use_calls()\"]")
+        end
+    end
+end
