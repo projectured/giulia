@@ -646,7 +646,7 @@ Written on 2026-12-24 from the text of the branch `own-show`, the newest commit 
 | 2 | `add_field_steps!` in `Summary.gl` | the `UndefRefError` in the facts |
 | 3 | `add_struct_steps!` in `StructStep.gl` | a `new` with an empty field is a change and not a finished value |
 | 3 | the print of a struct in `LanguagePrint.gl` | the question that the print of an array asks before `#undef` |
-| 3 | `Comparison.c` | the report of a failed test, for a field and not only for an element |
+| 3 | `add_value` in `Comparison.c` | no change: it writes `#undef` for each address 0, also in a field, so the report of a failed test needs only a test |
 | 3 | `has_same_fields` in `Instance.gl` | a number that got larger counts as a changed struct |
 | 4 | `RandomProgram.jl` and the comparison `proof` | a `new` with fewer values |
 
