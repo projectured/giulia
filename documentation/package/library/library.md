@@ -42,6 +42,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `read(path)`, `read(path, String)`, `readlines`, `eachline`, `write(path, text)`, `write(path, bytes)` | a whole file |
 | | `mkdir`, `mkpath`, `rm`, `cp`, `mv`, `rename`, `touch`, `chmod`, `symlink` | the changes of files and folders, with the keywords of Julia |
 | | `tempdir`, `tempname`, `mktempdir` | a file or a folder that nobody needs later |
+| [library/stream.gl](../../../library/library/stream.gl) | `open(path, mode)`, `open(path; read, write, create, truncate, append)`, also with a function first, `close`, `isopen`, `isreadable`, `iswritable`, `flush` | a file that stays open, an `IOStream` |
+| | `eof`, `peek`, `read(file)`, `read(file, count)`, `read(file, String)`, `readline`, `readlines`, `eachline`, `readuntil` | its bytes from the position on |
+| | `write` of a text, a byte or bytes, `print(file, …)`, `println(file, …)` | what goes into it |
+| | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -125,8 +129,39 @@ end
   An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
 - **`read(path, String)`** takes no other type than `String`.
 - **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
-- **What is missing:** a file that stays open (`open`, `eof`, `seek`), `cd`, `homedir`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
+- **What is missing:** `cd`, `homedir`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
   questions with more than one name.
+
+### A file that stays open
+
+`open` gives an `IOStream`, which is an [`IO`](../compiler/language.md#an-output). So `print(file, …)`, `show(file, value)` and each function that takes an `IO` can write into it:
+
+```julia
+function copy_long_lines(from::String, to::String)
+    open(to, "w") do output
+        open(from) do input
+            while !eof(input)
+                line = readline(input)
+                if ncodeunits(line) > 80
+                    println(output, line)
+                end
+            end
+        end
+    end
+end
+```
+
+- **A write goes to the file at once** ([decision 212](../../design/architecture-decisions.md#212-a-write-to-an-open-file-goes-to-the-file-at-once)). So `flush` does nothing, and a file that nobody closes loses nothing. Julia
+  collects up to 32,768 bytes first. For many short parts, write them into an `IOBuffer`, and then write its bytes in one call.
+- **A file that nobody closes stays open** until the end of the run. Julia closes it when nothing in the program holds it any more.
+- **A read takes 32,768 bytes** and keeps the rest for the next read. When another open file changes the same bytes, a `seek` forgets the rest.
+- **After the end of a file, each read asks the file again,** and finds bytes that came later. In Julia, `readline`, `readuntil` and `peek` find them only after an `eof` or a `seek`.
+- **`peek(file)`** gives the next byte. A program can add a method for a type of its own, such as `function peek(shelf::Shelf)`.
+- **`read(file, String)`** takes no other type than `String`. `read(file, UInt8)` and `read(file, Char)` wait for [`Type{T}`](../compiler/language.md#type-parameters).
+- **A pipe and a terminal** have no position, so `position` and `seek` throw a `SystemError`.
+- **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
+  keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
+- **What is missing:** `readbytes!`, `read!`, `readavailable`, `countlines`, `fd`, a number as in `read(file, Int32)`, and the keyword `lock` of `open`.
 
 ### The files of a test
 
@@ -218,6 +253,7 @@ Each kind of call of a text or of a number gets the same random arguments in thr
 again and compares the files, and merges the library into a program that has a `max` of its own. A program with each use of a `Ref`, also in calls of C, gives what it gives with the `Ref` of Julia.
 
 [FileTest.jl](../../../test/FileTest.jl) compares the group `library/file.gl` in the three ways: random actions change and read a small tree of files in a new folder, and the three logs must be equal, also the texts of the exceptions.
+[StreamTest.jl](../../../test/StreamTest.jl) does the same for the group `library/stream.gl`, with random actions on two files that open and close again and again.
 
 [TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.

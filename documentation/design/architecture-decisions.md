@@ -4803,6 +4803,18 @@ end
 - **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers; and the random comparison `repeats`, in which each run of a test gives the same values in the same
   order.
 
+## 212. A write to an open file goes to the file at once
+
+**Built** in step 3 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([stream.gl](../../library/library/stream.gl)). **A proposal of the assistant.** `write` and `print` into an `IOStream` call the
+system each time, and `flush` does nothing. Julia collects up to 32,768 bytes and writes them at a `flush`, at a `close`, when the array is full, or at the end of the program.
+
+- **Why:** a file that nobody closes loses nothing. Giulia runs no code of the program at the end of a run, so bytes that wait in a value of the program would be gone.
+- **What a program sees:** another read of the file finds the bytes before a `flush`. Each other result is that of Julia.
+- **The cost:** 300,000 calls of `println` with 21 bytes each need 53 ms, and 16 ms in Julia. A program that writes many short parts can write them into an `IOBuffer` first.
+- **Rejected: a buffer in the `IOStream`,** as long as nothing writes it at the end of the run, and when the run stops at an exception or at Ctrl-C.
+- **Possible later: a buffer in the run process,** which knows each end of a run. It needs a new call of the system and no change of a program.
+- **Shown by:** [StreamTest.jl](../../test/StreamTest.jl), and the random comparison `files`.
+
 ## Open decisions
 
 | Question | Used now |

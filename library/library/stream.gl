@@ -1,0 +1,475 @@
+# A file that stays open, with the functions, the results and the exceptions of Julia. Each write goes to the file at once, so a file that nobody closes loses
+# nothing. A read takes a part of the file and keeps the rest of it for the next read.
+
+# How many bytes a read of an open file takes at a time, and the numbers of errors of Linux that a function here looks for.
+const STREAM_PART_SIZE₇₀₂₃ = 32768
+const CLOSED_FILE₇₀₂₄ = 9
+const IS_FOLDER₇₀₂₅ = 21
+const NO_PLACE₇₀₂₆ = 29
+
+# An open file. `place` is where the bytes after those in `part` start in the file, and `next` is the index of the next byte in `part`. A pipe and a terminal have
+# no places, and `has_places` is `false` after the first read or write of one.
+mutable struct IOStream₇₀₂₇ <: IO
+    name₇₀₅₆::String
+    file₇₀₅₇::Int                            # the number of the open file, or -1 after `close`
+    is_readable₇₀₅₈::Bool
+    is_writable₇₀₅₉::Bool
+    has_places₇₀₆₀::Bool
+    place₇₀₆₁::Int
+    part₇₀₆₂::Vector{UInt8}
+    next₇₀₆₃::Int
+    mark₇₀₆₄::Int                            # the position that `reset` goes back to, or -1
+
+    function IOStream₇₀₂₇(path::String, file::Int, is_readable::Bool, is_writable::Bool)
+        return new(string("<file ", path, ">"), file, is_readable, is_writable, true, 0, UInt8[], 1,
+                   -1)
+    end
+end
+
+function Base.show(io::IO, stream::IOStream)
+    print(io, "IOStream(", stream.name, ")")
+end
+
+# Open a file. Without a keyword, it is only for reads. As in Julia, `write` alone also makes the file and empties it, and `append` starts at its end.
+function open₇₀₂₈(path::String; read::Union{Nothing,Bool} = nothing,
+                  write::Union{Nothing,Bool} = nothing, create::Union{Nothing,Bool} = nothing,
+                  truncate::Union{Nothing,Bool} = nothing,
+                  append::Union{Nothing,Bool} = nothing)::IOStream
+    changes = truncate === true || append === true
+    is_new = write === true && read !== true && append !== true
+    is_writable = choose_flag(write, changes)
+    is_readable = choose_flag(read, !is_writable)
+    makes = choose_flag(create, is_new || changes)
+    empties = choose_flag(truncate, is_new)
+    if !is_readable && !is_writable
+        throw(SystemError(string("opening file ", quote_name(path)), Int32(WRONG_ARGUMENT),
+                          nothing))
+    end
+    if !is_writable && !makes && !empties
+        # A test can read a file of the machine only with this call.
+        return IOStream(path, open_to_read(path), true, false)
+    end
+    flags = 0
+    if is_writable && is_readable
+        flags = 2
+    elseif is_writable
+        flags = OPEN_WRITE
+    end
+    if makes
+        flags = flags + OPEN_CREATE
+    end
+    if empties
+        flags = flags + OPEN_EMPTY
+    end
+    stream = IOStream(path, open_file(path, flags), is_readable, is_writable)
+    if append === true
+        seekend(stream)
+    end
+    return stream
+end
+
+function choose_flag₇₀₂₉(value::Union{Nothing,Bool}, default::Bool)::Bool
+    if value isa Bool
+        return value
+    end
+    return default
+end
+
+function open₇₀₂₈(path::String, mode::String)::IOStream
+    if mode == "r"
+        return open(path)
+    elseif mode == "r+"
+        return open(path; read = true, write = true)
+    elseif mode == "w"
+        return open(path; write = true)
+    elseif mode == "w+"
+        return open(path; read = true, truncate = true)
+    elseif mode == "a"
+        return open(path; append = true)
+    elseif mode == "a+"
+        return open(path; read = true, append = true)
+    end
+    throw(ArgumentError(string("invalid open mode: ", mode)))
+end
+
+# Open a file for the time of a call.
+function open₇₀₂₈(action::Function, path::String, mode::String)
+    stream = open(path, mode)
+    try
+        return action(stream)
+    finally
+        close(stream)
+    end
+end
+
+function open₇₀₂₈(action::Function, path::String; read::Union{Nothing,Bool} = nothing,
+                  write::Union{Nothing,Bool} = nothing, create::Union{Nothing,Bool} = nothing,
+                  truncate::Union{Nothing,Bool} = nothing, append::Union{Nothing,Bool} = nothing)
+    stream = open(path; read, write, create, truncate, append)
+    try
+        return action(stream)
+    finally
+        close(stream)
+    end
+end
+
+function close₈₁(stream::IOStream)
+    if stream.file >= 0
+        file = stream.file
+        stream.file = -1
+        stream.is_readable = false
+        stream.is_writable = false
+        drop_part!(stream, 0)
+        result = call_system(:close, file)
+        if result < 0 && result != -INTERRUPTED
+            throw(SystemError("close", Int32(-result), nothing))
+        end
+    end
+    return nothing
+end
+
+function isopen₈₀(stream::IOStream)::Bool
+    return stream.file >= 0
+end
+
+function isreadable₇₀₃₀(stream::IOStream)::Bool
+    return stream.is_readable
+end
+
+function iswritable₇₀₃₁(stream::IOStream)::Bool
+    return stream.is_writable
+end
+
+# Every write is in the file already.
+function flush₇₀₃₂(stream::IOStream)
+    return nothing
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the position
+#
+# Forget the bytes that a read took from the file and that nobody used. The next read starts at `place`.
+function drop_part!₇₀₃₃(stream::IOStream, place::Int)
+    stream.part = UInt8[]
+    stream.next = 1
+    stream.place = place
+    return nothing
+end
+
+function find_position₇₀₃₄(stream::IOStream)::Int
+    return stream.place - (length(stream.part) - stream.next + 1)
+end
+
+# A closed file, a pipe and a terminal have no position.
+function check_places₇₀₃₅(stream::IOStream, user::String)
+    if stream.file < 0
+        throw(SystemError(user, Int32(CLOSED_FILE), nothing))
+    elseif !stream.has_places
+        throw(SystemError(user, Int32(NO_PLACE), nothing))
+    end
+    return nothing
+end
+
+function position₇₀₃₆(stream::IOStream)::Int
+    check_places(stream, "position")
+    return find_position(stream)
+end
+
+function go_to!₇₀₃₇(stream::IOStream, place::Int, user::String)::IOStream
+    check_places(stream, user)
+    if place < 0
+        throw(SystemError(user, Int32(WRONG_ARGUMENT), nothing))
+    end
+    drop_part!(stream, place)
+    return stream
+end
+
+function seek₇₀₃₈(stream::IOStream, place::Int)::IOStream
+    return go_to!(stream, place, "seek")
+end
+
+function seekstart₇₀₃₉(stream::IOStream)::IOStream
+    return go_to!(stream, 0, "seek")
+end
+
+function seekend₇₀₄₀(stream::IOStream)::IOStream
+    check_places(stream, "seekend")
+    return go_to!(stream, filesize(stream), "seekend")
+end
+
+# A move among the bytes that a read took from the file keeps them.
+function skip₇₀₄₁(stream::IOStream, count::Int)::IOStream
+    check_places(stream, "skip")
+    next = stream.next + count
+    if next < 1 || next > length(stream.part) + 1
+        return go_to!(stream, find_position(stream) + count, "skip")
+    end
+    stream.next = next
+    return stream
+end
+
+function mark₇₀₄₂(stream::IOStream)::Int
+    stream.mark = position(stream)
+    return stream.mark
+end
+
+function ismarked₇₀₄₃(stream::IOStream)::Bool
+    return stream.mark >= 0
+end
+
+function unmark₇₀₄₄(stream::IOStream)::Bool
+    was_marked = stream.mark >= 0
+    stream.mark = -1
+    return was_marked
+end
+
+function reset₇₂(stream::IOStream)::Int
+    if stream.mark < 0
+        throw(ArgumentError("IOStream not marked"))
+    end
+    place = stream.mark
+    seek(stream, place)
+    stream.mark = -1
+    return place
+end
+
+function filesize₆₈₀₂(stream::IOStream)::Int
+    if stream.file < 0
+        throw(IOError("stat(RawFD(-1)): bad file descriptor (EBADF)", Int32(-CLOSED_FILE)))
+    end
+    numbers = Vector{Int}(undef, STATUS_COUNT)
+    result = call_system(:fstat, stream.file, numbers)
+    return filesize(make_status(stream.name, result, numbers))
+end
+
+# The file gets this size. The position stays.
+function truncate₇₀₄₅(stream::IOStream, size::Int)::IOStream
+    if stream.file < 0
+        throw(SystemError("truncate", Int32(CLOSED_FILE), nothing))
+    end
+    count = Int(UInt64(size))
+    if stream.has_places
+        drop_part!(stream, find_position(stream))
+    end
+    result = call_system(:ftruncate, stream.file, count)
+    if result < 0
+        throw(SystemError("truncate", Int32(-result), nothing))
+    end
+    return stream
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- the reads
+#
+# Whether a byte is there for the next read. After the end of the file, it asks the file again. A pipe without a byte waits for one. A file that is not open for reads has none, as
+# in Julia, and so has a folder.
+function has_byte!₇₀₄₆(stream::IOStream)::Bool
+    if stream.next <= length(stream.part)
+        return true
+    elseif !stream.is_readable
+        return false
+    end
+    while true
+        part = Vector{UInt8}(undef, STREAM_PART_SIZE)
+        place = -1
+        if stream.has_places
+            place = stream.place
+        end
+        result = call_system(:pread, stream.file, part, place)
+        if result > 0
+            stream.part = part
+            stream.next = 1
+            stream.place = stream.place + result
+            return true
+        elseif result == 0 || result == -IS_FOLDER
+            return false
+        elseif result == -NO_PLACE && stream.has_places
+            stream.has_places = false
+        elseif result != -INTERRUPTED
+            throw(SystemError("read", Int32(-result), nothing))
+        end
+    end
+end
+
+function eof₇₀₄₇(stream::IOStream)::Bool
+    return !has_byte!(stream)
+end
+
+# The next byte, which stays the next one.
+function peek₇₀₄₈(stream::IOStream)::UInt8
+    if !has_byte!(stream)
+        throw(EOFError())
+    end
+    return stream.part[stream.next]
+end
+
+# Move up to `count` bytes to the end of an array.
+function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::IOStream, count::Int)
+    rest = count
+    while rest > 0 && has_byte!(stream)
+        last = min(length(stream.part), stream.next + rest - 1)
+        for index in stream.next:last
+            push!(bytes, stream.part[index])
+        end
+        rest = rest - (last - stream.next + 1)
+        stream.next = last + 1
+    end
+    return nothing
+end
+
+function read₆₈₃₈(stream::IOStream)::Vector{UInt8}
+    bytes = UInt8[]
+    while has_byte!(stream)
+        move_bytes!(bytes, stream, length(stream.part))
+    end
+    return bytes
+end
+
+function read₆₈₃₈(stream::IOStream, count::Int)::Vector{UInt8}
+    if count < 0
+        throw(ArgumentError("invalid GenericMemory size: the number of elements is either negative or too large for system address width"))
+    end
+    bytes = UInt8[]
+    move_bytes!(bytes, stream, count)
+    return bytes
+end
+
+# The rest of the file as a text. The type must be `String`.
+function read₆₈₃₈(stream::IOStream, type::DataType)::String
+    if type !== String
+        throw(ArgumentError("the library reads a file only as a `String` or as its bytes"))
+    end
+    return String(copy(read(stream)))
+end
+
+# The bytes up to the first `last`, with it, or the rest of the file.
+function read_up_to!₇₀₅₀(stream::IOStream, last::UInt8)::Vector{UInt8}
+    bytes = UInt8[]
+    while has_byte!(stream)
+        part = stream.part
+        for index in stream.next:length(part)
+            push!(bytes, part[index])
+            if part[index] == last
+                stream.next = index + 1
+                return bytes
+            end
+        end
+        stream.next = length(part) + 1
+    end
+    return bytes
+end
+
+# Without `keep`, the line has neither its `\n` nor a `\r` before it.
+function readline₇₀₅₁(stream::IOStream; keep::Bool = false)::String
+    bytes = read_up_to!(stream, UInt8(10))
+    if !keep && length(bytes) > 0 && bytes[end] == UInt8(10)
+        pop!(bytes)
+        if length(bytes) > 0 && bytes[end] == UInt8(13)
+            pop!(bytes)
+        end
+    end
+    return String(copy(bytes))
+end
+
+function readlines₆₈₃₉(stream::IOStream; keep::Bool = false)::Vector{String}
+    lines = String[]
+    while has_byte!(stream)
+        push!(lines, readline(stream; keep))
+    end
+    return lines
+end
+
+function eachline₆₈₄₀(stream::IOStream; keep::Bool = false)::Vector{String}
+    return readlines(stream; keep)
+end
+
+function readuntil₇₀₅₂(stream::IOStream, last::UInt8; keep::Bool = false)::Vector{UInt8}
+    bytes = read_up_to!(stream, last)
+    if !keep && length(bytes) > 0 && bytes[end] == last
+        pop!(bytes)
+    end
+    return bytes
+end
+
+function readuntil₇₀₅₂(stream::IOStream, last::Char; keep::Bool = false)::String
+    return readuntil(stream, string(last); keep)
+end
+
+# The text up to the first place where `last` ends, or the rest of the file.
+function readuntil₇₀₅₂(stream::IOStream, last::String; keep::Bool = false)::String
+    count = ncodeunits(last)
+    if count == 0
+        return ""
+    end
+    bytes = UInt8[]
+    while has_byte!(stream)
+        for byte in read_up_to!(stream, codeunit(last, count))
+            push!(bytes, byte)
+        end
+        if ends_with_text(bytes, last)
+            if !keep
+                for step in 1:count
+                    pop!(bytes)
+                end
+            end
+            break
+        end
+    end
+    return String(copy(bytes))
+end
+
+function ends_with_text₇₀₅₃(bytes::Vector{UInt8}, text::String)::Bool
+    start = length(bytes) - ncodeunits(text)
+    if start < 0
+        return false
+    end
+    for index in 1:ncodeunits(text)
+        if bytes[start + index] != codeunit(text, index)
+            return false
+        end
+    end
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the writes
+#
+# Where the next write goes: a position, or -1 for a pipe and a terminal.
+function prepare_write!₇₀₅₄(stream::IOStream)::Int
+    if !stream.is_writable
+        throw(ArgumentError("write failed, IOStream is not writeable"))
+    elseif !stream.has_places
+        return -1
+    end
+    if length(stream.part) > 0
+        drop_part!(stream, find_position(stream))
+    end
+    return stream.place
+end
+
+# Take the result of a write, and say whether the write must run again.
+function must_write_again!₇₀₅₅(stream::IOStream, result::Int)::Bool
+    if result >= 0
+        stream.place = stream.place + result
+        return false
+    elseif result == -NO_PLACE && stream.has_places
+        stream.has_places = false
+    elseif result != -INTERRUPTED
+        throw(SystemError("write", Int32(-result), nothing))
+    end
+    return true
+end
+
+function Base.write(stream::IOStream, text::String)::Int
+    while must_write_again!(stream, call_system(:pwrite, stream.file, text, prepare_write!(stream)))
+    end
+    return ncodeunits(text)
+end
+
+function Base.write(stream::IOStream, bytes::Vector{UInt8})::Int
+    while must_write_again!(stream,
+                            call_system(:pwrite, stream.file, bytes, prepare_write!(stream)))
+    end
+    return length(bytes)
+end
+
+function Base.write(stream::IOStream, byte::UInt8)::Int
+    return write(stream, UInt8[byte])
+end
