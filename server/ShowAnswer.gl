@@ -381,7 +381,7 @@ function find_error_slot(bound::BoundProgram, slot::Int)
         if is_exact_slot(names, slot) && count_errors(bound, slot, true) > 0
             return slot
         end
-        definition = find_blocking_method(bound.program, slot)
+        definition = find_answered_obstacle(bound.program, slot)
         if definition != 0
             slot = definition
         end
