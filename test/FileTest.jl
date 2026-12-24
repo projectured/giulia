@@ -1,0 +1,132 @@
+# The files: `call_system` of the language, and the functions of the library for files compared with stock Julia.
+
+load_helpers("FileComparison", "ServerUse")
+
+# Each function of `call_system`, also those that the library does not use. `text` is an empty folder.
+const SYSTEM_TEXT = TEXT_FUNCTIONS * """
+    function add_result!(results::Vector{String}, result::Int)
+        push!(results, make_number_text(result))
+    end
+
+    function use_open_file(text::String)::String
+        results = String[]
+        path = combine_texts([text, "/file"])
+        file = call_system(:open, path, 66, 420)
+        add_result!(results, call_system(:pwrite, file, "0123456789", 0))
+        add_result!(results, call_system(:pwrite, file, UInt8[65, 0, 66], 8))
+        add_result!(results, call_system(:pwrite, file, "end", -1))
+        bytes = Vector{UInt8}(undef, 6)
+        add_result!(results, call_system(:pread, file, bytes, 7))
+        push!(results, String(copy(bytes)))
+        add_result!(results, length(bytes))
+        push!(bytes, UInt8(33))
+        push!(results, String(copy(bytes)))
+        add_result!(results, call_system(:pread, file, bytes, 100))
+        add_result!(results, length(bytes))
+        add_result!(results, call_system(:ftruncate, file, 4))
+        add_result!(results, call_system(:futimens, file))
+        numbers = Vector{Int}(undef, 14)
+        add_result!(results, call_system(:fstat, file, numbers))
+        add_result!(results, numbers[8])
+        rest = Vector{UInt8}(undef, 10)
+        add_result!(results, call_system(:pread, file, rest, -1))
+        push!(results, String(copy(rest)))
+        add_result!(results, call_system(:close, file))
+        add_result!(results, call_system(:close, file))
+        return join_texts(results, ",")
+    end
+
+    function use_paths(text::String)::String
+        results = String[]
+        first = combine_texts([text, "/first"])
+        second = combine_texts([text, "/second"])
+        add_result!(results, call_system(:mkdir, first, 511))
+        add_result!(results, call_system(:mkdir, first, 511))
+        add_result!(results, call_system(:symlink, "first", second))
+        names = Vector{UInt8}(undef, 5)
+        add_result!(results, call_system(:scandir, text, names))
+        add_result!(results, length(names))
+        names = Vector{UInt8}(undef, 100)
+        add_result!(results, call_system(:scandir, text, names))
+        push!(results, String(copy(names)))
+        target = Vector{UInt8}(undef, 5)
+        add_result!(results, call_system(:readlink, second, target))
+        push!(results, String(copy(target)))
+        add_result!(results, call_system(:readlink, first, target))
+        numbers = Vector{Int}(undef, 14)
+        add_result!(results, call_system(:lstat, second, numbers))
+        add_result!(results, div(numbers[3], 4096))
+        add_result!(results, call_system(:stat, second, numbers))
+        add_result!(results, div(numbers[3], 4096))
+        add_result!(results, call_system(:unlink, second))
+        add_result!(results, call_system(:rename, first, second))
+        add_result!(results, call_system(:chmod, second, 448))
+        add_result!(results, call_system(:rmdir, second))
+        add_result!(results, call_system(:stat, second, numbers))
+        name_with_zero = String(copy(UInt8[97, 0, 98]))
+        add_result!(results, call_system(:unlink, name_with_zero))
+        add_result!(results, call_system(:rename, second, name_with_zero))
+        return join_texts(results, ",")
+    end
+
+    # An answer for an array that is too small says how much it needs.
+    function use_small_array(text::String)::String
+        few = Vector{Int}(undef, 3)
+        results = String[]
+        add_result!(results, call_system(:stat, text, few))
+        add_result!(results, length(few))
+        bytes = Vector{UInt8}(undef, 0)
+        add_result!(results, call_system(:mkdtemp, "/tmp/XXXXXX", bytes))
+        count = call_system(:getcwd, bytes)
+        folder = Vector{UInt8}(undef, count)
+        if call_system(:getcwd, folder) == count && length(folder) == count && length(bytes) == 0
+            push!(results, "folder")
+        end
+        return join_texts(results, ",")
+    end
+    """
+
+@testset "a call of the system" begin
+    program = compile_program(SYSTEM_TEXT)
+    names = ["use_open_file", "use_paths", "use_small_array"]
+    call_all(call) = mktempdir(folder -> [(mkdir(joinpath(folder, name)); call(name, joinpath(folder, name))) for name in names])
+    given = call_all((name, folder) -> only(run_calls(program, [name => folder])).text)
+    @test given == ["10,3,3,4,7A\0B,4,7A\0B!,0,0,0,0,0,4,1,3,0,-9",
+                    "0,-17,0,13,5,13,first\0second\0,5,first,-22,0,10,0,4,0,0,0,0,-2,-4096,-4096", "14,3,11,folder"]
+    # The tests of the library stand on the `call_system` of stock Julia.
+    julia_module = define_in_julia(SYSTEM_TEXT)
+    @test given == call_all((name, folder) -> Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(folder)))
+end
+
+@testset "the functions for files give what those of Julia give" begin
+    result = compare_files(MersenneTwister(1), 40, 40)
+    @test result.different == 0
+    @test result.thrown > 300
+end
+
+@testset "the errors of a call of the system" begin
+    ask(value) = ask_about("function f(n::Int, text::String, bytes::Vector{UInt8})\n $value\n return n\nend")
+    find_message(value) = last(only(find_errors(ask(value))))
+    for value in ("x = call_system()", "x = call_system(text)", "x = call_system(:fork)", "x = call_system(\"open\", text, 0, 0)", "x = call_system(:ope, text, 0, 0)")
+        @test_throws "write `call_system(:name, values...)` with a function of Linux" ask(value)
+    end
+    @test_throws "`call_system(:open, …)` takes 3 values behind the name" ask("x = call_system(:open, text)")
+    @test_throws "`call_system(:getcwd, …)` takes 1 values behind the name" ask("x = call_system(:getcwd)")
+    @test occursin("`call_system(:open, …)` needs String, ", find_message("x = call_system(:open, n, 0, 0)"))
+    @test occursin("`call_system(:open, …)` needs Int, ", find_message("x = call_system(:open, text, 0, text)"))
+    @test occursin("`call_system(:pread, …)` needs Vector{UInt8}, ", find_message("x = call_system(:pread, n, text, 0)"))
+    @test find_errors(ask("x = call_system(:pwrite, n, text, 0) + call_system(:pwrite, n, bytes, 0)")) == []
+end
+
+@testset "the compiler knows what a call of the system can do" begin
+    find_messages(body) = map(last, find_errors(ask_about("function f(n::Int, bytes::Vector{UInt8})\n $body\n return n\nend")))
+    outside = "`call_system` has an effect outside of the program"
+    for (word, body, reason) in (
+        ("no_outside_effect", "x = call_system(:close, n)", outside), ("same_result", "x = call_system(:close, n)", "`call_system` can give another result each time"),
+        ("reads_only", "x = call_system(:close, n)", nothing), ("reads_only", "x = call_system(:pwrite, n, bytes, 0)", nothing),
+        ("reads_only", "x = call_system(:pread, n, bytes, 0)", "`call_system` changes bytes"), ("ends", "x = call_system(:close, n)", "`call_system` can wait for the outside"),
+        ("throws_nothing", "x = call_system(:close, n)", nothing), ("makes_nothing", "x = call_system(:close, n)", nothing))
+        @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{UInt8})` keeps `$word`, and $reason"])
+    end
+    @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` only reads, $outside"]
+end
