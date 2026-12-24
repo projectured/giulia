@@ -52,14 +52,15 @@ The other decisions are proposals of the assistant.
 | | Proposal | Rejected |
 |---|---|---|
 | P1 | The limit of a file is a count of its own: 429 G instructions, and 462 G for `CloneTest`. The line of a file shows its share of this limit. | A share of a budget that has no meaning any more. |
-| P2 | The tests of one job take at most 10 minutes. The workflow shares the kinds of comparisons between the jobs with a table of their seconds. The daily check computes the median of the last five runs for each kind and for each part of the test files, and it writes a finding when a job of a land with all kinds needs more than 10 minutes with these numbers. The limit of 20 minutes, at which GitHub stops a job, stays. | A red job after 10 minutes. A machine of GitHub can be two times slower than another one, so a good branch would leave the queue by chance. |
+| P2 | The tests of one job take at most 10 minutes. The workflow shares the kinds of comparisons between the jobs with a table of their seconds. The daily check computes the median of the last five runs for each kind and for each part of the test files, and it writes a finding when a job of a land with all kinds needs more than 10 minutes with these numbers. GitHub stops a job after 25 minutes, and not after 20: a job needs up to 2.5 minutes before its tests, and one machine can be two times slower than another one. | A red job after 10 minutes. Then a good branch leaves the queue by chance, because its machine is slow. Also a limit of 8 minutes with the stop at 20: the comparisons of today fill 84 to 95 % of it, so the next features break it again. With 10 minutes they fill 67 to 76 %. |
 | P3 | An entry has at most 20 jobs with tests, because GitHub gives 20 machines at a time. | No limit for the count. Then more jobs hide the growth, and the entries wait for each other. |
 | P4 | The daily check still computes the sum and keeps it in its table. The sum alone is never a finding. | No sum. Then nobody sees a jump, such as a file that costs two times more after one land. |
-| P5 | When the work does not fit into 20 jobs of 10 minutes, the session whose land added the most makes the short count of a comparison smaller. The night runs the many rounds. | An entry that waits, or a decision of the owner for each feature. |
+| P5 | When the work does not fit into 20 jobs of 10 minutes, the session whose land added the most makes the rounds of a comparison cheaper. A smaller count of rounds stays possible, as [the testing guide](../../documentation/guide/testing-guide.md#the-random-comparisons) says today, but it makes the check before a land weaker. So each finding names every count that became smaller since the check before, and the owner sees it. | An entry that waits, or a decision of the owner for each feature. |
 | P6 | Two test programs with equal functions use one compiled function. A probe measures the gain first, and the owner decides after it. | The build without a probe. The gain is only an estimate today. |
 
 **P2 and P3 together are the limit for the growth.** Decision 146 rejected "a limit for each file only, because a file that reaches it is split, and the whole still grows". A split file now goes into the same
-20 jobs. So all tests of one entry can use at most 200 minutes of machine time, and today they use 120 to 133.
+20 jobs. So all tests of one entry can use at most 200 minutes of machine time, and today they use 120 to 133. With the medians of the
+three complete runs of 2026-12-24, 3 jobs of test files and 17 jobs of comparisons are enough, and the longest one has 7:22 minutes of tests.
 
 ## 4. What an agent sees
 
@@ -83,14 +84,16 @@ the session that makes room.
 
 The plan has five steps, and no step adds another one.
 
-- [ ] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 210 takes the place of
+- [ ] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
   the budget in decision 146. The requirement `GR-BOUNDED-TESTS`, `CLAUDE.md` and the testing guide get the new limits. *Done when* a run of all files over the old budget ends with the exit code 0, a planted file
   over its limit does not pass, and the daily check writes no finding for the sum.
 - [ ] **Step 2: the jobs on GitHub.** It starts after step 5 of [the tests of a land](the-tests-of-a-land-run-on-github.md), which measures the queue until 2026-12-26. Three parts:
   - [ ] **Part 1: the libraries.** They come from a cache of GitHub, or `apt` gets a limit of one minute and a second try.
-  - [ ] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. The files of Julia can depend on the processor, and the machines of GitHub differ. When a machine
-    does not accept the files, it builds again, and the plan gets the reason.
-  - [ ] **Part 3: the limits P2 and P3.** At most 20 jobs with tests, and the medians of the daily check, which also correct the table of seconds in the workflow.
+  - [ ] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
+    jobs set `JULIA_CPU_TARGET` to one general x86-64 processor. When a machine does not accept the files, it builds again, and the plan gets the reason. This part saves about 30 minutes of machine time, so other entries
+    wait less. It does not make one entry shorter, because all jobs wait for the build.
+  - [ ] **Part 3: the limits P2 and P3.** At most 20 jobs with tests, and the longest job starts first. The workflow plans a job with up to 520 s in place of 450 s. The medians of the daily check also correct its table of seconds. The check
+    reads them from the logs of the jobs, because GitHub gives them nowhere else.
 
   *Done when* five entries with all kinds have at most 20 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
   last number is 40 minutes.
@@ -111,7 +114,7 @@ No step changes the compiler, the server or the seed.
 |---|---|---|---|
 | 1 | the longest tests of a job in an entry with all kinds | 9:46 and 7:30 | 10 min, with the medians of five runs |
 | 2 | the jobs with tests of such an entry | 24 | 20 |
-| 3 | from the push to the end, when no other entry runs | 15 min | 12 min |
+| 3 | from the push to the end, when no other entry runs | 15 min | 12 min, because no job waits for a machine and the longest one starts first |
 | 4 | the machine time outside of the tests | 44 and 53 min | 20 min |
 | 5 | the test files over their limit | 0 on `main` | 0 |
 | 6 | the instructions of all test files | 7,100 G | no limit. After step 4, 20 % less than before it. |
@@ -119,7 +122,7 @@ No step changes the compiler, the server or the seed.
 
 ## 7. The risks
 
-- **The work grows without a warning for some days.** The daily check shows the sum, and P3 stops the growth on GitHub at 20 jobs.
+- **The work grows until the 20 jobs are full.** The comparisons of today can grow by 30 to 50 %. Then P5 applies, or the owner decides about more time for a job.
 - **A slow machine of GitHub gives a wrong finding.** So P2 takes medians of five runs, and it stops no land.
 - **A shared folder hides a fault of the compiler.** A test then uses a function that an older compiler made. So the name of a kept function has the version of the compiler and its settings, and the night runs
   without the folder.
