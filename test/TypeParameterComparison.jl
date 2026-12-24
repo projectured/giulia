@@ -500,6 +500,83 @@ function compare_equal_methods(random, count)
     return differences, equal_count
 end
 
+const LIMIT_DEFINITIONS = """
+    abstract type Cover{T<:Real}
+    end
+    struct Few{T<:Union{Int,String}}
+        value::T
+    end
+    struct Amount{T<:Real} <: Cover{T}
+        value::T
+    end
+    struct Entry{K<:Real,V<:Union{Nothing,Int}}
+        key::K
+        value::V
+    end
+    struct Rack{T<:Amount}
+        value::T
+    end
+    struct Chain{K<:Real,V<:Vector{K}}
+        key::K
+        value::V
+    end
+    struct T{S<:Real}
+        value::S
+    end
+    """
+
+"Heads of methods whose types leave open a type parameter with a limit in its struct."
+const LIMIT_HEADS = [
+    "(::Few)", "(::Few{<:Real})", "(::Few{<:Integer})", "(::Few{<:Union{Int,Float64}})", "(::Few{<:Union{Int,String,Nothing}})", "(::Few{T}) where {T}", "(::Few{T}) where {T<:Real}",
+    "(::Few{T}) where {T<:Union{Int,String}}", "(::Few{Int})", "(::Amount)", "(::Amount{<:Number})", "(::Amount{<:Integer})", "(::Amount{<:Union{Int,String}})", "(::Amount{T}) where {T}",
+    "(::Amount{T}) where {T<:Real}", "(::Amount{T}) where {T<:Number}", "(::Cover)", "(::Cover{<:Number})", "(::Cover{<:Integer})", "(::Cover{T}) where {T}",
+    "(::Entry)", "(::Entry{Int})", "(::Entry{<:Number})", "(::Entry{<:Real,<:Union{Nothing,Int}})", "(::Entry{<:Integer,<:Union{Nothing,Int}})", "(::Entry{Int,V}) where {V}",
+    "(::Entry{K}) where {K}", "(::Entry{K}) where {K<:Real}", "(::Entry{K,V}) where {K<:Real,V}", "(::Rack)", "(::Rack{<:Amount})", "(::Rack{<:Amount{<:Number}})", "(::Rack{<:Amount{<:Integer}})",
+    "(::Rack{T}) where {T}", "(::Rack{T}) where {T<:Amount}", "(::Rack{Amount{T}}) where {T}", "(::Chain{Int})", "(::Chain{Int,<:Vector})", "(::Chain{Int,<:Vector{Int}})", "(::Chain{Int,V}) where {V}",
+    "(::Vector{Few})", "(::Vector{Few{<:Real}})", "(::Vector{Few{<:Union{Int,String}}})", "(::Vector{<:Few})", "(::Vector{<:Few{<:Real}})", "(::Vector{<:Amount{<:Number}})", "(::Vector{<:Amount})",
+    "(::Vector{T}) where {T<:Amount}", "(::Union{Nothing,Amount})", "(::Union{Nothing,Amount{<:Number}})", "(::Union{Nothing,Amount{<:Integer}})", "(::Tuple{Amount,Int})",
+    "(::Tuple{Amount{<:Number},Int})", "(::Tuple{Vararg{Amount}})", "(::Tuple{Vararg{Amount{<:Number}}})", "(::@NamedTuple{a::Amount})", "(::@NamedTuple{a::Amount{<:Real}})",
+    "(::T) where {T<:Amount}", "(::T) where {T<:Amount{<:Number}}", "(::T) where {T}", "(::Any)"]
+
+"Heads of methods with two arguments, where the limit of a type parameter leaves a part open."
+const OPEN_LIMIT_HEADS = [
+    "(::T, ::Int) where {T<:Vector}", "(::Vector{S}, ::Integer) where {S}", "(::Vector, ::Int)", "(::Vector{S}, ::S) where {S}", "(::Vector{S}, ::S) where {S<:Integer}",
+    "(::T, ::T) where {T<:Vector}", "(::Vector{S}, ::Vector{S}) where {S}", "(::Vector{S}, ::Vector{R}) where {S,R}", "(::S, ::S) where {R,S<:Vector{R}}", "(::Vector{S}, ::T) where {S,T<:Vector}",
+    "(::T, ::Vector{T}) where {T<:Vector}", "(::Vector{S}, ::Any) where {S}", "(::Any, ::Vector{Vector{S}}) where {S}", "(::Any, ::Vector{<:Vector{S}}) where {S}",
+    "(::Vector{<:T}, ::Any) where {T<:Vector}", "(::Vector{<:Vector{S}}, ::Any) where {S}", "(::R, ::Any) where {T<:Vector,R<:T}", "(::R, ::T) where {T<:Vector,R<:T}",
+    "(::Union{Nothing,T}, ::Int) where {T<:Vector}", "(::Union{Nothing,Vector{S}}, ::Integer) where {S}", "(::Union{Nothing,Vector{S}}, ::S) where {S}",
+    "(::T, ::Int) where {T<:Union{Vector,Amount}}", "(::Union{Vector{S},Amount{R}}, ::Integer) where {S,R}", "(::T, ::Int) where {T<:Tuple{Vector}}", "(::Tuple{Vector{S}}, ::Integer) where {S}",
+    "(::T, ::Int) where {T<:Tuple{Vector,Vector}}", "(::Tuple{Vector{S},Vector{S}}, ::Integer) where {S}", "(::Tuple{T,Int}, ::Int) where {T<:Vector}", "(::Tuple{Vector{S},Int}, ::Any) where {S}",
+    "(::Tuple{Vararg{T}}, ::Int) where {T<:Vector}", "(::Tuple{Vararg{Vector{S}}}, ::Any) where {S}", "(::T, ::Int) where {T<:Entry}", "(::Entry{K,V}, ::Integer) where {K,V}",
+    "(::Entry{K}, ::K) where {K}", "(::T, ::Int) where {T<:Amount}", "(::Amount{S}, ::Integer) where {S}", "(::Amount{S}, ::Integer) where {S<:Real}", "(::Amount, ::S) where {S<:Integer}"]
+
+"""
+The pairs of some heads of methods for which stock Julia and the compiler do not say the same about the two methods: whether each call of the first one fits the
+second one. The second value is the count of the pairs that have an order.
+"""
+function compare_method_orders(heads)
+    program_module = define_in_julia(LIMIT_DEFINITIONS)
+    program = ask_about(LIMIT_DEFINITIONS)
+    julia_signatures, methods = Any[], Int[]
+    for (index, head) in enumerate(heads)
+        types, parameters = split(string(head, " where "), " where ")
+        push!(julia_signatures, Core.eval(program_module, Meta.parse(string("Tuple{", replace(types[4:(end - 1)], ", ::" => ","), "}", isempty(parameters) ? "" : " where $parameters"))))
+        reading = Compiler.read_definitions(string("function take_$index", replace(head, "(::" => "(first::", ", ::" => ", second::"), "\nend\n"), program.names)
+        isempty(reading.error_messages) || error(string(head, reading.error_messages))
+        push!(methods, reading.definitions[1].slot)
+        Compiler.set_definition!(program, methods[end], Compiler.get_read_definition_text(reading, 1))
+    end
+    Compiler.update_program!(program)
+    signatures = Compiler.list_compared_signatures(program, methods)
+    differences, order_count = String[], 0
+    for (head, julia_signature, signature) in zip(heads, julia_signatures, signatures), (other_head, other_julia_signature, other) in zip(heads, julia_signatures, signatures)
+        expected, found = julia_signature <: other_julia_signature, Compiler.is_covered(program, signature, other)
+        order_count += expected && !(other_julia_signature <: julia_signature)
+        expected == found || push!(differences, "$head beside $other_head: Julia has $expected, and the compiler $found")
+    end
+    return differences, order_count
+end
+
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],
                       "{P,Q<:Item}" => ["Q", "P"], "{P,Q<:Vector{P}}" => ["Q"]]
 const BODY_TYPES = ["T", "T", "T", "T", "Int", "Label", "Vector{T}", "Box{T}", "Vector{<:T}"]

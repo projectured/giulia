@@ -768,6 +768,78 @@ const KNOWN_CALLS = [["take_$index($value, hide($(isodd(index + place) ? "1" : "
     @test [(KNOWN_CALLS[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
 end
 
+"The texts of the values of a call: the parts of a text between the commas that stand in no bracket."
+function split_values(text)
+    depth, parts = 0, [""]
+    for letter in text
+        depth += (letter in "([{") - (letter in ")]}")
+        letter == ',' && depth == 0 ? push!(parts, "") : (parts[end] *= letter)
+    end
+    return strip.(parts)
+end
+
+# A call can leave a type parameter without a type: no value of the call is in the member of the union that names it, or in the part that repeats. Each line has the head of a method
+# and the values of its calls.
+const LOST_HEADS = [
+    "(value::Union{Nothing,T}) where {T}" => ["nothing", "1", "[nothing]"],
+    "(value::Union{Int,Vector{T}}) where {T}" => ["1", "[1]"],
+    "(value::Union{Int,Vector{<:T}}) where {T}" => ["1", "[1]"],
+    "(value::Union{Int,Box{T}}) where {T}" => ["1", "Box{Int}(1)"],
+    "(value::Union{Int,Box{T}}) where {T<:Real}" => ["1", "Box{Int}(1)"],
+    "(value::Union{Nothing,T,Vector{S}}) where {T,S}" => ["nothing", "1"],
+    "(value::Union{Nothing,Vector{T},Box{S}}) where {T,S}" => ["nothing", "[1]", "Box{Int}(1)"],
+    "(value::Tuple{Vararg{T}}) where {T}" => ["()", "(1, 2)"],
+    "(value::Tuple{Int,Vararg{T}}) where {T}" => ["(1,)", "(1, \"a\")"],
+    "(value::Union{Int,Tuple{Vararg{T}}}) where {T}" => ["1", "()", "(1,)"],
+    "(value::Tuple{Union{Nothing,T},Int}) where {T}" => ["(nothing, 1)", "(2, 1)"],
+    "(value::@NamedTuple{a::Union{Nothing,T}}) where {T}" => ["(a = nothing,)"],
+    "(value::Vector{Union{Nothing,T}}) where {T}" => ["[nothing]", "Nothing[]", "Union{Nothing,Int}[1]"],
+    "(value::Vector{<:Union{Nothing,Vector{T}}}) where {T}" => ["[nothing]", "[[1]]"],
+    "(value::Box{Union{Nothing,T}}) where {T}" => ["Box{Nothing}(nothing)", "Box{Union{Nothing,Int}}(1)"],
+    "(value::S) where {T,S<:Union{Int,Vector{T}}}" => ["1", "[1]"],
+    "(value::Union{Nothing,T}, other::Union{Nothing,T}) where {T}" => ["nothing, nothing", "nothing, 1", "1, nothing", "1, 2"],
+    "(value::Union{Nothing,T}, count::Int = 3) where {T}" => ["nothing", "nothing, 4", "1", "1, 4"],
+    "(value::Union{Nothing,T}; count::Int = 3) where {T}" => ["nothing", "nothing; count = 4", "1"]]
+const LOST_CALLS = [(index, values) for (index, (_, calls)) in enumerate(LOST_HEADS) for values in calls]
+
+@testset "a call that leaves a type parameter without a type runs the method" begin
+    definitions = join("function use_$index$head\n    if value === nothing\n        return \"none\"\n    end\n    return repr(value)\nend\n" for (index, (head, _)) in enumerate(LOST_HEADS))
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    calls = ["use_$index($values)" for (index, values) in LOST_CALLS]
+    # The language has no selection by the types in a tuple yet, so no open value stands in the place of an argument with a tuple type.
+    open_calls = ["use_$index($(join(("hide($value)" for value in split_values(values)), ", ")))" for (index, values) in LOST_CALLS
+                  if !contains(first(LOST_HEADS[index]), "Tuple") && !contains(values, ';')]
+    append!(calls, open_calls)
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
+# Two methods that take the values of a call. The limit of a struct is a part of `Amount`, and the limit of a type parameter has one exact type for each value. Each line has the heads
+# of the methods, and the values of the calls.
+const ORDER_HEADS = [
+    ["(value::Amount{<:Number})", "(value::Amount)"] => ["Amount(1)", "Amount(2.5)"],
+    ["(value::Amount{T}) where {T<:Number}", "(value::Amount)"] => ["Amount(1)"],
+    ["(value::Amount{<:Integer})", "(value::Amount)"] => ["Amount(1)", "Amount(2.5)"],
+    ["(value::Vector{<:Amount{<:Number}})", "(value::Vector{<:Amount})"] => ["[Amount(1)]"],
+    ["(value::Union{Nothing,Amount{<:Number}})", "(value::Union{Nothing,Amount})"] => ["Amount(1)", "nothing"],
+    ["(value::T, count::Int) where {T<:Vector}", "(value::Vector{S}, count::Integer) where {S}"] => ["[1], 2", "[1], true"],
+    ["(value::T, count::Int) where {T<:Amount}", "(value::Amount{S}, count::Integer) where {S<:Real}"] => ["Amount(1), 2", "Amount(1), true"],
+    ["(value::T, count::Int) where {T<:Union{Vector,Amount}}", "(value::Union{Vector{S},Amount{R}}, count::Integer) where {S,R}"] => ["[1], 2", "Amount(1), 2", "[1], true"],
+    ["(value::T, values::Vector{T}) where {T<:Vector}", "(value::Vector{S}, values) where {S}"] => ["[1], [[2]]", "[1], 3"]]
+
+@testset "the limits of a struct and of a type parameter give two methods their order" begin
+    # The answer must not depend on the order of the two definitions.
+    functions = [("order_$(index)_$place", orders, calls) for (index, (heads, calls)) in enumerate(ORDER_HEADS) for (place, orders) in enumerate((heads, reverse(heads)))]
+    definitions = string("struct Amount{T<:Real}\n    value::T\nend\n", join("function $name$head\n    return \"$(findfirst(==(head), sort(heads)))\"\nend\n" for (name, heads, _) in functions for head in heads))
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    calls = ["$name($values)" for (name, _, lists) in functions for values in lists]
+    append!(calls, ["$name($(join(("hide($value)" for value in split_values(values)), ", ")))" for (name, _, lists) in functions for values in lists])
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
 # A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.
 const REPEATED_HEADS = [
     "(a::Vector{<:Tuple{T,T}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]", "Tuple{Any,Int}[]", "Tuple{Vector,Vector}[]", "Tuple{Vector{Any},Vector{Any}}[]", "Tuple{Tuple{Any},Tuple{Any}}[]",
@@ -801,16 +873,6 @@ const REPEATED_HEADS = [
     "(a::Box{<:Tuple{T}}, b::T) where {T}" => ["Box{Tuple{Int}}((1,)), 1", "Box{Tuple{Int}}((1,)), \"a\"", "Box{Tuple{Any}}((1,)), 1"],
     "(a::Box{<:Tuple{T,T}}, b::T) where {T}" => ["Box{Tuple{Int,Int}}((1, 2)), 1", "Box{Tuple{Int,Int}}((1, 2)), \"a\"", "Box{Tuple{Any,Any}}((1, 2)), 1"]]
 const REPEATED_CALLS = [(index, values) for (index, (_, calls)) in enumerate(REPEATED_HEADS) for values in calls]
-
-"The texts of the values of a call: the parts of a text between the commas that stand in no bracket."
-function split_values(text)
-    depth, parts = 0, [""]
-    for letter in text
-        depth += (letter in "([{") - (letter in ")]}")
-        letter == ',' && depth == 0 ? push!(parts, "") : (parts[end] *= letter)
-    end
-    return strip.(parts)
-end
 
 @testset "a type parameter with two places in one limit takes only one exact type" begin
     definitions = join("""
