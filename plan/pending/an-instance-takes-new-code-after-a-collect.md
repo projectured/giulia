@@ -63,6 +63,7 @@ without an instance writes the new file, also when it deletes no row itself.
 ## 4. The steps
 
 1. **Done.** The code, with a test for each row of the table of the cases, and for a write behind the last block of the store.
-2. The random comparison `instances` makes a `collect` between its requests. The variables and the program must stay as they were.
+2. **Done.** The random comparison `instances` makes a `collect` before a third of its requests. The rules of the next request hold too: 10 rounds with 150 requests and 58 collects have no difference.
 3. **Done.** The documents: decision 213 with a line in decision 80, `store.md`, `server.md`, `instance.md`, `agent-tools.md`, `debugging-guide.md`, `testing-guide.md`.
-4. The test files that the change reaches, then all of them, the comparisons `collect`, `instances` and `servers`, and the exact measures.
+4. The test files that the change reaches: **done**, 2,412 checks in 9 files. `CloneTest` uses 15.2 % of the budget, which is over its limit, because the server is another one than that
+   of the seed. So the branch goes into the next entry that makes a seed. Then: all test files, the comparisons `collect`, `instances` and `servers`, and the exact measures.
