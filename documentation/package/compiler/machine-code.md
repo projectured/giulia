@@ -603,6 +603,35 @@ one comparison and one jump that the processor predicts. It costs 2.1 % more byt
 that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
 content of an argument know the address 0 too.
 
+## The kinds of the memory
+
+A read or a write in the text for LLVM can name the kind of the memory that it touches, as `!tbaa` metadata at the end of its line. Memory of one kind never lies in memory of another kind. So LLVM keeps the length of an
+array and the address of its elements in registers while a loop writes elements:
+
+```julia
+while low < high
+    swapped = work[low]
+    work[low] = work[high]          # these two writes can not change the length of `work`
+    work[high] = swapped
+    low = low + 1
+    high = high - 1
+end
+```
+
+| Kind | What has it |
+|---|---|
+| header | the three numbers of an array: the address of its elements, their count, and the room |
+| element | an element of an array |
+| field | a field of an object, also one that the run finds by its name |
+| mark | the byte that says that a function ran |
+
+- **A place without a kind can touch each kind.** The variables of a function, the boxes, the parts of a tuple, the words of the machine, the number of the type before a value and the memory of C have none. So a place that the
+  compiler forgets costs speed, and a wrong kind gives wrong results.
+- **A piece of memory changes its kind only behind a call that LLVM does not know.** A function takes new memory with its own code, but only a search gives memory back, and the run process does the search. A way to give memory
+  back in the code of a function needs an instruction that LLVM sees as a write of all of the memory.
+- **`LLVM_ATTRIBUTES`** in `compiler/LlvmHelper.gl` has the names of the kinds, and the constants `HEADER_KIND`, `ELEMENT_KIND`, `FIELD_KIND` and `MARK_KIND` are the ends of the lines
+  ([decision 207](../../design/architecture-decisions.md#207-a-read-and-a-write-say-their-kind-of-memory)).
+
 ## Fields without a value
 
 `new` can give fewer values than a `mutable struct` has fields. It writes 0 into each other field, because the memory of a new object can hold old bits. A field of a union of `Nothing` with types that hold only
