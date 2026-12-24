@@ -185,6 +185,7 @@ find_server(file, project) = project == PROJECT && loads_helper(get_test_path(fi
 
 # The tests in Giulia.
 
+# This name stands for all tests in Giulia, also for those of `ReaderProgramTest.jl`.
 const GIULIA_TESTS = "TestProgramTest"
 
 # The most memory that the servers and the processes of their tests use for one fault.
@@ -226,7 +227,7 @@ const get_giulia_server = OncePerProcess() do
     errormonitor(@async watch_server_processes())
     send(arguments...; options...) = send_command(folder, arguments...; options...)
     # The edit with the whole server is a large one, and other work on the machine can slow it down.
-    problems = [give_files(send, "server", list_files("server/groups"); limit = 120); give_files(send, program.branch, list_files(program.list))]
+    problems = [give_files(send, "server", list_files("server/groups"); limit = 120); give_files(send, program.branch, program.files)]
     answer = find_wrong_answer(send, program.branch, program)
     answer === nothing || push!(problems, answer)
     isempty(problems) || stop_command("$GIULIA_TESTS does not pass without a fault: $(first(problems))")
@@ -298,7 +299,7 @@ find_first_problem(program, server) = mktempdir() do folder
     try
         with_new_server(folder; server, errors = devnull, search_each = string(program.search_each)) do send
             try
-                problems = give_files(send, program.branch, list_files(program.list))
+                problems = give_files(send, program.branch, program.files)
                 return isempty(problems) ? find_wrong_answer(send, program.branch, program) : first(problems)
             finally
                 # A process that loops without an end does not see that its server ended.
