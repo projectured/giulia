@@ -4818,6 +4818,20 @@ the question and the deletion. Without a rule, `collect` deletes the program tha
 - **Shown by:** "an instance keeps its program when it gets it beside a collect" and "the row of a request about an instance goes away with the first collect that no such request is beside" in
   [CollectTest.jl](../../test/CollectTest.jl).
 
+## 210. One function without machine code takes the result only from the tests that reach it
+
+**Built** in step 3 of [the plan](../../plan/pending/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
+answer on 2026-12-24: it names the function, only the tests that reach it have no result, and the good machine code stays.
+
+- **A copy writes each block when it is ready.** So the number of its blocks names the function with the fault, also when LLVM ends the process without a word. **Rejected:** a message before each function. It
+  would say the same with more writes.
+- **A new copy goes on after the function.** A copy that ends before LLVM is ready gives no function a block, and no new copy starts, because it would end in the same way.
+- **The tests are in `blocked`,** as the tests behind an error of the program, so an agent finds the function in the same place. The field `error` in front of the results says that the fault is one of the server.
+- **Such a test breaks the setting `tests` of a branch,** because nobody knows its outcome.
+- **The store keeps nothing about the fault.** The next request tries again.
+- **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), and "a process of the server that
+  gets SIGKILL stops only its own work".
+
 ## Open decisions
 
 | Question | Used now |
