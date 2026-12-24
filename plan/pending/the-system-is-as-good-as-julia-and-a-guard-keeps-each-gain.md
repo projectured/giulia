@@ -150,6 +150,7 @@ rounds, less that of a run with no round. Step 1 checks both rules with two prog
 | 9 | `TextWork.gl` | texts: make, compare, read a number, write a number | the micro benchmarks of Julia, `GCBenchmarks` |
 | 10 | `Shapes.gl` | calls with values of open types | our own |
 | 11 | `CompilerRounds.gl` | a real program of 942 functions: it compiles its own source | [SelfCompileTest.jl](../../test/SelfCompileTest.jl) |
+| 12 | `Hanoi.gl` | many short lines of output, also against C ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)) | [the example](../../example/hanoi.gl) |
 
 A program uses only what the language has today. So no program has a closure, a tuple, a dictionary, an exception or a task yet. The plan that
 adds such a part adds its program (P11). A program that we write from the description of an algorithm needs no notice. A program that is a copy
@@ -1357,7 +1358,7 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
 - [x] The native code (23.2).
 - [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
-- [ ] The towers of Hanoi in the measures, against Julia and against C, on a branch of its own after the land of the first two ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
+- [x] The towers of Hanoi in the measures, against Julia and against C, on the branch `hanoi-measure` ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)). Its records and its land are open.
 - [ ] The read of a page in the `while` loops of all code, on a branch of its own after the land of the first two ([section 23.6](#236-the-design-of-the-read-of-a-page)).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
@@ -1560,3 +1561,25 @@ writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes bef
    before step 6 is done.
 
 **The end of the step:** the rows have records, and a version of Giulia without the buffer or with a text for each print fails a check. **Not in this step:** C versions of the other programs.
+
+**As built on 2026-12-24,** on `main` 39fd2f2b. The numbers are from three runs with 2 cores on a machine with other work, so they are not a quiet run:
+
+- **A round moves 12 disks,** which is 4,095 lines, and R is 2,000 rounds. A run with R rounds prints 220 MB, so the output of each counted run goes to `/dev/null`. Two places of the script read the whole
+  output before: the counter, and the measure of the longest search. The second one read a text that nobody used, and it needed more than 3 GB with this program.
+- **The lines are compared in [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl),** with 0, 1 and 3 rounds, between Giulia, Julia and C. The test needs 0.7 % of the budget with all programs.
+- **The number at the end** goes through `println` and not through `write_number`, which calls `write` of C and does not wait for the lines in the buffer.
+
+| A round | Giulia | C | Julia |
+|---|---|---|---|
+| processor time | 83 to 102 µs | 158 to 162 µs | 644 to 722 µs |
+| Giulia against it | | 0.51 to 0.65 | 0.12 to 0.15 |
+
+- **The guard works.** Two versions with a fault, each measured one time:
+
+| Version | Instructions of a round, step 0.5 % | Memory of the work, step 2,048 kB | Against C, limit 1 |
+|---|---|---|---|
+| as it is | 2,506,406 | 0 kB | 0.51 to 0.65 |
+| without the buffer | 2,657,727, +6.0 % | 0 kB | 7.33 |
+| with a text for each print | 3,100,279, +23.7 % | 66,816 kB | 0.89 |
+
+So the exact run before a land finds both faults with the count of the instructions, and it does not need the run of the times for this.
