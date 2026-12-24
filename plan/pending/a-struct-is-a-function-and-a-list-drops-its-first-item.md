@@ -236,7 +236,7 @@ at another place. With a closure, each place brings one more code of `findfirst`
   refuses the three forms, and it accepts them with a space behind the `:`. The first test of the forms had ranges behind `return`, where the language has none, so it showed nothing. A check of 4,032 texts with other pairs of signs
   found no difference.
 - **Not built, because it needs the type parameters:** `library/function.gl` with `Fix2` and `ComposedFunction`, the last two rows of [section 7](#7-what-an-edit-costs) and measure 5.
-- **The sign `∘` between two values** is in the language since step 2 of [the language gets four more signs](the-language-gets-four-more-signs.md): each `f ∘ g` calls a method of the program. The method of the library with
+- **The sign `∘` between two values** is in the language since step 2 of [the language gets four more signs](../done/the-language-gets-four-more-signs.md): each `f ∘ g` calls a method of the program. The method of the library with
   `ComposedFunction` stays in this plan. It goes into `library/function.gl`, which has the method of `|>` already.
 
 ## 6. The first item of a list
