@@ -4893,12 +4893,16 @@ for each use, without a word. A `maintains` of the other struct was not checked,
   two definitions. A use of the old field in a definition of the source means the other struct then, and it has an error. Only an agent knows which use must change.
 - **The field is new before the merge reads the text of the agent.** So a name in this text means the field that the agent saw in the conflict. When the first struct loses the field in the decision, the second one gets
   it back.
+- **The text of a decision can give a field of a struct that goes away to another struct.** Such a struct leaves the program only after the merge read the text, because the text can keep it. But the agent saw a
+  program without it, and the conflict shows its field with the number, such as `size₅`. So the reader of the text knows the structs that go away
+  (`emptied_structs` in [Thing.gl](../../compiler/Thing.gl)). When the text keeps such a struct too, each of the two structs has a field of its own.
 - **The compiler gives both structs an error.** A struct with an error has no value, so no test runs with a wrong type. This also holds for a program that an older version stored, and for one that a person wrote into the
   files of git.
 - **The input `ASK_SHARED_FIELDS` has the other structs of a field,** by the number of each struct. It is empty for a usual struct. The binder gives it when a second struct gets a field, so nobody
   searches the program for it.
 - **One definition repairs the program.** A field without a number in the text of a struct is a new field when another struct has it too.
 - **Rejected: a field that belongs to more than one struct.** Each use would need all structs of its field, and a new name for the field of one struct would change the other one.
+- **Rejected: the structs go away before the merge reads the text.** A struct that the text brings back would be another thing then, and each use of it in the target would have an error.
 - **Rejected: a search for the structs of each field when a program is loaded.** It reads the users of all fields. The input costs nothing until a field has two structs.
 - **Rejected: a question for each field.** A layout would ask one question more for each field. Now it asks one for each struct.
 - **Rejected: the merge gives the new field without a question.** The errors of the uses would stand in the answer, but no line would say why.
