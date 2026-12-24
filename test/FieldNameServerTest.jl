@@ -232,3 +232,33 @@ end
         end
     end
 end
+
+const BRACES_PROGRAM = """
+    struct Card
+        size::Int
+    end
+    struct Holder{T}
+        value::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    """
+
+@testset "an instance finds a field after an edit took away a struct that stood in braces" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            function evaluate(name, code)
+                ask_json(send, "start", "main", name)
+                return get(ask_json(send, "evaluate", name, code), "value", "no value")
+            end
+            @test first(send("set", "main"; input = BRACES_PROGRAM)) == 0
+            @test evaluate("a", "hide(Holder{Card}(Card(1))).value.size") == "1"
+            @test first(send("delete", "main", "Card")) == 0
+            @test evaluate("b", "hide(Holder{Int}(2)).value") == "2"
+            # This is another struct. The store still knows the type with the old one.
+            @test first(send("set", "main"; input = "struct Card\n    size::Int\nend\n")) == 0
+            @test evaluate("c", "hide(Holder{Card}(Card(3))).value.size") == "3"
+        end
+    end
+end

@@ -29,6 +29,12 @@ find_good_commit() {
     echo '```'
     echo "julia --project test/run-comparisons.jl $kind 1 --seed $(head -1 <<< "$seeds")"
     echo '```'
+  elif grep -q '^repeat: ' "$output" 2> /dev/null; then
+    echo "These commands repeat the rounds with a difference on this commit:"
+    echo
+    echo '```'
+    grep '^repeat: ' "$output" | head -20 | cut -c9-
+    echo '```'
   else
     echo "No round names a seed, so the job ended before its rounds, over its time, or with fewer rounds than the short comparison."
   fi
