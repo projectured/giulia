@@ -751,7 +751,7 @@ So the land adds 9.9 points to the budget. Most of `TestProgramTest` is one step
 compiler takes 8 s of it. An edit that ran 112 tests again without new code of the compiler took 1.6 s, so all 644 tests need less than 10 s. About 33 s are left for the machine code of the compiler, or
 about 6 points. The build of the server for the tests makes machine code of the same functions. The tests in Giulia do not use it yet.
 
-**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. Before the land it takes the newest `main`, and the tests run again.
+**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. On 2026-12-24 the owner approved the land again, with a limit of 135 % for the branches that wait for their land at that time. Before the land it takes the newest `main`, and the tests run again.
 
 **The merges before the land (2026-12-23).** This branch lands directly after `exact-types`, because the branches before it still change the shortened Julia files. So only this branch writes their new
 checks in Giulia, one time. Each merge has its own commit:
@@ -770,9 +770,22 @@ checks in Giulia, one time. Each merge has its own commit:
   and a test set of `PrinterTest.jl` compares the two files. The comparison with the parser of Julia had all pieces the whole time, so no check was lost.
 - **`TestProgramTest` runs only on GitHub.** The owner decided it on 2026-12-23. The budget of a run here does not count it.
 - **`TestProgramTest` is two files now.** With the second merge it needed more than 13 % of the budget, which is the most for one file. `TestProgramTest` keeps the tests of the compiler. It needed
-  10.4 % after this merge, and 11.1 % with the 32 new tests of `struct-conditions`. `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %. It runs here too, because
-  only the owner gives a file to GitHub alone.
+  10.4 % after this merge, and 11.1 % with the 32 new tests of `struct-conditions`. `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %.
+- **The budget with this branch, measured on 2026-12-24:** all local files need 122.5 % of the budget in the second of two complete runs, and 133.5 % in the first one after a build of the server. A
+  complete run without `LanguageProgramTest`, `BuildTest` and `ProfileTest` needs 108.6 %. Two such runs in a row had 108.4 and 108.6 %.
+- **Room in the budget. The owner decided it on 2026-12-24.** `LanguageProgramTest` (2.8 % of the budget), `BuildTest` (5.1 %) and `ProfileTest` (5.8 %) run only on GitHub. `BuildTest` and `ProfileTest`
+  each test one command, and the testing guide names the files whose change needs a run by the name of the test. `SelfCompileTest` (5.4 %) stays here, because most branches change the compiler.
 - **Rejected: the setting `copy limit=0` for the server of these tests.** It saves only 1.2 points, and the tests then run other code than an agent gets.
+- **Where the time of `TestProgramTest` goes, measured on 2026-12-24** for 742 tests, in shares of the budget: the edit of the compiler with its check 2.2 %, all tests again without new code
+  1.6 %, and the start of the server 0.4 %. The rest, about 8 %, is mostly the machine code of 3,778 functions, and `RequestTest.gl` alone needs 1,719 of them.
+- **The tests of the reader, the printer and the names have a file of their own, `ReaderProgramTest`, since 2026-12-24.** `TestProgramTest` needed 12.4 %, and more with the branches after it. Now it needs 9.9
+  to 10.5 % for 460 tests, and `ReaderProgramTest` 5.1 to 5.2 % for 282 tests. All files together need about 3 points more, because both files check the compiler and make code for a part of the same
+  functions. The two halves of another split, with the checker beside the reader, needed 10.5 and 7.8 %. Two helpers moved from `NamesTest.gl` and `RequestTest.gl` to `Reading.gl`, so no file with tests
+  uses another one. `ReaderProgramTest` runs only on GitHub too, as the tests in it did before.
+- **Rejected: a store that starts from the seed in git.** The start of the clone needs 10.6 %, and the tests then find no code in it: the seed has code for each x86-64 processor, and a test gets code for
+  this one.
+- **A proposal that waits for the owner: the memory settings of an agent for these tests.** `TestProgramTest` with all tests then needs 10.5 % in place of 12.4 %, but its runs have no check of the memory.
+  It is the commit 53b98ddb on the branch `test-program-cost`.
 
 #### What a branch does that changes one of these Julia files
 
@@ -783,4 +796,4 @@ checks in Giulia, one time. Each merge has its own commit:
 4. Give each new file of `compiler/` its line in `test/groups`, in the order of `src/CompilerInJulia.jl`.
 5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
 6. Give each new piece of text of `LanguageText.jl` also to `LanguageText.gl`. `PrinterTest` fails without it.
-7. Run `julia --project test/runtests.jl TestProgramTest LanguageProgramTest` and the Julia files that you changed.
+7. Run `julia --project test/runtests.jl TestProgramTest ReaderProgramTest LanguageProgramTest` and the Julia files that you changed.

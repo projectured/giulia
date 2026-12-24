@@ -77,6 +77,11 @@ end
         checks = check_program(make_program(text))
         @test is_valid(checks["test_valid()"])
         @test Giulia.find_obstacles(checks) == Dict("broken()" => "broken()", "valid()" => "broken()", "test_valid()" => "broken()")
+        # The default value of the scale is in the method for a shape, and the call can select the method for a box, which has the error.
+        text = "abstract type Shape end\nstruct Box <: Shape size::Int end\nstruct Ring <: Shape size::Int end\n" *
+               "function measure(shape::Box, scale::Int)\n return no_such_function(shape, scale)\nend\n" *
+               "function measure(shape::Shape, scale::Int = 1)\n return shape\nend\nfunction label(shape::Ring)\n return measure(shape)\nend\n"
+        @test Giulia.find_obstacles(check_program(make_program(text)))["label(Ring)"] == "measure(Box, Int)"
         # Of two definitions with errors, the first one counts, whatever the order in a table is.
         random = MersenneTwister(5)
         names = shuffle(random, ["broken_$(Char('a' + index))" for index in 0:19])

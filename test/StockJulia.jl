@@ -6,11 +6,13 @@ using Giulia: ConditionError, DeclarationError, add_condition_checks
 const PRINTED = IOBuffer()
 
 print_in_memory(values...) = print(PRINTED, values...)
+print_in_memory(io::IO, values...) = print(io, values...)
 print_line_in_memory(values...) = println(PRINTED, values...)
+print_line_in_memory(io::IO, values...) = println(io, values...)
 take_printed() = String(take!(PRINTED))
 
 """
-Give a module of a program the type `ConditionError`, a `print` and a `println` that write to `PRINTED`, and `fix_address!` and `free_address!` with a list of its own. Julia does not move a value, so a fix only keeps the value
+Give a module of a program the type `ConditionError`, a `print` and a `println` that write to `PRINTED` without an `IO`, and `fix_address!` and `free_address!` with a list of its own. Julia does not move a value, so a fix only keeps the value
 alive. The list lives as long as the module, and a run of the machine starts with an empty list. Only a program that does not free what it fixes
 sees this difference. `ScopedValue` and `with` are names of a module of Julia that a program does not name.
 """

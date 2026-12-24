@@ -59,7 +59,7 @@ const STRUCT_FUNCTION_TEXT = TEXT_FUNCTIONS * """
     function (either::Either)(first, second::Int)
         return "second"
     end
-    function show(value)
+    function tell(value)
         if value isa Int
             return make_number_text(value)
         elseif value isa String
@@ -86,20 +86,20 @@ const STRUCT_FUNCTION_TEXT = TEXT_FUNCTIONS * """
     function map_values(f::Function, values::Vector{Int})
         texts = String[]
         for value in values
-            push!(texts, show(f(value)))
+            push!(texts, tell(f(value)))
         end
         return join_texts(texts, " ")
     end
     function run_known(text::String)
         limit = AtLeast(2)
-        return join_texts([show(limit(1)), show(limit(2)), show(limit(text)), show(AtLeast(9)(10))], " ")
+        return join_texts([tell(limit(1)), tell(limit(2)), tell(limit(text)), tell(AtLeast(9)(10))], " ")
     end
     function run_open(text::String)
-        return join_texts([show(count_values(AtLeast(3), [1, 3, 5])), show(count_values(x::Int -> x > 3, [1, 3, 5])), map_values(Scale(4), [1, 2])], " ")
+        return join_texts([tell(count_values(AtLeast(3), [1, 3, 5])), tell(count_values(x::Int -> x > 3, [1, 3, 5])), map_values(Scale(4), [1, 2])], " ")
     end
     function run_default(text::String)
         scale = Scale(ncodeunits(text))
-        return join_texts([show(scale(10)), show(scale(10, 5))], " ")
+        return join_texts([tell(scale(10)), tell(scale(10, 5))], " ")
     end
     function find_shape(text::String)::Shape
         if text == ""
@@ -118,7 +118,7 @@ const STRUCT_FUNCTION_TEXT = TEXT_FUNCTIONS * """
         counter(text)
         counter("more")
         second = counter()
-        return join_texts([show(first), show(second), join_texts(counter.names, "+"), show(counter.count)], " ")
+        return join_texts([tell(first), tell(second), join_texts(counter.names, "+"), tell(counter.count)], " ")
     end
     function run_closure(text::String)
         counter = Counter(0, String[])
@@ -127,20 +127,20 @@ const STRUCT_FUNCTION_TEXT = TEXT_FUNCTIONS * """
         test = value -> limit(value)
         step()
         step()
-        return join_texts([show(counter.count), show(test(ncodeunits(text)))], " ")
+        return join_texts([tell(counter.count), tell(test(ncodeunits(text)))], " ")
     end
     function run_field(text::String)
         tests = Any[]
         push!(tests, AtLeast(1))
         push!(tests, Scale(2))
-        push!(tests, show)
+        push!(tests, tell)
         texts = String[]
         for test in tests
-            push!(texts, show(test isa Function))
+            push!(texts, tell(test isa Function))
         end
-        push!(texts, show(tests[1](3)))
-        push!(texts, show(tests[2](3)))
-        push!(texts, show(tests[2](3, 4)))
+        push!(texts, tell(tests[1](3)))
+        push!(texts, tell(tests[2](3)))
+        push!(texts, tell(tests[2](3, 4)))
         return join_texts(texts, " ")
     end
     function fail_shape(text::String)
@@ -155,27 +155,27 @@ const STRUCT_FUNCTION_TEXT = TEXT_FUNCTIONS * """
         push!(values, Counter(0, String[]))
         push!(values, Either(1))
         push!(values, 5)
-        push!(values, show)
+        push!(values, tell)
         return values[ncodeunits(text) + 1]
     end
     function fail_none(text::String)
-        return show(find_value(text)())
+        return tell(find_value(text)())
     end
     function fail_number(text::String)
-        return show(find_value(text)(1))
+        return tell(find_value(text)(1))
     end
     function fail_text(text::String)
-        return show(find_value(text)(text))
+        return tell(find_value(text)(text))
     end
     function fail_two(text::String)
-        return show(find_value(text)(2, 3))
+        return tell(find_value(text)(2, 3))
     end
     function fail_mixed(text::String)
-        return show(find_value(text)(2, "x"))
+        return tell(find_value(text)(2, "x"))
     end
     function run_caught(text::String)
         try
-            return show(find_value(text)(1))
+            return tell(find_value(text)(1))
         catch exception
             if exception isa MethodError
                 return "no method"

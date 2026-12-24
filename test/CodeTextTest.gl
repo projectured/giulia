@@ -124,6 +124,15 @@ function test_code_text_of_a_function_without_copies_has_its_own_checks()
     return count_checks(twice.text, 0) == 1 && count_checks(small.text, 0) == 0
 end
 
+# The reader of the slots alone gives the slots that the reader of the whole text gives, also for a function with an error, whose text is "".
+function test_code_slots_are_those_of_the_whole_text()
+    program = make_program_of_text(combine_texts([LOOPS_TEXT, "function break_rule()\n    return add_small(1)\nend\n"]))
+    loops = get_answer_of(program, ASK_CODE, "count_in_loops(String)")
+    slots = read_code_slots(program, loops)
+    broken = get_answer_of(program, ASK_CODE, "break_rule()")
+    return length(slots) > 0 && slots == read_code(program, loops).slots && broken == "" && length(read_code_slots(program, broken)) == 0
+end
+
 function has_float_line(name::String, type::String, place::String, result::String, limit::String)::Bool
     program = make_program_with_copy_limit(replace_text(replace_text(replace_text(FLOAT_CALL_TEXT, "PLACE", place), "TYPE", type), "RESULT", result), limit)
     code = get_answer_of(program, ASK_CODE, combine_texts([name, "(", type, ")"]))

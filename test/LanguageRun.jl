@@ -51,6 +51,34 @@ function get_answer(program, kind, slot)
     return Compiler.ask(program, kind, name)
 end
 
+"The depth of the calls of some methods, or 0 for one whose depth the compiler does not know."
+function read_call_depths(program, slots)
+    found = Compiler.find_call_depths!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    return [found.depths[findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)] for slot in slots]
+end
+
+"The methods of a list whose depth of the calls rests on a declared one."
+function list_promised_depths(program, slots)
+    found = Compiler.find_call_depths!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    return filter(slot -> found.is_promised[findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)], slots)
+end
+
+"The most bytes that a call of each of some methods makes, or `nothing` for one whose bytes the compiler does not know."
+function read_made_bytes(program, slots)
+    found = Compiler.find_call_bytes!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    read_bytes(slot) = found.bytes[findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)]
+    return [read_bytes(slot) == Compiler.UNKNOWN_BYTES ? nothing : Int(read_bytes(slot)) for slot in slots]
+end
+
+"The methods of a list whose bytes are above 0 and rest on a declared number."
+function list_promised_bytes(program, slots)
+    found = Compiler.find_call_bytes!(program, [Compiler.get_number!(program.names, slot) for slot in slots])
+    return filter(slots) do slot
+        place = findfirst(==(Compiler.get_number!(program.names, slot)), found.graph.slots)
+        return found.is_promised[place] && found.bytes[place] > 0
+    end
+end
+
 "The slots of the methods in all groups of a program, in the order of their texts."
 function list_all_methods(program)
     read_lines(kind, name) = split(get_answer(program, kind, name), '\n'; keepempty = false)
@@ -165,6 +193,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     type_slots = filter(Giulia.is_type_slot, collect(keys(program.offsets)))
     names = [program.slot_numbers[slot] => Compiler.get_julia_type_name(program.questions, get_type(slot)) for slot in type_slots]
     append!(names, Giulia.find_field_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
+    append!(names, Giulia.find_call_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
     write_number(length(names))
     foreach(((place, name),) -> (write_number(place); write_text(name)), names)
     for (name, argument) in calls
@@ -237,10 +266,14 @@ function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     return isempty(exception) ? "ErrorException" : exception
 end
 
-"What stock Julia gives for a call, in the form of a `CallResult`: the outcome, the text and the type of the exception."
+"""
+What stock Julia gives for a call, in the form of a `CallResult`: the outcome, the text and the type of the exception. A print in Julia names the module of a
+type, which the program of the language does not have.
+"""
 function run_in_julia(program_module::Module, name, argument)
     try
-        return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
+        text = Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String
+        return Giulia.passed, replace(text, "$program_module." => ""), ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
         # The reason of a run names the exception inside of a task that failed.
@@ -261,7 +294,7 @@ const NUMBER_MESSAGES = ("input string is empty", "premature end of integer", "i
 
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
-    exception isa ErrorException && return exception.msg
+    exception isa ErrorException && return replace(exception.msg, "$program_module." => "")
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     exception isa BoundsError && return "the index "
     exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
@@ -276,6 +309,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
+    exception isa ArgumentError && startswith(exception.msg, "type does not have a definite") && return "the type has no definite number of fields"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
     exception isa UndefRefError && return "the program reads an element "
@@ -302,17 +336,23 @@ function describe_in_julia(exception, program_module::Module)
 end
 
 """
-Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows. The print of
-Julia for these three types stops for a struct, because it reads the digits or the characters of the value. The print of a struct asks for `sizeof`,
-which counts the characters of a value below `AbstractString`.
+Give each struct below `Integer`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows, where the program has
+no print of its own. The print of Julia for these types stops for a struct, because it reads the digits or the characters of the value. So does `string` below
+`Integer`, also with an own `show`. The print of a struct asks for `sizeof`, which counts the characters of a value below `AbstractString`. The print
+does not make a value below `AbstractString` a `String`: its conversion stops, as it does without a print.
 """
 function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
-        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
-        Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
-        type <: AbstractString && Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
+        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        has_own(printer) = parentmodule(Base.invokelatest(which, printer, Tuple{IO,type})) === program_module
+        has_own(show) || Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
+        has_own(print) || Core.eval(program_module, :(Base.print(io::IO, value::$type) = show(io, value)))
+        type <: Integer && Core.eval(program_module, :(Base.string(value::$type) = sprint(print, value)))
+        type <: AbstractString || continue
+        Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
+        Core.eval(program_module, :(Base.String(value::$type) = throw(MethodError(convert, (String, value)))))
     end
 end
 

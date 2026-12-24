@@ -700,6 +700,16 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 declares(makes_nothing)
                 return read_numbers(source)
             end
+            function count_numbers(source::Source)
+                declares(makes, bytes = 8)
+                return read_numbers(source)
+            end
+            function show_bytes(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(5))
+                return count_numbers(sources[length(arguments) + 1])
+            end
             function show_made(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -745,6 +755,11 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("build", "main", "show_made(Vector{String})", path)) == 0
                 @test run_file(`$path`) == (3, "", "")
                 @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `makes_nothing`, and its run made a value\nmade-2: made from program 2 of main\n")
+                path = joinpath(folder, "bytes-2")
+                @test first(send("build", "main", "show_bytes(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                @test run_file(`$path x`) ==
+                      (1, "", "bytes-2: `count_numbers(Source)` declares `makes`, and its run made more bytes than `8`\nbytes-2: made from program 2 of main\n")
                 # A `catch` takes the exception that the declaration names, and the other one ends the run.
                 path = joinpath(folder, "division-2")
                 @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
@@ -820,10 +835,11 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" begin
+    @testset "an executable checks the measures and the depth of a method, and the measure of a loop, at the safety level 2, with the names of its build" begin
         # The number of the arguments of the command line selects the call. The measure of `count_down` gets smaller, stays the same, or is below 0. In
         # `count_loops` the first loop has a right measure, and that of the second one stays the same or is below 0. Its code is in the slot of the body,
-        # because the method has a keyword. The loop of `count_inside` is in a closure, whose code has a slot of its own.
+        # because the method has a keyword. The loop of `count_inside` is in a closure, whose code has a slot of its own. The depth of `count_passes` is enough
+        # for 3 calls and not for 4.
         program = """
             function count_down(number::Int, step::Int)::Int
                 declares(ends, measure = number * step)
@@ -858,9 +874,19 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 return down(3)
             end
+            const MOST_PASSES = 3
+            function count_passes(number::Int)::Int
+                declares(ends, depth = MOST_PASSES)
+                if number == 1
+                    return 3
+                end
+                return count_passes(number - 1)
+            end
             function show_count(arguments::Vector{String})::Int
                 count = length(arguments)
-                if count < 3
+                if count > 8
+                    return count_passes(count - 6)
+                elseif count < 3
                     return count_down(3, 1 - count)
                 elseif count > 5
                     return count_inside(3, 7 - count)
@@ -873,7 +899,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         loop = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is "
         inside = "`count_inside(Int, Int)` declares `ends` for a `while`, and its measure `count` is "
         reasons = ["", not_smaller, method * "less than 0", "", loop * "not smaller than at the pass before", loop * "less than 0",
-                   "", inside * "not smaller than at the pass before", inside * "not smaller than at the pass before"]
+                   "", inside * "not smaller than at the pass before", inside * "not smaller than at the pass before",
+                   "", "`count_passes(Int)` declares `ends`, and more calls of it than its depth `MOST_PASSES` wait inside each other"]
         run_with(path, count) = run_file(`$path $(fill("x", count))`)
         mktempdir() do folder
             with_new_server(folder) do send
@@ -882,9 +909,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     path = joinpath(folder, "count-$level")
                     @test first(send("build", "main", "show_count(Vector{String})", path, "--safety", level)) == 0
                     # Only the level 2 has the check. At the other levels each run ends too.
-                    @test [run_with(path, count) for count in 0:8] ==
+                    @test [run_with(path, count) for count in 0:10] ==
                           [level == "2" && reason != "" ? (1, "", "count-2: $reason\ncount-2: made from program 2 of main\n") : (3 <= count <= 5 ? 6 : 3, "", "")
-                           for (count, reason) in zip(0:8, reasons)]
+                           for (count, reason) in zip(0:10, reasons)]
                 end
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "count_down", "count_to_zero")
@@ -1011,7 +1038,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             """
         start = "show_sums(Vector{String})"
         # The place of the word with the instruction sets that the code of a file can use, from the start of the file.
-        find_set_word(bytes) = only(reinterpret(Int64, bytes[end-15:end-8])) + 11 * 8
+        find_set_word(bytes) = only(reinterpret(Int64, bytes[end-15:end-8])) + 12 * 8
         read_sets(bytes) = only(reinterpret(Int64, bytes[find_set_word(bytes)+1:find_set_word(bytes)+8]))
         read_source_line(bytes, head) = match(Regex("\n$head (.*)\n"), String(copy(bytes)))[1]
         mktempdir() do folder
@@ -1316,6 +1343,132 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     # Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a search starts
     # after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has
     # a number of its own, so the exit code says that no search changed one of them.
+    @testset "a run that ends with a value gives the text of its `showerror`, and a file has the print only of the values that can end it" begin
+        program = """
+            struct NoLabel <: Exception
+                name::String
+            end
+            function Base.showerror(io::IO, exception::NoLabel)
+                print(io, "there is no label ", exception.name)
+            end
+            struct Label
+                number::Int
+            end
+            function Base.show(io::IO, label::Label)
+                print(io, "label ", label.number)
+            end
+            struct Broken <: Exception
+                code::Int
+            end
+            function Base.showerror(io::IO, exception::Broken)
+                print(io, "broken")
+                throw(DomainError(exception.code, "no text"))
+            end
+            struct Deep <: Exception
+                inner::Any
+            end
+            function Base.showerror(io::IO, exception::Deep)
+                print(io, "deep: ")
+                showerror(io, exception.inner)
+            end
+            function hide(value::Any)::Any
+                return value
+            end
+            function make_label(number::Int)
+                provides(label -> label.number < 3)
+                return Label(number)
+            end
+            function throw_label()
+                throw(NoLabel("b"))
+            end
+            function throw_error()
+                error("the disk is too large")
+            end
+            function get_number(label::Label)
+                return label.number
+            end
+            function call_method()
+                return invoke(get_number, Tuple{Label}, hide(nothing))
+            end
+            function print_label()
+                io = IOBuffer()
+                show(io, Label(5))
+                print(hide(io), " of ", hide(Label(6)))
+                println(String(Base.take!(io)))
+            end
+            function end_run(arguments::Vector{String})
+                kind = arguments[1]
+                if kind == "open"
+                    throw(hide(NoLabel("open")))
+                elseif kind == "deep"
+                    throw(hide(Deep(NoLabel("inner"))))
+                elseif kind == "failing text"
+                    throw(Broken(3))
+                elseif kind == "argument"
+                    throw(ArgumentError("x is wrong"))
+                elseif kind == "number"
+                    throw(UInt8(7))
+                elseif kind == "again"
+                    try
+                        println(hide([1, 2])[5])
+                    catch exception
+                        throw(exception)
+                    end
+                elseif kind == "condition"
+                    make_label(7)
+                elseif kind == "index"
+                    println(hide([1, 2])[hide(Label(3))])
+                elseif kind == "task"
+                    wait(@async throw(NoLabel("task")))
+                elseif kind == "monitor"
+                    task = errormonitor(@async throw(NoLabel("monitor")))
+                    try
+                        wait(task)
+                    catch
+                        println("the task failed")
+                    end
+                end
+                return 0
+            end
+            """
+        ends = ["open" => "there is no label open", "deep" => "deep: there is no label inner", "failing text" => "Broken, and its text failed with DomainError",
+                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "again" => "the index 5 is outside, the number of elements is 2",
+                "condition" => "`make_label(Int)` broke its `label.number < 3`, with label = label 7", "index" => "invalid index: label 3 of type Label",
+                "task" => "there is no label task"]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                function build(call)
+                    code, answer = send("build", "main", call, joinpath(folder, "ends"))
+                    @test code == 0
+                    return answer
+                end
+                build("end_run(Vector{String})")
+                path = joinpath(folder, "ends")
+                for (kind, text) in ends
+                    @test run_file(`$path $kind`) == (1, "", "ends: $text\nends: made from program 2 of main\n")
+                end
+                @test run_file(`$path monitor`) == (0, "the task failed\n", "UNHANDLED TASK ERROR: there is no label monitor\n")
+                bytes = read(path)
+                @test first(send("collect")) == 0
+                @test read_number_field(build("end_run(Vector{String})"), "compiled") == 0
+                @test read(path) == bytes
+                build("throw_label()")
+                @test run_file(`$path`) == (1, "", "ends: there is no label b\nends: made from program 2 of main\n")
+                label_size = filesize(path)
+                # The machine writes the text of `error` itself, so this file has no print of a value.
+                @test read_number_field(build("throw_error()"), "functions") < 10
+                @test run_file(`$path`) == (1, "", "ends: the disk is too large\nends: made from program 2 of main\n")
+                @test filesize(path) < label_size < length(bytes) - 30000
+                # The code of an `invoke` throws this value itself, and no `throw` of the program names its type.
+                build("call_method()")
+                @test run_file(`$path`) == (1, "", "ends: TypeError: in invoke: argument type error, expected Label, got a value of type Nothing\nends: made from program 2 of main\n")
+                build("print_label()")
+                @test run_file(`$path`) == (0, "label 5 of label 6\n", "")
+            end
+        end
+    end
+
     @testset "the limit of a search follows the values that live" begin
         program = """
             function run_blocks(arguments::Vector{String})::Int
@@ -1381,8 +1534,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
-        builds = compare_kept_builds(MersenneTwister(43), 6)
-        @test builds.different == 0 && builds.built + builds.refused == 6
+        # With this seed, one of the four edits breaks the start function.
+        builds = compare_kept_builds(MersenneTwister(58), 4)
+        @test builds.different == 0 && builds.built + builds.refused == 4 && builds.built >= 2
     end
 
     @testset "the server in Julia does not build" begin

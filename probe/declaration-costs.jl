@@ -1,4 +1,4 @@
-# Measure 3 of the steps 2 to 7 and 9 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact, or that can break the condition
+# Measure 3 of the steps 2 to 7, 9 and 10 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact, or that can break the condition
 # of a struct, at the safety level 2, against the same call at level 0. The limit is 2 times.
 #
 # At level 2, the code of a method that declares `no_outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
@@ -7,7 +7,7 @@
 # of the machine for its group of methods to the record of the nearest call of the same method, compares the two measures, and keeps a record
 # of its own in its frame. The code of a `while` with a measure computes the measure at each pass and compares it with that of the pass before. The code
 # of a method that declares `throws_nothing` or `throws` keeps a record in its frame with the declared types, and only a throw reads it. The
-# code of a method that declares `makes_nothing` asks the machine for the bytes that the run took, at its start and at its end. The code of
+# code of a method that declares `makes_nothing` or `makes` asks the machine for the bytes that the run took, at its start and at its end. The code of
 # a method that can break the `maintains` of a struct puts the value into a list of the machine and calls the condition at its end. At level 0 the method has none of
 # this code. The probe builds each program into executables at both levels, and a third executable at level 2 from the program without the `declares` and the `maintains`:
 #
@@ -30,6 +30,9 @@
 #   throws catch the method declares `throws, BoundsError`, and each second call throws one, which its caller catches.
 #   makes small  the method declares `makes_nothing` and reads one number of an array, as the method of `throws small`.
 #   makes open   the method declares `makes_nothing` and calls a function with a value of an open type.
+#   depth self   the method of `ends self` declares a depth in the place of the measure.
+#   bytes open   the method of `makes open` declares a number of bytes.
+#   bytes copy   the method copies an array of 100 numbers, and declares its bytes with the length of the array.
 #   keeps field  the method assigns a field of a list that its condition reads. The condition compares two numbers.
 #   keeps array  the method changes an element of the array of the list.
 #   keeps read   the method gives the array of the list to a method that only reads it, so it needs no check.
@@ -387,6 +390,28 @@ const MAKES_SMALL = replace(THROWS_SMALL, "declares(throws_nothing)" => "declare
 
 const MAKES_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(makes_nothing)")
 
+const DEPTH_SELF = replace(ENDS_SELF, "measure = depth" => "depth = 30")
+
+const BYTES_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(makes, bytes = 64)")
+
+const BYTES_COPY = """
+    function copy_values(values::Vector{Int})::Vector{Int}
+        declares(makes, bytes = 8 * length(values) + 48)
+        return copy(values)
+    end
+    function run_loop(arguments::Vector{String})::Int
+        values = Int[]
+        for index in 1:(100 + length(arguments))
+            push!(values, index)
+        end
+        total = 0
+        for index in 1:(10000000 + length(arguments))
+            total = total + copy_values(values)[1 + rem(index, 100)]
+        end
+        return rem(total, 200)
+    end
+    """
+
 const KEEPS_START = """
     mutable struct List
         items::Vector{Int}
@@ -491,6 +516,7 @@ function run_measure()
                                 ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR), ("loop-search", LOOP_SEARCH), ("loop-sum", LOOP_SUM),
                                 ("throws-small", THROWS_SMALL), ("throws-open", THROWS_OPEN), ("throws-catch", THROWS_CATCH),
                                 ("makes-small", MAKES_SMALL), ("makes-open", MAKES_OPEN),
+                                ("depth-self", DEPTH_SELF), ("bytes-open", BYTES_OPEN), ("bytes-copy", BYTES_COPY),
                                 ("keeps-field", KEEPS_FIELD), ("keeps-array", KEEPS_ARRAY), ("keeps-read", KEEPS_READ), ("keeps-made", KEEPS_MADE), ("keeps-loop", KEEPS_LOOP),
                                 ("keeps-given", KEEPS_GIVEN))
             isempty(ARGS) || name in ARGS || continue

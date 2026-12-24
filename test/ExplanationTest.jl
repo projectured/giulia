@@ -513,7 +513,7 @@ const TASK_CASES = [
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "div(number, 1)"); time_limit = 0.1)
         @test startswith(answer, "{\"test\": \"test_half()\", \"outcome\": \"time_over\", \"passed_in\": 2")
         @test read_difference(answer) == ("halve(40)", nothing, "10", "the run did not end in its time")
-        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": \"div(number, 1)\"")
+        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": \"number ÷ 1\"")
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "number + 0"); time_limit = 0.1)
         @test contains(answer, "\"call\": \"halve(40)\", \"expression\": null")
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "if count == 0" => "if count == 11"))

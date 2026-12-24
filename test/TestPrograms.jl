@@ -4,27 +4,36 @@ load_helpers("NewServerUse")
 
 const TEST_ROOT = dirname(@__DIR__)
 
-"""
-A program of tests: its branch, the file in `test/` that names its files in their order, and how many new values are between two searches for free memory. A
-search reads the whole stack, so the program that fills the stack searches seldom. The compiler makes many values, and searches as often as the language
-program would double the time of its tests.
-"""
-const TEST_PROGRAMS = [
-    (; branch = "tests", list = "test/groups", search_each = 1_000_000),
-    (; branch = "language-tests", list = "test/language-groups", search_each = 100),
-    (; branch = "full-stack-tests", list = "test/full-stack-groups", search_each = 1_000_000)]
-
 read_project_file(name) = read(joinpath(TEST_ROOT, name), String)
 
 "The files that a list of the project names, in their order. In a program of tests, a file of the tests uses only the files before it."
 list_files(list) = filter(!isempty, readlines(joinpath(TEST_ROOT, list)))
+
+"""
+A program of tests: its branch, its files in their order, which a file in `test/` names, and how many new values are between two searches for free memory. A
+search reads the whole stack, so the program that fills the stack searches seldom. The compiler makes many values, and searches as often as the language
+program would double the time of its tests.
+"""
+const TEST_PROGRAMS = [
+    (; branch = "tests", files = list_files("test/groups"), search_each = 1_000_000),
+    (; branch = "language-tests", files = list_files("test/language-groups"), search_each = 100),
+    (; branch = "full-stack-tests", files = list_files("test/full-stack-groups"), search_each = 1_000_000)]
+
+"""
+The files with the tests of the reader, the printer and the names, which `ReaderProgramTest.jl` runs. `TestProgramTest.jl` runs each other test of the first
+program, because both together need more than one file can use. Each part checks the whole compiler, so more parts make all files together cost more.
+"""
+const READER_TEST_FILES = ["test/ReaderTest.gl", "test/PrinterTest.gl", "test/NamesTest.gl"]
+
+"The files of a program that fit a condition, or that are no file with tests: the compiler and the helpers."
+keep_test_files(is_kept, program) = (; program..., files = filter(name -> !endswith(name, "Test.gl") || is_kept(name), program.files))
 
 "The number of the program in the answer of a command, as a text, or `0` when the answer has none."
 read_program_number(answer) = something(match(r"\"program\": (\d+)", answer), ("0",))[1]
 
 "The count of the tests in the files of the folder `test` of a program."
 count_giulia_tests(program) =
-    sum(count(startswith("function test_"), eachline(joinpath(TEST_ROOT, name))) for name in list_files(program.list) if startswith(name, "test/"))
+    sum(count(startswith("function test_"), eachline(joinpath(TEST_ROOT, name))) for name in program.files if startswith(name, "test/"))
 
 """
 Give some files to a new branch of a store, each as a group. The files of the compiler and of the server use each other, so they go in one edit. An edit runs
@@ -58,7 +67,7 @@ end
 "Give a program of tests to its branch in a new store, and run its tests. Return what is wrong as texts, with the reasons of the first tests that do not pass."
 find_test_problems(program) = mktempdir() do folder
     with_new_server(folder; search_each = string(program.search_each)) do send
-        problems = give_files(send, program.branch, list_files(program.list))
+        problems = give_files(send, program.branch, program.files)
         answer = find_wrong_answer(send, program.branch, program)
         answer === nothing && return problems
         push!(problems, "the program has $(count_giulia_tests(program)) tests, and the answer is $answer")

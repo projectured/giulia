@@ -1,0 +1,250 @@
+# The methods of the language that are ordinary code of the language: those of `write` and of `Base.take!`, and the print of `LanguagePrint.gl`. A call selects one
+# of them or a method of the program, as a call of a function of the program does. The slot of such a method is `language write(IOBuffer, String)`.
+#
+# The texts hold one definition after the other. The first word of a definition is `function` at the start of its line, each argument has a type, and the line
+# `end` closes it. These methods can use what a program can not use: the fields of an `IOBuffer`, and the functions whose name starts with `%`. The texts have
+# their names without this byte, as `append_text`, which adds the bytes of a text to an array.
+
+# `write` gives the count of the bytes. An own type of `IO` can have a method for a byte only, as in Julia. Then a text and an array go to it byte for byte.
+# An `IOContext` gives a text to an own type byte for byte too, also when the type has a method for a text.
+const WRITE_METHODS = """
+    function write(io::IOBuffer, text::String)
+        append_text(io.data, text)
+        return ncodeunits(text)
+    end
+
+    function write(io::IOBuffer, byte::UInt8)
+        push!(io.data, byte)
+        return 1
+    end
+
+    function write(io::IOBuffer, bytes::Vector{UInt8})
+        append_text(io.data, String(copy(bytes)))
+        return length(bytes)
+    end
+
+    function write(io::IO, text::String)
+        count = 0
+        for index in 1:ncodeunits(text)
+            count = count + write(io, codeunit(text, index))
+        end
+        return count
+    end
+
+    function write(io::IO, bytes::Vector{UInt8})
+        count = 0
+        for byte in bytes
+            count = count + write(io, byte)
+        end
+        return count
+    end
+
+    function write(io::IO, byte::UInt8)
+        error(string(typeof(io), " does not support byte I/O"))
+    end
+
+    function write(io::IOContext, byte::UInt8)::Int
+        return write(io.io, byte)
+    end
+
+    function write(io::IOContext, text::String)::Int
+        buffer = io.io
+        if buffer isa IOBuffer
+            append_text(buffer.data, text)
+            return ncodeunits(text)
+        end
+        count = 0
+        for index in 1:ncodeunits(text)
+            count = count + write(buffer, codeunit(text, index))
+        end
+        return count
+    end
+    """
+
+# The buffer is empty after it, and the array belongs to the caller.
+const TAKE_METHODS = """
+    function Base.take!(io::IOBuffer)
+        bytes = io.data
+        io.data = UInt8[]
+        return bytes
+    end
+    """
+
+# The value of a key that an `IOContext` around `io` has. Each part of the print that knows a type sets `:typeinfo` in its own field.
+const GET_METHODS = """
+    function Base.get(io::IO, key::Symbol, default::Any)
+        context = io
+        while context isa IOContext
+            if key === :typeinfo && (context.key === :typeinfo || context.key === :SHOWN_SET)
+                return context.typeinfo
+            elseif context.key === key
+                return context.value
+            end
+            context = context.next
+        end
+        return default
+    end
+    """
+
+# The text with the methods that the language has of a function, or "".
+function get_language_text(names::TextTable, name::Int)
+    if name == NAME_WRITE
+        return WRITE_METHODS
+    elseif name == NAME_TAKE
+        return TAKE_METHODS
+    elseif name == NAME_GET
+        return GET_METHODS
+    elseif is_shown_name(name) || is_print_helper(names, name)
+        return PRINT_FUNCTIONS
+    end
+    return ""
+end
+
+# Whether a name is a function of the print of the language, such as `%enter`, which has one definition.
+function is_print_helper(names::TextTable, name::Int)
+    return name > LAST_SIGN && get_byte(get_text(names, name), 1) == 37
+end
+
+const DEFINITION_START = "function "
+const DEFINITION_END = "\nend\n"
+
+# The place of the first definition in a text of the language from a place on, or 0.
+function find_definition(text::String, first::Int)
+    place = first
+    while place <= ncodeunits(text)
+        if (place == 1 || get_byte(text, place - 1) == 10) && has_text_at(text, place, DEFINITION_START)
+            return place
+        end
+        place = place + 1
+    end
+    return 0
+end
+
+# The last place of the definition that starts at a place.
+function find_definition_end(text::String, first::Int)
+    place = first
+    while get_byte(text, place) != 10 || !has_text_at(text, place, DEFINITION_END)
+        place = place + 1
+    end
+    return place + ncodeunits(DEFINITION_END) - 2
+end
+
+# The slot of the definition that starts at a place, such as `write(IOBuffer, String)`: its name, and the type of each argument.
+function read_definition_slot(text::String, first::Int)
+    bytes = UInt8[]
+    place = first + ncodeunits(DEFINITION_START)
+    is_type = true                           # the name of an argument is no part of the slot
+    while get_byte(text, place) != 41
+        byte = get_byte(text, place)
+        if has_text_at(text, place, "::")
+            is_type = true
+            place = place + 1
+        elseif byte == 40 || byte == 44
+            append_byte!(bytes, byte)
+            if byte == 44
+                append_byte!(bytes, 32)
+            end
+            is_type = false
+        elseif is_type
+            append_byte!(bytes, byte)
+        end
+        place = place + 1
+    end
+    append_byte!(bytes, 41)
+    return make_text(bytes)
+end
+
+# The slots of the methods that the language has of a function with a list, such as `language write(IOBuffer, String)`. Those of `show`, `print` and `showerror` that stand
+# for one exact type are in no list, because the compiler puts them in the place of the one for each value.
+function list_language_methods(names::TextTable, name::Int)
+    slots = Int[]
+    if is_shown_name(name)
+        push!(slots, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, NAME_ANY])))
+        if name == NAME_SHOWERROR
+            push!(slots, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, NAME_ANY, NAME_ANY])))
+        end
+        return slots
+    end
+    text = get_language_text(names, name)
+    first = find_definition(text, 1)
+    while first != 0
+        push!(slots, get_number!(names, combine_texts([LANGUAGE_SLOT_START, read_definition_slot(text, first)])))
+        first = find_definition(text, find_definition_end(text, first))
+    end
+    return slots
+end
+
+# The definition of the language of a call such as `write(IOBuffer, String)`, or "" without one.
+function find_language_definition(names::TextTable, name::Int, call::Int)
+    text = get_language_text(names, name)
+    call_text = get_text(names, call)
+    if is_print_helper(names, name)
+        call_text = get_text_part(call_text, 2, ncodeunits(call_text))
+    end
+    first = find_definition(text, 1)
+    while first != 0
+        last = find_definition_end(text, first)
+        if read_definition_slot(text, first) == call_text
+            return get_text_part(text, first, last)
+        end
+        first = find_definition(text, last)
+    end
+    return ""
+end
+
+# The slot of the one definition of a function such as `%enter`, or 0 when the text has none.
+function find_helper_slot(names::TextTable, name::Int)
+    text = get_language_text(names, name)
+    helper = get_text(names, name)
+    start = combine_texts([DEFINITION_START, get_text_part(helper, 2, ncodeunits(helper)), "("])
+    first = find_definition(text, 1)
+    while first != 0
+        if has_text_at(text, first, start)
+            return get_number!(names, combine_texts([LANGUAGE_SLOT_START, "%", read_definition_slot(text, first)]))
+        end
+        first = find_definition(text, find_definition_end(text, first))
+    end
+    return 0
+end
+
+# The tree of a definition of the language. The reader gets another name, because a program can not define a method with only types of the language.
+function read_language_tree(program::Program, name::Int, source::String)
+    first = 1
+    while get_byte(source, first) != 40
+        first = first + 1
+    end
+    tree = read_source(program, combine_texts(["function compute", get_text_part(source, first, ncodeunits(source))]))
+    tree.name = name
+    name_machine_calls!(program.names, tree)
+    return tree
+end
+
+# Give each call of a function that is no name of the language the name that only the compiler has, such as `%append_text`, because a program can have a function with
+# the same name. The type `Backtrace` has no name that a program can write. The text `"%CLASS_STEPS"` becomes the table with this name.
+function name_machine_calls!(names::TextTable, node::Node)
+    if node.kind == NODE_CALL && node.name > LAST_SIGN
+        name = get_text(names, node.name)
+        node.name = get_number!(names, combine_texts(["%", name]))
+        if name == "make_context"
+            node.name = NAME_IO_CONTEXT
+        end
+    elseif node.kind == NODE_NAME && node.name > LAST_SIGN && get_text(names, node.name) == "Backtrace"
+        node.name = NAME_BACKTRACE
+    elseif node.kind == NODE_TEXT
+        text = get_text(names, node.name)
+        if text == "%CLASS_STEPS"
+            node.name = get_number!(names, CLASS_STEPS)
+        elseif text == "%CLASS_STARTS"
+            node.name = get_number!(names, CLASS_STARTS)
+        elseif text == "%CLASS_MASKS"
+            node.name = get_number!(names, CLASS_MASKS)
+        elseif text == "%SIGN_OPERATORS"
+            node.name = get_number!(names, SIGN_OPERATORS)
+        elseif text == "%DOTLESS_OPERATORS"
+            node.name = get_number!(names, DOTLESS_OPERATORS)
+        end
+    end
+    for child in node.children
+        name_machine_calls!(names, child)
+    end
+end

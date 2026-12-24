@@ -25,7 +25,7 @@ Nobody works on these steps, and they wait for no other step:
 | the profile also names the functions that take the memory, with `--memory` | [a profile names the functions](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 3 |
 | a server works with the newer data that another server wrote, and keeps what it does not know | [a store takes a new version](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 2 |
 | a function that comes in as an argument must keep a set too | [the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md), step 3 |
-| a summary has bounds for the depth of the calls, the time and the memory of a method | [the summary of a method](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 10 |
+| a method has a bound for the depth of its calls and for the memory that it makes | [the summary of a method](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 10 |
 | the compile processes take their work from one list in place of fixed shares | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
