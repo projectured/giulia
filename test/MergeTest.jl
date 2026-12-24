@@ -359,6 +359,22 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("b", "set"; input = keep("1 <= list.count"))
             @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["maintains(List)"]
         end
+        # The agent reads the condition of `a` with the new name of the field from `b`. The compiler does not check a condition of a struct with a type parameter, so the
+        # name in the decision gets no number. The random comparison accepts it as the condition of `a`, but not with the name of another field.
+        for (field, is_right) in (("width", true), ("count", false))
+            with_program("struct Box\n    size::Int\n    count::Int\nend\nmaintains(Box, box -> box.size > 0)\n") do store, edit
+                box = "struct Box{T}\n    width::T\n    count::Int\nend\n"
+                make_condition(name, limit) = "maintains(Box, box -> box.$name > $limit)\n"
+                edit("b", "rename", "Box.size", "width")
+                edit("b", "set"; input = box * make_condition("width", 1))
+                edit("a", "set"; input = "struct Box\n    size::Int\n    count::Int\n    other::Int\nend\n" * make_condition("size", 2))
+                base, source, target = (get_checked_program(store, branch).program for branch in ("main", "b", "a"))
+                @test make_condition("width", 2) in [conflict.into * '\n' for conflict in describe(() -> merge_branch!(store, "b", "a"))]
+                merge_branch!(store, "b", "a"; resolutions = Resolutions(box * make_condition(field, 2), []))
+                check() = check_merged_parts([base], source, target, get_checked_program(store, "a").program; is_decided = true)
+                is_right ? (@test check() === nothing) : (@test_throws "no side has the method" check())
+            end
+        end
     end
 
     @testset "own methods of one function of the language" begin
