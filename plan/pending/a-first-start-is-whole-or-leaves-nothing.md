@@ -62,3 +62,6 @@ leaves the empty branch. Each later start finds a branch with this name, and tak
 3. [x] The documents: [seed.md](../../documentation/package/server/seed.md), [the debugging guide](../../documentation/guide/debugging-guide.md),
    [agent-tools.md](../../documentation/design/agent-tools.md), and decisions 82 and 87.
 4. [ ] The test files that the change reaches, then all of them. A changed server needs a new seed, which comes with the land.
+   - All test files pass, except `KeptAnswerTest`, which did not run, and `CloneTest`: its 10 checks pass, but it needs 111 % of its limit with the old seed.
+   - The comparisons `collect` (6 rounds) and `servers` (2 rounds) have no difference. The comparison `instances` needs a job of 6 GB, and did not run.
+   - The whole server of a clone starts again after an end of its first start at 1, 2 and 6 seconds.
