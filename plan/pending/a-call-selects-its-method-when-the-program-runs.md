@@ -2766,9 +2766,9 @@ What the language has for open values then does the work: a field by its name, a
     compiler takes the type parameters from the definition of the struct, at the place where a tree gets the meaning of its type names. So the signature, the exact codes and the general code need no other rule.
   - *`maintains(Box{Int}, …)` is the condition of one type.* It names a type with each type parameter written. A struct with a condition for all its types and one for `Box{Int}` gets an error, because the
     language has one condition for a value.
-  - *Open, a question for the owner:* a condition (`requires`, `provides`, `maintains`) only reads and it ends, and the compiler checks both. In a general code, a condition such as `length(values) > 0` selects its
-    method in the run, so the compiler can not check it, and the condition has an error now. The proposal of the assistant: each exact code keeps the check, and the general code runs the condition without it. The
-    alternative: such a condition stops the run.
+  - *A general code runs a condition without the check that it only reads and that it ends.* **The owner** decided this on 2026-12-24: "Run a condition without the check when only the run knows the type." It holds for `requires`,
+    `provides` and `maintains`. In a general code, a condition such as `length(values) > 0` selects its method in the run, so the compiler can not check it. Each exact code keeps the check. *Rejected:* a stop of the run at
+    such a condition. *Not built yet:* the condition has an error in a general code now.
   - *Agreed with the session of the tuples (2026-12-24):* the branch that comes to `main` first brings the function for the elements of an open value, and the other one uses it. `(values..., x)` of part 6.2a takes a
     tuple, a tuple with names and an array, but no text and no number, so its caller looks at the kind of the value first.
   - *A part of a tuple type that repeats* has a form of its own, `TYPE_FORM_REPEATED`. It stands only as the last part of `TYPE_FORM_TUPLE` and of `TYPE_FORM_MADE_TUPLE`. The match in the run has the rule of the compiler: such a
