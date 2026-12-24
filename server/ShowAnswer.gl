@@ -224,12 +224,12 @@ function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int
             add_number!(callers, caller)
         end
     end
-    value_slot = get_type_slot(program.names, make_named_function_type(program.names, find_function_name(program, slot)))
     called_slot = slot
     if has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
         # A call that can select the tree of a comparison read the methods of the comparison, as each other call of it.
         called_slot = get_inner_slot(program.names, slot)
     end
+    value_slot = get_type_slot(program.names, make_named_function_type(program.names, find_function_name(program, called_slot)))
     for read in list_call_questions!(program, called_slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]

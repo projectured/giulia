@@ -74,7 +74,8 @@
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both;
 #              and a method that keeps its set never breaks it in a run that checks each word
-#   again      50 edits as `conditions`: a new run of each test with `test --again` gives the kept outcome, and finds each wrong one in the store
+#   again      50 edits as `conditions`, and of the methods of functions that are values or that get tuples: a new run of each test with `test --again` gives the
+#              kept outcome, and finds each wrong one in the store
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. `--time <number>` says after how many seconds the comparison ends, also when it did not make

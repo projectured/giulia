@@ -2464,6 +2464,12 @@ Julia has no method for this call. The slot of the method already lost the fact:
 The slot of the method, the match of a call and the comparison of two methods now use this one rule (`count_group_uses`, `fit_limit!`). The random methods and the random pairs of equal methods have such types too. The
 general code of part 3 needs the same rule in the run.
 
+**A question beside a type that does not exist,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. An edit deletes the struct `Circle`, a method `area(circle::Circle)` stays, and a function has
+`hasmethod(area, Tuple{typeof(value)})`. Then each test of the branch stopped with "the machine code has no function", also a test without the question. The block `has area(Any)` needs the number of `Circle`, which no
+code gives. The method now blocks the function that asks, as it blocks a function that calls it (`find_question_obstacle`). One function names the types whose numbers the block needs, for the check and for the block
+(`list_numbered_types`). An error in the body of a method blocks no question. The errors behind the print functions (`LanguageError.gl`) are another case: they are errors of the caller, and this one has its error
+at the method.
+
 **Open: the limit of a struct in the order of two methods,** found on 2026-12-24 by the session of the tuples. The fault is on `main`, and it is rare. For `struct Box{T<:Union{Int,String}}`, stock Julia compares two methods
 without the limit of the struct, and the compiler puts this limit into `Box{<:Real}` first:
 
@@ -2770,13 +2776,19 @@ What the language has for open values then does the work: a field by its name, a
   | `==` | `a != b`, `==` of two arrays and of two tuples for their parts, and the tree of an order | in this branch; the trees of an open call are in `find_open_tree` |
   | `isless` | `a < b`, and by it `a > b`, `a <= b` and `a >= b` | in this branch, `can_compute_open_call` |
   | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | the branch `equal-and-hash` refuses an open value until this step |
-  | `show` | `print`, `string`, a text with a value in it, `repr`, and the parts of a shown value | the branch `own-show` refuses an open value until this step |
+  | `show` | `print`, `string`, a text with a value in it, `repr`, and the parts of a shown value | in this branch since the merge of `own-show`: `OwnPrintTest` compares 18 forms with stock Julia beside an own method for `Box{T}` |
   | `print` | `string`, `println` and a text with a value in it | the same |
-  | `showerror` | the report of an exception that ends the run | the same |
+  | `showerror` | the report of an exception that ends the run | the same, and an executable writes its last value with such an own `show` |
   | `iterate` | `for value in values`, `first, second = values` and `f(values...)` | the language has no own `iterate` yet |
   | `convert` | a place with a type, a field and a result | the language has no own `convert` yet |
   | the default constructor and `maintains` | `Box(value)`, `Box{T}(value)` and `new(value)` | steps 3.4 and 3.5 |
   | the call of a value | `f(x)` for a function or a struct value, `f ∘ g` and `x \|> f` | step 3.5 |
+  What the merge with `own-show` and with the tuples of each length decided, on 2026-12-24:
+
+  - *The name of a selection in the record of a test* gives a tuple the type that the call knows (`find_selected_type`). This holds here too, because a method takes all these tuples or none: a call whose method the types in a
+    tuple decide stops the run. The step that selects by these types must give the name the types of the parts.
+  - *A question for a method with type parameters* also waits for the limit of each type parameter when a type in it does not exist (`list_block_types`). The block of such a method has all its limits, also behind a value that
+    always fits.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
   measures and the documents follow.
   - *The random programs of `language` call general codes:* a call of a function with type parameters gets a value of an open type at some places, so the run selects the method, and the run tests the type of the

@@ -526,14 +526,14 @@ static const char *append_compiler_parts(TypeKey *bytes, const char *place) {
 
 // The same for the parts that Julia writes as one with their count: `NTuple{4, Int64}` and `Vararg{Int64, 4}`. The compiler writes each part. `place` is behind the first brace.
 static const char *append_equal_parts(TypeKey *bytes, const char *place, bool is_whole) {
-    int64_t count = is_whole ? strtoll(place, NULL, 10) : 1;
+    int64_t count = is_whole ? read_count(place) : 1;
     const char *type = is_whole ? strchr(place, ' ') + 1 : place, *type_end = NULL;
     for (int64_t depth = 0; depth > 0 || *place != '}'; place++) {
         if (depth == 0 && *place == ',') type_end = place;
         depth += (*place == '{') - (*place == '}');
     }
     if (!is_whole && !type_end) append_name(bytes, "Vararg{", 7);
-    if (!is_whole && type_end) count = strtoll(type_end + 2, NULL, 10);
+    if (!is_whole && type_end) count = read_count(type_end + 2);
     if (is_whole) append_name(bytes, "Tuple{", 6);
     for (int64_t index = 0; index < count; index++) {
         if (index > 0) append_name(bytes, ",", 1);

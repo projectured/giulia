@@ -597,3 +597,25 @@ end
 
 const FOUND_FIELD_RUN_LINES = (1, "{\"program\": 3, \"changed\": []}", 100, "{\"program\": 4, \"changed\": []}",
                                "{\"step\": n, \"fault\": \"stopped\", \"reason\": \"a value of Step has no field size\"}")
+
+# The type of a value, the value, and the type of a new method for it. The run finds only `Tuple` or `NamedTuple` as the type of such a value, and the call knows more.
+# The last method takes no value of its call.
+const TUPLE_SELECTIONS = [
+    ("Tuple{Vararg{Int}}", "(1, 2)", "Tuple{Vararg{Int}}"), ("Tuple{Vararg{Int}}", "(1, 2)", "Tuple{Vararg{Real}}"), ("Tuple{Vararg{Int}}", "(1, 2)", "Tuple"),
+    ("Tuple{Int,Vararg{String}}", "(1, \"a\")", "Tuple{Int,Vararg}"), ("Tuple", "(1, 2)", "Tuple"),
+    ("Union{Nothing,Tuple{Int,Int}}", "(1, 2)", "Union{Nothing,Tuple{Int,Int}}"), ("Union{Nothing,Tuple{Vararg{Int}}}", "(1, 2)", "Union{Nothing,Tuple}"),
+    ("Union{Nothing,@NamedTuple{a::Int}}", "(a = 1,)", "Union{Nothing,@NamedTuple{a::Int}}"), ("Union{Nothing,@NamedTuple{a::Int}}", "(a = 1,)", "Union{Nothing,NamedTuple}"),
+    ("Tuple{Vararg{Int}}", "(1, 2)", "NamedTuple")]
+const TUPLE_SELECTION_PROGRAM = join("""
+    function get_$index(value)::$type
+        return value
+    end
+    function count_$index(parts, number)
+        return 1
+    end
+    function test_$index()
+        return count_$index(get_$index($value), $index) == 1
+    end
+    """ for (index, (type, value, _)) in enumerate(TUPLE_SELECTIONS))
+make_tuple_methods(result) = join("function count_$index(parts::$type, number)\n    return $result\nend\n" for (index, (_, _, type)) in enumerate(TUPLE_SELECTIONS))
+const CHANGED_TUPLE_TESTS = Set("test_$index()" for index in 1:length(TUPLE_SELECTIONS)-1)

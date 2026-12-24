@@ -878,6 +878,47 @@ function make_methods_names(program::Program, slot::Int)
     return join_selection_names(program.names, call, find_possible_methods(program, call))
 end
 
+# The types whose numbers the run process compares with the type of a value at one place of a method: the members of the type that the method accepts. There is none
+# when each value of the call fits. A type number does not say it for a type with an open part, such as `Vector` and `Box{<:Real}`, or for a tuple. The checker
+# refuses a call that needs the number of a value for such a place.
+function list_numbered_types(program::Program, type::Int, accepted::Int)
+    if is_subtype(program, type, accepted)
+        return Int[]
+    end
+    return get_member_types(program.names, accepted)
+end
+
+# The first method with a type that does not exist and whose number the block of `has f(T)` needs, or 0. A question needs no code of a method, so a method with an
+# error in its body does not hide the answer.
+function find_question_obstacle(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    for method in find_possible_methods(program, call)
+        for type in list_block_types(program, types, get_positional_slot(program.names, method))
+            if !has_type(program, type)
+                return method
+            end
+        end
+    end
+    return 0
+end
+
+# The types that a block needs for one method and a call with the types `types`. A block with forms has the limit of each type parameter, also for a place where each value fits.
+function list_block_types(program::Program, types::Vector{Int}, method::Int)
+    found = Int[]
+    method_types = find_widest_types(program, method)
+    for place in 1:length(types)
+        for member in list_numbered_types(program, types[place], method_types[place])
+            push!(found, member)
+        end
+    end
+    signature = ask_signature(program, method)
+    match = make_match(program, signature, Int[])
+    for parameter in signature.parameters
+        push!(found, widen_type(match, parameter.children[1].name))
+    end
+    return found
+end
+
 # The block of `methods f(T)` or of `has f(T)`, which the run process reads when the table of selections has no row for the types of the
 # open values. A `hasmethod` calls no method, so its block needs no result type. The same is true for a call that no method takes, whose block has the names of the call.
 function compute_methods_block(program::Program, slot::Int)
@@ -925,17 +966,10 @@ function compute_methods_block(program::Program, slot::Int)
         end
         method_types = get_method_types(program, get_positional_slot(names, method))
         for place in 1:place_count
-            accepted = method_types[place]
-            # The types of the call decide each place where all its values fit. A type number does not say it for a type with an open part, such as `Vector` and
-            # `Box{<:Real}`, or for a tuple. The checker refuses a call that needs the number of a value for such a place.
-            if is_subtype(program, types[place], accepted)
-                push!(words, "0")
-            else
-                members = get_member_types(names, accepted)
-                push!(words, make_number_text(length(members)))
-                for member in members
-                    push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, member)))]))
-                end
+            members = list_numbered_types(program, types[place], method_types[place])
+            push!(words, make_number_text(length(members)))
+            for member in members
+                push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, member)))]))
             end
         end
     end
