@@ -52,6 +52,7 @@ function split_struct(definition)
     check(all(methods) do part
         method = something(find_noinline_method(part), part)
         signature = Meta.isexpr(method, :function, 2) ? first(split_where(method.args[1])) : nothing
+        signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
         Meta.isexpr(signature, :call) && signature.args[1] === name
     end)
     return [Expr(:struct, is_mutable, head, Expr(:block, fields...)); methods]

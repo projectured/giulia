@@ -67,6 +67,16 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
+    # An inner method can have the type of its result.
+    inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
+    @test compare_readers(inner) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    # The parser of Julia reads a function without a name after three new lines. When the last test fails, Julia has a repair, and `has_misread_method` can go.
+    write_method(gap) = "function (limit::AtLeast$gap)(value::Int)\n return value\nend"
+    @test compare_readers(write_method(gap) for gap in ("", "\n", "\n\n", "\n # c\n", " # c\n", " #= c\n\n\n =#")) == (; accepted = 6, rejected = 0, stricter = 0, different = 0)
+    misread = [write_method(gap) for gap in ("\n\n\n", "\n # c\n # d\n", " # c\n\n\n", "\n\n\n\n ")]
+    @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
+    @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
+    @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
     # A small round. The comparison `reader` of `run-comparisons.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0

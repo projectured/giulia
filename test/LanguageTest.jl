@@ -3644,3 +3644,29 @@ end
     end
     @test find_differences(text, calls) == []
 end
+
+@testset "the comparison knows a call for which only Julia finds a winner" begin
+    program_module = define_in_julia("""
+        abstract type Shape end
+        struct Box <: Shape
+            value::Int
+        end
+        function pick(shape::Shape, options::Any)::Int
+            return 1
+        end
+        function pick(shape::Union{Nothing,Box}, options::NamedTuple)::Int
+            return 2
+        end
+        function join(first::Box, second::Shape)::Int
+            return 1
+        end
+        function join(first::Shape, second::Box)::Int
+            return 2
+        end
+        """)
+    write_reason(call, first, second) = "the call $call fits $first and $second with the types of its values, and none of them accepts fewer types"
+    # `(;)` is a value of the type `NamedTuple`, and each other tuple with names is one of an exact type.
+    @test is_no_winner(program_module, write_reason("pick(Union{Nothing,Box}, NamedTuple)", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test is_no_winner(program_module, write_reason("pick(Box, @NamedTuple{size::Int})", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test !is_no_winner(program_module, write_reason("join(Box, Box)", "join(Box, Shape)", "join(Shape, Box)"))
+end

@@ -24,6 +24,23 @@ const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
 # the question.
 const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
 
+"""
+Whether a text has a method such as `function (limit::AtLeast)(value::Int)` that the parser of Julia reads as a function without a name. It looks a fixed number of tokens
+ahead, so its reading changes with the third new line before the first `)`. A line with only a comment has such a new line too.
+"""
+function has_misread_method(text)
+    kinds = [kind for (_, kind) in split_kinds(text) if !(kind in ("Whitespace", "Comment"))]
+    return any(findall(==("function"), kinds)) do start
+        get(kinds, start + 1, "") == "(" || return false
+        depth = 0
+        for place in start+1:length(kinds)
+            depth += (kinds[place] == "(") - (kinds[place] == ")")
+            depth == 0 && return get(kinds, place + 1, "") == "(" && place > 3 && all(==("NewlineWs"), kinds[place-3:place-1])
+        end
+        return false
+    end
+end
+
 # In the same way, a pair such as `DEPTH => 2` is no value of a variable with the name `with`.
 const HIDDEN_WITH = r"\bwith\b(?!\()"
 
@@ -35,7 +52,7 @@ find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).err
 
 """
 Read texts with the new reader and with the parser of Julia. Return how many texts both accept with equal trees, both reject, only the
-new reader rejects because of a rule of the language, and how many differ.
+new reader rejects because of a rule of the language, and how many differ. A text that the parser of Julia reads in a wrong way counts in none of them.
 """
 function compare_readers(texts)
     accepted = rejected = stricter = different = 0
@@ -55,7 +72,7 @@ function compare_readers(texts)
             accepted += 1
         elseif expected !== nothing && result === nothing && is_stricter(text, find_messages(text))
             stricter += 1
-        else
+        elseif result === nothing || !has_misread_method(text)
             different += 1
             println("The readers differ:\n$text\nthe parser of Julia: $expected\nthe new reader: $result\n$(join(find_messages(text), '\n'))\n")
         end
@@ -142,7 +159,7 @@ function find_printer_fault(text)
     isempty(result.error_lines) || return "the reader rejects the printed text: $(first(result.error_messages))"
     describe_reading(reading) == describe_reading(result) || return "the tree or the notes are others"
     Compiler.print_definitions(result) == printed || return "the bytes are others"
-    JuliaReader.describe_definitions(text) == JuliaReader.describe_definitions(printed) || return "Julia reads another program"
+    has_misread_method(text) || JuliaReader.describe_definitions(text) == JuliaReader.describe_definitions(printed) || return "Julia reads another program"
     find_comment_words(text) == find_comment_words(printed) || return "a comment is lost, or there two times"
     isempty(find_wrong_lines(printed)) || return "a line is too long: $(first(find_wrong_lines(printed)))"
     return nothing
@@ -254,7 +271,7 @@ function is_no_winner(program_module, reason::AbstractString)
         pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
         length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
         call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(first(split(found[2], ';')))]
-        choices = [filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
+        choices = [isconcretetype(call_type) ? [call_type] : filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
         # Only the methods that have a keyword take part in a call with keywords.
         find_winner(types) = contains(found[2], ';') ? which(Core.kwcall, Tuple{NamedTuple,typeof(function_value),types...}) : which(function_value, Tuple{types...})
         for types in Iterators.product(choices...)
@@ -301,7 +318,7 @@ end
 
 "The exact types of the values of a program of the generator: its structs, and the types of the language that a value of an open type can have."
 function list_exact_types(program_module)
-    types = Any[Nothing, Int, String, Bool, Float64, Symbol, Vector{Int}, Vector{String}]
+    types = Any[Nothing, Int, String, Bool, Float64, Symbol, Vector{Int}, Vector{String}, Tuple{}, @NamedTuple{}]
     for name in names(program_module; all = true)
         value = getglobal(program_module, name)
         value isa DataType && isconcretetype(value) && !(value <: Function) && parentmodule(value) === program_module && push!(types, value)
