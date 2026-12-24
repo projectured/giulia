@@ -50,7 +50,7 @@ function ProgramGenerator(random, structs, functions, call_count; has_operations
 end
 
 # The functions of the language that get own methods, with the numbers of their arguments. The first argument is always a struct. For `::`, it is the called value.
-const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "div" => 2, "copy" => 1, "Int" => 1,
+const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "isequal" => 2, "div" => 2, "copy" => 1, "Int" => 1,
                              "::" => 1, "::" => 2, "::" => 2, "::" => 3]
 write_method_head(name, arguments) = write_method_head(name, ["show"; first.(OPERATION_FUNCTIONS)], arguments)
 takes_own_methods(name) = is_operator_name(name) || name == "show" || any(==(name) ∘ first, OPERATION_FUNCTIONS)
@@ -372,7 +372,7 @@ function make_expression(generator, variables, type, depth)
             if generator.has_operations && !isempty(generator.structs)
                 left = first(rand(random, generator.structs))
                 right = rand(random) < 0.8 ? left : choose_type(generator)
-                operators = list_comparisons((type, other) -> type != other || !has_open_field(generator, type), generator, left, right)
+                operators = list_comparisons((_, type, other) -> type != other || !has_open_field(generator, type), generator, left, right)
                 isempty(operators) || append!(choices, fill(() -> write_call(rand(random, operators), [part(left), part(right)]), 3))
             end
         end

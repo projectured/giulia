@@ -136,6 +136,38 @@ const PROGRAMS_WITH_TYPES = [
             return a.size
         end
         """,
+    "a variable without a name in a later pass" => ROUND_SHAPES * """
+        function grows_before_index(x::Box)
+            y = nothing
+            sum = 0
+            for number in 1:3
+                if y isa Box
+                    sum = sum + [y.size, 2][end]
+                end
+                y = x
+            end
+            whole = 1
+            text = "text"
+            real = 2.5
+            return string(sum, whole, text, real)
+        end
+        function grows_in_closure(x::Box)
+            add = function (first::Int)
+                y = nothing
+                sum = first
+                for number in 1:3
+                    if y isa Box
+                        sum = sum + [y.size, 2][end]
+                    end
+                    y = x
+                end
+                whole = 1
+                text = "text"
+                return string(sum, whole, text)
+            end
+            return add(1)
+        end
+        """,
     "blocks of a `try` that never run" => ROUND_SHAPES * """
         function dead_try(x::Box)
             if x isa Circle

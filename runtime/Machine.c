@@ -2023,7 +2023,7 @@ static const int64_t CALLED_MARK = (int64_t)1 << 34;
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
-    int64_t key_place, count;           // the key of the row beside `methods`, in `selection_keys`
+    uint32_t key_place, count;          // the key of the row beside `methods`, in `selection_keys`
 } Selection;
 
 static Selection *selections;
@@ -2361,8 +2361,8 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_INT:
     case VALUE_UINT64:
     case VALUE_FLOAT64:
-    case VALUE_POINTER:
-    case VALUE_DATA_TYPE: memcpy(&bits, value, sizeof bits); break;
+    case VALUE_POINTER: memcpy(&bits, value, sizeof bits); break;
+    case VALUE_DATA_TYPE: bits = find_julia_part(*(const TypeDescription *const *)value)->type; break;
     case VALUE_INT32:
     case VALUE_UINT32:
     case VALUE_FLOAT32:
@@ -2406,10 +2406,11 @@ void clear_selections(void) {
     selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
 }
 
-// Puts a new row into the table. Its key lies at the place that `make_key_room` gave.
+// Puts a new row into the table, which grows when it is three quarters full. The key of the row lies at the place that `make_key_room` gave.
 static void add_selection_row(const int64_t *methods, const int64_t *key, int64_t count, int64_t entry) {
-    if (2 * (selection_count + 1) > selection_room) grow_selections();
-    *find_selection_row(methods, key, count) = (Selection){.methods = methods, .entry = entry, .key_place = selection_keys_count, .count = count};
+    if (4 * (selection_count + 1) > 3 * selection_room) grow_selections();
+    if (selection_keys_count > UINT32_MAX) fail("the table of selections has too many keys");
+    *find_selection_row(methods, key, count) = (Selection){.methods = methods, .entry = entry, .key_place = (uint32_t)selection_keys_count, .count = (uint32_t)count};
     selection_keys_count += count;
     selection_count++;
 }
@@ -2428,19 +2429,22 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
 
 static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
-// The slot of the entry of the method that wins for the types, 0 when no method fits, or -1 when two fit and none wins. A new row goes into the table and into the record of
-// a test. `select` is the slot of `select f(T)` or of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a
-// method is its place in the block.
+// The entry of a row for types that two methods fit and where none wins.
+enum { NO_WINNER = -1 };
+
+// The slot of the entry of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
+// a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)` or
+// of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block.
 static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
     for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
-    if (selection_room) {
-        Selection *row = find_selection_row(methods, key, count);
-        if (row->methods) return row->entry;
-    }
+    const Selection *row = selection_room ? find_selection_row(methods, key, count) : NULL;
+    bool is_known = row && row->methods;
+    if (is_known && row->entry != NO_WINNER) return row->entry;
     int64_t entry = 0;
-    if (find_winner(table, methods_slot, types, count, &entry) == -2) return -1;
+    if (find_winner(table, methods_slot, types, count, &entry) == -2) entry = NO_WINNER;        // each such call needs the text of its reason
+    if (is_known) return entry;
     if (selection_record) add_to_record(table, select_slot, types, count);
     add_selection_row(methods, key, count, entry);
     return entry;
@@ -2456,7 +2460,7 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
-    if (entry < 0) refuse_values(table, 0, 0, NULL);
+    if (entry == NO_WINNER) refuse_values(table, 0, 0, NULL);
     return entry != 0;
 }
 // ---------------------------------------------------------------------------------------------- the fields that a run finds by their names
@@ -3193,6 +3197,7 @@ _Static_assert(offsetof(Machine, find_field) == 112 * sizeof(void *), "the code 
 _Static_assert(offsetof(Machine, compute_operation) == 132 * sizeof(void *), "the code calls `compute_operation` at the wrong place");
 _Static_assert(offsetof(Machine, append_text) == 152 * sizeof(void *), "the code calls `append_text` at the wrong place");
 _Static_assert(offsetof(Machine, read_part) == 154 * sizeof(void *), "the code calls `read_part` at the wrong place");
+_Static_assert(offsetof(Machine, compute_open_hash) == 172 * sizeof(void *), "the code calls `compute_open_hash` at the wrong place");
 _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code of `unsafe_string` reads the wrong place");
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
@@ -3254,6 +3259,7 @@ MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(compute_operation, "");
 MAKE_ENTRY(test_operation, "");
+MAKE_ENTRY(compute_open_hash, "");
 MAKE_ENTRY(convert_value, "");
 MAKE_ENTRY(holds_value, "");
 MAKE_ENTRY(collect_tuple, "");
@@ -3309,7 +3315,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
                      .sleep_task = enter_sleep_task, .read_time = enter_read_time, .read_clock = enter_read_clock,
                      .add_waiter = enter_add_waiter, .monitor_task = enter_monitor_task,
-                     .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
+                     .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .compute_open_hash = enter_compute_open_hash, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .parse_number = enter_parse_number,

@@ -1,6 +1,6 @@
 # The tests have a limit for one file and for one job
 
-> **Status (2026-12-24):** approved by the owner on 2026-12-24, with 10 minutes of tests for each job. No step is done, and the steps go in their order. Step 2 starts on 2026-12-26 or later,
+> **Status (2026-12-24):** approved by the owner on 2026-12-24, with 10 minutes of tests for each job. Step 1 is done, and the steps go in their order. Step 2 starts on 2026-12-26 or later,
 > and step 4 needs a new word of the owner after the probe of step 3.
 
 ## 1. The goal
@@ -84,7 +84,7 @@ the session that makes room.
 
 The plan has five steps, and no step adds another one.
 
-- [ ] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
+- [x] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
   the budget in decision 146. The requirement `GR-BOUNDED-TESTS`, `CLAUDE.md` and the testing guide get the new limits. *Done when* a run of all files over the old budget ends with the exit code 0, a planted file
   over its limit does not pass, and the daily check writes no finding for the sum. Section 9 has the design and the results.
 - [ ] **Step 2: the jobs on GitHub.** It starts after step 5 of [the tests of a land](the-tests-of-a-land-run-on-github.md), which measures the queue until 2026-12-26. Three parts:
