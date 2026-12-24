@@ -2429,6 +2429,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "y = isless(s)" => "`isless` needs 2 values",
                 "y = s + s" => "`+` needs two numbers, it gets State and State", "y = s[1]" => "an index needs an array or a text, s gives State",
                 "s[1] = 2" => "an index needs an array or a text, s gives State", "y = s[end]" => "an `end` in an index needs an array or a text, s gives State",
+                "y = \"a\"[1, end]" => "an `end` with two or more indexes needs an array, the value gives String",
+                "y = (1, 2)[end, 1]" => "an `end` with two or more indexes needs an array, the value gives Tuple{Int,Int}",
                 "s[1, end - 1] = 2" => "an `end` in an index needs an array or a text, s gives State", "y = x[end]" => "an index needs an array or a text, x gives Int", "y = length(s)" => "length needs an array, s gives State",
                 "y = s < s" => "there is no method isless(State, State) for the order of two values; write `Base.isless`", "y = [s] < [s]" => "`<` needs two numbers, it gets Vector{State} and Vector{State}",
                 "y = Symbol(1)" => "Symbol needs String, the value gives Int", "y = Int(:a)" => "Int needs a number or a character, the value gives Symbol")
