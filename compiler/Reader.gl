@@ -1350,6 +1350,8 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
         end
     elseif target.kind == NODE_OTHER
         check_expression!(reader, target, assigned)
+    elseif target.kind == NODE_SPLAT_TUPLE
+        add_code_error!(reader.reading, node, "`...` before the `=` is not in the language yet; give each part a name, as in `first, second = value`")
     else
         add_code_error!(reader.reading, node, "only a variable, a field or an element can get a value, as `name = value`")
     end
@@ -1614,7 +1616,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         for part in node.children
             check_expression!(reader, part.children[1], assigned)
         end
-    elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_JOINED_TEXT
+    elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT ||
+           node.kind == NODE_JOINED_TEXT
         for value in node.children
             check_expression!(reader, value, assigned)
         end

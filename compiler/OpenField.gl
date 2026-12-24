@@ -15,7 +15,7 @@ end
 # Whether no value of a type has a field with a name in Julia. A part of a tuple with names is one.
 function has_no_fields(names::TextTable, type::Int)
     return type == NAME_NOTHING_TYPE || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_BOOL || type == NAME_STRING || is_number_type(type) ||
-           is_address_type(names, type) || is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+           is_address_type(names, type) || holds_tuples(names, type) && !is_named_tuple_type(names, type)
 end
 
 # The struct whose field a use means, from the type of its object: an exact type itself, and the one struct of a union, or 0 for an open use and for

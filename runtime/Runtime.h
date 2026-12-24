@@ -58,9 +58,10 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
 // is a union or `Any`: it has the type numbers of its members in the place of the supertypes, and `Any` has a 0 there. `DESCRIPTION_TUPLE` is the kind
 // of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
-// `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too.
+// `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value
+// has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
-                       DESCRIPTION_UNION, DESCRIPTION_TASK };
+                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -528,11 +529,19 @@ typedef struct {
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // The entries 141 and 142 are empty.
     void *empty_entries[2];
-    // The random numbers use the last three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
+    // The random numbers use the next three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
     // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
     void (*fill_array)(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types);
     void (*seed_numbers)(char **table, int64_t seed);
+    // The entries 146 to 168 are empty, and so are those from 170 to 178.
+    void *next_empty_entries[23];
+    // `holds_value` says whether a value is one of a type.
+    bool (*holds_value)(char **table, int64_t type, const char *value);
+    void *last_empty_entries[9];
+    // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
+    // `are_lists` has a 1 gives its elements, and each other value is one part.
+    char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads

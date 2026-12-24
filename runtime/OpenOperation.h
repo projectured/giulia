@@ -638,7 +638,12 @@ static int64_t find_needed_type(char **table, int64_t type) {
 // Whether `convert` of Julia takes a value for a type that the language does not change it into. Each struct below `Number` or `AbstractChar` takes a number.
 static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *place, const Operand *value, const int64_t *types) {
     bool is_number = is_number_kind(value->kind);
+    const TypeDescription *description = (const TypeDescription *)table[needed];
     if (place->kind == VALUE_NOTHING) return true;
+    // Julia changes each part of a tuple for a type such as `Tuple{Int,Vararg{String}}`, whose list has one type more than each value has parts.
+    if (description->kind == DESCRIPTION_REPEATED)
+        return is_open_tuple_kind(value->kind) && !is_named_tuple(table, value->value) &&
+               count_shown_parts(table, (const Tuple *)value->value) >= description->places[description->place_count] - 1;
     if (place->kind == VALUE_POINTER) return value->kind == VALUE_POINTER || value->kind == VALUE_INT;
     if (is_whole_kind(place->kind)) return value->kind == VALUE_POINTER || (place->kind == VALUE_BOOL && is_struct_below(table, value, types[TYPE_REAL]));
     if (place->kind == VALUE_ARRAY) return value->kind == VALUE_ARRAY;
@@ -717,6 +722,85 @@ static char *read_element(char **table, const Operand *array, int64_t index) {
     }
     if (find_undefined(table, type, place) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
     return make_open_value(table, type, place);
+}
+
+// A walk over the parts that a tuple such as `(steps..., step)` gets.
+typedef struct {
+    char *const *sources;
+    const int8_t *are_lists;
+    int64_t source_count, source, passed;    // where the walk is: the place of a source, and how many of its elements the walk passed
+    TuplePart part;                     // the walk over a source that is a tuple
+    int64_t type;                       // the type of the part in the new tuple
+    const char *value;                  // its value, as `make_typed_tuple` takes it
+    int64_t inline_type;                // the type of a tuple in the place of an element, whose part is a tuple of its own, or 0
+} SourceWalk;
+
+static void read_source_element(char **table, SourceWalk *walk, const Operand *array, int64_t index) {
+    const int64_t type = array->part->count;
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    const char *place = ((const Array *)array->value)->elements + index * get_element_size(table, array);
+    if (find_undefined(table, type, place) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
+    walk->value = holds_address(part) ? *(const char *const *)place : place;
+    walk->type = holds_address(part) ? get_type(walk->value) : type;
+    if (is_inline_tuple_kind(part->kind)) {
+        walk->type = part->seed;
+        walk->inline_type = type;
+    }
+}
+
+static bool find_next_source_part(char **table, SourceWalk *walk) {
+    for (; walk->source < walk->source_count; walk->source++, walk->passed = 0) {
+        char *source = walk->sources[walk->source];
+        int64_t passed = walk->passed++;
+        walk->inline_type = 0;
+        if (!walk->are_lists[walk->source]) {
+            if (passed) continue;
+            walk->value = source;
+            walk->type = get_type(source);
+            return true;
+        }
+        Operand list = read_operand(table, source);
+        if (is_open_tuple_kind(list.kind)) {
+            if (passed == 0) walk->part = (TuplePart){.tuple = (const Tuple *)source};
+            // The first part of a tuple with names is the symbol with its names.
+            if (passed == 0 && is_named_tuple(table, source)) find_next_part(table, &walk->part);
+            if (!find_next_part(table, &walk->part)) continue;
+            walk->value = walk->part.is_address ? *(const char *const *)walk->part.value : walk->part.value;
+            walk->type = walk->part.is_address ? get_type(walk->value) : walk->part.type;
+            return true;
+        } else if (list.kind != VALUE_ARRAY) {
+            char name[TYPE_NAME_ROOM];
+            write_type_name(table, name, &list);
+            snprintf(fault_text, sizeof fault_text, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type %s", name);
+            stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+        }
+        if (passed == ((const Array *)source)->count) continue;
+        read_source_element(table, walk, &list, passed);
+        return true;
+    }
+    return false;
+}
+
+// The first walk counts the parts and the second one finds the size of the tuple. The third one writes the types, because a search for free memory reads them when
+// the last one makes a tuple for a part.
+static char *collect_tuple(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists) {
+    const SourceWalk start = {.sources = values, .are_lists = are_lists, .source_count = count};
+    int64_t part_count = 0;
+    for (SourceWalk walk = start; find_next_source_part(table, &walk);) part_count++;
+    TuplePart part = {.end = get_values_place(part_count)};
+    for (SourceWalk walk = start; find_next_source_part(table, &walk);) add_part(table, &part, walk.type);
+    Tuple *tuple = (Tuple *)make_object(table, type, part.end);
+    tuple->count = part_count;
+    int64_t index = 0;
+    for (SourceWalk walk = start; find_next_source_part(table, &walk);) tuple->types[index++] = (int32_t)walk.type;
+    part = (TuplePart){.tuple = tuple};
+    for (SourceWalk walk = start; find_next_source_part(table, &walk);) {
+        const char *value = walk.inline_type ? make_open_value(table, walk.inline_type, walk.value) : walk.value;
+        find_next_part(table, &part);
+        if (part.is_address) memcpy((char *)part.value, &value, sizeof value);
+        else memcpy((char *)part.value, value, part.description->size);
+    }
+    return (char *)tuple;
 }
 
 // An index that is no whole number throws the `ArgumentError` of Julia, and an array of indexes ends the run.

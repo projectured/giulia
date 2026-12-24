@@ -1911,7 +1911,7 @@ function write_for!(writer::LlvmWriter, node::Node)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
-    elseif is_tuple_type(writer.checker.program.names, values.type)
+    elseif holds_tuples(writer.checker.program.names, values.type)
         write_tuple_loop!(writer, node)
     else
         write_array_loop!(writer, node)
@@ -2121,7 +2121,9 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_call!(writer, node)
     elseif node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE
         return write_tuple!(writer, node)
-    elseif node.kind == NODE_INDEX && is_tuple_type(writer.checker.program.names, node.children[1].type)
+    elseif node.kind == NODE_SPLAT_TUPLE
+        return write_splat_tuple!(writer, node)
+    elseif node.kind == NODE_INDEX && holds_tuples(writer.checker.program.names, node.children[1].type)
         return write_indexed_part!(writer, node)
     elseif node.kind == NODE_INDEX
         array = write_indexed!(writer, node)
@@ -2372,6 +2374,8 @@ function write_last_index!(writer::LlvmWriter, object::Node)::String
     value = write_value!(writer, object)
     if object.type == NAME_STRING
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_FIND_LAST_CHARACTER), "(ptr ", value, ")"])
+    elseif is_open_tuple_type(writer.checker.program.names, object.type)
+        return write_part_count!(writer, value)
     end
     return write_length!(writer, value)
 end

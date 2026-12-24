@@ -241,6 +241,9 @@ const MAKE_TASK_PLACE = 119
 const STOP_DELAYS_PLACE = 132
 # The place of the first of the three functions for the random numbers.
 const DRAW_NUMBER_PLACE = 143
+# The places of the test of a value of an open type, and of the function that makes a tuple with the elements of a list.
+const HOLDS_VALUE_PLACE = 169
+const COLLECT_TUPLE_PLACE = 179
 
 # How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -343,7 +346,9 @@ const HELPER_CHECK_GIVEN = 92
 const HELPER_DRAW_NUMBER = 95                # the random numbers; the numbers 93 and 94 are empty
 const HELPER_FILL_ARRAY = 96
 const HELPER_SEED_NUMBERS = 97
-const HELPER_COUNT = 97
+const HELPER_HOLDS_VALUE = 120               # whether a value of an open type is one of a type; the numbers from 98 to 119 are empty
+const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`; the numbers from 121 to 130 are empty
+const HELPER_COUNT = 131
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -359,7 +364,9 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "", "", "@draw_number", "@fill_array", "@seed_numbers"]
+             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "", "", "@draw_number", "@fill_array", "@seed_numbers",
+             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+             "@holds_value", "", "", "", "", "", "", "", "", "", "", "@collect_tuple"]
     return names[helper]
 end
 
@@ -596,6 +603,12 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_SEED_NUMBERS
         return combine_texts(["define internal void @seed_numbers(ptr %table, i64 %seed) alwaysinline #0 {\n", read_machine(DRAW_NUMBER_PLACE + 2),
             "  call void %f(ptr %table, i64 %seed)\n  ret void\n}\n"])
+    elseif helper == HELPER_HOLDS_VALUE
+        return combine_texts(["define internal i1 @holds_value(ptr %table, i64 %type, ptr %value) alwaysinline #0 {\n", read_machine(HOLDS_VALUE_PLACE),
+            "  %is_held = call i1 %f(ptr %table, i64 %type, ptr %value)\n  ret i1 %is_held\n}\n"])
+    elseif helper == HELPER_COLLECT_TUPLE
+        return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks) alwaysinline #0 {\n",
+            read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks)\n  ret ptr %tuple\n}\n"])
     end
     return write_trace_helper(helper)
 end

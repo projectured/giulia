@@ -2060,7 +2060,7 @@ function check_index_value!(checker::FunctionChecker, node::Node, place::Node, t
     place.type = find_element_index_type!(checker, place, index_types)
     if owner == NAME_STRING
         add_check_error!(checker, node, "the characters of a text can not change; make a new text")
-    elseif owner == 0 || !is_tuple_type(checker.program.names, owner)
+    elseif owner == 0 || !holds_tuples(checker.program.names, owner)
         check_new_value!(checker, node, "the element", place.type, value_type, part)
     elseif place.type != 0
         add_check_error!(checker, node, "the parts of a tuple can not change; make a new tuple")
@@ -2273,6 +2273,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         end
     elseif node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE
         type = find_tuple_type!(checker, node)
+    elseif node.kind == NODE_SPLAT_TUPLE
+        type = find_splat_tuple_type!(checker, node)
     elseif node.kind == NODE_ARRAY
         type = find_array_type!(checker, node)
     elseif node.kind == NODE_EMPTY_ARRAY
@@ -2668,7 +2670,7 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     if is_wait_name(name)
         return find_open_wait_type!(checker, node, slot, types)
     end
-    is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types)
+    is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types) || reads_open_tuple(program, name, types)
     if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
        length(find_possible_methods(program, slot)) == 0
         return NO_METHOD
@@ -2681,6 +2683,14 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
         return find_missing_open_type!(checker, node, slot, types)
     end
     return find_select_type!(checker, node, slot)
+end
+
+# Whether a call is `length` or an index of a tuple whose count of parts only the run knows. The code reads them itself.
+function reads_open_tuple(program::Program, name::Int, types::Vector{Int})
+    if name != NAME_LENGTH && name != NAME_GETINDEX || !is_open_tuple_type(program.names, types[1])
+        return false
+    end
+    return length(types) == 1 || length(types) == 2 && is_whole_type(types[2])
 end
 
 # The language waits only for a task or a condition that the compiler knows. So a call that a method of the program can take needs exact types.
@@ -2775,7 +2785,7 @@ end
 # The type of the element of an array or of a text at an index. `types` are those of the parts of the node.
 function find_element_index_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     types[1] = get_checked_type(checker, node.children[1], types[1])
-    if types[1] != 0 && is_tuple_type(checker.program.names, types[1])
+    if types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return find_part_type!(checker, node, types)
     end
     type = find_element_of_type!(checker, node.children[1], types[1], "an index", true)
@@ -3539,7 +3549,7 @@ function find_array_call_type!(checker::FunctionChecker, node::Node, types::Vect
         check_found_type!(checker, first, types[1], NAME_STRING, user)
         return NAME_INT
     end
-    if node.name == NAME_LENGTH && types[1] != 0 && is_tuple_type(checker.program.names, types[1])
+    if node.name == NAME_LENGTH && types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return NAME_INT
     end
     type = find_element_of_type!(checker, first, types[1], user, false)
@@ -3594,8 +3604,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         find_value_type!(checker, first)
         return NAME_UINT64
     elseif node.name == NAME_TYPEOF
-        if check_known_type!(checker, first, user) == NAME_NAMED_TUPLE
-            add_unknown_type_error!(checker, first, user, NAME_NAMED_TUPLE)
+        type = check_known_type!(checker, first, user)
+        if type != 0 && (type == NAME_NAMED_TUPLE || is_open_tuple_type(checker.program.names, type))
+            add_unknown_type_error!(checker, first, user, type)
         end
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET

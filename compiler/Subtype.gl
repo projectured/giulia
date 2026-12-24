@@ -37,7 +37,7 @@ function find_supertypes(program::Program, type::Int)
             supertype = get_language_supertype(supertype)
         end
         return found
-    elseif type == NAME_ANY || is_address_type(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type) ||
+    elseif type == NAME_ANY || is_address_type(names, type) || is_vector_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) ||
            leaves_part_open(program, type)
         if is_named_tuple_type(names, type)
             push!(found, NAME_NAMED_TUPLE)

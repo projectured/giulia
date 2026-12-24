@@ -1,0 +1,397 @@
+# Tuples whose count of parts only the run knows: the types `Tuple` and `Tuple{Int,Vararg{String}}`, their reads and loops, and `(steps..., step)`. Each run is
+# compared with stock Julia. A run that throws `Shown` compares the whole print of its values.
+
+load_helpers("LanguageRun", "LanguageText")
+
+const OPEN_TUPLES = TEXT_FUNCTIONS * """
+    struct Shown <: Exception
+        value::Any
+    end
+    struct Point
+        x::Int
+        y::Int
+    end
+    struct Steps
+        numbers::Tuple{Vararg{Int}}
+        parts::Tuple
+        named::Tuple{String,Vararg{Int}}
+        maybe::Union{Nothing,Tuple{Vararg{String}}}
+    end
+    mutable struct Path
+        steps::Tuple
+        numbers::Tuple{Vararg{Int}}
+    end
+    # The same value, for a caller that does not know its type.
+    function hide(value)
+        return value
+    end
+    function count_up(count::Int)
+        steps = ()
+        for index in 1:count
+            steps = (steps..., index)
+        end
+        return steps
+    end
+    function nest(count::Int, value)::Tuple
+        steps = (value,)
+        for index in 1:count
+            steps = (steps, index)
+        end
+        return steps
+    end
+    function pick(steps::Tuple)
+        return length(steps)
+    end
+    function pick(options::NamedTuple)
+        return "names"
+    end
+    function pick(value::Int)
+        return value + 0.5
+    end
+    function pick(value)
+        return "another value"
+    end
+    function take(steps::Tuple{Vararg{Int}})::Tuple
+        return steps
+    end
+    function take_equal(steps::NTuple{N,Int}) where {N}
+        return length(steps)
+    end
+    function list_values(text::String)
+        count = ncodeunits(text)
+        values = Any[]
+        for value in ((), (1,), (1, 2), (count, text), (text,), (text, 1, 2), (text, 1, text), (1, text, text), (2.5, 'c', :d, nothing, true), (UInt8(1), 2, UInt8(3)),
+                      ((1, 2), (text,)), (a = 1, b = 2), (;), ((a = text,), 1), [1, 2], text, count, nothing, (Point(1, count), [text]))
+            push!(values, value)
+        end
+        return values
+    end
+
+    function fail_tests(text::String)
+        found = Any[]
+        for value in list_values(text)
+            push!(found, (value isa Tuple, value isa Tuple{Vararg{Int}}, value isa Tuple{Vararg{String}}, value isa Tuple{Int,Vararg{String}}, value isa Tuple{Int,Vararg},
+                value isa Tuple{Any,Any,Vararg}, value isa Tuple{Vararg{Tuple}}, value isa Union{Nothing,Tuple{String,Vararg{Int}}}, value isa Tuple{Vararg{Union{Int,String}}},
+                value isa Tuple{Vararg{Int,2}}, value isa NTuple{3,Any}, value isa Tuple{Tuple{Vararg{Int}},Tuple{String,Vararg}}, value isa Tuple{NamedTuple,Vararg{Int}}))
+        end
+        throw(Shown(found))
+    end
+    # The code knows the parts of these tuples.
+    function fail_known_tests(text::String)
+        pair = (ncodeunits(text), text)
+        open = (hide(1), text)
+        deep = ((1, hide(text)), 2)
+        throw(Shown((pair isa Tuple, pair isa Tuple{Vararg{Int}}, pair isa Tuple{Int,Vararg{String}}, open isa Tuple{Int,Vararg{String}}, open isa Tuple{Vararg{String}},
+            open isa Tuple{Vararg{Union{Int,String}}}, deep isa Tuple{Tuple{Int,Vararg{String}},Vararg{Int}}, deep isa Tuple{Tuple{Vararg{Int}},Int}, () isa Tuple{Vararg{Int}},
+            (a = 1,) isa Tuple)))
+    end
+    function fail_picks(text::String)
+        found = Any[]
+        for value in list_values(text)
+            push!(found, pick(value))
+        end
+        throw(Shown((found, pick(()), pick((1, text)), pick((a = 1,)), pick(count_up(3)))))
+    end
+    function fail_steps(text::String)
+        count = ncodeunits(text)
+        steps = count_up(count + 1)
+        words = (text, steps...)
+        mixed = (1, steps..., text, (2, text)..., [3, 4]..., (a = 5, b = text)...)
+        throw(Shown((steps, count_up(0), words, mixed, (steps...,), (mixed..., mixed...), (steps, steps...), (Any[1, text, (1, 2)]..., 1), ([(1, 2), (3, 4)]..., (5, 6)),
+            (hide(steps)..., hide((a = 1, b = (c = text,)))..., hide([text])...), ([(a = 1,)]..., [Point(1, 2)]..., Point(3, 4)), (Int[]..., ()..., hide(())...), nest(2, text))))
+    end
+    # The code knows the count of the parts here, so it makes no list.
+    function fail_known_steps(text::String)
+        pair = (1, text)
+        size = (width = 2.5, name = text)
+        steps = (pair..., size..., (), ()..., (pair..., 3)...)
+        first, second, third = (pair..., 'c')
+        throw(Shown((steps, first, second, third, length(steps), steps[4], (pair...,) === pair, typeof((pair..., 1)) === Tuple{Int,String,Int})))
+    end
+    function add!(items::Vector{Int}, item::Int)
+        push!(items, item)
+        return items
+    end
+    # Julia computes each value before it reads the first list.
+    function fail_order(text::String)
+        items = [1]
+        numbers = [5]
+        first = (items..., add!(items, 2), add!(items, 3)..., items...)
+        second = (numbers..., pop!(numbers))
+        throw(Shown((first, items, second)))
+    end
+    function fail_reads(text::String)
+        steps = count_up(ncodeunits(text) + 2)
+        words = Steps(steps, (text, steps), (text, 1, 2, 3), (text, "b"))
+        found = Any[]
+        for index in 1:length(steps)
+            push!(found, steps[index] + 1)
+        end
+        for step in steps
+            push!(found, 10 * step)
+        end
+        for part in words.parts
+            push!(found, part)
+        end
+        for (index, name) in ((1, text), (2, "b"))
+            push!(found, (name, index))
+        end
+        throw(Shown(found))
+    end
+    function fail_named_reads(text::String)
+        steps = count_up(ncodeunits(text) + 2)
+        words = Steps(steps, (text, steps), (text, 1, 2, 3), (text, "b"))
+        found = Any[]
+        first, second = steps
+        name, number = words.named
+        push!(found, join_texts([words.named[1], "!"], "-"))
+        push!(found, words.named[2] + 1)
+        push!(found, words.named[length(words.named)])
+        push!(found, steps[end] + steps[1])
+        push!(found, words.parts[2])
+        push!(found, words.numbers[Int8(2)])
+        maybe = words.maybe
+        if maybe !== nothing
+            push!(found, join_texts([maybe[1], maybe[2]], "-"))
+        end
+        throw(Shown((found, first, second, name, number, words, length(words.parts), take(steps), take((1, 2)), take_equal((1, 2)), take_equal(steps))))
+    end
+    function fail_places(text::String)
+        path = Path((), (1, 2))
+        path.steps = (text, 1)
+        path.steps = (path.steps..., path)
+        path.steps = (path.steps[1], path.numbers...)
+        path.numbers = (path.numbers..., ncodeunits(text))
+        lists = Tuple[]
+        push!(lists, path.steps)
+        push!(lists, ())
+        push!(lists, (path.numbers..., 2.5))
+        numbers = Tuple{Vararg{Int}}[]
+        push!(numbers, (1,))
+        push!(numbers, count_up(2))
+        numbers[1] = ()
+        throw(Shown((path.steps, path.numbers, lists, numbers)))
+    end
+    function fail_joined(text::String)
+        steps = (1,)
+        if ncodeunits(text) > 0
+            steps = (1, 2)
+        end
+        other = (1, text)
+        if ncodeunits(text) > 0
+            other = (text,)
+        end
+        maybe = nothing
+        if ncodeunits(text) > 0
+            maybe = (steps..., 3)
+        end
+        throw(Shown((steps, other, maybe, length(steps), other[1], steps[1] + 1)))
+    end
+    function fail_same(text::String)
+        steps = count_up(3)
+        words = hide((text, 1))
+        throw(Shown((steps === (1, 2, 3), steps === count_up(3), steps === count_up(2), steps == (1, 2, 3), steps != (1, 2), steps == count_up(3), (steps..., text) === (1, 2, 3, text),
+            words === (text, 1), (text, steps...) == ("abc", 1, 2, 3), objectid(steps) == objectid((1, 2, 3)), steps == [1, 2, 3])))
+    end
+    function fail_closures(text::String)
+        steps = count_up(2)
+        add = () -> (steps..., text)
+        grow = (values::Tuple, value) -> (values..., value)
+        steps = (steps..., 3)
+        measure = ((first, second)::Tuple{Vararg{Int}},) -> first + 10 * second
+        throw(Shown((add(), grow(steps, text), grow((), 1), measure(steps))))
+    end
+    function fail_types(text::String)
+        lists = Tuple{Int,Vararg{String}}[]
+        push!(lists, (1, text))
+        throw(Shown((Tuple, Tuple{Int,Vararg}, Tuple{Vararg{Int}}, NTuple{2,Int}, Tuple{Vararg{Tuple{Int,Vararg{String}}}}, Tuple[], lists, Union{Nothing,Tuple}[nothing, (1,), (text, 1)],
+            Tuple{Vararg{Any}} === Tuple, Tuple{Vararg{Int,2}} === Tuple{Int,Int}, typeof(lists) === Vector{Tuple{Int,Vararg{String}}}, hasmethod(take, Tuple{Tuple{Int,Int}}))))
+    end
+    # A keyword, a field that a run finds by its name, and an operation with values of open types.
+    function measure(count::Int; steps::Tuple = (), numbers::Tuple{Vararg{Int}} = (count, count))
+        return (length(steps) + count, numbers..., steps...)
+    end
+    function read_steps(value)
+        return (value.steps..., value.numbers[1], length(value.steps), value.numbers == (7,))
+    end
+    function fail_uses(text::String)
+        path = Path((text, 1), (7,))
+        throw(Shown((measure(1), measure(2; steps = (text,)), measure(3; numbers = (1, 2, 3), steps = hide(count_up(2))::Tuple), read_steps(hide(path)),
+            hide(path.steps)[2], length(hide(path.numbers)), invoke(pick, Tuple{Any}, (1, 2)), invoke(pick, Tuple{Tuple}, (1, 2)))))
+    end
+    # The search for free memory finds what only a tuple names, also while the run makes the tuple.
+    function run_memory(text::String)
+        kept = ()
+        pairs = [(join_texts([text, "x"], "-"), 1), (join_texts([text, "y"], "-"), 2)]
+        total = 0
+        for index in 1:3000
+            row = (pairs..., [index, index], join_texts([text, "z"], "-"))
+            if rem(index, 1000) == 0
+                kept = (kept..., row)
+            end
+        end
+        for row in kept
+            for part in row
+                if part isa Tuple{String,Int}
+                    total = total + 100 * ncodeunits(part[1]) + part[2]
+                elseif part isa Vector{Int}
+                    total = total + part[1]
+                elseif part isa String
+                    total = total + ncodeunits(part)
+                end
+            end
+        end
+        return make_number_text(total)
+    end
+    function fail_index(text::String)
+        return make_number_text(count_up(ncodeunits(text) + 1)[ncodeunits(text) + 2])
+    end
+    function fail_index_zero(text::String)
+        return make_number_text(count_up(2)[ncodeunits(text) - 3])
+    end
+    function fail_written_index(text::String)
+        return make_number_text(count_up(ncodeunits(text) + 1)[5])
+    end
+    function fail_taken_apart(text::String)
+        first, second = count_up(ncodeunits(text) - 2)
+        return make_number_text(first + second)
+    end
+    function fail_place(text::String)
+        path = Path((), ())
+        path.steps = hide(5)
+        return "no error"
+    end
+    function run_places(text::String)
+        path = Path((), ())
+        path.numbers = hide((ncodeunits(text), 2))
+        path.steps = hide(path.numbers)
+        if ncodeunits(text) == 0
+            path.numbers = hide(())
+        end
+        return make_number_text(100 * length(path.numbers) + 10 * length(path.steps) + ncodeunits(text))
+    end
+    function fail_undefined(text::String)
+        names = Vector{String}(undef, 2)
+        names[1] = text
+        return make_number_text(length((names..., 1)))
+    end
+    """
+
+# What Julia does and the language does not do yet: the run ends with a reason, and no `catch` takes this end.
+const OPEN_TUPLE_LIMITS = OPEN_TUPLES * """
+    function change_place(value)
+        path = Path((), ())
+        try
+            path.numbers = hide(value)
+        catch
+            return "caught"
+        end
+        return "no error"
+    end
+    function add_list(value)
+        try
+            return make_number_text(length((hide(value)..., 1)))
+        catch
+            return "caught"
+        end
+    end
+    function run_limit(text::String)
+        if text == "change"
+            return change_place((1, 2.0))
+        elseif text == "names"
+            return change_place((a = 1,))
+        elseif text == "text"
+            return add_list("ab")
+        end
+        return add_list(5)
+    end
+    """
+
+make_open_calls(program::String) = [String(m.captures[1]) => argument for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, program) for argument in ("", "abc")]
+
+@testset "tuples whose count of parts only the run knows" begin
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(OPEN_TUPLES, make_open_calls(OPEN_TUPLES); copy_limit) == []
+    end
+    for searches in (("GIULIA_SEARCH_EACH" => "1",), ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1"))
+        withenv(searches...) do
+            @test find_differences(OPEN_TUPLES, make_open_calls(OPEN_TUPLES)) == []
+        end
+    end
+end
+
+@testset "a run ends where Julia changes a tuple or takes the elements of another value" begin
+    results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "text", "number")])
+    @test [(result.outcome == Giulia.stopped, result.text) for result in results] == [
+        (true, "Giulia does not change a value of `Tuple{Int64, Float64}` into `Tuple{Vararg{Int64}}` yet, and Julia does"), (false, "caught"),
+        (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type String"),
+        (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type Int64")]
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- the checker
+
+const CHECKED_FUNCTIONS = """
+    function get_steps()::Tuple{Vararg{Int}}
+        return (1, 2)
+    end
+    function get_named()::Tuple{String,Vararg{Int}}
+        return ("a", 1)
+    end
+    function get_open(x::Int)::Any
+        return x
+    end
+    function take(steps::Tuple{Vararg{Int}})
+        return 1
+    end
+    function choose(steps::Tuple{Int,Int})
+        return 1
+    end
+    function choose(steps::Tuple{Vararg{Int}})
+        return "a"
+    end
+    """
+
+"The type of the result of `f(x::Int)` with a body, or the messages of its errors."
+function check_body(body::String)
+    program = ask_about("$(CHECKED_FUNCTIONS)function f(x::Int)\n$body\nend\n")
+    errors = find_errors(program)
+    isempty(errors) || return [message for (_, _, message) in errors]
+    answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, "f(Int)"))
+    return program.names.texts[answer.result_type]
+end
+
+const FOUND_TYPES = [
+    "return get_named()[1]" => "String",
+    "return get_named()[2]" => "Int",
+    "return get_named()[x]" => "Any",
+    "return get_steps()[x]" => "Int",
+    "a, b = get_named()\nreturn b" => "Int",
+    "return (get_steps()..., x)" => "Tuple{Vararg{Int}}",
+    "return (x, get_steps()..., \"a\")" => "Tuple{Int,Vararg{Any}}",
+    "return (get_named()..., x)" => "Tuple{String,Vararg{Int}}",
+    "return ([x]..., 1)" => "Tuple{Vararg{Int}}",
+    "return (get_open(x)...,)" => "Tuple",
+    "return ((1, \"a\")..., x)" => "Tuple{Int,String,Int}",
+    "steps = ()\nfor i in 1:x\nsteps = (steps..., i)\nend\nreturn steps" => "Tuple{Vararg{Int}}",
+    "steps = ()\nfor i in 1:x\nsteps = (steps,)\nend\nreturn steps" => "Tuple",
+    "steps = (1,)\nif x > 1\nsteps = (1, \"a\")\nend\nreturn steps" => "Tuple",
+    "value = get_steps()\nif value isa Tuple{Int,Int}\nreturn value\nend\nreturn (0, 0)" => "Tuple{Int,Int}",
+    "return choose((1, 2))" => "Int",
+    "return choose((1, 2, 3))" => "String",
+    "return (1, 2)::Tuple" => "Tuple{Int,Int}"]
+
+const FOUND_ERRORS = [
+    "return [(1,), (1, 2)]" => "this array needs Tuple{Int}, the value gives Tuple{Int,Int}",
+    "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
+    "return (x..., 1)" => "`...` in a tuple needs a tuple or an array, x gives Int",
+    "return typeof(get_steps())" => "typeof needs a tuple whose parts have exact types, get_steps() gives Tuple{Vararg{Int}}; the type of such a tuple is not in the language yet",
+    "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
+    "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",
+    "return choose(get_steps())" =>
+        "only the run knows whether choose(Tuple{Vararg{Int}}) fits choose(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; test value 1 with `isa Tuple{Int,Int}` first",
+    "return (a = get_steps(),)::@NamedTuple{a::Tuple}" => "a part with the type Tuple in the type of a tuple with names is not in the language yet; write `Any`"]
+
+@testset "the checker of tuples whose count only the run knows" begin
+    @test [body => found for (body, expected) in FOUND_TYPES for found in [check_body(body)] if found != expected] == []
+    @test [body => found for (body, expected) in FOUND_ERRORS for found in [check_body(body)] if found != [expected]] == []
+end

@@ -1017,11 +1017,11 @@ end
 
 function test_reader_refuses_a_bad_place_of_a_value_that_is_taken_apart()
     part = "each part of a tuple goes to"
-    dots = "`...` in a tuple is not in the language yet"
+    dots = "write a list in a tuple with a `,`"
     cases = [
         ExpectedText("(x, y), z = f(a)", part), ExpectedText("x, 1 = f(a)", part), ExpectedText("() = f(a)", "only a variable, a field or an element"),
-        ExpectedText("x, rest... = f(a)", dots), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
-        ExpectedText("x = (a, f(a)...)", dots), ExpectedText("x = f(a)..., a", dots),
+        ExpectedText("x, rest... = f(a)", "`...` before the `=` is not in the language yet"), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
+        ExpectedText("x = (f(a)...)", dots), ExpectedText("x = f(a)...", dots),
         ExpectedText("Cint, x = f(a)", "`Cint` is a type of the language, so it can not be a variable"),
         ExpectedText("x, y += f(a)", "write the whole assignment"), ExpectedText("a, b", "nothing uses this value"),
         ExpectedText("x = - (a, a)", "no space stands between an operator and the values of its call")]

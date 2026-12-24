@@ -18,7 +18,7 @@ const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(val
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
-const REST_FORM = "`...` in a tuple is not in the language yet; write each part, as in `(a, b)`"
+const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` or `(steps...,)`"
 const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
 const NAMES_FROM_VALUE_FORM = "`...` and `=>` in a tuple with names are not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
@@ -757,29 +757,38 @@ function parse_for!(parser::Parser)::Node
     return finish_other(parser, start, LOOP_FORM)
 end
 
+# A part of a tuple, with the `...` that can stand behind it.
+function finish_part!(parser::Parser, start::Token, part::Node)::Node
+    if !is_sign(get_token(parser), NAME_DOTS)
+        return part
+    end
+    take_token!(parser)
+    return finish_node(parser, start, NODE_SPLAT, 0, [part])
+end
+
+function finish_tuple(parser::Parser, start::Token, parts::Vector{Node})::Node
+    if has_kind(parts, NODE_SPLAT)
+        return finish_node(parser, start, NODE_SPLAT_TUPLE, 0, parts)
+    end
+    return finish_node(parser, start, NODE_TUPLE, 0, parts)
+end
+
 # The tuple of values with a comma between them and no parentheses around them, from the first `,` or `...` on.
 function parse_value_list!(parser::Parser, start::Token, first::Node)::Node
-    parts = [first]
-    has_rest = is_sign(get_token(parser), NAME_DOTS)
-    if has_rest
-        take_token!(parser)
+    parts = [finish_part!(parser, start, first)]
+    if !is_sign(get_token(parser), NAME_COMMA)
+        return finish_other(parser, start, REST_FORM)
     end
     while is_sign(get_token(parser), NAME_COMMA)
         take_token!(parser)
         # In `x, = value`, the `=` is in the line of the last comma.
         if !is_sign(get_token(parser), NAME_ASSIGN)
             skip_new_lines!(parser)
-            push!(parts, parse_operation!(parser, RANK_PAIR))
-            if is_sign(get_token(parser), NAME_DOTS)
-                take_token!(parser)
-                has_rest = true
-            end
+            part_start = get_token(parser)
+            push!(parts, finish_part!(parser, part_start, parse_operation!(parser, RANK_PAIR)))
         end
     end
-    if has_rest
-        return finish_other(parser, start, REST_FORM)
-    end
-    return finish_node(parser, start, NODE_TUPLE, 0, parts)
+    return finish_tuple(parser, start, parts)
 end
 
 # An expression, or an assignment. With `has_list`, values with a comma between them are a tuple.
@@ -1724,7 +1733,8 @@ function parse_parentheses!(parser::Parser)::Node
     is_tuple = is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
     has_next = !is_tuple && !is_sign(get_token(parser), NAME_SEMICOLON)
     while has_next
-        push!(parts, parse_expression!(parser, false))
+        part_start = get_token(parser)
+        push!(parts, finish_part!(parser, part_start, parse_expression!(parser, false)))
         has_next = is_sign(get_token(parser), NAME_COMMA)
         if has_next
             take_token!(parser)
@@ -1736,20 +1746,20 @@ function parse_parentheses!(parser::Parser)::Node
     node = make_node(NODE_NONE, 0, parts)
     if is_sign(token, NAME_RIGHT_PARENTHESIS)
         take_token!(parser)
-        if !is_tuple
+        if !is_tuple && parts[1].kind == NODE_SPLAT
+            node = finish_other(parser, start, REST_FORM)
+        elseif !is_tuple
             node = parts[1]
         elseif has_kind(parts, NODE_ASSIGNMENT)
             node = finish_named_tuple(parser, start, parts, false)
         else
-            node = finish_node(parser, start, NODE_TUPLE, 0, parts)
+            node = finish_tuple(parser, start, parts)
         end
     elseif is_sign(token, NAME_SEMICOLON) && length(parts) == 0
         node = parse_named_parts!(parser, start)
-    elseif is_sign(token, NAME_SEMICOLON) || is_sign(token, NAME_DOTS) || is_keyword(token, NAME_FOR)
+    elseif is_sign(token, NAME_SEMICOLON) || is_keyword(token, NAME_FOR)
         message = NOT_IN_LANGUAGE
-        if is_sign(token, NAME_DOTS)
-            message = REST_FORM
-        elseif is_sign(token, NAME_SEMICOLON) && is_tuple
+        if is_sign(token, NAME_SEMICOLON) && is_tuple
             message = NAMED_TUPLE_FORM
         end
         skip_bracket!(parser)
@@ -1802,7 +1812,7 @@ function finish_named_tuple(parser::Parser, start::Token, parts::Vector{Node}, i
             values = [part.children[2]]
         elseif is_behind_sign && part.kind == NODE_NAME
             values = Node[]
-        elseif is_behind_sign && part.kind == NODE_CALL && part.name == NAME_PAIR
+        elseif part.kind == NODE_SPLAT || is_behind_sign && part.kind == NODE_CALL && part.name == NAME_PAIR
             return finish_other(parser, start, NAMES_FROM_VALUE_FORM)
         elseif !is_behind_sign || part.kind != NODE_FIELD
             return finish_other(parser, start, NAMED_TUPLE_FORM)

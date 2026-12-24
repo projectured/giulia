@@ -2215,6 +2215,21 @@ static RARE bool has_written_parts(char **table, const JuliaPart *place_part, co
     return true;
 }
 
+// Whether a place of a type can hold the part of a tuple where a walk is.
+static bool can_hold_part(char **table, int64_t type, const TuplePart *part) {
+    return part->is_address ? can_hold_value(table, type, *(char *const *)part->value) : can_hold_type(table, type, part->type);
+}
+
+// Whether a tuple has the parts of a type such as `Tuple{Int,Vararg{String}}`.
+static bool has_repeated_parts(char **table, const TypeDescription *description, const char *value) {
+    const int64_t *types = description->places + description->place_count + 1, count = types[-1];
+    TuplePart part = {.tuple = (const Tuple *)value};
+    if (part.tuple->count < count - 1) return false;
+    while (find_next_part(table, &part))
+        if (!can_hold_part(table, types[(part.index < count ? part.index : count) - 1], &part)) return false;
+    return true;
+}
+
 // Whether a place of a type can hold a value of an open type. The own data of a tuple says which types its parts have.
 static bool can_hold_value(char **table, int64_t place_type, const char *value) {
     if (!is_tuple(table, value) || get_type(value) == place_type) return can_hold_type(table, place_type, get_type(value));
@@ -2225,16 +2240,17 @@ static bool can_hold_value(char **table, int64_t place_type, const char *value) 
             if (members[index] == 0 || can_hold_value(table, members[index], value)) return true;
         return false;
     }
+    if (description->kind == DESCRIPTION_REPEATED) return !is_named_tuple(table, value) && has_repeated_parts(table, description, value);
     const JuliaPart *place_part = find_julia_part(description);
     if (is_named_tuple(table, value)) return place_part->kind == VALUE_NAMED_TUPLE && has_written_parts(table, place_part, value);
     TuplePart part = {.tuple = (const Tuple *)value};
     if (place_part->kind != VALUE_TUPLE || place_part->count != part.tuple->count) return false;
-    while (find_next_part(table, &part)) {
-        int64_t type = place_part->fields[2 * part.index - 1];
-        if (part.is_address ? !can_hold_value(table, type, *(char *const *)part.value) : !can_hold_type(table, type, part.type)) return false;
-    }
+    while (find_next_part(table, &part))
+        if (!can_hold_part(table, place_part->fields[2 * part.index - 1], &part)) return false;
     return true;
 }
+
+static bool holds_value(char **table, int64_t type, const char *value) { return can_hold_value(table, type, value); }
 
 // Puts a value of an open type into a place whose type can hold it.
 static void write_open_value(char **table, int64_t type, char *place, char *value) {
@@ -2630,6 +2646,8 @@ MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(compute_operation, "");
 MAKE_ENTRY(test_operation, "");
 MAKE_ENTRY(convert_value, "");
+MAKE_ENTRY(holds_value, "");
+MAKE_ENTRY(collect_tuple, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
 MAKE_ENTRY(touch_value, "");
@@ -2680,6 +2698,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
+                     .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 

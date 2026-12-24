@@ -612,7 +612,7 @@ function write_tuple_limit!(writer::LlvmWriter, call::Int, methods::Vector{Int})
         forms = Int[]
         for method in methods
             for member in get_member_types(names, get_slot_types(names, method)[place])
-                if is_tuple_type(names, member) && !has_number(forms, get_form_type(names, member))
+                if names_tuple(names, member) && !has_number(forms, get_form_type(names, member))
                     push!(forms, get_form_type(names, member))
                 end
             end

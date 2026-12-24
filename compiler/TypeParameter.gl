@@ -224,10 +224,12 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
 end
 
-# The type in braces, or the type of a limit in braces.
+# The type in braces, or the type of a limit or of a part that repeats in braces.
 function get_part_type(names::TextTable, part::Int)
     if is_limit(names, part)
         return get_limit_type(names, part)
+    elseif is_repeated_part(names, part)
+        return get_type_arguments(names, part)[1]
     end
     return part
 end

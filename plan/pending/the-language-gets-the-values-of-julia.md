@@ -916,11 +916,13 @@ with `where {T}` needs the type parameters.
   calls nothing. Else the run process makes the form in one call.
 - **A list can be a tuple, a tuple with names, or an array.** For another type, the checker gives a message. A value of the type `Any` that is none of them ends the run without a `catch`, until `iterate` is in the language.
   Julia also takes a text and a number: `(5..., 3)` is `(5, 3)`.
-- **One function of the run process gives the elements of an open value,** one after the other. `(steps..., step)`, a loop and `a, b = steps` use it, and step 3.4 of
-  [the type parameters](a-call-selects-its-method-when-the-program-runs.md) needs the same function for each value of an open type. The part that comes to `main` first brings it, and the other part uses it.
-  This is a decision of the assistant from 2026-12-24. The function is `iterate_value` in `runtime/OpenOperation.h`, commit `491a35df` of the branch `general-codes`, with the helper 121 and the entry 170 of the machine.
-  When 6.2a comes first, it takes this function with its name and its numbers. Only `stop_match`, the stop for a value of another type, needs part 3, so 6.2a writes that stop in another way.
-  `iterate_value` also walks over a text, and it gives a number once. So `(steps..., step)` looks at the kind of the value before it calls the function.
+- **`(steps..., step)` has a function of its own in the run process,** `collect_tuple` in `runtime/OpenOperation.h`, with the entry 179 of the machine. This is a decision of the assistant from 2026-12-24. The function walks
+  over the values and copies each part directly into the new tuple. The plan before this decision was to use `iterate_value` of step 3.4 of
+  [the type parameters](a-call-selects-its-method-when-the-program-runs.md). That function gives one element as a value of its own, and it finds each part of a tuple from the start. So a tuple with 1,000 parts would need about
+  500,000 steps for each new part. The loop over a tuple and `a, b = steps` use `take_part`, which the run process has already, so 6.2a needs nothing of `iterate_value`.
+- **`holds_value` comes from the type parameters,** with its entry 169 and its text. The test for a type such as `Tuple{Int,Vararg{String}}` uses it. The part that comes to `main` first brings it.
+- **The description of a type such as `Tuple{Int,Vararg{String}}`** has the kind 10. It lists the types of the parts in the place of the supertypes, and the last one is that of the part that repeats.
+- **The tree has two new nodes:** `NODE_SPLAT_TUPLE` (59) is a tuple with a list in it, and `NODE_SPLAT` (60) is the list with its `...`. A kind of its own keeps `NODE_TUPLE` a tuple whose parts the text gives.
 - **A method `f(steps::Tuple)` selects by the type number,** as `f(options::NamedTuple)` does. A call whose value can fit two tuple types stays refused until 6.2b.
 - **`==` of two such tuples** needs the operations with values of open types, step 5 of [the operations](an-operation-is-a-call-of-a-function.md). Until then it works when all parts have one exact type.
 - **The exceptions** get the fields of Julia: `i` of a `BoundsError` is `(5,)` for an array, and `5` for a tuple or a text. `args` of an `InexactError` is `(Int8, 300)`, and `args` of a `MethodError` has the values of the call.
@@ -943,8 +945,11 @@ the branch of the type parameters, as its session says.
 
 **The steps.** Their number is fixed.
 
-- [ ] **6.2a, step 1:** the text and the rules of the types. *Done when* the subtype rule and the texts agree with stock Julia for 20,000 random types.
-- [ ] **6.2a, step 2:** the checker, the code and the run process. *Done when* each rule above has a test that compares with stock Julia, also with a search for free memory at each check of the code.
+- [x] **6.2a, step 1:** the text and the rules of the types. *Done when* the subtype rule and the texts agree with stock Julia for 20,000 random types. Two runs with 20,000 pairs of random types each gave no
+  fault of the compiler. The test `TypeParameterTest` compares 4,000 pairs.
+- [x] **6.2a, step 2:** the checker, the code and the run process. *Done when* each rule above has a test that compares with stock Julia, also with a search for free memory at each check of the code. The test is
+  `OpenTupleTest`, which uses 0.6 % of the budget. In `typeof` and in a print, `Tuple{Int,Vararg}` has the name of Julia, `Tuple{Int64, Vararg}`. A place such as a field of the type `Tuple{Vararg{Int}}` converts
+  nothing: for `(1, 2.0)`, which Julia changes into `(1, 2)`, the run ends and no `catch` takes this end.
 - [ ] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers.
 - [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
