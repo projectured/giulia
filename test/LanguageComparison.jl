@@ -275,8 +275,8 @@ function compare_language_programs(random, count)
     objects = compare_kept_objects(random, count)
     cycles = compare_call_depths(random, cld(count, 4))
     return (; calls, different = different + objects.different + cycles.different, no_winner, limited, selections, made_nothing, made_bytes, checked = checked + objects.checked,
-            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, exact_depths = exact_depths + cycles.exact,
-            refused_calls = cycles.refused)
+            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, objects.caught, objects.references, objects.scoped, objects.tasks,
+            exact_depths = exact_depths + cycles.exact, refused_calls = cycles.refused)
 end
 
 """

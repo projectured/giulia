@@ -226,7 +226,7 @@ function find_started_slot(checker::FunctionChecker, type::Int)
     return slot
 end
 
-# The steps of a call of a function of the tasks. A new task holds its function. While a task waits, another one can change each object that the method knows,
+# The steps of a call of a function of the tasks. A new task holds its function and the scoped values. While a task waits, another one can change each object that the method knows,
 # so nothing is known about the objects after a wait. An exception of each type can end a wait. A task that can run is in a line of the run process, and a task
 # gets the value of a `schedule` or of a `notify`, so both keep an object of the method.
 function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
@@ -309,6 +309,8 @@ function add_new_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::
     if held != 0
         add_step!(facts, STEP_HOLD, task, held, node)
     end
+    # The task keeps the scoped values that are active here.
+    add_step!(facts, STEP_HOLD, task, add_scoped_value!(facts, ALL_SCOPED_VALUES, node), node)
     if node.name == NAME_ASYNC
         keep_in_task!(facts, task, node)
     end

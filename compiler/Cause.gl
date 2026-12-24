@@ -260,7 +260,7 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return "the body of a `for` can change the array of the loop"
     elseif kind == STEP_EFFECT && fact == FACT_ENDS && is_waiting_name(cause.name)
         return combine_texts(["`", name, "` waits for other tasks"])
-    elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT && is_waiting_name(cause.name)
+    elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT
         return combine_texts(["other tasks can change each value while `", name, "` waits"])
     elseif kind == STEP_EFFECT && cause.name == NAME_UNSAFE_STORE
         return describe_no_step(names, cause.name, FACT_NO_OUTSIDE_EFFECT)
@@ -268,8 +268,6 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["`", name, "` can wait for the outside"])
     elseif is_make_step(kind)
         return describe_make(names, kind, cause.name)
-    elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT
-        return combine_texts(["`", get_text(names, get_shown_method(names, cause.name)), "` gives an object that the compiler does not know"])
     elseif kind == STEP_RUN_READ || kind == STEP_OPEN_READ || kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
         return describe_no_step(names, cause.name, fact)
     elseif kind == STEP_THROW

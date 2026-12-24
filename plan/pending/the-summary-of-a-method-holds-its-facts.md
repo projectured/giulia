@@ -2337,3 +2337,47 @@ gaps, runs the comparisons on the final `main`, and writes the report.
 
 **The change after the call (fact 11).** Section 10 wants a test that changes each fresh result. Step 8 replaced it: stock Julia counts the references to the result after each call, which also shows a second
 reference that the program never reads. So this step adds no such test.
+
+### Part 1: two faults of the facts, and one rule for the scoped values
+
+The first programs with the four forms found two faults, which `main` has too (333bbd99):
+
+1. **A task that a `with` makes keeps the values of the `with`,** and the facts said that nothing keeps them. In this method, `keeps_nothing` was a wrong yes:
+
+   ```julia
+   function make_task(item::Item)::Task
+       return with(() -> Task(() -> nothing), CURRENT => item)
+   end
+   ```
+
+2. **A method with a true `declares(reads_only)` can give the object of a scoped value.** A caller that changed this object got the fact "reads only", so a `requires` could call it. The condition then changed the
+   object at the safety level 2, and not at the level 0, so the program had two results:
+
+   ```julia
+   function get_current()::Item
+       declares(reads_only)
+       item = CURRENT[]
+       if item isa Item
+           return item
+       end
+       return Item("new")
+   end
+   function rename_result!(item::Item)
+       found = with(get_current, CURRENT => item)
+       found.name = "other"
+   end
+   ```
+
+**The cause of both:** a read of a scoped value gave an unknown object, and nothing in a summary said that a method can reach the values of a `with` of its callers.
+
+**The rule, a proposal of the assistant:** the scoped values that are active at a call count as one more argument of each method. [Decision 159](../../documentation/design/architecture-decisions.md) has it with the
+rejected alternative. A summary now knows 30 arguments in place of 31, and the 31st place belongs to the scoped values. Two results get more exact: a method that only reads the object of a scoped value has `reads_only`,
+and one that changes it has a `no` in place of an unknown, with the text `an object of a scoped value` in `changes`.
+
+A summary also names the scoped values that the method can reach, and a new task reaches all of them. Without the names, a method that gives its own new array with a `with`, and whose callee changes this array, has a
+`no`: the compiler can not say that the `with` hides the value of the caller. This `no` would refuse a true `declares(reads_only)`. With the names, the fact of this method is `yes`.
+
+**The random programs.** Each program has each of the four forms with the chance 0.4: its methods, its types, and random statements with it, such as a `try` around random statements or a `with` whose block is random.
+The check in stock Julia now also reads the arguments after a call that throws, the parts of a `Memory`, and what a task holds: its function, its result and its scoped values. A `fetch` or a `wait` makes the objects of a
+method unknown, so only `run_objects` calls the methods with them. For each form, a summary that says too little about its methods gives a difference. The programs
+have two scoped values with objects. A wrong rule in the compiler, where each `with` hides all scoped values and not only its own, gave a difference in 2 of 12 programs. 400 programs with the right rule had none.

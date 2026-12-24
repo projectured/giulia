@@ -214,6 +214,9 @@ function list_keepers(program::Program, slot::Int, summary::Summary)
         else
             # What an argument keeps of its own objects is no new reference to an argument.
             own = get_bits_of_argument(get_keeper_argument(keeper))
+            if (get_object_bit(keeper) & get_scoped_bits()) != 0
+                own = get_scoped_bits()
+            end
             name = list_changed_arguments(program, slot, get_object_bit(keeper))[1]
             add_kept_texts!(texts, program, slot, name, summary.kept_objects[index] - (summary.kept_objects[index] & own))
         end
@@ -230,14 +233,14 @@ function get_keeper_argument(object::Int)
 end
 
 function add_kept_texts!(texts::Vector{String}, program::Program, slot::Int, keeper::String, objects::Int)
-    for name in list_changed_arguments(program, slot, objects)
+    for name in list_changed_arguments(program, slot, objects - (objects & get_scoped_bits()))
         push!(texts, combine_texts([keeper, " keeps ", name]))
     end
 end
 
 # The arguments of the method in a slot of which some objects are the object or the parts: the name of an argument for its object, and
 # "the parts of" with the name for its parts. An argument without a name, and each argument of a method whose code the compiler makes, has
-# its place.
+# its place. The objects of the scoped values have one text for all.
 function list_changed_arguments(program::Program, slot::Int, objects::Int)
     names = program.names
     tree = ask_tree(program, slot)
@@ -261,6 +264,9 @@ function list_changed_arguments(program::Program, slot::Int, objects::Int)
                 push!(texts, combine_texts(["the parts of ", name]))
             end
         end
+    end
+    if (objects & get_scoped_bits()) != 0
+        push!(texts, SCOPED_OBJECT_TEXT)
     end
     return texts
 end
