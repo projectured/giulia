@@ -1688,7 +1688,7 @@ program from nothing, 60 to 70 % of the round. A random program with a print als
 A round needs about a quarter of the time, with the same counts for each seed. Two checks are new, so the comparison does not get weaker: the texts of each branch in the store before and after a delete, and a cold check of each branch at the end. Three planted
 faults in [Collect.jl](../../src/Collect.jl) are found by the old and by the new form.
 
-**The comparison `collect` now looks at what a delete leaves for each branch,** on the branch `collect-reads-the-store`, whose land needs a word of the owner: the texts, the machine code and the results of its tests. Before, it only counted `kept_work` and compared it with nothing. So a delete
+**The comparison `collect` now looks at what a delete leaves for each branch,** on the branch `collect-reads-the-store`. The owner approved its land with the next small entry on 2026-12-24, and also that of the repair of fault 25, both after `own-show` is on `main`. It compares the texts, the machine code and the results of its tests. Before, it only counted `kept_work` and compared it with nothing. So a delete
 that took the machine code of one branch, `checked_programs[2:end]` in `collect_code!`, gave no difference, because the next command compiles the code again.
 The check reads the rows of the store itself. The command `test` does not show a lost result, because the server has the results of each branch in its memory too.
 Five planted faults in `Collect.jl` are found, two of them only by this check: the machine code of one branch, and the results of one branch. The 24 rounds have no difference and the same counts as before, in 236 s in place of 229 s.
