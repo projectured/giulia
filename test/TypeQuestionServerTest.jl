@@ -102,6 +102,9 @@ end
         # The lists have the order of the names of now.
         @test rename_and_test("JsonFormat", "ZsonFormat") == ["test_formats", "test_found_subtypes", "test_subtypes"]
         @test contains(ask("explain", "test_formats()"), "a name in a text of the run changed: JsonFormat is now ZsonFormat") && rename_and_test("ZsonFormat", "JsonFormat") == []
+        # A question that ends the run is the place of the end.
+        ask("set"; input = "function get_above(value)\n    return supertype(typeof(value))\nend\nfunction test_above()\n    return get_above([1]) === Any\nend\n")
+        @test contains(ask("explain", "test_above()"), "\"expression\": \"supertype(typeof(value))\"")
     end
 end
 
