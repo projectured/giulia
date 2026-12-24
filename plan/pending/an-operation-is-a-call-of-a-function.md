@@ -606,6 +606,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *Two faults about an own `==` or `isless` with an error.* `a <= b` and `a != b` reach it through a tree of the language, and both servers said "a fault in the server". `find_select_obstacle` names
       now the tree without a result, and the own method behind it. And the new server ran a test that reaches an own `==(Color, Color)` through the comparison of two arrays, though its compiler refused
       this method. `can_select` in [ShowAnswer.gl](../../server/ShowAnswer.gl) counts these methods too. A test in [OperationServerTest.jl](../../test/OperationServerTest.jl) has ten such comparisons.
+    - *The same fault with a comparison as a value* (2026-12-24, round 202612240266 of `builds`). `hide(>=)` reaches an own `<`, `<=`, `==` or `isless` through the tree of `>=`, and the answer about the function
+      named only the type of `>=`. So an error in the own `<` did not count as an obstacle, and both servers and `build` then failed at the missing code. `find_function_value_type!` in
+      [Checker.gl](../../compiler/Checker.gl) names the tree of the comparison too. A check of 555 pairs of a function as a value and an own method with an error finds no other gap.
     - *A comparison with a value that is no array and no tuple needs no tree.* `a == 1` compiles also when the tree of the arrays has an error, because `test_operation` gives a comparison to the tree only
       for two arrays or two tuples.
     - *Two more gaps of the random programs.* `(x)::S2(1)` is a test of the type `S2` in Julia and not a call, so the text has one more pair of brackets. And a call whose value nobody uses has no test of
@@ -641,8 +644,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     A symbol, `nothing` and a struct throw the `MethodError` of `lastindex`, as in Julia, and the facts of a method know this exception. A random program with type parameters found the first fault. The
     random programs of `language` left out an `end` in the index of an open value, and now they write it. They found the fault of the default values.
 
-    *A known fault that stays:* with an own `getindex` of two indexes, the `end` in `items[own, end]` is the count of the elements of `items`. In Julia it is the last index of the second dimension, which
-    is 1 for a vector. `items[end, own]` is right. The next step is a correct number, or an error of the checker, in a commit of its own.
+    With an own `getindex` of two indexes, the `end` in `items[own, end]` was the count of the elements of `items`, without an error. In Julia it is the last index of the second dimension, which is 1 for a
+    vector. It is 1 now, and `items[end, own]` stays the count. For each other object with two or more indexes, the checker refuses an `end`: Julia throws a `MethodError` for a text and for a tuple, and a
+    program that needs this form for a value of an open type can test the type first.
   - *The cost in bytes:* the run process holds the code of the operations with open types, 35 KB. Each executable has a copy of it, also when its program has no
     such operation, so a small program needs 229,000 bytes in place of 192,000. The build knows which definitions a program reaches, so a later step can leave this code out. A compile of it for size and not for
     speed would save 8 KB. It is not done, because the operations would become slower.

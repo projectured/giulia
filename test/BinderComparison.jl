@@ -40,6 +40,20 @@ function find_inner_methods(program)
     return owners
 end
 
+"""
+The groups in which a method that calls `new` stands apart from its struct. A text has the method inside its struct, so it does not say this order, and a text that is
+read again can give the things of such a group other places.
+"""
+function find_split_groups(program)
+    owners, last_owners, groups = find_inner_methods(program), Dict{String,String}(), Set{String}()
+    for thing in sort!(collect(keys(program.places)); by = thing -> program.places[thing])
+        group, owner = Giulia.get_group(program, thing), get(owners, thing, thing)
+        owner == thing || get(last_owners, group, "") == owner || push!(groups, group)
+        last_owners[group] = owner
+    end
+    return groups
+end
+
 "Whether a thing has the same content and the same conditions in two programs."
 has_same_definition(program, other, thing) = Giulia.get_hash(get(program.contents, thing, nothing)) == Giulia.get_hash(get(other.contents, thing, nothing)) &&
     Giulia.get_side_parts(program, thing) == Giulia.get_side_parts(other, thing)

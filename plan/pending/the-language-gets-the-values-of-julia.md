@@ -1733,21 +1733,31 @@ stop at the index 0 of the same text, and the comparison did not count a `Bounds
 
 **`SelfCompileTest` can use 4,500 MB too.** Its peak is 3,483 MB: the program of the compiler with 1,831 MB, its summaries with 848 MB, the answers of two edits with 351 MB, and Julia. All of it is free after the test.
 
-**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c and `four-signs` 6722322b now. The seed in git is still
-that of 6e7da2ef, so `CloneTest` and `SeedTest` are not valid until the new seed comes after the last merge. What the merges needed:
+**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and
+`later-search` ebc2b78d now. The new
+seed has the code of 4,305 functions in 4,101,614 bytes. What the merges needed:
 
 - **`OPERATION_LAST_INDEX` has the number 39,** behind the comparisons, which end with `OPERATION_IS_LESS` = 38. No number is empty between them.
 - **The run process has one `read_count`.** Both sides brought the same function, one for the texts of an error and one for the free memory of the machine.
 - **The two memory limits are one list.** `KeptAnswerTest` and `SelfCompileTest` can use 4,500 MB.
 - **Fourteen test files run only on GitHub:** `ReaderProgramTest` and the 13 of `main`, now with `BuildTest`, `ProfileTest` and `LanguageProgramTest`.
 - **The near test files:** 21 files pass with 2,940 checks, with the tests of the compiler in Giulia among them. They ran at 02c1f27a. The later commits changed only documents.
+- **The one walk of a build reads only the heads of the code texts.** `later-search` has `read_code_slots`, which reads the slots of a code and not its machine code, and `add_reached_slots!` uses it. On its base, a build of
+  the compiler without an edit needs 691 M instructions in place of 1,296 M. So the rows of the builds in the table above get new values, and the exact run after the last merge gives them.
+- **The near test files with `later-search`:** 13 files pass at ef540879 with 2,319 checks, with `BuildTest`, `HolderTest`, `CollectTest`, `QuestionTest`, `SmallFormTest` and `TestProgramTest` among them. The later commits changed only documents.
+- **Three small repairs land inside this branch,** each with the word of the owner in the session that made it: `load` accepts each file that `save` wrote (5ee773ec), `items[own, end]` works as in Julia (3dcd7f58),
+  and the answer about a function with a comparison as a value names the own comparison that has the error (1d4354ae). Their near test files pass, and so do 40 rounds of `texts`, 40 of `loads` and 2 of `binder` from the
+  seed 1000.
+- **`small-entry-compiler` 5fe00d89 brings only records, plans and the plan map.** The code of the program is the same with it and without it. 20 near test files pass at 1024f325 with 25,730 checks.
 
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
-- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c and `four-signs` 6722322b.
-- [ ] The merge with the last commits of `later-search` and of the small entries (b) and (c). `later-search` makes a build cheaper, so `server/Build.gl` and `server/TestRun.gl` need a look there.
-- [ ] After the last merge: the new seed, all test files, all random comparisons, and the exact measures against the table above.
+- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and `later-search` ebc2b78d.
+- [x] The merge with the small entry (c), 5ee773ec and 3dcd7f58, with `operation-value-errors` 1d4354ae, and with `small-entry-compiler` 5fe00d89.
+- [x] The merge with the last commit of `later-search`, 5bc118e4, about the answer of `profile`. It changes only the run process in C, and not the seed. `own-show` enters the queue only when `later-search` is on `main`.
+- [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
+- [ ] After the last merge: all test files, all random comparisons, and the exact measures against the table above.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
