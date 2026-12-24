@@ -211,6 +211,38 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an error in an own comparison blocks each function that has a comparison as a value which can reach it" begin
+        comparisons = ["equal" => "==", "different" => "!=", "less" => "<", "less_equal" => "<=", "greater" => ">", "greater_equal" => ">=", "before" => "isless"]
+        program = "struct Color\n    red::Int\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n" *
+                  join("function test_$name()\n    return call_two($text, 1, 2) isa Bool\nend\nfunction test_inner_$name()\n    return call_two((a, b) -> call_two($text, a, b), 1, 2) isa Bool\nend\n"
+                       for (name, text) in comparisons)
+        make_method(name, result) = "function Base.:($name)(a::Color, b::Color)\n    return $result\nend\n"
+        # The own method, and the comparisons whose tree of the language can call it.
+        reached = ["==" => ["equal", "different", "less_equal", "greater_equal"], "<" => ["less", "less_equal", "greater", "greater_equal"], "<=" => ["less_equal", "greater_equal"],
+                   "isless" => ["less", "less_equal", "greater", "greater_equal", "before"], ">" => ["greater"], ">=" => ["greater_equal"], "!=" => ["different"]]
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            @test isempty(list_blocked(ask("set"; input = program)))
+            for (name, blocked) in reached
+                answer = ask("set"; input = make_method(name, "missing_name"))
+                @test list_blocked(answer) == Set([blocked; "inner_" .* blocked])
+                @test contains(answer, "\"blocked_count\": $(2 * length(blocked))")
+                answer = ask("set"; input = make_method(name, "a.red == b.red"))
+                @test isempty(list_blocked(answer)) && contains(answer, "\"blocked_count\": 0")
+            end
+        end
+    end
+
+    @testset "a build names the error in an own comparison that a function as a value can reach" begin
+        folder = mktempdir()
+        with_new_server(folder; seed = 7) do send
+            _, answer = send("set", "main"; input = "function hide(value)\n    return value\nend\nfunction Base.:(<)(a, b::Shape)\n    return true\nend\nfunction start_run(arguments::Vector{String})\n    hide(>=)\n    return 0\nend")
+            @test contains(answer, "there is no type Shape") && contains(answer, "\"blocked_count\": 1")
+            code, answer = send("build", "main", "start_run(Vector{String})", joinpath(folder, "program"))
+            @test code == 1 && contains(answer, "start_run(Vector{String}) reaches errors\\n<(Any, Shape), line 1: there is no type Shape")
+        end
+    end
+
     @testset "a comparison that reaches an own method through a tree of the language has the error of this call" begin
         start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
         test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"

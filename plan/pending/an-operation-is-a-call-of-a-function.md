@@ -606,6 +606,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *Two faults about an own `==` or `isless` with an error.* `a <= b` and `a != b` reach it through a tree of the language, and both servers said "a fault in the server". `find_select_obstacle` names
       now the tree without a result, and the own method behind it. And the new server ran a test that reaches an own `==(Color, Color)` through the comparison of two arrays, though its compiler refused
       this method. `can_select` in [ShowAnswer.gl](../../server/ShowAnswer.gl) counts these methods too. A test in [OperationServerTest.jl](../../test/OperationServerTest.jl) has ten such comparisons.
+    - *The same fault with a comparison as a value* (2026-12-24, round 202612240266 of `builds`). `hide(>=)` reaches an own `<`, `<=`, `==` or `isless` through the tree of `>=`, and the answer about the function
+      named only the type of `>=`. So an error in the own `<` did not count as an obstacle, and both servers and `build` then failed at the missing code. `find_function_value_type!` in
+      [Checker.gl](../../compiler/Checker.gl) names the tree of the comparison too. A check of 555 pairs of a function as a value and an own method with an error finds no other gap.
     - *A comparison with a value that is no array and no tuple needs no tree.* `a == 1` compiles also when the tree of the arrays has an error, because `test_operation` gives a comparison to the tree only
       for two arrays or two tuples.
     - *Two more gaps of the random programs.* `(x)::S2(1)` is a test of the type `S2` in Julia and not a call, so the text has one more pair of brackets. And a call whose value nobody uses has no test of
