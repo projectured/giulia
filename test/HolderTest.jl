@@ -271,6 +271,27 @@ end
         @test results[1][2] > results[2][2] + 200
     end
 
+    @testset "a search that asks the system for the free memory keeps the error number of the last call of C" begin
+        program = """
+            const RUNTIME = ""
+            const LIBC = "libc.so.6"
+
+            function test_error_number()
+                declares(outside_effect)
+                ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 0)
+                place = ccall((:__errno_location, LIBC), Int, ())
+                ccall((:memset, LIBC), Int, (Int, Int32, Int), place, Int32(17), 1)
+                GC.gc()
+                number = [0]
+                ccall((:memcpy, LIBC), Int, (Ptr{Int}, Int, Int), number, place, 4)
+                return number[1] == 17
+            end
+            """
+        with_holders() do send, server, folder
+            @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 1, \"problems\": []")
+        end
+    end
+
     @testset "the server closes a connection that ends before its request" begin
         with_holders() do send, server, folder
             send("show", "main")

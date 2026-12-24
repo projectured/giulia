@@ -7,6 +7,7 @@
 
 #include "Runtime.h"
 #include <dlfcn.h>
+#include <errno.h>
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -2977,12 +2978,14 @@ static int64_t read_count(const char *text) {
     return count;
 }
 
-// Reads the start of a small file of the system as a text. Without the file, the text is empty.
+// Reads the start of a small file of the system as a text. Without the file, the text is empty. A search can come between a call of C and the read of its
+// error number, so this number stays.
 static void read_system_file(const char *path, char *text, size_t room) {
-    int file = open(path, O_RDONLY | O_CLOEXEC);
+    int error = errno, file = open(path, O_RDONLY | O_CLOEXEC);
     ssize_t size = file < 0 ? 0 : read(file, text, room - 1);
     if (file >= 0) close(file);
     text[size > 0 ? size : 0] = '\0';
+    errno = error;
 }
 
 // The bytes of memory that this process can still take: the free memory of the machine, with the memory of files that the system can take back, or less when
