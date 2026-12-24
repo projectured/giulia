@@ -152,7 +152,8 @@ const ACTION_TEXT = """
         elseif name == "tempname"
             return use_temporary_name(from)
         elseif name == "pwd"
-            return string(pwd() == abspath("."), " ", isdir(tempdir()))
+            # In a test, `tempdir()` is the folder of these actions, and one of them can delete it.
+            return string(pwd() == abspath("."), " ", isabspath(tempdir()))
         end
         return change_files(name, from, to)
     end
@@ -206,8 +207,6 @@ const CHANGES = ["mkdir", "mkpath", "mkdir with a mode", "mkdir with a wrong mod
                  "mv", "mv with force", "touch", "chmod", "chmod recursive", "write", "write lines", "write bytes", "symlink"]
 const QUESTIONS = ["read", "read bytes", "readlines", "readlines with ends", "eachline", "readlink", "realpath", "abspath", "relpath", "filemode", "samefile", "readdir",
                    "readdir with join", "walkdir", "walkdir from below", "stat", "mktempdir", "tempname", "pwd"]
-# These ask for the folder of the process, which a test does not have.
-const FOLDER_QUESTIONS = ["abspath", "relpath", "pwd"]
 # No path and no link leaves the folder, and no link names a folder above it.
 const PATHS = ["a", "b", "c", "a/b", "a/c", "b/c", "a/b/c", "a/c/d", "a/", "a//b", "./b", "a/../b", "missing/x", "é \$x", "a\0b"]
 const LINK_TARGETS = ["a", "b", "c", "c/d", "missing", ""]
@@ -225,10 +224,10 @@ function draw_actions(random, count)
     end
 end
 
-"Call a function with the text of the actions for a folder, and give the log with one name for this folder."
+"Call a function with the text of the actions for a folder, and give the log with one name for this folder and one for that of the process, whose name can hold the other."
 function run_in(folder, call, actions)
     text = join(Iterators.flatten(((folder,), actions...)), '\1') * '\1'
-    return replace(call(text), folder => "FOLDER", basename(folder) => "FOLDER")
+    return replace(call(text), pwd() => "HERE", folder => "FOLDER", basename(folder) => "FOLDER")
 end
 run_in_folder(call, actions) = mktempdir(folder -> run_in(folder, call, actions))
 
@@ -274,11 +273,7 @@ function compare_files(random, count, action_count)
         actions += action_count
         thrown += Base.count(r"^[^:\n]+: (IOError|SystemError|ArgumentError) "m, first(logs))
         is_different = show_difference(drawn, ("Julia", "Julia with the library", "Giulia"), logs)
-        without_folder = filter(action -> first(action) ∉ FOLDER_QUESTIONS, drawn)
-        test_logs = run_two_ways(without_folder)
-        # `cp` and `mv` with `force` ask for the folder of the process too, when they say that a relative link names the target. The run of a test then ends.
-        is_different |= !contains(last(test_logs), "its run called `getcwd`") && show_difference(without_folder, ("Julia", "a test of Giulia"), test_logs)
-        different += is_different
+        different += show_difference(drawn, ("Julia", "a test of Giulia"), run_two_ways(drawn)) || is_different
     end
     return (; actions, thrown, different)
 end

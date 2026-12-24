@@ -4,9 +4,10 @@
 // The real folder has another name in each run. It is the root of all paths of the test, and `tmp/giulia-test` stands in it. So the kernel finds the path
 // `/tmp/giulia-test/jl_1` below this root, with `openat2`, and no path, no `..` and no link leaves it.
 //
-// `find_place` follows the links of a path and says which place it names. A place outside of `/tmp/giulia-test` ends the run. `open_in_root` is the only place
-// where the kernel follows a whole path. A call that needs a name in a folder opens the folder there and gives the kernel the last name alone, and such a call
-// follows no link. So a fault in `find_place` can give a wrong reason, but it lets no path out.
+// `find_place` follows the links of a path and says which place it names. A question about another place than `/tmp/giulia-test` goes to the machine, and it
+// is an input of the test (`Input.c`). Each other call there ends the run. For the paths of the test, `open_in_root` is the only place where the kernel
+// follows a whole path. A call that needs a name in a folder opens the folder there and gives the kernel the last name alone, and such a call follows no link.
+// So a fault in `find_place` can give a wrong reason, but it lets no change out.
 
 #include "File.h"
 #include <dirent.h>
@@ -31,9 +32,11 @@ enum { LINK_LIMIT = 40 };                       // the kernel follows no more li
 static const int64_t WRITE_LIMIT = 1 << 30;     // `/tmp` can lie in the memory of the machine
 
 struct TestFolder {
-    int root;                           // the real folder
+    int root;                           // the real folder, or -1 before the first call for a path of the test
     int cleaner;                        // the pipe to the process that deletes it
     int files[FILE_LIMIT];              // the real number of each open file, or -1
+    char *inputs[FILE_LIMIT];           // the path of an open file of the machine, or NULL. The test reads a copy of it.
+    int64_t input_size;                 // the bytes of all files of the machine that the test opened
     int64_t made_count;                 // of the folders of `mktempdir`
     int64_t written;                    // the bytes that the test wrote
     int64_t change_count, compared_count;       // of the changes, and at the last look that found no difference to another run
@@ -99,8 +102,15 @@ static int start_cleaner(const char *path) {
     return ends[1];
 }
 
-static struct TestFolder *make_folder(struct timespec time) {
+static struct TestFolder *make_folder(void) {
     struct TestFolder *folder = allocate(1, sizeof *folder);
+    folder->root = folder->cleaner = -1;
+    memset(folder->files, -1, sizeof folder->files);
+    seed_random_state(&folder->random, 1);
+    return folder;
+}
+
+static void make_root(struct TestFolder *folder, struct timespec time) {
     uint64_t number;
     char path[PATH_MAX];
     int count;
@@ -116,18 +126,17 @@ static struct TestFolder *make_folder(struct timespec time) {
     set_time(folder->root, TEST_PLACE + 1, time);
     set_time(folder->root, "tmp", time);
     set_time(folder->root, ".", time);
-    memset(folder->files, -1, sizeof folder->files);
-    seed_random_state(&folder->random, 1);
-    return folder;
 }
 
 void close_test_folder(TaskLine *tasks) {
     struct TestFolder *folder = tasks->folder;
     if (!folder) return;
-    for (int64_t place = 0; place < FILE_LIMIT; place++)
+    for (int64_t place = 0; place < FILE_LIMIT; place++) {
         if (folder->files[place] >= 0) close(folder->files[place]);
-    close(folder->root);
-    close(folder->cleaner);
+        free(folder->inputs[place]);
+    }
+    if (folder->root >= 0) close(folder->root);
+    if (folder->cleaner >= 0) close(folder->cleaner);
     free(folder->known);
     free(folder);
     tasks->folder = NULL;
@@ -143,14 +152,22 @@ static bool is_in_test_place(const char *place) {
 // Whether a place is a folder above that of the test.
 static bool is_above_test_place(const char *place) { return strcmp(place, "/") == 0 || strcmp(place, "/tmp") == 0; }
 
+// The count of the bytes of a link in the folder of the test, or the number of an error below 0. Before the first call for a path of the test, the folder is empty.
+static int64_t read_own_link(const struct TestFolder *folder, const char *place, char target[PATH_MAX]) {
+    if (folder->root >= 0) return give_result(readlinkat(folder->root, place + 1, target, PATH_MAX));
+    return is_above_test_place(place) || strcmp(place, TEST_PLACE) == 0 ? -EINVAL : -ENOENT;
+}
+
 // The place that a path names, without `.`, `..`, a link and a `/` at its end. Behind a name that does not exist, the rest stays as the path has it. A path with
-// too many links or too many bytes gives a part of its place, and the kernel then gives the error.
-static void find_place(const struct TestFolder *folder, const char *path, bool follows_last, char place[PATH_MAX]) {
+// too many links or too many bytes gives a part of its place, and the kernel then gives the error. The result says whether the path goes through the folder of
+// the test, where each link stands.
+static bool find_place(const struct TestFolder *folder, const char *path, bool follows_last, char place[PATH_MAX]) {
     char rest[PATH_MAX], target[PATH_MAX];
     int64_t size = 0;                   // of the place until now, which has a `/` before each name
+    int link_count = 0;
+    bool goes_through_test = false;
     snprintf(rest, sizeof rest, "%s", path);
-    char *next = rest;
-    for (int link_count = 0; *(next += strspn(next, "/"));) {
+    for (char *next = rest; *(next += strspn(next, "/"));) {
         char *end = strchrnul(next, '/');
         int64_t count = end - next;
         if (count == 1 && *next == '.') count = 0;
@@ -166,13 +183,14 @@ static void find_place(const struct TestFolder *folder, const char *path, bool f
         place[size] = '/';
         memcpy(place + size + 1, next, count);
         place[size + 1 + count] = 0;
-        int64_t target_count = follows_last || *end ? give_result(readlinkat(folder->root, place + 1, target, sizeof target)) : -EINVAL;
+        goes_through_test = goes_through_test || is_in_test_place(place);
+        int64_t target_count = follows_last || *end ? read_own_link(folder, place, target) : -EINVAL;
         if (target_count == -EINVAL) {  // no link
             size += 1 + count;
             next = end;
         } else if (target_count < 0) {
             snprintf(place + size + 1 + count, PATH_MAX - size - 1 - count, "%s", end);
-            return;
+            return goes_through_test;
         } else {
             size_t rest_size = strlen(end) + 1;
             if (++link_count > LINK_LIMIT || target_count + rest_size > sizeof rest) break;
@@ -184,6 +202,7 @@ static void find_place(const struct TestFolder *folder, const char *path, bool f
     }
     if (size == 0) place[size++] = '/';
     place[size] = 0;
+    return goes_through_test;
 }
 
 // Opens a path of the test. The result is the number of the open file, or that of the error below 0.
@@ -277,6 +296,14 @@ static int64_t describe_path(struct TestFolder *folder, const char *path, int fl
     return result;
 }
 
+// The mode or the size of what a path names.
+static int64_t find_part(struct TestFolder *folder, const char *path, int flags, bool is_size) {
+    int64_t numbers[STAT_COUNT];
+    Array array = {.elements = (char *)numbers, .count = STAT_COUNT};
+    int64_t result = describe_path(folder, path, flags, &array);
+    return result < 0 ? result : numbers[is_size ? 7 : 2];
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------ open files
 
 // The name of an open file in `/proc`. A link there leads to the file itself, also when the file is open only as a place.
@@ -287,10 +314,15 @@ static int find_file(const struct TestFolder *folder, int64_t number) {
     return number >= FIRST_FILE && number < FIRST_FILE + FILE_LIMIT ? folder->files[number - FIRST_FILE] : -1;
 }
 
-// `place` is that of the path. The path can be a link to a new file in another folder.
-static int64_t open_file(TaskLine *tasks, struct TestFolder *folder, const char *path, const char *place, int64_t flags, int64_t mode) {
+static int64_t find_free_file(const struct TestFolder *folder) {
     int64_t index = 0;
     while (index < FILE_LIMIT && folder->files[index] >= 0) index++;
+    return index;
+}
+
+// `place` is that of the path. The path can be a link to a new file in another folder.
+static int64_t open_file(TaskLine *tasks, struct TestFolder *folder, const char *path, const char *place, int64_t flags, int64_t mode) {
+    int64_t index = find_free_file(folder);
     if (index == FILE_LIMIT) return -EMFILE;
     int64_t old_file = flags & O_CREAT ? open_in_root(folder, path, O_PATH, 0) : -EEXIST;
     if (old_file >= 0) close((int)old_file);
@@ -309,6 +341,8 @@ static int64_t close_file(struct TestFolder *folder, int64_t number) {
     struct stat status;
     bool is_deleted = fstat(old_file, &status) == 0 && status.st_nlink == 0;
     *file = -1;
+    free(folder->inputs[number - FIRST_FILE]);
+    folder->inputs[number - FIRST_FILE] = NULL;
     if (is_deleted) forget_number(folder, &status);
     return give_result(close(old_file));
 }
@@ -527,46 +561,107 @@ bool find_file_difference(const TaskLine *tasks, const TaskLine *other, FileDiff
 
 // --------------------------------------------------------------------------------------------------------------------------------- the call
 
-// The names in the order of `enum SystemCall`, which starts with 1.
-static const char *const CALL_NAMES[] = {"open", "close", "pread", "pwrite", "pwrite", "ftruncate", "futimens", "stat", "lstat", "fstat", "scandir", "readlink", "realpath",
-                                         "getcwd", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "getrandom", "tempdir"};
-
-// Ends the run at a call that a test without the effect can not do. `reason` goes on after the name of the function.
-_Noreturn static void stop_at_call(char **table, int64_t call, const char *reason, const char *path) {
+// Ends the run at a call that a test without the effect can not do.
+_Noreturn static void stop_at_call(char **table, int64_t call, const char *path, const char *reason) {
     char text[400];
-    snprintf(text, sizeof text, "a test has no effect outside of the program unless it declares `outside_effect`, and its run called `%s`%s%s", CALL_NAMES[call - 1], reason, path);
+    snprintf(text, sizeof text, "a test has no effect outside of the program unless it declares `outside_effect`, and its run called `%s` with the path %s%s",
+             get_call_name(call), path, reason);
     stop_at_file(table, text);
 }
 
-// Finds the place of a path. Another place than those of the test ends the run, but a question about a folder above is none.
-static void check_path(char **table, const struct TestFolder *folder, int64_t call, const char *path, char place[PATH_MAX]) {
-    bool is_question = call == CALL_STAT || call == CALL_LSTAT || call == CALL_REALPATH;
-    bool follows_last = call == CALL_OPEN || call == CALL_STAT || call == CALL_SCANDIR || call == CALL_REALPATH || call == CALL_CHMOD;
-    if (*path != '/') stop_at_call(table, call, " with the path ", path);
-    find_place(folder, path, follows_last, place);
-    if (!is_in_test_place(place) && !(is_question && is_above_test_place(place))) stop_at_call(table, call, " with the path ", place);
+// Gives a test an open copy of a file of the machine, so what it reads is what its record has. A folder has no bytes, and the test gets the folder itself.
+static int64_t open_input(struct TestFolder *folder, const char *path, const Reply *reply) {
+    int64_t index = find_free_file(folder);
+    if (reply->result < 0) return reply->result;
+    if (index == FILE_LIMIT) return -EMFILE;
+    int file = reply->result == REPLY_FOLDER ? open(path, O_RDONLY | O_CLOEXEC) : memfd_create("input", MFD_CLOEXEC);
+    if (file < 0) return -errno;
+    if (reply->bytes && write_file(file, reply->bytes, reply->count, 0) < 0) fail("cannot make a copy of a file for a test");
+    folder->files[index] = file;
+    folder->inputs[index] = strcpy(reallocate(NULL, strlen(path) + 1), path);
+    return FIRST_FILE + index;
+}
+
+// Asks the machine, writes the question and its answer down as an input of the test, and gives the answer to the test.
+static int64_t ask_outside(char **table, struct TestFolder *folder, int64_t call, const char *path, Array *array) {
+    Reply reply = ask_system(call, path);
+    if (reply.fault) stop_at_call(table, call, path, reply.fault);
+    if (!record_input(call, path, &reply)) stop_at_file(table, "a test can ask for 16 MB of names of files, and this run asked for more");
+    int64_t result = reply.result;
+    if (call == CALL_OPENREAD) {
+        folder->input_size += reply.count;
+        if (folder->input_size > INPUT_LIMIT) stop_at_file(table, "a test can read 1 GB from files of the machine, and this run read more");
+        result = open_input(folder, path, &reply);
+    } else if (reply.result >= 0 && (call == CALL_STAT || call == CALL_LSTAT)) {
+        if (array->count < STAT_COUNT) result = STAT_COUNT;
+        else memcpy(array->elements, reply.bytes, reply.count);
+    } else if (reply.result >= 0 && reply.bytes) {
+        result = give_bytes(array, reply.bytes, reply.count);
+    }
+    free(reply.bytes);
+    return result;
+}
+
+// A path from the folder of the agent on. The path itself, when it is whole already.
+static const char *make_whole_path(const char *path, char whole[PATH_MAX]) {
+    if (*path == '/') return path;
+    if (!getcwd(whole, PATH_MAX)) fail("cannot find the folder of the agent");
+    size_t size = strlen(whole);
+    snprintf(whole + size, PATH_MAX - size, "/%s", path);
+    return whole;
+}
+
+// Finds the place of a whole path, and says whether it is one of the test. The folders above are always the same, so a question about one of them alone is no input.
+static bool find_own_place(const struct TestFolder *folder, int64_t call, const char *path, char place[PATH_MAX], bool *goes_through_test) {
+    bool is_about_name = call == CALL_LSTAT || call == CALL_GETLINKMODE || call == CALL_REALPATH || call == CALL_STAT || call == CALL_GETMODE || call == CALL_GETSIZE;
+    bool follows_last = is_about_name ? call != CALL_LSTAT && call != CALL_GETLINKMODE
+                                      : call == CALL_OPEN || call == CALL_OPENREAD || call == CALL_SCANDIR || call == CALL_CHMOD;
+    *goes_through_test = find_place(folder, path, follows_last, place);
+    return is_in_test_place(place) || (is_about_name && is_above_test_place(place));
 }
 
 int64_t call_system_in_test(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other) {
     TaskLine *tasks = ((Machine *)table[0])->tasks;
     int name_count = count_names(call);
     const char *path = name_count > 0 ? ((const Text *)first)->bytes : NULL, *target = name_count > 1 ? ((const Text *)second)->bytes : NULL;
-    if (call == CALL_GETCWD) stop_at_call(table, call, ", which gives a folder of the machine", "");
     if (call == CALL_TEMPDIR) return give_bytes((Array *)first, TEST_PLACE, strlen(TEST_PLACE));
-    if (!tasks->folder) tasks->folder = make_folder(read_test_time(tasks));
+    if (!tasks->folder) tasks->folder = make_folder();
     struct TestFolder *folder = tasks->folder;
+    if (call == CALL_GETCWD) return ask_outside(table, folder, call, "", (Array *)first);
+    if (call == CALL_OPEN && (number & ~O_CLOEXEC) == O_RDONLY) call = CALL_OPENREAD;
     if ((path && !*path) || (target && !*target)) return -ENOENT;
-    char place[PATH_MAX], target_place[PATH_MAX];
-    if (path && call != CALL_SYMLINK) check_path(table, folder, call, path, place);     // the first value of `symlink` is the text of the link
-    if (target) check_path(table, folder, call, target, target_place);
+    if ((path && strlen(path) >= PATH_MAX) || (target && strlen(target) >= PATH_MAX)) return -ENAMETOOLONG;
+    char whole[PATH_MAX], place[PATH_MAX], target_whole[PATH_MAX], target_place[PATH_MAX];
+    bool goes_through_test;
+    if (path && call != CALL_SYMLINK) {                                                 // the first value of `symlink` is the text of the link
+        const char *whole_path = make_whole_path(path, whole);
+        bool is_own = find_own_place(folder, call, whole_path, place, &goes_through_test);
+        // The record has the path of the program, so that two agents with equal files share a result. The machine has no folder
+        // of this test, so a path through it gives its place.
+        if (!is_own && is_question_call(call)) return ask_outside(table, folder, call, goes_through_test ? place : path, (Array *)second);
+        if (!is_own) stop_at_call(table, call, place, "");
+        path = whole_path;
+    }
+    if (target) {
+        target = make_whole_path(target, target_whole);
+        if (!find_own_place(folder, call, target, target_place, &goes_through_test)) stop_at_call(table, call, target_place, "");
+    }
+    if (folder->root < 0 && name_count > 0) make_root(folder, read_test_time(tasks));
     int file = -1;
     switch (call) {
         case CALL_CLOSE: case CALL_PREAD: case CALL_PWRITE_TEXT: case CALL_PWRITE_BYTES: case CALL_FTRUNCATE: case CALL_FUTIMENS: case CALL_FSTAT:
             file = find_file(folder, number);
             if (file < 0) return -EBADF;
     }
+    const char *input = file < 0 ? NULL : folder->inputs[number - FIRST_FILE];
+    if (input && call == CALL_FSTAT) return ask_outside(table, folder, CALL_STAT, input, (Array *)first);
+    if (input && call != CALL_CLOSE && call != CALL_PREAD) return call == CALL_FUTIMENS ? -EPERM : call == CALL_FTRUNCATE ? -EINVAL : -EBADF;      // it is open for reads
     switch (call) {
         case CALL_OPEN: return open_file(tasks, folder, path, place, number, other);
+        case CALL_OPENREAD: return open_file(tasks, folder, path, place, O_RDONLY, 0);
+        case CALL_GETMODE: return find_part(folder, path, 0, false);
+        case CALL_GETLINKMODE: return find_part(folder, path, O_NOFOLLOW, false);
+        case CALL_GETSIZE: return find_part(folder, path, 0, true);
         case CALL_CLOSE: return close_file(folder, number);
         case CALL_PREAD: return read_file(file, (Array *)first, other);
         case CALL_PWRITE_TEXT: return write_open_file(table, folder, file, ((const Text *)first)->bytes, ((const Text *)first)->count, other);

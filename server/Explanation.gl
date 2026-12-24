@@ -114,7 +114,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0)))
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0)))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
@@ -438,7 +438,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
         append_word!(bytes, Int(declares_outside_effect(program.bound.program, get_slot_name(program, test))))
     end
     append_bytes!(bytes, request)
-    ending = run_program([read_link("/proc/self/exe"), "compare-test-runs", make_code_path(files[1])], bytes)
+    ending = run_program([read_link("/proc/self/exe"), "compare-test-runs", make_code_path(files[1]), store.agent_folder], bytes)
     if ending.code != 0
         error(combine_texts(["the run process stopped with ", describe_process_end(ending.code), ": ", ending.message]))
     end

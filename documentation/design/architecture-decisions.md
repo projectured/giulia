@@ -982,7 +982,7 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 
 ## 62. A file that a test reads is an input of its result
 
-**Planned** in the same plan. **The owner.** The record of a test holds the path and a hash of what the test read. A list of a folder and the answer "it does not exist" are inputs too. Each run of a test has an empty
+**Built** in part 3 of the same plan, with the form of [decision 201](#201-the-record-of-a-test-holds-its-questions-about-files). **The owner.** The record of a test holds the path and a hash of what the test read. A list of a folder and the answer "it does not exist" are inputs too. Each run of a test has an empty
 temporary folder, and what is in it is no input.
 
 - **Why:** 107 of the 741 test files of projectured use files and nothing else from outside.
@@ -990,7 +990,7 @@ temporary folder, and what is in it is no input.
 - **Limit:** the system sees only files that the library of Giulia opens. A C library that opens a file is the outside.
 - **An input is no effect.** The owner confirmed it on 2026-12-22 for a file that the test reads through the library, for the clock of the test, and for its random numbers. So such a
   test needs no `declares(outside_effect)` ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
-- **Shown by:** [count-outside.jl](../../probe/count-outside.jl).
+- **Shown by:** [count-outside.jl](../../probe/count-outside.jl), [TestInputTest.jl](../../test/TestInputTest.jl).
 
 ## 63. The waits are our own code on the functions of Linux
 
@@ -4342,8 +4342,35 @@ end
 - **A test can write 1 GB in all.** `/tmp` can lie in the memory of the machine, and a loop without an end fills it in seconds.
 - **The files are a part of what a call did,** so [the report](../package/runtime/fault-report.md#a-test-with-files) compares them at the end of each changed call. **Rejected:** only the values. An edit that writes other bytes and gives the same number then
   has no changed call that gives something else, and the report can only say that the two runs differ.
-- **Limit:** a file that belongs to the project, such as an example that a test reads, is another place until part 4 of the step makes it an input.
+- **A question about another place is no change,** so it does not end the run: it is [an input](#201-the-record-of-a-test-holds-its-questions-about-files).
 - **Shown by:** [TestFolderTest.jl](../../test/TestFolderTest.jl), and the random comparison `files`, which runs the same calls in a test and in stock Julia.
+
+## 201. The record of a test holds its questions about files
+
+**Built** in part 4 of step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([Input.c](../../runtime/Input.c), [TestRun.gl](../../server/TestRun.gl)). **The owner** approved with section 21 of the plan on
+2026-12-23 that nobody declares an input, that a test reads a copy, and that a command sends the folder of the agent. **The form of the record and the points below are proposals.**
+
+```julia
+function test_person()
+    return filesize("person.json") == 2              # the record has the name `input getsize person.json` with the key `2`
+end
+```
+
+- **A question is one more name in the record,** beside the functions that ran. The key of a function is the answer `ASK_CODE`, and the key of a question is the answer of the machine. So the store has no new table, and the search for a kept
+  result has no second way. **Rejected:** a table for files with their time and size. Two tests can ask for different parts of one file, and the time is no proof of the bytes.
+- **The run process knows each input,** because each path passes one function ([decision 192](#192-one-function-of-the-language-calls-the-system-for-files)). **Rejected:** a word of the program that says that a function is an input. A
+  wrong word would keep a wrong result.
+- **One function asks the machine for both,** the test and the server that looks at a kept result. Two functions could give two keys for one answer.
+- **Three narrow questions,** `getmode`, `getlinkmode` and `getsize`. A `stat` also gives the time of the file. With `stat` alone, a test that calls only `isfile` runs again after each write of the file. **Rejected:** a `stat` whose
+  answer notes which numbers the program reads, because the numbers lie in an array of the program.
+- **`openread` stands beside `open`,** because the compiler does not know the flags of `open` in each call. So a method that only reads files has no effect outside.
+- **BLAKE2b with 256 bits, and not SHA-256.** Measured on 2026-12-24 for 100 files with 100 KB each: 0.3 ms for the reads alone, 6.8 ms with BLAKE2b in plain C, 25 ms with SHA-256 in plain C, and 6.2 ms with the instructions of the
+  processor for SHA-256, which not each processor has. The plan allows 20 ms.
+- **A question with two answers in one run** stands in the record with both. So a file that changed during the test gives a result that no later request can use. **Rejected:** the first copy for each later read. A test that waits for a
+  change of a file would then wait until its limit.
+- **Limits:** 1 GB from files, and 16 MB of questions. A file in `/proc`, `/sys` or `/dev`, a pipe and a socket end the run, because they give something else at each read.
+- **What `explain` can not say yet:** when only a file changed, no program of the history passes with the file of now. The report then says that no version passed, and it does not name the file.
+- **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers.
 
 ## Open decisions
 

@@ -15,10 +15,11 @@ The first argument selects the form. [Main.c](../../../runtime/Main.c) reads it.
 | --- | --- | --- |
 | `giulia <command> …` | an agent | the client: it sends the command to the server of its store and prints the answer |
 | `giulia start <folder>` | a person, or a test | loads the server in the language from the store or from a seed, and is the server ([server.md](../server/server.md)) |
-| `giulia run-tests <code file>` | a server | runs each test of a request in a copy of itself |
+| `giulia run-tests <code file> <folder of the agent>` | a server | runs each test of a request in a copy of itself |
 | `giulia run-functions <code file>` | the tests of the compiler | runs functions that get a text and give a text, each in a copy of itself |
-| `giulia compare-test-runs <code file>` | a server, for `explain` | runs a test in two programs side by side ([fault-report.md](fault-report.md)) |
-| `giulia run-profile <code file>` | a server, for `profile` | runs a function again and again, and takes samples of the calls that wait ([profile.md](profile.md)) |
+| `giulia compare-test-runs <code file> <folder of the agent>` | a server, for `explain` | runs a test in two programs side by side ([fault-report.md](fault-report.md)) |
+| `giulia run-profile <code file> <folder of the agent>` | a server, for `profile` | runs a function again and again, and takes samples of the calls that wait ([profile.md](profile.md)) |
+| `giulia find-input-keys <folder of the agent>` | the server in Julia | reads questions of tests about files, and writes [the key of each answer](#the-inputs-of-a-test) |
 | `giulia run-instance <code file>` | the server in the language | an instance, which keeps variables between its requests ([instance.md](instance.md)) |
 | `giulia runtime-version` | a server | prints the hash of the sources of the program and of the options of its build |
 
@@ -72,7 +73,7 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
   page without access ([A full stack](#a-full-stack)).
 - The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it.
 - A test has a clock of its own, which jumps in place of a sleep ([tasks.md](tasks.md#the-line)). The request says for each test whether it declares `outside_effect`, and such a test has the clocks of the system.
-- A test has [files of its own](#the-files-of-a-test), whose names, times and numbers are the same in each run.
+- A test has [files of its own](#the-files-of-a-test), whose names, times and numbers are the same in each run. What it reads from other files is [an input of its result](#the-inputs-of-a-test).
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
 - A function that breaks a limit stops, and the process continues after the call.
 
@@ -200,7 +201,7 @@ of the copy lies in such memory too. A test that needs more than 1,048,576 numbe
 ```
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
-have the same keys, the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
+have the same keys, the questions of the test about files have [the same answers](#the-inputs-of-a-test), the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
 name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other outcomes can come from the machine, so these tests run each time.
 Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
 test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that declares `outside_effect` runs each time, and the answer has the number of these tests in `outside_count`. A test that called a C
@@ -220,7 +221,7 @@ test sees.
 
 - **The real folder** has the name `giulia-` with 16 hexadecimal digits, in the folder of `TMPDIR` or in `/tmp`. The run process makes it at the first use, so a test without files pays nothing. It is the root of all paths of the
   test, and `tmp/giulia-test` stands in it. So the path `/tmp/giulia-test/jl_1` needs no change.
-- **`find_place` follows the links and each `..` of a path** and gives the place that the path names. A place outside of `/tmp/giulia-test` ends the run.
+- **`find_place` follows the links and each `..` of a path** and gives the place that the path names. At a place outside of `/tmp/giulia-test`, a question goes to the machine as [an input](#the-inputs-of-a-test), and a change ends the run.
 - **No path leaves the root,** also when `find_place` has a fault. `open_in_root` is the only place where the kernel follows a whole path, with `openat2` and `RESOLVE_IN_ROOT`: `..` and a link with an absolute name stay below the root.
   A call that makes, deletes or moves a name opens the folder of the name there, and gives the kernel the last name alone.
 - **The run process gives each change its time,** because the kernel gives a file the time of the system. A change of a file changes its time, and a change of a name changes that of its folder.
@@ -228,9 +229,34 @@ test sees.
 - **The number of an open file** is the first free one from 3 on, of the test alone. So a test can not reach the files of the run process.
 - **A small process deletes the folder.** It is a copy of the run process, and it waits at a pipe that closes when the run process ends in any way: also at a crash, at the time limit and at a kill. It ignores the signals
   that ask a group of processes to end, such as that of Ctrl+C. Only an end of the machine or a `SIGKILL` of all processes at one time leaves the folder.
-- **Another place, and more than 1 GB,** end the run with the fault `FAULT_FILE`, whose text the run process writes. It is no exception, so no `catch` takes it.
+- **A change of another place, and more than 1 GB,** end the run with the fault `FAULT_FILE`, whose text the run process writes. It is no exception, so no `catch` takes it.
 - **The traced run of a report** gives each of its two runs a folder of its own, and a new one for each pass. The report [compares the two folders](fault-report.md#a-test-with-files).
 - **An executable has no code for this.** `Main.c` puts the function into `call_test_files`, and the start of an executable does not.
+
+### The inputs of a test
+
+A question of a test about a file of the machine is an input of its result. [Input.c](../../../runtime/Input.c) asks the machine, and writes the question and a key of the answer into memory that the copy of the test shares with the run process:
+
+| The test calls | The question in the record | Its key |
+| --- | --- | --- |
+| `read("person.json", String)` | `openread person.json` | the hash of the bytes |
+| `filesize("person.json")` | `getsize person.json` | `2` |
+| `isfile("later.txt")` | `getmode later.txt` | `-2`, the number of the error |
+| `readdir("examples")` | `scandir examples` | the hash of the names |
+| `pwd()` | `getcwd ` | the hash of the path |
+
+- **The key is the number of the answer, or a hash of its bytes:** BLAKE2b with 256 bits ([Hash.c](../../../runtime/Hash.c)). A read and a hash of 100 files with 100 KB each take 6.8 ms.
+- **The answer of `run-tests` has the questions with their keys** behind the slots that ran. The server keeps a question as one more name beside them, such as `input getsize person.json`,
+  and its key beside the keys of the code. So the store has no new table for it.
+- **Before a kept result counts, the server asks each question again,** with the same function `ask_system`. The server in the language calls `find_input_key` in its own process. The server in Julia starts `giulia find-input-keys`.
+- **The client sends the folder of the agent** as the last text of each request. The run process and the questions of the server start there. When the agent deleted this folder, they start at `/`.
+- **The path in the record is that of the program,** and not the whole path. So two agents with equal files in two folders share a result. A path that goes through the folder of the test, such as
+  `/tmp/giulia-test/../../etc/hosts`, stands there as the place that it names, because the machine has no such folder.
+- **`open` for a read takes all bytes of the file,** and the test reads this copy. So the key is that of what the test could see.
+- **A question with two answers in one run** stands in the record with both keys. No later request can have both, so the test runs again.
+- **What the record can not have:** `/proc`, `/sys` and `/dev`, a pipe, a socket, a file with more than 1 GB, and more than 16 MB of questions. The run then ends with the fault `FAULT_FILE`.
+- **A test with `declares(outside_effect)`** has no record. It runs each time.
+- **`run-functions`, the profile and a report** ask the machine in the same way, but they write nothing down.
 
 ## The calls that waited
 
@@ -350,6 +376,8 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |
 | [File.h](../../../runtime/File.h) | the numbers of the functions of `call_system`, and what a test and each other run have in common |
 | [TestFolder.c](../../../runtime/TestFolder.c) | `call_system` in a run with the clock of a test: the folder of the test, the paths in it, and the values that `stat` gives there |
+| [Input.c](../../../runtime/Input.c) | the questions of a test about files of the machine, their answers, and the key of each answer |
+| [Hash.c](../../../runtime/Hash.c) | BLAKE2b, the hash of the answers |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |

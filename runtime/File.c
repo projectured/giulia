@@ -19,9 +19,6 @@
 // The result for a name with a byte 0, which the kernel can not take. The numbers of the errors of Linux are below 4,096.
 enum { NAME_WITH_ZERO = -4096 };
 
-// How many numbers `stat` writes.
-enum { STAT_COUNT = 14 };
-
 static int64_t give_result(int64_t result) { return result < 0 ? -errno : result; }
 
 int64_t give_bytes(Array *array, const char *bytes, int64_t count) {
@@ -63,8 +60,6 @@ int64_t describe_status(const struct stat *status, Array *numbers) {
     memcpy(numbers->elements, values, sizeof values);
     return 0;
 }
-
-static int64_t describe_file(int result, const struct stat *status, Array *numbers) { return result < 0 ? -errno : describe_status(status, numbers); }
 
 static int compare_names(const void *name, const void *other) { return strcmp(*(char *const *)name, *(char *const *)other); }
 
@@ -153,6 +148,41 @@ const char *find_temporary_place(int *count) {
 
 int64_t (*call_test_files)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
 
+// The names in the order of `enum SystemCall`, which starts with 1.
+static const char *const CALL_NAMES[] = {"open", "close", "pread", "pwrite", "pwrite", "ftruncate", "futimens", "stat", "lstat", "fstat", "scandir", "readlink", "realpath",
+                                         "getcwd", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "getrandom", "tempdir", "getmode", "getlinkmode",
+                                         "getsize", "openread"};
+
+const char *get_call_name(int64_t call) { return CALL_NAMES[call - 1]; }
+
+int64_t find_call(const char *name, size_t size) {
+    for (size_t index = 0; index < sizeof CALL_NAMES / sizeof *CALL_NAMES; index++)
+        if (strlen(CALL_NAMES[index]) == size && memcmp(CALL_NAMES[index], name, size) == 0) return (int64_t)index + 1;
+    return 0;
+}
+
+bool is_question_call(int64_t call) {
+    switch (call) {
+        case CALL_OPENREAD: case CALL_STAT: case CALL_LSTAT: case CALL_GETMODE: case CALL_GETLINKMODE: case CALL_GETSIZE: case CALL_SCANDIR: case CALL_READLINK:
+        case CALL_REALPATH: case CALL_GETCWD: return true;
+        default: return false;
+    }
+}
+
+int64_t answer_question(int64_t call, const char *path, Array *array) {
+    struct stat status;
+    switch (call) {
+        case CALL_SCANDIR: return list_folder(open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC), array);
+        case CALL_READLINK: return find_link_target(path, array);
+        case CALL_REALPATH: return find_real_path(path, array);
+        case CALL_GETCWD: return find_folder(array);
+    }
+    bool is_of_link = call == CALL_LSTAT || call == CALL_GETLINKMODE;
+    if ((is_of_link ? lstat(path, &status) : stat(path, &status)) < 0) return -errno;
+    if (call == CALL_GETSIZE) return status.st_size;
+    return call == CALL_GETMODE || call == CALL_GETLINKMODE ? status.st_mode : describe_status(&status, array);
+}
+
 static bool has_zero(const char *text) { return memchr(((const Text *)text)->bytes, 0, ((const Text *)text)->count); }
 
 int count_names(int64_t call) {
@@ -173,6 +203,7 @@ int64_t call_system(char **table, int64_t call, char *first, char *second, int64
     if ((name_count > 0 && has_zero(first)) || (name_count > 1 && has_zero(second))) return NAME_WITH_ZERO;
     if (machine->tasks->test_time && call_test_files) return call_test_files(table, call, first, second, number, other);
     const char *path = name_count > 0 ? ((const Text *)first)->bytes : NULL, *target = name_count > 1 ? ((const Text *)second)->bytes : NULL;
+    if (is_question_call(call) && call != CALL_OPENREAD) return answer_question(call, path, (Array *)(path ? second : first));
     struct stat status;
     switch (call) {
         case CALL_OPEN: return give_result(open(path, (int)number | O_CLOEXEC, (mode_t)other));
@@ -182,13 +213,8 @@ int64_t call_system(char **table, int64_t call, char *first, char *second, int64
         case CALL_PWRITE_BYTES: return write_file((int)number, ((const Array *)first)->elements, ((const Array *)first)->count, other);
         case CALL_FTRUNCATE: return give_result(ftruncate((int)number, other));
         case CALL_FUTIMENS: return give_result(futimens((int)number, NULL));
-        case CALL_STAT: return describe_file(stat(path, &status), &status, (Array *)second);
-        case CALL_LSTAT: return describe_file(lstat(path, &status), &status, (Array *)second);
-        case CALL_FSTAT: return describe_file(fstat((int)number, &status), &status, (Array *)first);
-        case CALL_SCANDIR: return list_folder(open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC), (Array *)second);
-        case CALL_READLINK: return find_link_target(path, (Array *)second);
-        case CALL_REALPATH: return find_real_path(path, (Array *)second);
-        case CALL_GETCWD: return find_folder((Array *)first);
+        case CALL_FSTAT: return fstat((int)number, &status) < 0 ? -errno : describe_status(&status, (Array *)first);
+        case CALL_OPENREAD: return give_result(open(path, O_RDONLY | O_CLOEXEC));
         case CALL_MKDIR: return give_result(mkdir(path, (mode_t)number));
         case CALL_RMDIR: return give_result(rmdir(path));
         case CALL_UNLINK: return give_result(unlink(path));

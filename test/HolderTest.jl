@@ -41,9 +41,9 @@ end
 
 "Send a request to a server and return its connection. The agent of the command always waits for its answer, and a test here must not."
 function start_request(folder, arguments...)
-    text = join(argument * '\0' for argument in arguments)
+    text = join(argument * '\0' for argument in (arguments..., pwd()))
     connection = Sockets.connect(joinpath(folder, "socket"))
-    write(connection, sizeof(text), length(arguments), text)
+    write(connection, sizeof(text), length(arguments) + 1, text)
     return connection
 end
 

@@ -744,6 +744,13 @@ int64_t get_held_count(void);
 bool is_marked(const char *value);
 #pragma GCC visibility pop
 
+// The questions of a test about files of the machine, in `Input.c`. The record gets each question with its key: two texts, each one with a zero byte after it. Its
+// first 8 bytes are the count of the bytes behind them. The server in the language calls `find_input_key`.
+void record_inputs(char *record, int64_t size);
+const char *find_input_key(const char *agent_folder, const char *name);
+void find_input_keys(const char *agent_folder);
+void enter_agent_folder(const char *path);      // a relative path of a test starts there
+
 // The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
 extern const char *const *entry_stack;
 bool is_searching(void);
@@ -786,7 +793,7 @@ void keep_output(KeptOutput *output, const char *bytes, int64_t size);
 // Copies the kept bytes after the start in their order, and gives their count.
 int64_t copy_output_end(const KeptOutput *output, char *bytes);
 
-void run_tests(const char *code_path);
+void run_tests(const char *code_path, const char *agent_folder);
 void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
 // The next part of a walk over a tuple. Returns false after the last one.
@@ -833,7 +840,7 @@ char *make_symbol_text(const Text *symbol, size_t *size);
 double compute_float_power(double x, int64_t n);
 float compute_single_power(float x, int64_t n);
 int64_t compute_whole_power(int64_t x, int64_t p);
-void compare_test_runs(const char *code_path);
+void compare_test_runs(const char *code_path, const char *agent_folder);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
 // The server puts the fault of a process after all that the process sent: a zero byte, and the answer with the error. A comment of a program can have a zero

@@ -105,7 +105,7 @@ end
 
 "A profile of one run: the count of the samples, the time in the code, the machine, the search and C functions, that without a list, and the time of each slot whose code ran."
 function run_profile(path, rounds; before = ``)
-    numbers = reinterpret(Int64, read(pipeline(`$before $RUNTIME run-profile $path.code`; stdin = "$path.$rounds.profile", stderr = devnull)))
+    numbers = reinterpret(Int64, read(pipeline(`$before $RUNTIME run-profile $path.code /`; stdin = "$path.$rounds.profile", stderr = devnull)))
     numbers[1:2] == [0, 0] && numbers[7] == 1 || error("$path ended with $(numbers[1:7])")
     own, place = Dict{Int,Int}(), 18
     for _ in 1:numbers[16]

@@ -5,6 +5,7 @@
 
 #include "Runtime.h"
 #include <errno.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -134,9 +135,16 @@ int run_client(int argument_count, char **arguments) {
         memcpy(request.bytes + request.size, arguments[index], size);
         request.size = request.capacity = request.size + size;
     }
+    // The folder of the agent is the last text. A test reads the files of the agent, and the server has another working folder.
+    char folder[PATH_MAX];
+    if (!getcwd(folder, sizeof folder)) strcpy(folder, "/");
+    size_t folder_size = strlen(folder) + 1;
+    request.bytes = reallocate(request.bytes, request.size + folder_size);
+    memcpy(request.bytes + request.size, folder, folder_size);
+    request.size = request.capacity = request.size + folder_size;
     if (has_input(argument_count, arguments)) read_all(&request, STDIN_FILENO);
     int connection = connect_to_server();
-    int64_t header[2] = {request.size, argument_count};
+    int64_t header[2] = {request.size, argument_count + 1};
     send_bytes(connection, header, sizeof header);
     send_bytes(connection, request.bytes, request.size);
     Buffer answer = {allocate(1, 1), 1, 1};

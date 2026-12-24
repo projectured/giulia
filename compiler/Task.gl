@@ -22,10 +22,10 @@ function is_task_name(name::Int)
     return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name >= NAME_SLEEP && name <= NAME_ERRORMONITOR || name == NAME_TASK || name == NAME_CONDITION
 end
 
-# Whether a function of the language has an effect outside of the program: a C function without the pure declaration, `call_system`, a write of the memory of
-# C, a task that writes to the standard error, and a print.
-function has_effect_outside(name::Int)
-    return name == NAME_CCALL || name == NAME_CALL_SYSTEM || name == NAME_UNSAFE_STORE || name == NAME_ERRORMONITOR || is_print_name(name)
+# Whether a function of the language has an effect outside of the program: a C function without the pure declaration, a change of files, a write of the memory of
+# C, a task that writes to the standard error, and a print. The target of the step is 1 when a call of the system only reads files.
+function has_effect_outside(name::Int, target::Int)
+    return name == NAME_CCALL || name == NAME_CALL_SYSTEM && target == 0 || name == NAME_UNSAFE_STORE || name == NAME_ERRORMONITOR || is_print_name(name)
 end
 
 # Whether a name is that of a function of the tasks for which a program can write methods, such as `Base.wait(event::Event)`.

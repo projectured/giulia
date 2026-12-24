@@ -294,6 +294,7 @@ function make_read_answer(holder::Holder, connection::Int)::Answer
     store = holder.store
     connect_again!(store)
     store.connection = connection
+    store.agent_folder = request.folder
     start_reading!(store)
     renew_held_program!(holder)
     answer = answer_request(store, holder, request.arguments, request.input)
@@ -396,6 +397,7 @@ function make_held_answer(holder::Holder, connection::Int, compiler::Int)::Answe
     store = holder.store
     connect_again!(store)
     store.connection = connection
+    store.agent_folder = request.folder
     start_reading!(store)
     return answer_request(store, holder, request.arguments, request.input)
 end

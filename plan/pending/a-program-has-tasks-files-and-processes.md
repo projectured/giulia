@@ -1176,7 +1176,8 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - [ ] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
 - [x] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above. **Built on 2026-12-24** on the branch `test-folder`, on top of the
   first half of part 2.
-- [ ] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server.
+- [x] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server. **Built on 2026-12-24** on the
+  branch `test-inputs`, on top of part 3.
 - [x] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks. **Built on 2026-12-23,** before part 2, which waits for `IO` and `write` of the plan of the values.
 - [ ] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
 
@@ -1271,6 +1272,37 @@ end
   it. It names the call that wrote the file now, with the path and the byte.
 - **`run-functions` has one more number in its request:** whether the calls have the clock and the files of a test. So the comparison `files` runs the same random calls in a test too, against stock Julia. It leaves out `abspath`, `relpath` and
   `pwd`, which ask for the folder of the agent.
+
+**How part 4 is built, the design of the assistant (2026-12-24):**
+
+```julia
+function test_person()                                        # no `declares`
+    return filesize("person.json") == 2 && read("person.json", String) == "{}"
+end
+```
+
+The record of this test has the functions that ran, and two more names:
+
+| Name in the record | Its key |
+|---|---|
+| `input getsize person.json` | `2` |
+| `input openread person.json` | the hash of the bytes |
+
+- **No new kind of question, no new table and no new entry of the run process.** A question about a file is a name with a key, as a function that ran is. The key comes from the machine and not from the program.
+- **The names are those of the calls of `call_system`,** and not `read`, `kind`, `size`, `time` and `list` of section "Files as inputs of a test". So one function, `ask_system` in [Input.c](../../runtime/Input.c), answers the test, and later the server.
+- **Four more calls:** `:getmode`, `:getlinkmode` and `:getsize` ask for one part of a `stat`, and `:openread` opens a file only for reads. With `stat` alone, a test with `isfile` would run again after each write of the file, because a `stat` also gives the time.
+  An `open` with the flags of a read counts as `openread`.
+- **The hash is BLAKE2b with 256 bits,** in plain C ([Hash.c](../../runtime/Hash.c)). Measured for 100 files with 100 KB each, with the reads: 6.8 ms. SHA-256 in plain C takes 25 ms, more than the limit of 20 ms. The reads alone take 0.3 ms.
+- **The folder of the agent is the last text of each request,** and an argument of `run-tests`, `run-profile` and `compare-test-runs`. When the agent deleted its folder, a relative path starts at `/`.
+- **Each `open` takes a new copy.** The first design kept the first copy for the whole run. Then a test that waits for a change of a file never sees it. A file that changed during the test stands in the record with two keys, so the result holds for no
+  later request.
+- **The facts:** a call that only reads is no effect outside, and changes the memory of the run, as section "The word for an input is no new word" says.
+- **The run ends** at a file of `/proc`, `/sys` or `/dev`, a pipe, a socket, more than 1 GB of files, and more than 16 MB of questions.
+- **The real folder of a test comes at the first path of the test.** A test that only reads files of the machine makes none.
+- **`collect` keeps the results that hold for the agent that sends it.** The results of an agent in another folder with other files go away, and its next `test` runs these tests again.
+- **Proof:** [TestInputTest.jl](../../test/TestInputTest.jl) has the rows of section 12 for both servers, in 14 steps with changes of functions, of files and of the agent. 100 rounds of the comparison `files`, which now asks for `pwd()`, `abspath` and
+  `relpath` in a test too, had no difference from stock Julia.
+- **Open:** when only a file changed, `explain` says that no version of the program passed. It does not name the file.
 
 **What part 5 built (2026-12-23), with the decisions of the assistant:**
 

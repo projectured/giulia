@@ -12,7 +12,8 @@ const STEP_HOLD = 5                          # the new object of the target can 
 const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values; the source is the sum of what
                                              # `CALL_LEAVES` and the numbers after it say
 const STEP_RETURN = 7                        # the result can be the objects of the source; the target is 1 when the result is a part of its place
-const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
+const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function; the
+                                             # target is 1 when a call of the system only reads files
 const STEP_CATCH = 9                         # the target is the exception that a `catch` gets
 const STEP_FOR = 10                          # a `for` over the elements of the source, an array; the target is the last step of its body
 const STEP_WHILE = 11                        # a `while`; the target is 1 when it has a measure, and else 0
@@ -3168,7 +3169,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif is_make_step(kind)
         return keep_no_cause!(solution, FACT_MAKES_NOTHING, step)
     elseif kind == STEP_EFFECT
-        return apply_effect!(solution, step, source)
+        return apply_effect!(solution, step, source, target)
     elseif kind == STEP_RUN_READ
         return apply_run_read!(solution, step, target)
     elseif kind == STEP_OPEN_READ
@@ -3224,36 +3225,37 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
 end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
-# result each time, and so are the functions of the clock and `errormonitor`. A print and `call_system` are effects outside of the program too, but not in a test. `GC.gc`,
+# result each time, and so are the functions of the clock and `errormonitor`. A print and a change of files are effects outside of the program too, but not in a test. A read of files
+# is none, and it gives another result each time (`target` is 1). `GC.gc`,
 # `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no effect outside. Only `objectid` gives
 # a value of this memory, a number that the run gave at the first ask. `unsafe_store!` is both: it writes the memory of C, and C can have the address of a
 # value of the program. The functions of the tasks change the memory of the run too, and what they give depends on the other tasks.
-function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
+function apply_effect!(solution::FactSolution, step::Int, name::Int, target::Int)::Bool
     is_changed = false
     if is_print_name(name)
         return keep_print_cause!(solution, step)
-    elseif name == NAME_CALL_SYSTEM
+    elseif name == NAME_CALL_SYSTEM && target == 0
         return keep_file_cause!(solution, step)
-    elseif has_effect_outside(name)
+    elseif has_effect_outside(name, target)
         is_changed = keep_no_cause!(solution, FACT_NO_OUTSIDE_EFFECT, step)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
-    if !changes_run_memory(name)
+    if !changes_run_memory(name, target)
         return is_changed
     end
     is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
-    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name) || is_random_name(name)
+    if name == NAME_OBJECTID || name == NAME_CALL_SYSTEM || is_task_name(name) || is_wait_name(name) || is_random_name(name)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function, `call_system` and a print do not. A read of the clock and a random number do, because
-# the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
-function changes_run_memory(name::Int)
-    return name != NAME_CCALL && name != NAME_CALL_SYSTEM && !is_print_name(name)
+# Whether a function of the language with an effect changes the memory of the run. A C function, a change of files and a print do not. A read of files, a read of the clock and a random
+# number do, because the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
+function changes_run_memory(name::Int, target::Int)
+    return name != NAME_CCALL && (name != NAME_CALL_SYSTEM || target == 1) && !is_print_name(name)
 end
 
 # A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no
@@ -3680,7 +3682,7 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
         elseif kind == STEP_CALL
             check_called_summary!(checker, statement, user, variables, facts, step, solution, found[facts.places[step]])
-        elseif kind == STEP_EFFECT && has_effect_outside(facts.sources[step])
+        elseif kind == STEP_EFFECT && has_effect_outside(facts.sources[step], facts.targets[step])
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
                 "` has an effect outside of the program"]))
         elseif kind == STEP_EFFECT
@@ -4085,7 +4087,7 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         end
     elseif kind == STEP_EFFECT && facts.sources[step] == NAME_UNSAFE_STORE
         insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts(["`unsafe_store!` changes the memory of C", run_ending]))
-    elseif kind == STEP_EFFECT && changes_run_memory(facts.sources[step])
+    elseif kind == STEP_EFFECT && changes_run_memory(facts.sources[step], facts.targets[step])
         insert_check_error!(checker, find_node(tree, facts.nodes[step]),
                             combine_texts(["`", get_text(names, facts.sources[step]), "` changes the memory of the run", run_ending]))
     end

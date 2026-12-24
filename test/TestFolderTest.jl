@@ -200,17 +200,26 @@ end
 @testset "a path of another place ends the run, and no `catch` takes this end" begin
     reason(call, rest) = "a test has no effect outside of the program unless it declares `outside_effect`, and its run called `$call`$rest"
     for (name, argument, expected) in (
-        ("write_to", "/tmp/other", reason("open", " with the path /tmp/other")), ("write_to", "a.txt", reason("open", " with the path a.txt")),
+        ("write_to", "/tmp/other", reason("open", " with the path /tmp/other")), ("write_to", "a.txt", reason("open", " with the path $(pwd())/a.txt")),
         ("write_with_catch", "/tmp/giulia-testing/a", reason("open", " with the path /tmp/giulia-testing/a")),
-        ("ask_for_path", "/etc/passwd", reason("stat", " with the path /etc/passwd")), ("find_folder", "", reason("getcwd", ", which gives a folder of the machine")),
-        ("ask_for_path", "/tmp/giulia-test/../../etc/passwd", reason("stat", " with the path /etc/passwd")),
+        ("ask_for_path", "/dev/null", reason("getmode", " with the path /dev/null, which the kernel makes at each read")),
         ("write_to", "/tmp/giulia-test/../other/../x", reason("open", " with the path /tmp/other/../x")),
-        ("follow_link", "/etc/passwd", reason("stat", " with the path /etc/passwd")), ("follow_link", "../../../../etc/", reason("stat", " with the path /etc/")),
-        ("follow_link", "/proc/self/root", reason("stat", " with the path /proc/self/root")),
+        ("follow_link", "/proc/self/root", reason("getmode", " with the path /proc/self/root, which the kernel makes at each read")),
         ("make_in_link", "..", reason("mkdir", " with the path /tmp/folder")), ("write_to_link", "/tmp/other", reason("open", " with the path /tmp/other")),
         ("write_without_end", "", "a test can write 1 GB into its files, and this run wrote more"))
         result = run_with_files(name, argument)
         @test (name, result.outcome, result.text) == (name, Giulia.stopped, expected)
+    end
+end
+
+@testset "a question about another place goes to the machine" begin
+    ask(name, argument) = (result = run_with_files(name, argument); (result.outcome, result.text))
+    @test ask("find_folder", "") == (Giulia.passed, pwd())
+    @test ask("ask_for_path", "/etc/passwd") == ask("ask_for_path", "/tmp/giulia-test/../../etc/passwd") == ask("ask_for_path", "Project.toml") == (Giulia.passed, "true")
+    @test ask("ask_for_path", "/etc/none") == ask("ask_for_path", "/tmp/giulia-test/etc/passwd") == ask("ask_for_path", "none") == (Giulia.passed, "false")
+    # A link of the test can lead to the machine.
+    for (target, expected) in ("/etc/passwd" => "false true", "../../../../etc/" => "true true", "/etc/none" => "false false")
+        @test (target, ask("follow_link", target)) == (target, (Giulia.passed, expected))
     end
 end
 
@@ -259,7 +268,7 @@ const SAVE_PROGRAM = """
           [("f()", 3, "save_names(String, Vector{String}) can have an effect outside of the program, and the method declares `no_outside_effect`")]
     @test errors_of("function f()\n declares(same_result)\n return save_names(\"\", String[])\nend") ==
           [("f()", 3, "save_names(String, Vector{String}) can give another result each time, and the method declares `same_result`")]
-    @test errors_of("function f(x::Int)\n requires(call_system(:close, x) == 0)\n return x\nend") ==
+    @test errors_of("function f(x::Int)\n requires(call_system(:ftruncate, x, 0) == 0)\n return x\nend") ==
           [("f(Int)", 2, "a `requires` only reads, `call_system` has an effect outside of the program")]
     # A C function is the stronger effect, also behind a file and a print. A task of the test has the files of the test.
     c_call = "ccall((:getppid, LIBC), Int32, ()) == 1"

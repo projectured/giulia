@@ -605,11 +605,12 @@ static void write_calls(const CallList *list, int64_t first) {
     }
 }
 
-void compare_test_runs(const char *code_path) {
+void compare_test_runs(const char *code_path, const char *agent_folder) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
+    enter_agent_folder(agent_folder);
     for (int64_t index = 2 - header.program_count; index < 2; index++) read_input(&inputs[index]);
     empty_file(STDIN_FILENO);
     answer_file = take_answer_file();

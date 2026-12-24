@@ -181,27 +181,27 @@ function has_kind₆₂₂₃(status::StatStruct, kind::Int)::Bool
 end
 
 function isfile₆₂₂₄(status::StatStruct)::Bool
-    return has_kind(status, 8)
+    return has_kind(status.mode, 8)
 end
 
 function isfile₆₂₂₄(path::String)::Bool
-    return isfile(stat(path))
+    return has_kind(read_mode(path), 8)
 end
 
 function isdir₆₂₂₅(status::StatStruct)::Bool
-    return has_kind(status, 4)
+    return has_kind(status.mode, 4)
 end
 
 function isdir₆₂₂₅(path::String)::Bool
-    return isdir(stat(path))
+    return has_kind(read_mode(path), 4)
 end
 
 function islink₆₂₂₆(status::StatStruct)::Bool
-    return has_kind(status, 10)
+    return has_kind(status.mode, 10)
 end
 
 function islink₆₂₂₆(path::String)::Bool
-    return islink(lstat(path))
+    return has_kind(read_link_mode(path), 10)
 end
 
 function ispath₆₂₂₇(status::StatStruct)::Bool
@@ -209,12 +209,11 @@ function ispath₆₂₂₇(status::StatStruct)::Bool
 end
 
 function ispath₆₂₂₇(path::String)::Bool
-    numbers = Vector{Int}(undef, STATUS_COUNT)
-    result = call_system(:stat, path, numbers)
+    result = call_system(:getmode, path)
     if result < 0 && !is_missing(result)
         throw_file_error(string("ispath(", quote_name(path), ")"), result, path)
     end
-    return result == 0
+    return result >= 0
 end
 
 function filesize₆₂₂₈(status::StatStruct)::Int
@@ -222,7 +221,7 @@ function filesize₆₂₂₈(status::StatStruct)::Int
 end
 
 function filesize₆₂₂₈(path::String)::Int
-    return filesize(stat(path))
+    return check_part(path, call_system(:getsize, path))
 end
 
 function filemode₆₂₂₉(status::StatStruct)::UInt64
@@ -230,7 +229,7 @@ function filemode₆₂₂₉(status::StatStruct)::UInt64
 end
 
 function filemode₆₂₂₉(path::String)::UInt64
-    return filemode(stat(path))
+    return read_mode(path)
 end
 
 function mtime₆₂₃₀(status::StatStruct)::Float64
@@ -628,7 +627,7 @@ end
 
 # Copy the bytes and the rights of a file.
 function copy_file₆₂₅₈(from::String, to::String, force::Bool)
-    source = call_system(:open, from, 0, 0)
+    source = call_system(:openread, from)
     if source < 0
         throw_file_error("copyfile", source, from, to)
     end
@@ -708,12 +707,8 @@ end
 function open_file₆₂₆₁(path::String, flags::Int)::Int
     while true
         result = call_system(:open, path, flags, 438)
-        if result >= 0
+        if is_opened(path, result)
             return result
-        elseif result == NAME_WITH_ZERO
-            throw_file_error("open", result, path)
-        elseif result != -INTERRUPTED
-            throw(SystemError(string("opening file ", quote_name(path)), Int32(-result), nothing))
         end
     end
 end
@@ -744,7 +739,7 @@ end
 
 # All bytes of a file. A folder has none, as in Julia.
 function read₆₂₆₄(path::String)::Vector{UInt8}
-    file = open_file(path, 0)
+    file = open_to_read(path)
     try
         if isdir(path)
             return UInt8[]
@@ -889,4 +884,46 @@ function draw_letters₆₂₉₀()::String
                                 rem(Int(bytes[index]), 62) + 1)
     end
     return String(copy(bytes))
+end
+
+# Whether the mode of a file has a kind: 4096 times 4 for a folder, 8 for a file and 10 for a link.
+function has_kind₆₂₂₃(mode::UInt64, kind::Int)::Bool
+    return (mode & UInt64(61440)) == UInt64(4096 * kind)
+end
+
+# The answer of a question about one part of a status, or 0 for a path that names nothing. A test that asks only for a part keeps its result when another part changes,
+# such as the time of a file.
+function check_part₆₂₉₁(path::String, result::Int)::Int
+    if result < 0 && !is_missing(result)
+        throw_file_error(string("stat(", quote_name(path), ")"), result, path)
+    end
+    return max(result, 0)
+end
+
+function read_mode₆₂₉₂(path::String)::UInt64
+    return keep_low_bits(check_part(path, call_system(:getmode, path)))
+end
+
+function read_link_mode₆₂₉₃(path::String)::UInt64
+    return keep_low_bits(check_part(path, call_system(:getlinkmode, path)))
+end
+
+# The same for a file that nobody changes.
+function open_to_read₆₂₉₄(path::String)::Int
+    while true
+        result = call_system(:openread, path)
+        if is_opened(path, result)
+            return result
+        end
+    end
+end
+
+# Whether an open gave a file. A signal can end an open, and the program then asks again.
+function is_opened₆₂₉₅(path::String, result::Int)::Bool
+    if result == NAME_WITH_ZERO
+        throw_file_error("open", result, path)
+    elseif result < 0 && result != -INTERRUPTED
+        throw(SystemError(string("opening file ", quote_name(path)), Int32(-result), nothing))
+    end
+    return result >= 0
 end

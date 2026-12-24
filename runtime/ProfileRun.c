@@ -87,11 +87,12 @@ static void write_answer(int file, AnswerHeader *answer, const SharedFault *faul
     write_bytes(file, words, count * sizeof *words);
 }
 
-void run_profile(const char *code_path) {
+void run_profile(const char *code_path, const char *agent_folder) {
     signal(SIGCHLD, SIG_DFL);           // without this, `waitpid` finds no copy when the parent process ignores the signal
     read_request(&header, sizeof header);
     if (header.time_limit < 1) fail("the request has no limit");
     program = open_program(code_path, header.slot_count);
+    enter_agent_folder(agent_folder);
     read_entries(&program, STDIN_FILENO, header.entry_count);
     read_names(&program, STDIN_FILENO);
     empty_file(STDIN_FILENO);

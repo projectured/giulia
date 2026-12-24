@@ -40,6 +40,12 @@ function call_system(name::Symbol, values...)
     end
     name == :ftruncate && return get_system_result(@ccall ftruncate(values[1]::Cint, values[2]::Int64)::Cint)
     name == :futimens && return get_system_result(@ccall futimens(values[1]::Cint, C_NULL::Ptr{Cvoid})::Cint)
+    name == :openread && return get_system_result(@ccall open(values[1]::Cstring, 0o2000000::Cint)::Cint)
+    if name in (:getmode, :getlinkmode, :getsize)
+        numbers = zeros(Int, 14)
+        result = call_system(name == :getlinkmode ? :lstat : :stat, values[1], numbers)
+        return result < 0 ? result : numbers[name == :getsize ? 8 : 3]
+    end
     status = zeros(UInt8, 256)
     name == :stat && return give_system_status((@ccall stat(values[1]::Cstring, status::Ptr{UInt8})::Cint), status, values[2])
     name == :lstat && return give_system_status((@ccall lstat(values[1]::Cstring, status::Ptr{UInt8})::Cint), status, values[2])

@@ -222,7 +222,7 @@ end
 function answer_collect!(server::Server)
     @lock server.store.lock begin
         checked_programs = [get_branch_state!(server, branch).checked for branch in get_branches(server.store)]
-        return make_answer(true, collect_garbage!(server.store, checked_programs, server.runtime_version))
+        return make_answer(true, collect_garbage!(server, checked_programs))
     end
 end
 

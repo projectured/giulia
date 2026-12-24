@@ -60,8 +60,8 @@ seconds. An answer that does not come in time is an error.
 """
 function read_answer_bytes(server, arguments...; input = "", pause = 0.0)
     connection = Sockets.connect(joinpath(server.folder, "socket"))
-    text = join(argument * '\0' for argument in arguments) * input
-    write(connection, sizeof(text), length(arguments), text)
+    text = join(argument * '\0' for argument in (arguments..., pwd())) * input
+    write(connection, sizeof(text), length(arguments) + 1, text)
     is_late = Ref(false)
     timer = Timer(_ -> (is_late[] = true; close(connection)), KILL_ANSWER_LIMIT)
     pause > 0 && sleep(pause)

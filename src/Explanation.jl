@@ -106,10 +106,10 @@ end
 
 "The kept result of a test, or that of a new run."
 function find_test_result(server::Server, checked::CheckedProgram, test::String)
-    result = @lock server.store.lock find_result(server.store, checked, server.runtime_version, test)
+    result = @lock server.store.lock find_result(server, checked, test)
     result === nothing || return result
     results, _ = run_checked_tests(server, checked, [test])
-    @lock server.store.lock add_results!(server.store, checked, server.runtime_version, results)
+    @lock server.store.lock add_results!(server, checked, results)
     return only(results)
 end
 
@@ -392,7 +392,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             write(header, take!(inputs))
             take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
         end
-        answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path)`, request))
+        answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path) $(get_agent_folder())`, request))
         state, kind, first_number, _ = (read(answer, Int) for _ in 1:4)
         fault = read_run_fault(names, kind, first_number, read_text(answer))
         texts = [read_text(answer) for _ in 1:3]

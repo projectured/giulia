@@ -133,13 +133,14 @@ end
 
 @testset "the compiler knows what a call of the system can do" begin
     find_messages(body) = map(last, find_errors(ask_about("function f(n::Int, bytes::Vector{UInt8})\n $body\n return n\nend")))
-    outside = "`call_system` has an effect outside of the program"
+    outside, memory = "`call_system` has an effect outside of the program", "`call_system` changes the memory of the run"
     for (word, body, reason) in (
-        ("no_outside_effect", "x = call_system(:close, n)", outside), ("same_result", "x = call_system(:close, n)", "`call_system` can give another result each time"),
-        ("reads_only", "x = call_system(:close, n)", nothing), ("reads_only", "x = call_system(:pwrite, n, bytes, 0)", nothing),
-        ("reads_only", "x = call_system(:pread, n, bytes, 0)", "`call_system` changes bytes"), ("ends", "x = call_system(:close, n)", "`call_system` can wait for the outside"),
+        ("no_outside_effect", "x = call_system(:pwrite, n, bytes, 0)", outside), ("no_outside_effect", "x = call_system(:pread, n, bytes, 0)", nothing), ("same_result", "x = call_system(:close, n)", "`call_system` can give another result each time"),
+        ("reads_only", "x = call_system(:close, n)", memory), ("reads_only", "x = call_system(:pwrite, n, bytes, 0)", nothing),
+        ("reads_only", "x = call_system(:pread, n, bytes, 0)", memory), ("ends", "x = call_system(:close, n)", "`call_system` can wait for the outside"),
         ("throws_nothing", "x = call_system(:close, n)", nothing), ("makes_nothing", "x = call_system(:close, n)", nothing))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{UInt8})` keeps `$word`, and $reason"])
     end
-    @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` only reads, $outside"]
+    @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` only reads, $memory"]
+    @test find_messages("requires(call_system(:ftruncate, n, 0) == 0)\n") == ["a `requires` only reads, $outside"]
 end
