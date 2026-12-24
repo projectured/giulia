@@ -70,6 +70,8 @@ function find_step_name(names::TextTable, facts::LocalFacts, step::Int, tree::No
     node = find_node(tree, facts.nodes[step])
     if node.kind == NODE_CALL
         return node.name
+    elseif kind == STEP_WHILE && node.kind == NODE_FOR
+        return NAME_ITERATE
     end
     return 0
 end
@@ -252,6 +254,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["calls ", name, ", and another value can hold the result after it"])
     elseif is_call_step(kind)
         return combine_texts(["calls ", name])
+    elseif kind == STEP_WHILE && cause.name == NAME_ITERATE
+        return "a `for` that calls `iterate` has no known last pass"
     elseif kind == STEP_WHILE
         return "a `while` has no known last pass"
     elseif kind == STEP_FOR && is_promise

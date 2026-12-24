@@ -18,6 +18,9 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
         return LANGUAGE_NONE
     end
     first = types[1]
+    if name == NAME_ITERATE
+        return choose_tree(gives_elements(names, first) && (count == 1 || count == 2 && can_be_place(names, types[2])))
+    end
     if name == NAME_PUSH && count == 2 || name == NAME_SETINDEX && count == 3 && is_whole_type(types[3])
         if is_vector_type(names, first)
             return LANGUAGE_IN_PLACE
@@ -25,11 +28,19 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
         return LANGUAGE_NONE
     elseif name == NAME_NOTIFY && count == 2 && first == NAME_CONDITION
         return LANGUAGE_IN_PLACE
+    elseif name == NAME_HASH && count == 1
+        return LANGUAGE_TREE
     elseif count != 2
         return LANGUAGE_NONE
     end
     second = types[2]
-    if name == NAME_EQUAL || name == NAME_NOT_EQUAL
+    if name == NAME_HASH && second == NAME_UINT64 && is_integer_type(first)
+        return LANGUAGE_IN_PLACE
+    elseif name == NAME_HASH
+        return choose_tree(second == NAME_UINT64)
+    elseif name == NAME_ISEQUAL
+        return LANGUAGE_TREE
+    elseif name == NAME_EQUAL || name == NAME_NOT_EQUAL
         if first == second && is_basic_type(first) || is_real_type(first) && is_real_type(second) || is_address_type(names, first) && is_address_type(names, second)
             return LANGUAGE_IN_PLACE
         end
@@ -53,6 +64,17 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
     return LANGUAGE_NONE
 end
 
+# Whether the language has the elements of a value: of an array, of a text and of a tuple, also when only the run knows the count of its parts. A loop takes them
+# without a call of `iterate`.
+function gives_elements(names::TextTable, type::Int)
+    return type == NAME_STRING || is_vector_type(names, type) || holds_tuples(names, type)
+end
+
+# Whether a value of a type can be the state of `iterate` for an array, a text or a tuple, which is an `Int`. The state that a struct passes on can have an open type.
+function can_be_place(names::TextTable, type::Int)
+    return type == NAME_INT || type == NAME_ANY || is_union_type(names, type) && has_number(get_member_types(names, type), NAME_INT)
+end
+
 function choose_tree(has_tree::Bool)
     if has_tree
         return LANGUAGE_TREE
@@ -62,9 +84,21 @@ end
 
 # The abstract type of the language whose own method in Julia stops for two values, or 0 when the tree of the language does the same as Julia. `==` of two types
 # below `Number` and `<` below `Real` need a promotion that no program can write, and `==` below `AbstractString` and `AbstractChar` reads the characters of a value.
+# `hash` reads the parts of a value below `Real` and the characters of a text. `isequal` asks a value below `Real` for its sign when one of the two is a float.
 function find_stopping_supertype(program::Program, name::Int, types::Vector{Int})::Int
     supertypes = Int[]
-    if name == NAME_EQUAL
+    if name == NAME_HASH
+        for supertype in [NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
+            if is_subtype(program, types[1], supertype)
+                return supertype
+            end
+        end
+        return 0
+    elseif name == NAME_ISEQUAL
+        if is_subtype(program, types[1], NAME_ABSTRACT_FLOAT) || is_subtype(program, types[2], NAME_ABSTRACT_FLOAT)
+            push!(supertypes, NAME_REAL)
+        end
+    elseif name == NAME_EQUAL
         supertypes = [NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
         if types[1] != types[2]
             push!(supertypes, NAME_NUMBER)
@@ -75,6 +109,21 @@ function find_stopping_supertype(program::Program, name::Int, types::Vector{Int}
     for supertype in supertypes
         if is_subtype(program, types[1], supertype) && is_subtype(program, types[2], supertype)
             return supertype
+        end
+    end
+    return 0
+end
+
+# The method of the program that says when two values of a type are equal, or 0 when the language does: the `==` or the `isequal` for two values of the type, also one
+# that takes an abstract type above it. The language then knows no `hash` that two equal values share, so it has none for the type.
+function find_own_equality(program::Program, type::Int)::Int
+    if !is_own_type(program.names, type)
+        return 0
+    end
+    for name in [NAME_EQUAL, NAME_ISEQUAL]
+        methods = read_lines(program, ask(program, ASK_SELECTION, get_slot!(program.names, name, [type, type])))
+        if length(methods) > 0
+            return methods[1]
         end
     end
     return 0
@@ -152,6 +201,9 @@ end
 # The text of the method that the language has as a tree, where `a` and `b` are its arguments. The fallbacks are those of Julia. `zip` of Julia ends at
 # the end of the shorter array, also when a method of `==` changes one of the two arrays.
 const EQUAL_VALUES_BODY = "return a === b"
+const EQUAL_REFERENCES_BODY = "return isequal(a.value, b.value)"
+const EQUAL_REFERENCE_VALUE_BODY = "return isequal(a.value, b)"
+const EQUAL_VALUE_REFERENCE_BODY = "return isequal(a, b.value)"
 const EQUAL_ARRAYS_BODY = "if length(a) != length(b)\nreturn false\nend\nindex = 1\nwhile index <= length(a) && index <= length(b)\nif !(a[index] == b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
 # The run process gives two values of open types to this body only when both are arrays, or both are tuples, and when their counts and names are equal.
 const EQUAL_OPEN_BODY = "index = 1\nwhile index <= length(a)::Int && index <= length(b)::Int\nif !(a[index] == b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
@@ -171,6 +223,39 @@ const MOVE_CHARACTER_BODY = "if Int32(a) < 128\nreturn Char(Int32(a) + b)\nend\n
 const MOVED_CHARACTER_BODY = "return b + a"
 const MOVE_BACK_BODY = "if Int32(a) < 128\nreturn Char(Int32(a) - b)\nend\nreturn Char(Int32(a) - Int32(b))"
 const CHARACTER_DISTANCE_BODY = "return Int(a) - Int(b)"
+# `isequal` is the `==` of Julia but for floats: each `NaN` is equal to each other one, and `-0.0` is not equal to `0.0`. An array is equal to itself, also when an
+# element is not.
+const ISEQUAL_BODY = "return (a == b)::Bool"
+const ISEQUAL_FLOATS_BODY = "return reinterpret(UInt64, a) == reinterpret(UInt64, b) || a != a && b != b"
+const ISEQUAL_SMALL_FLOATS_BODY = "return reinterpret(UInt32, a) == reinterpret(UInt32, b) || a != a && b != b"
+const ISEQUAL_TWO_FLOATS_BODY = "return isequal(Float64(a), Float64(b))"
+const ISEQUAL_FLOAT_WHOLE_BODY = "return a == b && (a != 0 || 1.0 / Float64(a) > 0.0)"
+const ISEQUAL_WHOLE_FLOAT_BODY = "return isequal(b, a)"
+const ISEQUAL_ARRAYS_BODY = "if a === b\nreturn true\nelseif length(a) != length(b)\nreturn false\nend\nindex = 1\nwhile index <= length(a) && index <= length(b)\nif !isequal(a[index], b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
+# As `EQUAL_OPEN_BODY`, for `isequal`.
+const ISEQUAL_OPEN_BODY = "index = 1\nwhile index <= length(a)::Int && index <= length(b)::Int\nif !isequal(a[index], b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
+
+# `hash(x)` starts with a fixed number. `hash(x, seed)` of a whole number mixes its bits into the seed, and each other `hash` calls this one. A float with the value of a
+# whole number has the hash of the whole number, but for `-0.0`, and each `NaN` has one hash. The run process computes the same numbers in `compute_open_hash`.
+const HASH_ONE_BODY = "return hash(a, reinterpret(UInt64, -4766890152743124951))"
+const HASH_FLOAT_BODY = "if a >= -9.223372036854775808e18 && a < 9.223372036854775808e18 && round(a) == a && (a != 0.0 || 1.0 / a > 0.0)\nreturn hash(Int(a), b)\nelseif a >= 9.223372036854775808e18 && a < 1.8446744073709551616e19\nreturn hash(UInt64(a), b)\nelseif a != a\nreturn hash(9221120237041090560, b)\nend\nreturn hash(reinterpret(UInt64, a), b)"
+const HASH_SMALL_FLOAT_BODY = "return hash(Float64(a), b)"
+const HASH_IDENTITY_BODY = "return hash(objectid(a), b)"
+const HASH_REFERENCE_BODY = "return hash(a.value, b)"
+# The run process gives the hash of the start of an array or of a tuple as the seed to the tree for open values: `HASH_ARRAY_START` or `HASH_TUPLE_START` with the count of the
+# elements, and then the names of a tuple with names.
+const HASH_ARRAY_START = 1099511627776
+const HASH_TUPLE_START = 2199023255552
+const HASH_ELEMENTS_BODY = "index = 1\nwhile index <= length(a)\nseed = hash(a[index], seed)\nindex = index + 1\nend\nreturn seed"
+const HASH_OPEN_BODY = "seed = b\nindex = 1\nwhile index <= length(a)::Int\nseed = hash(a[index], seed)\nindex = index + 1\nend\nreturn seed"
+
+# The state of `iterate` is the index of the next element. For a text, it is the number of the byte with which the next character starts. The first byte of a character says how many
+# bytes can follow it, and the character ends before a byte that continues none, as in Julia.
+const ITERATE_FIRST_BODY = "return iterate(a, 1)"
+const ITERATE_OPEN_STATE_BODY = "return iterate(a, b::Int)"
+const ITERATE_NOTHING_BODY = "return nothing"
+const ITERATE_ELEMENTS_BODY = "if b < 1 || b > length(a)\nreturn nothing\nend\nreturn (a[b], b + 1)"
+const ITERATE_TEXT_BODY = "if b < 1 || b > ncodeunits(a)\nreturn nothing\nend\nfirst = codeunit(a, b)\nsize = 1\nfor step in 1:3\nif first < 256 - (128 >>> step) || first >= 248 || b + step > ncodeunits(a) || codeunit(a, b + step) & 192 != 128\nbreak\nend\nsize = size + 1\nend\nreturn (a[b], b + size)"
 
 # `div` of two floats is the whole number at the quotient, which the exact rest gives. The body first changes both values into one type.
 function make_float_division_body(names::TextTable, type::Int, other::Int)
@@ -178,8 +263,9 @@ function make_float_division_body(names::TextTable, type::Int, other::Int)
     return combine_texts(["x = ", common, "(a)\ny = ", common, "(b)\nreturn round(x / y - rem(x, y) / y)"])
 end
 
-# Two tuples are equal when they have the same count of parts, the same names or none, and the two parts at each place are equal.
-function make_equal_tuples_body(names::TextTable, type::Int, other::Int)
+# Two tuples are equal when they have the same count of parts, the same names or none, and the two parts at each place are equal. The last three arguments are
+# the text of the comparison of two parts, without their numbers.
+function make_equal_tuples_body(names::TextTable, type::Int, other::Int, start::String, middle::String, ending::String)
     count = length(get_part_types(names, type))
     if count != length(get_part_types(names, other)) || is_named_tuple_type(names, type) != is_named_tuple_type(names, other) ||
        is_named_tuple_type(names, type) && !has_same_names(names, type, other)
@@ -190,16 +276,105 @@ function make_equal_tuples_body(names::TextTable, type::Int, other::Int)
     tests = String[]
     for index in 1:count
         part = make_number_text(index)
-        push!(tests, combine_texts(["a[", part, "] == b[", part, "]"]))
+        push!(tests, combine_texts([start, part, middle, part, ending]))
     end
     return combine_texts(["return ", join_texts(tests, " && ")])
 end
 
-function get_language_body(names::TextTable, name::Int, type::Int, other::Int)
+# The hash of a tuple takes the count and the names of its parts, and then each part.
+function make_tuple_hash_body(names::TextTable, type::Int)
+    count = length(get_part_types(names, type))
+    lines = [combine_texts(["seed = hash(", make_number_text(HASH_TUPLE_START + count), ", b)"])]
+    if is_named_tuple_type(names, type)
+        push!(lines, combine_texts(["seed = hash(objectid(\"", join_part_names(names, type), "\"), seed)"]))
+    end
+    for index in 1:count
+        push!(lines, combine_texts(["seed = hash(a[", make_number_text(index), "], seed)"]))
+    end
+    push!(lines, "return seed")
+    return join_texts(lines, "\n")
+end
+
+# The body of `hash` for a type of the first value. `count` is that of the values.
+function get_hash_body(names::TextTable, type::Int, count::Int)
+    if count == 1
+        return HASH_ONE_BODY
+    elseif type == NAME_ANY
+        return HASH_OPEN_BODY
+    elseif type == NAME_FLOAT64
+        return HASH_FLOAT_BODY
+    elseif type == NAME_FLOAT32
+        return HASH_SMALL_FLOAT_BODY
+    elseif is_vector_type(names, type)
+        return combine_texts(["seed = hash(length(a) + ", make_number_text(HASH_ARRAY_START), ", b)\n", HASH_ELEMENTS_BODY])
+    elseif is_tuple_type(names, type)
+        return make_tuple_hash_body(names, type)
+    elseif type == NAME_WEAK_REFERENCE
+        return HASH_REFERENCE_BODY
+    end
+    return HASH_IDENTITY_BODY
+end
+
+# The body of `isequal` for two types.
+function get_isequal_body(names::TextTable, type::Int, other::Int)
+    if type == NAME_ANY
+        return ISEQUAL_OPEN_BODY
+    elseif is_vector_type(names, type) && is_vector_type(names, other)
+        return ISEQUAL_ARRAYS_BODY
+    elseif is_tuple_type(names, type) && is_tuple_type(names, other)
+        return make_equal_tuples_body(names, type, other, "isequal(a[", "], b[", "])")
+    elseif is_address_type(names, type) && is_address_type(names, other) && type != other
+        return "return false"                # in Julia, `==` compares two addresses of different types, and `isequal` does not
+    elseif type == NAME_FLOAT64 && other == NAME_FLOAT64
+        return ISEQUAL_FLOATS_BODY
+    elseif type == NAME_FLOAT32 && other == NAME_FLOAT32
+        return ISEQUAL_SMALL_FLOATS_BODY
+    elseif is_float_type(type) && is_float_type(other)
+        return ISEQUAL_TWO_FLOATS_BODY
+    elseif is_float_type(type) && is_integer_type(other)
+        return ISEQUAL_FLOAT_WHOLE_BODY
+    elseif is_integer_type(type) && is_float_type(other)
+        return ISEQUAL_WHOLE_FLOAT_BODY
+    end
+    return ISEQUAL_BODY
+end
+
+function get_iterate_body(names::TextTable, types::Vector{Int})
+    if length(types) == 1
+        return ITERATE_FIRST_BODY
+    elseif types[2] != NAME_INT
+        return ITERATE_OPEN_STATE_BODY
+    elseif types[1] == NAME_STRING
+        return ITERATE_TEXT_BODY
+    elseif is_tuple_type(names, types[1]) && length(get_part_types(names, types[1])) == 0
+        return ITERATE_NOTHING_BODY
+    end
+    return ITERATE_ELEMENTS_BODY
+end
+
+# The text of the body for a list of types. Only `hash` and `iterate` have a method for one value.
+function get_language_body(names::TextTable, name::Int, types::Vector{Int})
+    if name == NAME_HASH
+        return get_hash_body(names, types[1], length(types))
+    elseif name == NAME_ITERATE
+        return get_iterate_body(names, types)
+    elseif name == NAME_ISEQUAL
+        return get_isequal_body(names, types[1], types[2])
+    end
+    return get_operator_body(names, name, types[1], types[2])
+end
+
+function get_operator_body(names::TextTable, name::Int, type::Int, other::Int)
     if name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
         return EQUAL_ARRAYS_BODY
     elseif name == NAME_EQUAL && is_tuple_type(names, type) && is_tuple_type(names, other)
-        return make_equal_tuples_body(names, type, other)
+        return make_equal_tuples_body(names, type, other, "a[", "] == b[", "]")
+    elseif name == NAME_EQUAL && type == NAME_WEAK_REFERENCE && other == NAME_WEAK_REFERENCE
+        return EQUAL_REFERENCES_BODY
+    elseif name == NAME_EQUAL && type == NAME_WEAK_REFERENCE
+        return EQUAL_REFERENCE_VALUE_BODY
+    elseif name == NAME_EQUAL && other == NAME_WEAK_REFERENCE
+        return EQUAL_VALUE_REFERENCE_BODY
     elseif name == NAME_EQUAL && type == NAME_ANY
         return EQUAL_OPEN_BODY
     elseif name == NAME_EQUAL
@@ -246,7 +421,11 @@ function make_language_tree(program::Program, slot::Int)
     elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR || name == NAME_END_TEXT
         return make_print_tree(program, name, types)
     end
-    tree = read_source(program, combine_texts(["function compare(a::Int, b::Int)\n", get_language_body(names, name, types[1], types[2]), "\nend"]))
+    arguments_text = "a::Int, b::Int"
+    if length(types) == 1
+        arguments_text = "a::Int"
+    end
+    tree = read_source(program, combine_texts(["function compare(", arguments_text, ")\n", get_language_body(names, name, types), "\nend"]))
     arguments = tree.children[1].children
     for index in 1:length(arguments)
         arguments[index].children[1].name = types[index]
@@ -275,10 +454,24 @@ function compute_language_result_type(program::Program, slot::Int)
     return get_text(program.names, answer.result_type)
 end
 
+# Whether the text of a method names a type for an argument that is not in the language.
+function names_unchecked_argument(names::TextTable, tree::Node)
+    if tree.kind != NODE_FUNCTION
+        return false
+    end
+    for argument in tree.children[1].children
+        if describe_unchecked_type(names, get_argument(argument).children[1].name) != ""
+            return true
+        end
+    end
+    return false
+end
+
 # The definition that blocks a slot which is not valid: for `language !=(Color, Color)` the one that its body needs, and for each other slot that the compiler
 # makes the one of `find_made_definition`. The code of `default f(Shape)` selects its method, which can be another one than its definition, so without an error
 # of its own it is blocked by the one that this code needs. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types
-# bring, because the definition of that code has no error.
+# bring, because the definition of that code has no error. An exact code answers for itself, without a question about its definition: the check of `f(x::T)` with the
+# call `f(nothing)` asks for this slot too, and would then block itself. Only an argument such as `x::Type{Int}` is an error of the definition in each of its codes.
 function find_blocking_method(program::Program, slot::Int)
     names = program.names
     definition = find_made_definition(program, slot)
@@ -289,12 +482,7 @@ function find_blocking_method(program::Program, slot::Int)
         if program.needed != 0 || !is_valid
             return definition
         end
-    elseif is_exact_slot(names, slot)
-        text = ask(program, ASK_BODY, definition)
-        if program.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
-            return definition
-        end
-    elseif !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
+    elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
         return definition
     end
     text = ask(program, ASK_BODY, slot)
@@ -304,6 +492,9 @@ function find_blocking_method(program::Program, slot::Int)
     answer = read_function_answer(program, text)
     obstacle = answer.obstacle
     if is_exact_slot(names, slot) && length(answer.error_nodes) > 0
+        if definition != 0 && names_unchecked_argument(names, ask_tree(program, definition))
+            return definition
+        end
         return 0
     elseif obstacle == 0 || is_default && length(answer.error_nodes) > 0
         return definition
@@ -313,4 +504,20 @@ function find_blocking_method(program::Program, slot::Int)
         return obstacle
     end
     return definition
+end
+
+# The same for a reader of the answers, which stands outside of the questions. When the method of an exact code has an error, the answer about the function of the
+# exact code names the method, and it did not ask for the body of the exact code. The body then has an answer only when another question needed it, so this
+# function does not ask for it.
+function find_answered_obstacle(program::Program, slot::Int)
+    if is_exact_slot(program.names, slot)
+        text = ask(program, ASK_FUNCTION, slot)
+        if text != ""
+            answer = read_function_answer(program, text)
+            if length(answer.error_nodes) == 0 && answer.obstacle != 0 && answer.obstacle == find_code_definition(program, slot)
+                return answer.obstacle
+            end
+        end
+    end
+    return find_blocking_method(program, slot)
 end
