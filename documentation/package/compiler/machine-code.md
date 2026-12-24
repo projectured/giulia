@@ -457,7 +457,7 @@ A report has one limit here. When a changed function leaves an array with anothe
 
 At the safety level 2, the run also checks each `maintains`
 ([decision 175](../../design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). [StructCheck.gl](../../../compiler/StructCheck.gl) writes the
-code. A call that makes a value calls the condition at once. Each other step puts the value into a list of the machine first, and the end of the method checks it:
+code. A call that makes a value calls the condition at once, also a call in a `requires`, a `provides` or a measure. Each other step puts the value into a list of the machine first, and the end of the method checks it:
 
 ```text
 function drop!(list::List)                    mark = the number of the newest value in the list, in the frame
