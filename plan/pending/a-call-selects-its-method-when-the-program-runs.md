@@ -2547,7 +2547,7 @@ in place of 4.3 %. The new test files cost about 7 %.
 
 **The default value of a keyword that does not fit an exact code,** on 2026-12-24 (fault 56), on the branch `default-of-a-keyword`. In `scale(x::T; factor::Int = x)`, the call `scale(Box(1))` gives a box
 for a number. An exact code has no error of types, so the check said nothing. But the code of the keywords passed the box to the code with the body, which takes a number. The result was code that
-LLVM refuses, which blocked the test without a message, or a run that crashed or gave a wrong value, as for `y::Vector{T} = [1]`. The code of the keywords tests each default value of an exact code
+LLVM refuses, or a run that crashed or gave a wrong value, as for `y::Vector{T} = [1]`. For the refused code, the edit had no error, and only the blocked test had the message of LLVM. The code of the keywords tests each default value of an exact code
 now. Stock Julia computes all default values first, and then its hidden method with the body does not take them. So the exception is a `MethodError`, and not the `TypeError` for a wrong value that the
 call gives. The machine code has no such test when the value always fits. When the value never fits, each definition that leads to the call gets the warning `the keyword factor needs Int, x gives Box,
 so the run stops there`. *Rejected:* an error in the check, because the types of an exact code give no error at any other place. *Checked:* random methods with default values of arguments and keywords,
