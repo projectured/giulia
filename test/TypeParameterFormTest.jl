@@ -1,0 +1,932 @@
+# Type parameters together with the other forms of the language: tuples with names, fields that a run finds by their names, calls of struct values, and functions as
+# values. Each call is compared with stock Julia.
+
+load_helpers("LanguageRun", "LanguageText")
+
+const NOT_IN_RUN = CompilerInJulia.NOT_IN_RUN_YET
+
+# A struct with a type parameter in each form of a field, and a function that shows each value of a field.
+const FIELD_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    mutable struct Cell{T}
+        value::T
+        items::Vector{T}
+        pair::Tuple{T,Int}
+        count::Int
+        pairs::Vector{Tuple{T,Int}}
+        boxes::Vector{Box{T}}
+        named::@NamedTuple{a::T}
+        next::Union{Nothing,Cell{T}}
+    end
+    function make_cell(value::T, count::Int) where {T}
+        first = Cell{T}(value, [value], (value, 1), count, [(value, 2)], [Box{T}(value)], (a = value,), nothing)
+        return Cell{T}(value, [value, value], (value, 3), count + 1, [(value, 4)], [Box{T}(value)], (a = value,), first)
+    end
+    function show_any(value)::String
+        if value isa Int
+            return make_number_text(value)
+        elseif value isa String
+            return value
+        elseif value === nothing
+            return "nothing"
+        elseif value isa Label
+            return join_texts(["Label", make_number_text(value.size)], " ")
+        elseif value isa Vector{Int}
+            return join_texts(["ints", make_number_text(length(value)), make_number_text(value[1])], " ")
+        elseif value isa Vector{String}
+            return join_texts(["texts", make_number_text(length(value)), value[1]], " ")
+        elseif value isa Vector{Item}
+            return join_texts(["items", make_number_text(length(value)), show_any(value[1])], " ")
+        elseif value isa Tuple{Int,Int}
+            return join_texts(["pair", make_number_text(value[1]), make_number_text(value[2])], " ")
+        elseif value isa Tuple{String,Int}
+            return join_texts(["pair", value[1], make_number_text(value[2])], " ")
+        elseif value isa Tuple{Any,Int}
+            return join_texts(["open pair", show_any(value[1]), make_number_text(value[2])], " ")
+        elseif value isa Vector{Tuple{Int,Int}}
+            return join_texts(["pairs", make_number_text(value[1][1]), make_number_text(value[1][2])], " ")
+        elseif value isa Vector{Tuple{String,Int}}
+            return join_texts(["pairs", value[1][1], make_number_text(value[1][2])], " ")
+        elseif value isa Vector{Box{Int}}
+            return join_texts(["boxes", make_number_text(value[1].value)], " ")
+        elseif value isa Vector{Box{String}}
+            return join_texts(["boxes", value[1].value], " ")
+        elseif value isa Cell{Int}
+            return join_texts(["int cell", make_number_text(value.value)], " ")
+        elseif value isa Cell
+            return join_texts(["cell", show_any(value.value)], " ")
+        elseif value isa NamedTuple
+            return join_texts(["named", show_any(value.a)], " ")
+        end
+        return "another"
+    end
+    """
+
+const FIELD_NAMES = ("value", "items", "pair", "count", "pairs", "boxes", "named", "next")
+const CELL_TYPES = ("Cell", "Any", "Cell{<:Any}", "Union{Cell{Int},Cell{String}}", "Cell{T}", "Union{Nothing,Cell}")
+make_head(name, type) = "function $name(cell::$type)$(type == "Cell{T}" ? " where {T}" : "")\n"
+
+@testset "the read of a field whose type has a type parameter" begin
+    text, runs = FIELD_PROGRAM, Pair{String,String}[]
+    for (place, type) in enumerate(CELL_TYPES), field in FIELD_NAMES
+        name = "$(field)_$place"
+        cells = ["make_cell(ncodeunits(text), 1)", "make_cell(text, 1)"]
+        startswith(type, "Union{Cell") || push!(cells, "make_cell(Label(4), 1)")
+        text *= make_head("read_$name", type) * " return cell.$field\nend\n" *
+                "function run_$name(text::String)\n return join_texts([$(join(["show_any(read_$name($cell))" for cell in cells], ", "))], \", \")\nend\n"
+        push!(runs, "run_$name" => "abc")
+    end
+    @test find_errors(ask_about(text)) == []
+    @test run_calls(compile_program(text), ["run_value_1" => "abc", "run_next_2" => "abc"]) |> results -> [result.text for result in results] ==
+          ["3, abc, Label 4", "int cell 3, cell abc, cell Label 4"]
+    @test find_differences(text, runs) == []
+end
+
+# The values that the writes below give to a field, and whether each one fits the field of a `Cell{Int}` and of a `Cell{String}`.
+const WRITTEN_VALUES = [("value", "3", true, false), ("value", "\"x\"", false, true), ("count", "7", true, true), ("count", "2.0", true, true), ("next", "nothing", true, true),
+                        ("items", "[5, 6]", true, false), ("pair", "(8, 9)", true, false), ("named", "(a = 8,)", true, false), ("boxes", "[Box{Int}(3)]", true, false)]
+
+@testset "a write into a field whose type has a type parameter" begin
+    text, runs, expected = FIELD_PROGRAM, Pair{String,String}[], Dict{String,Bool}()
+    for (place, type) in enumerate(CELL_TYPES), (index, (field, value, fits_number, fits_text)) in enumerate(WRITTEN_VALUES),
+        (kind, cell, fits) in (("number", "4", fits_number), ("text", "text", fits_text))
+
+        name = "$(kind)_$(place)_$index"
+        text *= make_head("change_$(name)!", type) * " cell.$field = $value\n return cell.$field\nend\n" *
+                "function run_$name(text::String)\n try\n  return show_any(change_$(name)!(make_cell($cell, 1)))\n catch exception\n  if exception isa MethodError\n   return \"no method\"\n" *
+                "  end\n  return \"another\"\n end\nend\n"
+        push!(runs, "run_$name" => "abc")
+        expected["run_$name"] = fits
+    end
+    @test find_errors(ask_about(text)) == []
+    differences = find_differences(text, runs)
+    # Julia looks for a method of `convert`. A code that knows the types throws its `MethodError`, and a run that finds the field changes no array and no tuple yet.
+    is_stop(julia, result) = result.outcome == Giulia.stopped && julia[2] == "no method" &&
+                             (startswith(result.text, "Giulia does not change a value of ") || startswith(result.text, "field "))
+    @test all(((_, julia, result),) -> is_stop(julia, result), differences)
+    @test all(((call, _, _),) -> !expected[first(call)], differences)
+end
+
+const FORM_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    mutable struct Slot{T}
+        value::T
+        items::Vector
+    end
+    struct Shape{T}
+        size::T
+    end
+    function (shape::Shape{T})(count::Int) where {T}
+        return tell(shape.size, count)
+    end
+    function (shape::Shape{Int})(text::String)
+        return join_texts([text, make_number_text(shape.size)], "=")
+    end
+    function (shape::Shape{T})(value::T, other::T) where {T}
+        return "two of one type"
+    end
+    function (shape::Shape)(value, other)
+        return "two"
+    end
+    function tell(value::Int, count::Int)
+        return make_number_text(value * count)
+    end
+    function tell(value::String, count::Int)
+        return join_texts([value, make_number_text(count)], ":")
+    end
+    function name_of(value::Int)
+        return "Int"
+    end
+    function name_of(value::String)
+        return "String"
+    end
+    function name_of(value::Label)
+        return "Label"
+    end
+    function name_of(value::Vector{T}) where {T}
+        return "Vector"
+    end
+    function name_of(value::Box{T}) where {T}
+        return join_texts(["Box", name_of(value.value)], " ")
+    end
+    """
+
+# A tuple with names gives the types of its parts to the type parameters.
+const NAMED_FORMS = """
+    function use_part(tuple::@NamedTuple{a::T}) where {T}
+        return name_of(tuple.a)
+    end
+    function use_parts(tuple::@NamedTuple{a::T, b::T}) where {T}
+        return name_of(tuple.a)
+    end
+    function use_parts(tuple::NamedTuple)
+        return "other"
+    end
+    function use_whole(tuple::T) where {T}
+        return name_of(tuple.a)
+    end
+    function use_elements(tuples::Vector{@NamedTuple{a::T}}) where {T}
+        return name_of(tuples[1].a)
+    end
+    function use_field(box::Box{@NamedTuple{a::T, b::S}}) where {T, S}
+        tuple = box.value
+        return join_texts([name_of(tuple.a), name_of(tuple.b)], " ")
+    end
+    function use_inner(tuple::@NamedTuple{a::Tuple{T,Int}}) where {T}
+        return name_of(tuple.a[1])
+    end
+    function use_limit(tuple::@NamedTuple{a::T}) where {T<:Item}
+        return tuple.a.size
+    end
+    function use_limit(tuple::@NamedTuple{a::Int})
+        return 100
+    end
+    function select_made(tuple::@NamedTuple{a::T, b::Int}) where {T}
+        return join_texts(["int", name_of(tuple.a)], " ")
+    end
+    function select_made(tuple::@NamedTuple{a::T, b::String}) where {T}
+        return join_texts(["text", name_of(tuple.a)], " ")
+    end
+    function use_made(first::T, second::S) where {T, S}
+        return select_made((a = first, b = second))
+    end
+    function use_typed(value::T) where {T}
+        made = (a = value,)
+        typed = made::@NamedTuple{a::T}
+        return name_of(typed.a)
+    end
+    function use_test(tuple, value::T) where {T}
+        if tuple isa @NamedTuple{a::T}
+            return join_texts(["yes", name_of(tuple.a)], " ")
+        end
+        return "no"
+    end
+    function make_counted(value::T; count::Int = 1) where {T}
+        return (a = value, b = count)
+    end
+    function use_keyword(value::T) where {T}
+        tuple = make_counted(value; count = 3)
+        return join_texts([name_of(tuple.a), make_number_text(tuple.b)], " ")
+    end
+    function use_closure(tuple::@NamedTuple{a::T}) where {T}
+        make = (value::Int) -> (a = tuple.a, b = value)
+        made = make(2)
+        return join_texts([name_of(made.a), name_of(made.b)], " ")
+    end
+    function use_array(first::Vector{T}, second::Vector{T}) where {T}
+        tuples = @NamedTuple{a::T, b::T}[]
+        push!(tuples, (a = first[1], b = second[1]))
+        return name_of(tuples[1].b)
+    end
+    function count_array(first::Vector{T}, second::Vector{T}) where {T}
+        tuples = @NamedTuple{a::T, b::T}[]
+        push!(tuples, (a = first[1], b = second[1]))
+        return make_number_text(length(tuples))
+    end
+    function count_names(tuple::NamedTuple)
+        return length(tuple)
+    end
+    function use_new_value(value::T) where {T}
+        made = (a = value, b = 3)
+        if made isa Tuple{NamedTuple,Int}
+            # No type gets here, so the call without a method is no error.
+            return make_number_text(count_names(made))
+        elseif made isa @NamedTuple{a::Int, b::Int}
+            return join_texts(["int", make_number_text(made.a + made.b)], " ")
+        end
+        return join_texts([name_of(made.a), make_number_text(count_names(made))], " ")
+    end
+    """
+const NAMED_CALLS = ["use_part((a = 1,))", "use_part((a = \"x\",))", "use_part((a = Box{Int}(3),))", "use_parts((a = 1, b = 2))", "use_parts((a = \"x\", b = 1))",
+                     "use_parts((b = 1, a = 2))", "use_parts((a = \"x\", b = \"y\"))", "use_whole((a = 1,))", "use_whole((a = \"x\", b = 2))", "use_elements([(a = 1,)])",
+                     "use_elements([(a = \"x\",), (a = \"y\",)])", "use_field(Box{@NamedTuple{a::Int, b::String}}((a = 1, b = \"x\")))", "use_inner((a = (1, 2),))",
+                     "use_inner((a = (\"x\", 2),))", "make_number_text(use_limit((a = Label(5),)))", "make_number_text(use_limit((a = 5,)))", "use_made(1, 2)", "use_made(\"x\", 2)",
+                     "use_made(2, \"x\")", "use_made(Label(1), \"x\")", "use_typed(1)", "use_typed(\"x\")", "use_test((a = 1,), 2)", "use_test((a = \"x\",), 2)", "use_test(2, 2)",
+                     "use_test((a = \"x\",), \"y\")", "use_keyword(1)", "use_keyword(\"x\")", "use_closure((a = 1,))", "use_closure((a = \"x\",))", "use_array([1], [2])",
+                     "use_array([\"a\"], [\"b\"])", "use_array([Label(1)], [Label(2)])", "count_array(Any[1], Any[\"b\"])", "count_array([(1, 2)], [(3, 4)])",
+                     "use_new_value(4)", "use_new_value(\"x\")"]
+
+# The value that a code calls, and the field that it reads, can have each type.
+const VALUE_FORMS = """
+    function measure(value::Int)
+        return "Int"
+    end
+    function measure(value::Vector{T}) where {T}
+        return "Vector"
+    end
+    function measure_single(value::T) where {T}
+        return name_of(value)
+    end
+    function measure_plain(value::Int)
+        return "plain"
+    end
+    function measure_plain(value::Int, other::T) where {T}
+        return "not plain"
+    end
+    function call_open(value)
+        actions = Any[]
+        push!(actions, value)
+        action = actions[1]
+        return action(1)::String
+    end
+    function use_shape(size::T, value::S) where {T, S}
+        shape = Shape{T}(size)
+        return shape(value)
+    end
+    function use_two(shape::Shape{T}, value::S) where {T, S}
+        return shape(value, value)
+    end
+    function call(value::T) where {T}
+        return value(1)
+    end
+    function call_with(value::T, action::S)::String where {T, S}
+        return action(value)
+    end
+    function call_known(value::T, action) where {T}
+        return action(value)::String
+    end
+    function read_field(value::T) where {T}
+        return name_of(value.other)
+    end
+    function store(slot::Slot{T}, items::Vector{T}) where {T}
+        slot.items = items
+        return "stored"
+    end
+    function Base.getindex(items::Vector{T}, place::Label) where {T}
+        return items[place.size]
+    end
+    function get_labelled(items::Vector{T}) where {T}
+        return name_of(items[Label(1)])
+    end
+    function get_at(items::Vector{T}, place) where {T}
+        return name_of(items[place])
+    end
+    function Base.copy(box::Box{T}) where {T}
+        return Box{T}(box.value)
+    end
+    function copy_box(value::T) where {T}
+        return name_of(copy(Box{T}(value)))
+    end
+    struct Job{T}
+        value::T
+    end
+    function (job::Job{T})() where {T}
+        return name_of(job.value)
+    end
+    function run_job(value::T)::String where {T}
+        return fetch(schedule(Task(Job{T}(value))))
+    end
+    """
+const VALUE_CALLS = ["use_shape(2, 3)", "use_shape(\"x\", 3)", "use_shape(2, \"y\")", "use_shape(\"x\", \"y\")", "use_shape(Label(1), 3)", "use_two(Shape{Int}(2), 3)",
+                     "use_two(Shape{Int}(2), \"3\")", "use_two(Shape{String}(\"2\"), \"3\")", "use_two(Shape{Label}(Label(2)), \"3\")", "call(Shape{Int}(2))", "call(measure)",
+                     "call(measure_single)", "call(3)", "call(\"a\")", "call(nothing)", "call(Label(3))", "call(:a)", "call('a')", "call(2.5)", "call((1, 2))", "call([1])",
+                     "call((a = 1,))", "call(Box{Int}(2))", "call_with(1, (value::Int) -> measure(value))", "call_with([1], (value::Vector{Int}) -> measure(value))",
+                     "call_with([1], measure)", "call_with(\"a\", measure_single)", "call_with(\"a\", measure)", "call_known(1, (value::Int) -> measure(value))",
+                     "call_open(measure_plain)", "call_open(value -> \"closure\")", "call_open(value -> measure(1))", "call_open(Label(1))", "read_field(Box{Int}(1))", "read_field(3)",
+                     "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((other = 3,))",
+                     "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "copy_box(1)", "copy_box(\"x\")"]
+
+# What Julia does and the language does not have yet.
+const STOPPED_CALLS = ["call_open(measure)" => "the selection of measure(Vector) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "call_open(measure_single)" => "the selection of measure_single(Any) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "call_open(Shape{Int}(2))" => "the selection of ::(Shape, Int) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "call_open(copy)" => "the selection of copy(Box) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "run_job(1)" => "the selection of ::(Job) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "get_at([1], 1)" => "the selection of getindex(Vector, Label) for a value of the type Any$NOT_IN_RUN",
+                       "read_field((1, 2))" => "a value of Tuple{Int64, Int64} has no field other", "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
+                       "count_array(Tuple{Any,Int}[(1, 2)], Tuple{Any,Int}[(3, 4)])" =>
+                           "a part with the type Tuple{Any,Int} in the type of a tuple with names is not in the language yet; write `Any`"]
+
+# Operations with values of open types in exact codes, and values that change into a type parameter. The methods with type parameters stand beside the operations of the language.
+const OPERATION_FORMS = """
+    struct Money
+        amount::Int
+    end
+    struct Stack{T}
+        items::Vector{T}
+    end
+    function Base.:(+)(money::Money, other::Money)
+        return Money(money.amount + other.amount)
+    end
+    function Base.isless(money::Money, other::Money)
+        return money.amount < other.amount
+    end
+    function Base.push!(stack::Stack{T}, item::T) where {T}
+        push!(stack.items, item)
+        return length(stack.items)
+    end
+    function Base.getindex(items::Vector{Float64}, place::Money)
+        return items[place.amount]
+    end
+    function describe(value)
+        if value isa Money
+            return string("Money ", value.amount)
+        elseif value isa Int
+            return string("Int ", value)
+        elseif value isa Float64
+            return string("Float64 ", value)
+        elseif value isa Bool
+            return string("Bool ", value)
+        end
+        return "another"
+    end
+    function add_all(values::Vector{T}) where {T}
+        total = values[1]
+        for index in 2:length(values)
+            total = total + values[index]
+        end
+        return describe(total)
+    end
+    function find_smallest(values::Vector{T}) where {T}
+        smallest = values[1]
+        for index in 2:length(values)
+            if values[index] < smallest
+                smallest = values[index]
+            end
+        end
+        return describe(smallest)
+    end
+    function are_equal(values::Vector{T}, others::Vector{S}) where {T, S}
+        return describe(values == others)
+    end
+    function change(value::T, other)::T where {T}
+        return other
+    end
+    function change_element(values::Vector{T}, value) where {T}
+        values[1] = value
+        push!(values, value)
+        return string(describe(values[1]), ", ", describe(values[length(values)]))
+    end
+    function change_field(slot::Slot{T}, value) where {T}
+        slot.value = value
+        return describe(slot.value)
+    end
+    function make_box(value::T, other) where {T}
+        return describe(Box{T}(other).value)
+    end
+    function make_int_box(value)
+        return describe(Box{Int}(value).value)
+    end
+    function push_item(stack::Stack{T}, item::T) where {T}
+        return string(push!(stack, item))
+    end
+    function get_at(items::Vector{T}, place) where {T}
+        return describe(items[place])
+    end
+    function count_with(values::Vector{T}, action) where {T}
+        return describe(action(values))
+    end
+    function is_equal(value::T, other) where {T}
+        return describe(value == other)
+    end
+    function set_at(items::Vector{T}, place, value) where {T}
+        items[place] = value
+        return describe(items[1])
+    end
+    """
+const OPERATION_CALLS = ["add_all([1, 2])", "add_all([1.5, 2.0])", "add_all(Any[1, 2.5])", "add_all(Any[1, \"x\"])", "add_all([Money(1), Money(2)])", "add_all(Any[Money(1), Money(2)])",
+                         "add_all(Any[Money(1), 2])", "add_all(Any[true, true])", "find_smallest([2, 1])", "find_smallest(Any[2, 1.5])", "find_smallest([Money(2), Money(1)])",
+                         "find_smallest(Any[Money(2), Money(1)])", "find_smallest(Any[Money(2), 1])", "are_equal([1, 2], [1.0, 2.0])", "are_equal(Any[1, 2], [1, 2])",
+                         "are_equal(Any[1, Money(2)], Any[1, Money(2)])", "are_equal(Any[1, 2], Any[1])", "describe(change(1, 2.0))", "describe(change(1, 2.5))", "describe(change(1, \"x\"))",
+                         "describe(change(1.5, 2))", "describe(change(Money(1), Money(2)))", "describe(change(Money(1), 2))", "change_element([1, 2], 3.0)", "change_element([1, 2], 3.5)",
+                         "change_element([1.5], true)", "change_element(Any[1], 2.5)", "change_element([Money(1)], Money(4))", "change_element([Money(1)], 4)", "change_field(Slot{Int}(1, [1]), 4.0)",
+                         "change_field(Slot{Float64}(1.5, [1]), 4)", "change_field(Slot{Any}(1, [1]), 4.0)", "change_field(Slot{Int}(1, [1]), \"x\")", "make_box(1, 2.0)", "make_box(1, 2.5)",
+                         "make_box(1, \"x\")", "make_box(1.5, 2)", "make_box(Money(1), Money(2))", "make_int_box(2.0)", "make_int_box(2)", "make_int_box(\"x\")", "push_item(Stack{Int}([1]), 2)",
+                         "push_item(Stack{Money}(Money[]), Money(2))", "get_at([1, 2], 2)", "get_at(Any[1, 2.5], 2)", "get_at([1.5, 2.5], Money(2))", "count_with([1, 2], length)",
+                         "count_with(Any[], length)", "is_equal([1, 2], [1, 2])", "is_equal([1, 2], 3)", "is_equal(Money(1), Money(1))", "is_equal((1, 2), (1.0, 2))",
+                         "is_equal(1, 1.0)", "is_equal(Slot{Int}(1, [1]), 2)", "set_at([1, 2], 1, 4.0)", "set_at([1, 2], 1, \"x\")", "set_at(Any[1, 2], 1.5, 3)", "set_at([1.5], 1, 3)",
+                         "set_at([1.5], Money(1), 3)"]
+
+const TEST_FORMS = """
+    struct Money
+        amount::Int
+    end
+    struct Same{T} <: Function
+        value::T
+    end
+    function (same::Same{T})(other::S) where {T, S}
+        return other == same.value
+    end
+    function Base.:(==)(value::T) where {T}
+        return Same{T}(value)
+    end
+    struct Opposite{F<:Function} <: Function
+        test::F
+    end
+    function (opposite::Opposite{F})(value::T) where {F<:Function, T}
+        return !(opposite.test(value)::Bool)
+    end
+    function Base.:!(test::F) where {F<:Function}
+        return Opposite{F}(test)
+    end
+    function is_small(value::Int)
+        return value < 3
+    end
+    function describe(value::Bool)
+        if value
+            return "yes"
+        end
+        return "no"
+    end
+    function make_test(value::T) where {T}
+        return ==(value)
+    end
+    function has_same(value::T, other::S) where {T, S}
+        return describe((==(value))(other)::Bool)
+    end
+    function has_other(test::F, value::T)::String where {F<:Function, T}
+        return describe((!test)(value)::Bool)
+    end
+    function show_parts(value::T, other::S) where {T, S}
+        inner = "\$(string(value, "-", other))"
+        println("\$(string(value, "\$value", other)) and ", inner, "\$(other)")
+        return "\$value\$(string(other, "\$value\$other"))\$inner"
+    end
+    """
+const TEST_CALLS = ["describe((==(2))(2)::Bool)", "describe((==(2))(2.0)::Bool)", "describe((==(2))(\"x\")::Bool)", "describe(make_test(Money(1))(Money(1))::Bool)",
+                    "describe(make_test(\"x\")(\"x\")::Bool)", "has_same(2, 2)", "has_same(2.5, 2)", "has_same(Money(1), Money(2))", "describe((!is_small)(4)::Bool)",
+                    "describe((!is_small)(2)::Bool)", "has_other(is_small, 4)", "has_other(==(2), 2)", "has_other(!(==(2)), 2)", "has_other(value -> true, 2)", "has_other(is_small, \"x\")",
+                    "show_parts(1, 2)", "show_parts(\"a\", 2.5)", "show_parts(true, \"\")"]
+
+# A struct whose type parameter is the type of a closure: its layout holds the variables of the closure, which the check of the method around it finds.
+const CLOSURE_FORMS = """
+    struct Held{F}
+        test::F
+    end
+    function (held::Held{F})(value::Int)::Bool where {F}
+        return held.test(value)::Bool
+    end
+    struct Opposite{F<:Function}
+        test::F
+    end
+    function (opposite::Opposite{F})(value::Int)::Bool where {F<:Function}
+        return !(opposite.test(value)::Bool)
+    end
+    struct Pair{A, B}
+        first::A
+        second::B
+    end
+    mutable struct Counter{F}
+        test::F
+        count::Int
+    end
+    function make_opposite(test::F)::Opposite{F} where {F<:Function}
+        return Opposite{F}(test)
+    end
+    function describe(value::Bool)
+        if value
+            return "yes"
+        end
+        return "no"
+    end
+    function test_twice(test::F, value::T)::String where {F, T}
+        inner = Held(other::T -> test(other)::Bool)
+        return string(describe(inner(value)), describe(make_opposite(other::T -> test(other)::Bool)(value)))
+    end
+    function test_inner(limit::Int, value::Int)::String
+        return describe(Held(make_opposite(other::Int -> other < limit).test)(value))
+    end
+    function count_all(items::Vector{F}, value::Int)::String where {F}
+        count = 0
+        for item in items
+            if item(value)::Bool
+                count = count + 1
+            end
+        end
+        return string(count, " ", length(items))
+    end
+    function count_calls(counter::Counter{F}, value::Int)::Counter{F} where {F}
+        if counter.test(value)::Bool
+            counter.count = counter.count + 1
+        end
+        return counter
+    end
+    function read_pair(limit::Int, text::String)::String
+        pair = Pair(value::Int -> value + limit, Pair(() -> text, limit))
+        return string(pair.first(1)::Int, pair.second.first()::String, pair.second.second)
+    end
+    function read_array(limit::Int, text::String)::String
+        pairs = [Pair(() -> text, limit)]
+        push!(pairs, pairs[1])
+        for pair in pairs
+            text = string(text, pair.second)
+        end
+        return string(pairs[2].first()::String, length(pairs))
+    end
+    """
+const CLOSURE_CALLS = ["describe(Held(value::Int -> value < 3)(2))", "describe(Held{Function}(value::Int -> value < 3)(4))", "describe(make_opposite(value::Int -> value < 3)(2))",
+                       "test_twice(value::Int -> value < 3, 2)", "test_twice(value::Int -> value < ncodeunits(text), 3)", "test_inner(3, 2)", "test_inner(3, 4)",
+                       "count_all([Held(value::Int -> value < 3)], 2)", "count_all([value::Int -> value < ncodeunits(text)], 3)",
+                       "string(count_calls(Counter(value::Int -> value < 3, 4), 2).count)", "string(count_calls(count_calls(Counter(value::Int -> value < 3, 4), 2), 1).count)",
+                       "read_pair(3, text)", "read_array(3, text)"]
+
+"The program with one function for each call, and the name and the argument of each function."
+function make_form_program(definitions, calls)
+    text, runs = FORM_PROGRAM * definitions, Pair{String,String}[]
+    for (index, call) in enumerate(calls)
+        text *= "function run_$index(text::String)::String\n try\n  return $call\n catch exception\n  if exception isa MethodError\n   return \"MethodError\"\n" *
+                "  elseif exception isa FieldError\n   return \"FieldError\"\n  elseif exception isa TypeError\n   return \"TypeError\"\n  end\n  return \"another\"\n end\nend\n"
+        push!(runs, "run_$index" => "abc")
+    end
+    return text, runs
+end
+
+# The default constructor of a type in braces takes a value of an open type and changes it into the type of the field, also beside a method with more arguments.
+const CONSTRUCTOR_FORMS = """
+    mutable struct Marked{T}
+        value::T
+        count::Int
+    end
+    function Marked{T}(values::Vector{T}, count::Int, value::T) where {T}
+        return Marked{T}(open_value(value), count + length(values))
+    end
+    function open_value(value)::Any
+        return value
+    end
+    function use_int(value)::String
+        marked = Marked{Int}(value, 2)
+        return join_texts([make_number_text(marked.value), make_number_text(marked.count)], " ")
+    end
+    function use_float(value, count)::String
+        marked = Marked{Float64}(value, count)
+        return join_texts([string(marked.value), make_number_text(marked.count)], " ")
+    end
+    function use_method(value::T)::String where {T}
+        marked = Marked{T}([value], 5, value)
+        return make_number_text(marked.count)
+    end
+    """
+const CONSTRUCTOR_CALLS = ["use_int(3)", "use_int(3.0)", "use_int(3.5)", "use_int(\"x\")", "use_float(3, 2)", "use_float(2.5, UInt8(7))", "use_float(\"x\", 2)", "use_method(3)",
+                           "use_method(\"x\")"]
+
+@testset "$name" for (name, definitions, calls) in (("type parameters in the types of tuples with names", NAMED_FORMS, NAMED_CALLS),
+                                                    ("the call of a value and the read of a field in an exact code", VALUE_FORMS, VALUE_CALLS),
+                                                    ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
+                                                    ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
+                                                    ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
+                                                    ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS))
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
+@testset "what the language does not have yet stops the run" begin
+    text, runs = make_form_program(NAMED_FORMS * VALUE_FORMS, first.(STOPPED_CALLS))
+    results = run_calls(compile_program(text), runs)
+    @test [call => result.text for ((call, _), result) in zip(STOPPED_CALLS, results)] == STOPPED_CALLS
+    @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
+# A tuple with a part whose type only the run knows. In Julia, a type parameter then has the type of the value there.
+const OPEN_TUPLE_FORMS = """
+    function hide(value)::Any
+        return value
+    end
+    function count_alone(value::T) where {T}
+        return make_number_text(value[2])
+    end
+    function count_other(value::T, count::Int = 3) where {T}
+        items = Any[]
+        push!(items, value)
+        return make_number_text(length(items) + count)
+    end
+    function count_named(value::T; count::Int = 3) where {T}
+        return make_number_text(count)
+    end
+    function make_items(value::T) where {T}
+        items = T[]
+        push!(items, value)
+        return items
+    end
+    function is_pair(value::T, other::T) where {T}
+        return true
+    end
+    function is_pair(value, other)
+        return false
+    end
+    function get_whole(value::T)::T where {T}
+        return value
+    end
+    function get_part(value::Tuple{T,Int}) where {T}
+        return value[2]
+    end
+    function make_inside(value::T) where {T}
+        return length(make_items(value))
+    end
+    """
+const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2))", "count_other((hide(1), 2), 4)", "count_named((hide(1), 2); count = 5)", "count_named((a = hide(1),))"]
+
+@testset "a tuple with a part whose type only the run knows gives a type parameter no wrong type" begin
+    text, runs = make_form_program(OPEN_TUPLE_FORMS, OPEN_TUPLE_CALLS)
+    @test find_differences(text, runs) == []
+    wait_for(method, type) = "the selection of $method for a value of the type $type$NOT_IN_RUN"
+    for (call, message) in ("make_items((hide(1), 2))" => wait_for("make_items(Any)", "Tuple{Any,Int}"), "is_pair((hide(1), 2), (1, 2))" => wait_for("is_pair(#1, #1)", "Tuple{Any,Int}"),
+                            "get_whole((hide(1), 2))" => wait_for("get_whole(Any)", "Tuple{Any,Int}"), "get_part((hide(1), 2))" => wait_for("get_part(Tuple{Any,Int})", "Tuple{Any,Int}"),
+                            "Box((hide(1), 2))" => wait_for("Box(Any)", "Tuple{Any,Int}"), "make_items((a = hide(1),))" => wait_for("make_items(Any)", "NamedTuple{:a,<:Tuple{Any}}"))
+        errors = find_errors(ask_about(FORM_PROGRAM * OPEN_TUPLE_FORMS * "function use()\n return $call\nend"))
+        @test [message for (_, _, message) in errors] == [message]
+    end
+    # An exact code stops at such a call.
+    text, runs = make_form_program(OPEN_TUPLE_FORMS, ["make_number_text(make_inside((hide(1), 2)))"])
+    result = only(run_calls(compile_program(text), runs))
+    @test (result.outcome, result.text) == (Giulia.stopped, wait_for("make_items(Any)", "Tuple{Any,Int}"))
+end
+
+# The exact code for `String` stops inside each form of the language, after the parts that Julia computes before the value that has no method.
+@testset "a stop inside each form of the language" begin
+    value = "helper(values[1] + 1)"
+    bodies = ["text = \"a\$($value)\"", "text = \"a\$(note!(notes)) \$($value) \$(note!(notes))\"", "text = \"a\$(\"b\$($value)\")\"", "items = Any[note!(notes), \"c\$($value)\"]", "text = string(note!(notes), $value)",
+              "items = [$value]", "items = Any[note!(notes), $value, note!(notes)]", "pair = (note!(notes), $value)", "pair = (a = $value, b = note!(notes))", "one, two = note!(notes), $value",
+              "count = invoke(helper, Tuple{Int}, $value)", "count = helper(note!(notes); size = $value)", "count = $value::Int", "count = (item -> item)($value)", "numbers[note!(notes)] = $value",
+              "numbers[$value] = note!(notes)", "count = numbers[end - $value]", "for place in note!(notes):$value\n  count = place\n end", "test = note!(notes) == 1 && $value == 1",
+              "test = note!(notes) == 9 && $value == 1", "while $value == 1\n  break\n end", "test = $value isa Int", "test = !($value == 1)", "print(note!(notes), $value)",
+              "box = Box(helper($value))", "items = Any[note!(notes), values[1].missing, note!(notes)]",
+              "items = Any[note!(notes), values[1]::Int, note!(notes)]", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
+    text = FORM_PROGRAM * "function helper(value::Int; size::Int = 1)::Int\n return value + size\nend\nfunction note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
+    for (index, body) in enumerate(bodies)
+        text *= "function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $body\n return count\nend\n"
+        text *= """
+            function run_$index(text::String)::String
+                notes = Int[]
+                try
+                    use_$index(["x"], notes)
+                catch exception
+                    if exception isa MethodError
+                        return string("no method after ", length(notes))
+                    end
+                    return "another"
+                end
+                return string("passed after ", length(notes))
+            end
+            """
+    end
+    @test find_errors(ask_about(text)) == []
+    @test [(bodies[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(bodies)])] == []
+end
+
+@testset "what the run can not do yet is an error of the check" begin
+    find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
+    select_part = "function use_part(tuple::@NamedTuple{a::T}) where {T}\n return name_of(tuple.a)\nend\n"
+    for (definitions, message) in (
+            select_part * "function use(value)\n return use_part((a = value,))\nend" =>
+                "the selection of use_part(NamedTuple{:a,Tuple{#1}}) for a value of the type NamedTuple{:a,<:Tuple{Any}}$NOT_IN_RUN",
+            "function use(shape::Shape, value)\n return shape(value, value)\nend" => "the selection of ::(Shape{#1}, #1, #1) for a value of the type Shape$NOT_IN_RUN",
+            "function use(slot::Slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Slot$NOT_IN_RUN",
+            "function use(slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Any$NOT_IN_RUN",
+            "function use(value)::Vector\n return value\nend" => "the change of a value of the type Any into the type Vector$NOT_IN_RUN",
+            "function use(items::Vector{Vector{<:Item}}, value)\n push!(items, value)\n return 1\nend" =>
+                "the change of a value of the type Any into the type Vector{<:Item}$NOT_IN_RUN",
+            "function Base.:(+)(box::Box{T}, other::T) where {T}\n return 1\nend\nfunction use(value)\n return value + 1\nend" =>
+                "the selection of +(Box{#1}, #1) for a value of the type Any$NOT_IN_RUN",
+            "function Base.:(==)(box::Box{T}, other::Box{T}) where {T}\n return true\nend\nfunction use(value, other)\n return value == other\nend" =>
+                "the selection of ==(Box{#1}, Box{#1}) for a value of the type Any$NOT_IN_RUN",
+            "function Base.:(<)(value::T) where {T}\n return x -> x\nend\nfunction use(value)\n test = <(value)\n return 1\nend" =>
+                "the selection of <(Any) for a value of the type Any$NOT_IN_RUN",
+            "function Base.:!(test::F) where {F<:Function}\n return 1\nend\nfunction use(test::Function)\n return !test\nend" =>
+                "the selection of !(Function) for a value of the type Function$NOT_IN_RUN",
+            "function Base.push!(items::T, label::Label) where {T}\n return 1\nend\nfunction use(items::Vector{Label})\n return push!(items, Label(1))\nend" =>
+                "the call push!(Vector{Label}, Label) fits push!(Any, Label) and push!(Vector{Label}, Label), and none of them accepts fewer types; " *
+                "write a method for push!(Vector{Label}, Label), or make one of them narrower",
+            "function Base.push!(items::T, label::Label) where {T}\n return 1\nend\nfunction use(items, label::Label)\n push!(items, label)\n return 1\nend" =>
+                "Julia has a method of `push!` for each array, and it finds the call push!(Any, Label) ambiguous for an array, because push!(Any, Label) " *
+                "takes other values too; write a method for arrays only, or give the first argument a type that holds no array",
+            "function call(value::T, action::S) where {T, S}\n return action(value)\nend\nfunction use()::Int\n return call(1, (value::Int) -> value)\nend" =>
+                "use() gives a closure of its own to call(Any, Any), which needs a written result type",
+            "function use(box::Box{T}) where {T}\n return box(1)\nend" => "a call needs a function, box gives Box{T}",
+            "function use(box::Box{T}, value::T) where {T}\n return box(value)\nend" => "a call needs a function, box gives Box{T}",
+            "function use(shape::Shape{T}) where {T}\n return shape(shape.size, 1, 2)\nend" =>
+                "there is no ::(Shape{T}, T, Int, Int); the methods for this value are ::(Shape, Any, Any), ::(Shape, Int), ::(Shape{#1}, #1, #1), ::(Shape{Int}, String)")
+        @test find_messages(definitions) == [message]
+    end
+end
+
+# Each function breaks one condition or one declaration of a method with type parameters. The type of the action is open, so only the run knows what it changes.
+const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Action end
+    struct ReadOnly <: Action end
+    struct Push <: Action end
+    mutable struct Queue{T}
+        values::Vector{T}
+        size::Int
+    end
+    function act!(action::ReadOnly, values::Vector{String})
+        return length(values)
+    end
+    function act!(action::Push, values::Vector{String})
+        push!(values, "new")
+        return length(values)
+    end
+    function find_action(text::String)::Action
+        text == "" && return ReadOnly()
+        return Push()
+    end
+    function take!(queue::Queue{T})::T where {T}
+        requires(length(queue.values) > 0)
+        return popfirst!(queue.values)
+    end
+    function put!(queue::Queue{T}, value::T, count::Int) where {T}
+        requires(length(queue.values) + count <= queue.size)
+        provides(result -> length(result) <= 3)
+        for index in 1:count
+            push!(queue.values, value)
+        end
+        return queue.values
+    end
+    function get_last(values::Vector{T}, index::Int)::T where {T}
+        provides(result -> length(values) == index)
+        return values[index]
+    end
+    function read_all(text::String, values::Vector{String}, value::T) where {T}
+        declares(reads_only)
+        return act!(find_action(text), values)
+    end
+    function change_one!(text::String, values::Vector{String}, others::Vector{T}) where {T}
+        declares(writes, others)
+        push!(others, others[1])
+        return act!(find_action(text), values) + length(others)
+    end
+    function count_down(values::Vector{T}, count::Int)::Int where {T}
+        declares(ends, measure = count)
+        if count == 7
+            return count_down(values, 7)
+        elseif count <= 0
+            return length(values)
+        end
+        return count_down(values, count - 1)
+    end
+    function run_good(text::String)
+        queue, numbers = Queue{String}(String[], 2), Queue{Int}([4], 3)
+        put!(queue, text, 1)
+        put!(queue, "b", 1)
+        put!(numbers, 5, 2)
+        return join_texts([take!(queue), take!(queue), make_number_text(take!(numbers) + take!(numbers)), get_last([text], 1), make_number_text(count_down([1.5], 3))], " ")
+    end
+    function run_empty(text::String)
+        return take!(Queue{String}(String[], 2))
+    end
+    function run_full(text::String)
+        return make_number_text(length(put!(Queue{Int}([1, 2], 2), 3, 1)))
+    end
+    function run_many(text::String)
+        return make_number_text(length(put!(Queue{Int}([1, 2], 9), 3, 2)))
+    end
+    function run_result(text::String)
+        return get_last([text, "b"], 1)
+    end
+    function run_reads(text::String)
+        return make_number_text(read_all(text, [text], 2.5))
+    end
+    function run_writes(text::String)
+        return make_number_text(change_one!(text, [text], [1, 2]))
+    end
+    function run_measure(text::String)
+        return make_number_text(count_down([1, 2], 7))
+    end
+    # A measure and a depth count for each exact code: a call with another type starts again.
+    function count_again(value::T, count::Int)::Int where {T}
+        declares(ends, measure = 1)
+        if count == 0
+            return 1
+        end
+        return count_again("b", 0)
+    end
+    function count_parts(value::T, count::Int)::Int where {T}
+        declares(ends, depth = 2)
+        if count == 0
+            return 1
+        elseif count == 2
+            return count_parts("b", 1)
+        end
+        return count_parts(value, count - 1)
+    end
+    function run_types(text::String)
+        return make_number_text(count_again(1, 1) + count_parts(1, 3))
+    end
+    function run_depth(text::String)
+        return make_number_text(count_parts(1, 4))
+    end
+    """
+
+@testset "the conditions and the declarations of a method with type parameters" begin
+    runs = ["run_good" => "abc", "run_reads" => "", "run_writes" => "", "run_empty" => "", "run_full" => "", "run_many" => "", "run_result" => "abc", "run_reads" => "a", "run_writes" => "a",
+            "run_measure" => "", "run_types" => "", "run_depth" => ""]
+    program = compile_program(CONDITION_PROGRAM; safety_level = 2)
+    @test [result.text for result in run_calls(program, runs)] ==
+          ["abc b 9 abc 1", "1", "4", "the caller broke `length(queue.values) > 0` of `take!(Queue{T}) with T = String`",
+           "the caller broke `length(queue.values) + count <= queue.size` of `put!(Queue{T}, T, Int) with T = Int`",
+           "`put!(Queue{T}, T, Int) with T = Int` broke its `length(result) <= 3`, with result = [1, 2, 3, 3]",
+           "`get_last(Vector{T}, Int) with T = String` broke its `length(values) == index`, with result = \"abc\"",
+           "`read_all(String, Vector{String}, T) with T = Float64` declares `reads_only`, and its run changed the argument `values`",
+           "`change_one!(String, Vector{String}, Vector{T}) with T = Int` declares `writes`, and its run changed the argument `values` at a place that the declaration does not name",
+           "`count_down(Vector{T}, Int) with T = Int` declares `ends`, and its measure is not smaller than the measure of the call of " *
+           "`count_down(Vector{T}, Int) with T = Int` that it runs in", "2",
+           "`count_parts(T, Int) with T = Int` declares `ends`, and more calls of it than its depth `2` wait inside each other"]
+    # Stock Julia names the method without the types.
+    differences = find_differences(program, CONDITION_PROGRAM, runs)
+    @test length(differences) == 8
+    @test all(((_, julia, result),) -> julia == (result.outcome, replace(result.text, r" with T = \w+`" => "`"), result.exception), differences)
+end
+
+# The default value has a call that no method takes for the type of the call. The method has no error, so the run stops there, as in Julia.
+const DEFAULT_PROGRAM = TEXT_FUNCTIONS * """
+    function measure(value::String)::Int
+        return ncodeunits(value)
+    end
+    function count_all(texts::Vector{T}, added::Int = measure(texts[1])) where {T}
+        return length(texts) + added
+    end
+    function count_more(texts::Vector{T}, added::Int = measure(texts[1]); scale::Int = 1) where {T}
+        return scale * (length(texts) + added)
+    end
+    function run_right(text::String)
+        return make_number_text(count_all([text]) + count_more([text], scale = 100))
+    end
+    function run_stop(text::String)
+        return make_number_text(count_all([1.5]))
+    end
+    function run_scaled(text::String)
+        return make_number_text(count_more([1.5], scale = 100))
+    end
+    """
+
+@testset "a default value that no method takes for the type of the call" begin
+    program = compile_program(DEFAULT_PROGRAM)
+    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc"]
+    no_method = "there is no measure(Float64); measure exists as measure(String)"
+    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError")]
+    # Stock Julia throws the same exception. Its text does not name the methods that exist.
+    @test [(call.first, julia[3]) for (call, julia, _) in find_differences(program, DEFAULT_PROGRAM, runs)] == [("run_stop", "MethodError"), ("run_scaled", "MethodError")]
+end
+
+# The error stands at the exact code that breaks the word. The default value counts for a call that leaves the argument out, also when `S` then has no type.
+@testset "a method with type parameters keeps the words of the set of its function" begin
+    head = "keeps(measure, reads_only)\nfunction change!(values::Vector{Int})::Int\n push!(values, 1)\n return 1\nend\nfunction change!(values::Vector{String})::Int\n return 2\nend\n"
+    use(value) = "function use()\n return measure([$value])\nend\n"
+    good = "function measure(value::Bool)\n return 1\nend\n"
+    direct = "function measure(values::Vector{T}) where {T}\n return change!(values)\nend\n"
+    by_default = "function measure(values::Vector{T}, count::S = change!(values)) where {T, S}\n return length(values)\nend\n"
+    by_keyword = "function measure(values::Vector{T}; count::Int = change!(values)) where {T}\n return length(values)\nend\n"
+    function find_messages(text, slot)
+        program = ask_about(text)
+        @test find_errors(program) == []
+        return Giulia.Compiler.read_function_answer(program, get_answer(program, Giulia.Compiler.ASK_FUNCTION, slot)).error_messages
+    end
+    for (text, part, types, place) in ((direct, "Vector", "", ""), (by_default, "Vector, Any", ", Int", "in the default value of `count`, "),
+                                       (by_keyword, "Vector; count::Int", "", "in the default value of `count`, "))
+        @test find_messages(head * good * text * use("\"x\""), "measure($part) where {String$types}") == []
+        @test find_messages(head * good * text * use("1"), "measure($part) where {Int$types}") ==
+              ["`measure($(first(split(part, ';'))))` keeps `reads_only`, which the function `measure` keeps, and $(place)this call can change values: in change!(Vector{Int}), `push!` changes a value"]
+    end
+end

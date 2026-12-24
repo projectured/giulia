@@ -21,6 +21,7 @@ typedef struct {
     int64_t time_limit;                 // in microseconds of processor time
     int64_t memory_limit;               // in bytes
     int64_t text_type;                  // the number of the type of the arguments
+    int64_t has_test_clock;             // 1 when each call has the clock, the random numbers and the files of a test
 } RequestHeader;
 
 static RequestHeader header;
@@ -49,6 +50,7 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     take_interrupts();                  // the functions of the tests send the signal
+    use_test_clock(header.has_test_clock);
     const Text *result = NULL;
     enum Outcome outcome = call_function(&program, header.caller_offset, slot, &result, &argument, header.time_limit);
     const Fault *fault = get_fault();

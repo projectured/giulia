@@ -15,7 +15,7 @@ end
 # Whether no value of a type has a field with a name in Julia. A part of a tuple with names is one.
 function has_no_fields(names::TextTable, type::Int)
     return type == NAME_NOTHING_TYPE || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_BOOL || type == NAME_STRING || is_number_type(type) ||
-           is_address_type(names, type) || is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+           is_address_type(names, type) || holds_tuples(names, type) && !is_named_tuple_type(names, type)
 end
 
 # The struct whose field a use means, from the type of its object: an exact type itself, and the one struct of a union, or 0 for an open use and for
@@ -36,6 +36,18 @@ function find_field_struct(program::Program, type::Int)
         end
     end
     return found
+end
+
+# Whether the use of a field throws a `FieldError` for each value of an exact type. An array has fields in Julia that the language does not have, so it is none.
+function lacks_field(program::Program, type::Int, field::Int)
+    names = program.names
+    if has_no_fields(names, type)
+        return true
+    elseif is_open_type(program, type) || is_vector_type(names, type) || !has_layout(program, type) || !is_layout_valid(ask_layout(program, type))
+        return false
+    end
+    name = ask_shown_name(program, field)
+    return describe_missing_field(type, name) == "" && find_struct_field(program, name, type).type == 0
 end
 
 # The name of the question `ASK_FIELD` about a field and the type of an object, such as `size(Item)`.
@@ -77,7 +89,7 @@ end
 # The answer of `ASK_FIELD`: the parts of a `FoundField`. For an open type, the structs whose condition reads the field follow, so a new condition reaches only
 # the uses of its fields. For a use with the number of a field, the name of now of this field follows, which the `FieldError` of the use holds. For an exact
 # type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when two fields of one type change their places, no code
-# changes, and a use by a name reads another part of the value.
+# changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names of the fields, which `fieldnames` reads.
 function compute_field(program::Program, name::Int)
     names = program.names
     text = get_text(names, name)
@@ -85,6 +97,9 @@ function compute_field(program::Program, name::Int)
     # The name of a type has no parenthesis, but that of a field can have one.
     while get_byte(text, place) != 40
         place = place - 1
+    end
+    if place == 1
+        return make_field_names(program, get_number!(names, get_text_part(text, 2, ncodeunits(text) - 1)))
     end
     field = get_number!(names, get_text_part(text, 1, place - 1))
     type = get_number!(names, get_text_part(text, place + 1, ncodeunits(text) - 1))
@@ -116,11 +131,12 @@ function compute_field(program::Program, name::Int)
 end
 
 # The structs with a condition that reads the field with this name, among those that a value of a type can be. Their order does not depend on that of the
-# definitions.
+# definitions. A struct with type parameters has no condition.
 function list_condition_structs(program::Program, field::Int, type::Int)
     texts = String[]
     for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
-        if is_subtype(program, struct_type, type) && is_condition_field(program, struct_type, ask_field(program, field, struct_type).field)
+        if !takes_type_parts(program, struct_type) && is_subtype(program, struct_type, type) &&
+           is_condition_field(program, struct_type, ask_field(program, field, struct_type).field)
             add_sorted_text!(texts, get_text(program.names, struct_type))
         end
     end
@@ -155,15 +171,23 @@ end
 # The type of the result of an open use: the one that the fields with this name have, in the structs that the object can be, or 0 when no such struct
 # has the field. It does not depend on the order of the structs.
 function find_open_field_type(program::Program, field::Int, type::Int)
-    return find_widest_type(program, list_open_field_types(program, field, type))
+    types = Int[]
+    for field_type in list_open_field_types(program, field, type)
+        push!(types, open_filled_type(program.names, field_type))
+    end
+    return find_widest_type(program, types)
 end
 
-# The types of the fields with this name, each one time.
+# The types of the fields with this name, each one time. A field of a struct whose type parameter is open has an unknown type: `Vector{#1 {Any}}` for
+# `values::Vector{T}` of `box::Box`, because only the run knows `T`.
 function list_open_field_types(program::Program, field::Int, type::Int)
     types = Int[]
     for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
-        if is_subtype(program, struct_type, type)
-            add_field_type_of!(types, ask_field(program, field, struct_type))
+        if can_meet(program, struct_type, type)
+            # `Box` and `AbstractBox{Int}` share the type `Box{Int}`, and `Box` and a union can share more than one type.
+            for member in get_member_types(program.names, narrow_type(program, struct_type, type))
+                add_field_type_of!(types, ask_field(program, field, fill_open_parts(program, member)))
+            end
         end
     end
     name = get_text(program.names, field)
@@ -206,23 +230,48 @@ function find_widest_type(program::Program, types::Vector{Int})
     return widest
 end
 
+# Whether the run must compare the parts in braces to say if a field that an open use finds can hold a value, as for a field `items::Vector`.
+function needs_field_form(program::Program, field::Int, type::Int)
+    for field_type in list_open_field_types(program, field, type)
+        if needs_type_form(program, field_type)
+            return true
+        end
+    end
+    return false
+end
+
 # ------------------------------------------------------------------------------------------------------------ the names for a run process
 
 # The mark of a name in the text of `make_field_names`.
 const READ_FIELD_MARK = "."                  # a field that a program can read
-const JULIA_FIELD_MARK = "-"                 # a field that only Julia has
+const OTHER_FIELD_MARK = ":"                 # the same, and its type in Julia can be another one, as that of `msg` of an exception
+const JULIA_FIELD_MARK = "-"                 # a field that only Julia has. A line without a name says that Julia has other fields than the language
+const HIDDEN_FIELD_MARK = "+"                # a field that only the language has, without its name, because Julia finds none there
 
 # The fields of a type for a run process, with their names of now: one in each line, with its mark. The first ones are those of the description of the
 # type, in its order.
 function make_field_names(program::Program, type::Int)
+    return join_texts(list_marked_names(program, type), "\n")
+end
+
+# The same names, each with its mark. The empty text has no field.
+function list_marked_names(program::Program, type::Int)
     names = program.names
     texts = String[]
-    if !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
+    if is_named_tuple_type(names, type)
+        for field in ask_layout(program, type).field_names
+            push!(texts, combine_texts([READ_FIELD_MARK, get_text(names, field)]))
+        end
+    elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
         for field in ask_layout(program, type).field_names
             name = ask_shown_name(program, field)
-            if describe_missing_field(type, name) == ""
+            if describe_missing_field(type, name) == "" && type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE
+                push!(texts, combine_texts([OTHER_FIELD_MARK, name]))
+            elseif describe_missing_field(type, name) == ""
                 push!(texts, combine_texts([READ_FIELD_MARK, name]))
-            elseif type == NAME_TASK || type == NAME_CONDITION
+            elseif is_hidden_field(type, name)
+                push!(texts, HIDDEN_FIELD_MARK)
+            elseif has_other_fields(type)
                 # Only the run process uses the field, so it has no name for a program.
                 push!(texts, JULIA_FIELD_MARK)
             else
@@ -238,7 +287,18 @@ function make_field_names(program::Program, type::Int)
     for name in list_julia_fields(names, type)
         push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
     end
-    return join_texts(texts, "\n")
+    return texts
+end
+
+# How many fields Julia gives to a type which is no tuple without names and no open type.
+function count_julia_fields(program::Program, type::Int)
+    count = 0
+    for text in list_marked_names(program, type)
+        if text != HIDDEN_FIELD_MARK
+            count = count + 1
+        end
+    end
+    return count
 end
 
 # The fields that Julia gives to a type of the language, and that no layout has.
@@ -248,7 +308,7 @@ function list_julia_fields(names::TextTable, type::Int)
     elseif type == NAME_DATA_TYPE
         return ["name", "super", "parameters", "types", "instance", "layout", "hash", "flags"]
     elseif type == NAME_METHOD_ERROR
-        return ["args", "world"]
+        return ["world"]
     elseif type == NAME_TASK
         return ["next", "queue", "storage", "donenotify", "scope", "code", "backtrace", "sticky", "priority", "_state", "_isexception", "rngState0", "rngState1",
                 "rngState2", "rngState3", "rngState4", "metrics_enabled", "first_enqueued_at", "last_started_running_at", "running_time_ns", "finished_at", "invoked"]

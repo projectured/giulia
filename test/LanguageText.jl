@@ -4,6 +4,9 @@ const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)
 const DESCRIPTION_FUNCTIONS = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "Descriptions.gl"), String)
 const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
 
+"The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
+read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
+
 # Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 const CLOSURE_PROGRAM = """
     # How deep the walk is.
@@ -189,7 +192,7 @@ const TUPLE_PROGRAM = """
             total = total + only
         end
         for part in (1, "a", nothing)
-            show(part)
+            tell(part)
         end
         pairs[1], line.first = (3, 4), pairs[2]
         (first,) = get_one()
@@ -207,12 +210,12 @@ const TUPLE_PROGRAM = """
         add = map(((left, right),) -> left + right, pairs)
         more = map(((left, _)::Tuple{Int,Any}, scale::Int) -> (left, scale), pairs, others)
         each(pairs) do (left, right)
-            show(left)
-            show(right)
+            tell(left)
+            tell(right)
         end
         each(pairs, others) do (left, right), other::Int
             total = left + right
-            show((total, other))
+            tell((total, other))
         end
         return [(x -> (x, x))(1), ((),), (add, (more,)), (Tuple{Int,Int}[], NTuple{4,Int}[])]
     end
@@ -257,7 +260,7 @@ const TASK_PROGRAM = """
             schedule(second, InterruptException(); error = true)
         end
         each(items) do item
-            @async show(item)
+            @async tell(item)
             push!(tasks, @async begin
                 for part in item
                     current_task().state === :done && return
@@ -287,10 +290,10 @@ const NAMED_TUPLE_PROGRAM = """
         size = (; width, height = size.height)
         style isa @NamedTuple{color::Int} && return (; width, frame)
         for row in rows
-            show((size[1], row.name))
+            tell((size[1], row.name))
         end
         found = @NamedTuple{name::Symbol,list::Union{Nothing,Symbol}}[]
-        show((;))
+        tell((;))
         draw((a = (b = (c = 1,),),), (1, (d = 2,)); style = (line = 1, fill = x -> x))
         return (; width = size.width, frame)
     end
@@ -331,7 +334,7 @@ const PIECES = [
     "for y in x (z) end", "for y in x f(y) end", "for\ny in\nx\nend", "for y\nin x end", "for y in (1:x) end", "for y in x if true end end",
     "while x\nend", "while x; end", "while\nx\nend", "while x f(x) end", "while x (f(x)) end", "while true break end", "while true x = 1 end", "while end",
     "break", "continue", " break", "&& x", "|| x", " && x || x", "&x", " &x", " & x", "| x", "! x", "!(x)", "!(x, x)", "!x == x", "&(x, x)", "&&(x, x)",
-    " != x", " <= x", " < x < x", "<< x", ">>> x", ">> x", " % x", "\"\"", "\"a\\\"\\\\\"", "\"a\\x41\"", "\"a\nb\"", "\"a\rb\"", "\"a\\\n b\"", "\"\$x\"", "\"\"\"\"\"\"",
+    " != x", " <= x", " < x < x", "<< x", ">>> x", ">> x", " % x", " ÷ x", " ÷= x", " ∘ x", " ∘= x", " |> x", "|>x", " |>= x", "\"\"", "\"a\\\"\\\\\"", "\"a\\x41\"", "\"a\nb\"", "\"a\rb\"", "\"a\\\n b\"", "\"\$x\"", "\"\"\"\"\"\"",
     "\"é…\"", "\"\xff\"", "\"\u202e\"", "\"\0\"", "const A = 1", "const A = -1", "const A = - 1", "const A = \"a\"", "const A = B", "const A::Int = 1", "const A, B = 1",
     "const A = B = 1", "const\nA = 1", "const (A) = 1", "mutable struct B x::Int end", "mutable\nstruct B end", "mutable", "struct B const x::Int end",
     "ccall((:f, L), Int, (Int,), x)", "ccall((:f, L), Int, (Int), x)", "ccall((:f, L), Cvoid, ())", "ccall((:f, L), Cvoid, (),)", "ccall((:f, \"L\"), Int, ())",
@@ -407,7 +410,7 @@ const PIECES = [
     "Base.Condition += 1", "Base.Condition{Int}", "with(x, Base.Condition => 1)", "with(x; Base.Condition => 1)", "invoke(Base.Condition, Tuple{})", "hasmethod(Base.Condition, Tuple{})", "hasmethod(f, Tuple{Base.Condition})", "function Base.Condition(y) end", " do Base.Condition\nend", "ccall((:f, Base.Condition), Int, ())", "const Base.Condition = 1", "struct Base.Condition end",
     "struct B <: Base.Condition end", " where {T<:Base.Condition}", " where {Base.Condition}", "const A = ScopedValue(Base.Condition)", "const A = ScopedValue{Union{Base.Condition,Nothing}}(nothing)", "x ? @async 1 :a", "x ? @async(1) :a", "@async x +1", "@async x + -1", "@async x ? -1 : 2", "@async x :2", "@async x &1", "@async x *1", "@async x <1", "@async x !y", "@async f(x -1)", "@async (x -1)", "(@async x\n -1)",
     "@async y -> y -1", "@async f(x) || -1", "f(@async while x f(y) end)", "f(@async if x f(y) end)", "f(@async function (y) f(y) end)", "f(@async try f(x) catch end)", "@async try f(x) catch end", "@async while x\n f(x)\nend", "@async f(x) where T", "@async x ::Int",
-    " Base.wait", " Base.fetch", " Base.notify", " Base.schedule", "wait(x)", "fetch(x)::Int", "notify(x, 1; all = false)", "schedule(x, 1, error = true)", "schedule(x; error = true)", "yield()", "yield(x)", "Base.isempty(x)", "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)", "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()", "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()", "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
+    "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)", " Base.wait", " Base.fetch", " Base.notify", " Base.schedule", "wait(x)", "fetch(x)::Int", "notify(x, 1; all = false)", "schedule(x, 1, error = true)", "schedule(x; error = true)", "yield()", "yield(x)", "Base.isempty(x)", "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)", "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()", "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()", "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
     "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(", "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
     "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline ",
     " where {T}", " where T", " where {T, S<:T}", " where {S<:T, T}", " where {T, T}", " where S<:T where T", " where {S<:T} where {T}", " where {}", " where {T,}", "\nwhere {T}", " where\n{T}", " where {T}::Int", "::Int where {T}", " where {T<:Any}",

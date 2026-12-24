@@ -212,6 +212,7 @@ function check_again!(bound::BoundProgram)
     for index in 1:count
         find_thing_answers!(bound, index)
     end
+    answer_all_made_slots!(program)
     start_writing!(link.store)
     if !is_program_current(bound)
         cancel_writing!(link.store)
@@ -219,16 +220,26 @@ function check_again!(bound::BoundProgram)
     end
     # The old check can have answers about what the program does not have now. They must not come back, so the new one starts a line of its own.
     check = add_check!(link.store, ProgramLine(Int[], Int[]), link.program, 0)
-    program.answered = Int[]
-    for number in 1:length(program.questions)
-        push!(program.answered, number)
-    end
     write_states!(program, check, check, false)
     end_writing!(link.store)
 end
 
-# Give the compiler each input about the program, from its things: their names and definitions, the constants with a name, the groups of the methods, and the
-# structs of each open use of a field. The old check can lack them, because another compiler had other inputs.
+# Answer the functions of the slots with a tree that the compiler makes, as `answer_made_slots!` does, and list each question of the program for the check. An
+# answer that the store confirms is in no list of new answers, so the list has all questions, and it starts again when these answers brought more of them.
+function answer_all_made_slots!(program::Program)
+    count = 0
+    while count < length(program.questions)
+        count = length(program.questions)
+        program.answered = Int[]
+        for number in 1:count
+            push!(program.answered, number)
+        end
+        answer_made_slots!(program)
+    end
+end
+
+# Give the compiler each input about the program, from its things: their names and definitions, the constants with a name, the names for types, the groups of the
+# methods, the structs of each open use of a field, and the fields of more than one struct. The old check can lack them, because another compiler had other inputs.
 function give_all_inputs!(bound::BoundProgram, count::Int)
     program = bound.program
     slots = Int[]
@@ -241,6 +252,10 @@ function give_all_inputs!(bound::BoundProgram, count::Int)
                 push!(slots, thing.slot)
             elseif thing.kind == NODE_CONSTANT
                 give_constants!(bound, thing.name)
+            elseif is_struct_thing(thing)
+                for field in list_struct_fields(bound, index)
+                    add_field_owner!(bound, field, index)
+                end
             end
         end
     end
@@ -260,7 +275,7 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
         if thing.kind == NODE_FUNCTION
             # A method of a struct belongs to the thing of the struct, which is no function name. So each method brings the list of the methods
             # of its name, which a call of the name reads.
-            name = find_function_name(program, thing.slot)
+            name = get_list_name(program.names, find_function_name(program, thing.slot))
             if name != 0
                 get_question!(program, ASK_METHODS, name)
             end
@@ -269,6 +284,7 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     # A function and a struct have methods.
     if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
         get_question!(program, ASK_METHODS, thing.number)
+        get_question!(program, ASK_METHODS, get_braces_list_name(program.names, thing.number))
     end
     if thing.kind == NODE_CONSTANT
         get_question!(program, ASK_CONSTANTS, thing.name)

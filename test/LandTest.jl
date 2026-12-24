@@ -1,6 +1,7 @@
-# The command that lands a branch, `.github/land.sh`, and the check of the budget after the lands, `check-budget.sh`. A repository in a folder stands for
+# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, and the check of the budget after the lands, `check-budget.sh`. A repository in a folder stands for
 # GitHub, and a program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not
-# pass, and each other one is green. For the check, a program `julia` gives the text of the file `answer`.
+# pass, and each other one is green. For the check, a program `julia` gives the text of the file `answer`, with the next line of the file
+# `shares` in the place of `SHARE`.
 
 const LAND_COMMAND, BUDGET_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-budget.sh")
 const PROGRAM_OF_RESULTS = raw"""
@@ -17,6 +18,15 @@ const PROGRAM_OF_RESULTS = raw"""
     done
     """
 
+const PROGRAM_OF_SHARES = raw"""
+    #!/bin/bash
+    cd "$TRIED_FOLDER"
+    echo run >> runs
+    touch shares
+    sed "s/SHARE/$(head -1 shares)/" answer
+    sed -i 1d shares
+    """
+
 """
 Call a function with a folder that has the repository `github` and a clone `work` with some branches, and with functions for the clone. A branch adds a file
 with its name. `hold` names the files of the branches whose entries have no result.
@@ -26,7 +36,7 @@ with_queue(action, branches...) = mktempdir() do folder
                 ("GIT_$(role)_$part" => "agent" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL"))...]
     work = joinpath(folder, "work")
     run_git(arguments...) = readchomp(addenv(`git -C $work $(collect(arguments))`, settings...))
-    programs = ("gh" => PROGRAM_OF_RESULTS, "julia" => "#!/bin/bash\necho run >> \"\$TRIED_FOLDER/runs\"\ncat \"\$TRIED_FOLDER/answer\"\n", "notify-send" => "#!/bin/bash\n")
+    programs = ("gh" => PROGRAM_OF_RESULTS, "julia" => PROGRAM_OF_SHARES, "notify-send" => "#!/bin/bash\n")
     foreach(((name, text),) -> (write(joinpath(folder, name), text); chmod(joinpath(folder, name), 0o755)), programs)
     run(`git init -q --bare -b main $(joinpath(folder, "github"))`)
     run(pipeline(`git clone -q $(joinpath(folder, "github")) $work`; stderr = devnull))
@@ -154,6 +164,29 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
     end
 end
 
+@testset "the jobs of an entry make each round of its comparisons one time" begin
+    folder = dirname(@__DIR__)
+    # The jobs come from the text of the workflow, with one more kind that needs 1,000 s.
+    share_command = match(r"^ +times='.*?^ +share_kinds\(\) \{.*?^          \}$"ms, read(joinpath(folder, ".github", "workflows", "tests.yml"), String)).match
+    kinds = ["slow"; [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]]
+    share(kinds) = readlines(`bash -euo pipefail -c $(replace(share_command, "times='" => "times=' slow 1000"; count = 1) * "\nkinds='$(join(kinds, ' '))'\nshare_kinds")`)
+    jobs = share(kinds)
+    works = sort!(reduce(vcat, [split(chopprefix(job, "run-comparisons.jl ")) for job in jobs]))
+    @test length(kinds) > 30 && all(startswith("run-comparisons.jl "), jobs)
+    @test unique(first.(split.(works, ':'))) == sort(kinds)
+    for kind in kinds
+        parts = [work for work in works if first(split(work, ':')) == kind]
+        @test parts == [kind] || length(parts) > 1 && parts == ["$kind:$part/$(length(parts))" for part in eachindex(parts)]
+    end
+    # A runner can be two times slower than the one of the table, and a job with 450 s then ends in its limit.
+    seconds = Dict(found[1] => parse(Int, found[2]) for found in eachmatch(r"([a-z-]+) (\d+)", match(r"times='(.*?)'"s, share_command)[1]))
+    count_seconds(work) = (parts = split(work, ('/', ':')); get(seconds, parts[1], 100) / (length(parts) == 1 ? 1 : parse(Int, parts[3])))
+    @test all(job -> sum(count_seconds, split(job)[2:end]) <= 450, share(kinds[2:end]))
+    @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["numbers", "queues"]) == ["run-comparisons.jl numbers queues"]
+    # Together the parts have the seeds of the whole comparison.
+    @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
+end
+
 @testset "the budget after the lands" begin
     with_queue() do (; folder, run_git, add_branch, check_budget)
         budget_folder, runs = joinpath(folder, "budget"), joinpath(folder, "runs")
@@ -162,7 +195,7 @@ end
         first_commit = run_git("rev-parse", "--short", "main")
         set_answer("the server: 8.6 s, 4.4 % beside the budget", "StoreTest   16,918 checks   3.2 s   0.9 %", "BinderTest   293 checks   9.0 s   2.0 %", "2 files passed, 17,211 checks, 9.1 s, 95.0 % of the budget",
                    "with the files that only GitHub runs: 115.0 % of the budget")
-        @test check_budget(budget_folder) == (; code = 0, text = "main $first_commit needs 95.0 % of the budget, and the limit is 100 %. With the files that only GitHub runs, it is 115.0 %\n")
+        @test check_budget(budget_folder) == (; code = 0, text = "main $first_commit needs 95.0 % of the budget, and the limit is 100 %. With the files that only GitHub runs, it is 115.0 %\nthe shares of the runs: 95.0, 95.0\n")
         # The first run of new code costs more, so the second one counts.
         @test countlines(runs) == 2
         @test check_budget(budget_folder) == (; code = 0, text = "main is $first_commit, as in the last run\n") && countlines(runs) == 2
@@ -182,6 +215,20 @@ end
                    "with the files that only GitHub runs: 124.0 % of the budget")
         (; code, text) = check_budget(budget_folder, "--limit", "110")
         @test code == 1 && contains(read(match(r"the finding is (.*)", text)[1], String), "all files need 124.0 %. 1 of 2 files did not pass")
+
+        # Each case has the shares that the runs give, the number of the runs, the exit code, and the share that counts.
+        cases = [("138.3 109.9 90.0 90.0", 2, 0, "109.9"), ("138.3 128.1 121.2 120.3", 4, 1, "120.3"), ("138.3 128.1 127.2 90.0", 3, 1, "127.2"), ("138.3 128.1 109.0 90.0", 3, 0, "109.0"),
+                 ("120.0 120.9 90.0 90.0", 2, 1, "120.9"), ("150.0 140.0 130.0 120.0", 4, 1, "120.0"), ("118.0 119.5 121.0 121.9", 4, 1, "121.9")]
+        for (number, (shares, run_count, expected_code, share)) in enumerate(cases)
+            commit = land_file("shares-$number", "shares-$number")
+            rm(runs)
+            write(joinpath(folder, "shares"), join(split(shares), '\n'), '\n')
+            set_answer("StoreTest   16,918 checks   3.2 s   1.0 %", "1 files passed, 16,918 checks, 9.1 s, SHARE % of the budget", "with the files that only GitHub runs: 130.0 % of the budget")
+            (; code, text) = check_budget(budget_folder, "--limit", "110")
+            @test (code, countlines(runs)) == (expected_code, run_count)
+            @test startswith(text, "main $commit needs $share % of the budget, ") && contains(text, "the shares of the runs: $(join(split(shares)[1:run_count], ", "))\n")
+            @test filter(line -> contains(line, "$commit\there"), readlines(joinpath(budget_folder, "budget.tsv"))) |> only |> endswith("\t$share")
+        end
 
         land_file("values", "values")
         set_answer("ERROR: no build")

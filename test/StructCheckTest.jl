@@ -79,6 +79,19 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
         drop_items!(list.items)
         return list.count
     end
+    # The method changes the array through a new value, whose type parameter comes from the array.
+    struct Boxed{T}
+        value::T
+    end
+    function drop_boxed_items!(items::Vector{Int})
+        boxed = Boxed(items)
+        pop!(boxed.value)
+        return
+    end
+    function give_boxed_drop!(list::List)
+        drop_boxed_items!(list.items)
+        return list.count
+    end
     function give_read(list::List)
         return read_first(list.items)
     end
@@ -319,6 +332,8 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
             return give_push!(list)
         elseif name == "give_drop"
             return give_drop!(list)
+        elseif name == "give_boxed_drop"
+            return give_boxed_drop!(list)
         elseif name == "give_read"
             return give_read(list)
         elseif name == "stack"
@@ -489,7 +504,8 @@ broken_named(method, value) = broken(method, "named.count == length(named.items)
 # Each step, with its result, or with the reason and the type of the exception.
 const STEPS = [
     "add" => "3", "drop" => broken_list("drop!(List)", "[1], 2"), "add_wrong" => broken_list("add_wrong!(List, Int)", "[1, 2], 3"),
-    "give_push" => "2", "give_drop" => broken_list("give_drop!(List)", "[1], 2"), "give_read" => "1", "stack" => broken_stack("drop_stack(Stack)", "[1], 2"),
+    "give_push" => "2", "give_drop" => broken_list("give_drop!(List)", "[1], 2"),
+    "give_boxed_drop" => broken_list("give_boxed_drop!(List)", "[1], 2"), "give_read" => "1", "stack" => broken_stack("drop_stack(Stack)", "[1], 2"),
     "make" => broken_list("do_step(String)", "[1], 2"), "make_stack" => broken_stack("do_step(String)", "[1], 2"),
     "pair" => broken_list("drop_pair!(List)", "[1], 2"), "each" => "2", "later" => broken_list("Closure {1, drop_later!(List)}()", "[1], 2"),
     "chosen" => "3", "chosen_wrong" => broken_list("drop_chosen!(List, List, Bool)", "[1], 2"),
@@ -510,7 +526,7 @@ const STEPS = [
     "group" => "2", "group_wrong" => broken("set_size!(Group, Int)", "count_up(group.size) < 4", "Group", "Group(3)"),
     "make_group" => broken("do_step(String)", "count_up(group.size) < 4", "Group", "Group(3)"),
     "checked" => "2", "checked_both" => broken_list("add_checked!(List, Int)", "[1, 2], 3"),
-    "with" => "2", "with_wrong" => broken_list("add_with!(List; item::Int)", "[1, 2], 4"),
+    "with" => "2", "with_wrong" => broken_list("add_with!(List)", "[1, 2], 4"),
     "quiet" => "2", "quiet_wrong" => broken_stack("drop_quietly(Stack, Bool)", "[5], 2"),
     "inside" => "inside", "finally" => "inside", "kept" => "inside", "repaired" => "2", "after" => "deep", "deep" => "the stack is full"]
 
@@ -848,14 +864,96 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         list.count = count
         return combine_texts([name, " ", make_number_text(use_list(list))])
     end
-    # The end of the method checks the value again, because the method can go on after the `catch`.
+    # The run names the value one time, also when this method broke it: no later call and no end of a method says it again.
     function give_caught_only!(list::List)
         list.count = 3
         try
             read_any(list)
         catch
         end
-        return "after"
+        return combine_texts(["maintains ", make_number_text(read_count(list))])
+    end
+    # Another method breaks the value that this one touched before, by a field and by an array.
+    function catch_left!(list::List, name::String)
+        items = list.items
+        push!(items, 7)
+        list.count = 0
+        try
+            leave_broken!(list)
+        catch
+        end
+        if name == "caught_dropped"
+            pop!(list.items)
+        elseif name == "caught_set"
+            list.count = 6
+        elseif name == "caught_repaired"
+            list.count = 1
+            pop!(items)
+            pop!(items)
+            pop!(items)
+        end
+        return length(items)
+    end
+    # The `catch` stands in a method that this one calls.
+    function call_catch!(list::List, name::String)
+        push!(list.items, 8)
+        list.count = 0
+        count = catch_left!(list, name)
+        return combine_texts(["maintains ", make_number_text(count), " ", make_number_text(read_count(list))])
+    end
+    # A value of a struct that can not change is the same one when it has the same parts.
+    function catch_stack!(items::Vector{Int}, is_changed::Bool)
+        stack = Stack(items, 2)
+        push!(stack.items, 1)
+        pop!(stack.items)
+        try
+            drop_item(Stack(items, 2))
+        catch
+        end
+        if is_changed
+            push!(stack.items, 1)
+            push!(stack.items, 1)
+        end
+        return combine_texts(["maintains ", make_number_text(length(items))])
+    end
+    function drop_item(stack::Stack)
+        pop!(stack.items)
+        return
+    end
+    # The `finally` changes the value again, so the `catch` checks it for the method with the `finally`.
+    function catch_finally!(list::List)
+        try
+            break_finally!(list)
+        catch
+        end
+        return "maintains"
+    end
+    function break_finally!(list::List)
+        list.count = 1
+        try
+            leave_broken!(list)
+        finally
+            list.count = 9
+        end
+        return
+    end
+    # Each pass leaves entries that need no check, and the run takes them out of a long list.
+    function catch_many!(list::List, count::Int, is_given::Bool)
+        found = 0
+        for index in 1:count
+            list.count = 1
+            try
+                if is_given
+                    list.count = 5
+                    read_any(list)
+                else
+                    leave_broken!(list)
+                end
+            catch
+                found = found + 1
+            end
+        end
+        return found
     end
     function describe(exception::ConditionError)
         return "maintains"
@@ -1028,6 +1126,18 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
             return give_caught!(list, 4)
         elseif name == "caught_only"
             return give_caught_only!(list)
+        elseif name == "caught_left" || name == "caught_dropped" || name == "caught_set" || name == "caught_repaired"
+            return call_catch!(list, name)
+        elseif name == "caught_stack"
+            return catch_stack!([1, 2], false)
+        elseif name == "caught_stack_changed"
+            return catch_stack!([1, 2], true)
+        elseif name == "caught_finally"
+            return catch_finally!(list)
+        elseif name == "many_caught"
+            return make_number_text(catch_many!(list, 60000, false))
+        elseif name == "many_caught_given"
+            return make_number_text(catch_many!(list, 60000, true))
         elseif name == "meter"
             return make_number_text(give_meter!(Meter(1), Any[1, 2], 9, false))
         elseif name == "meter_given"
@@ -1065,7 +1175,11 @@ const GIVEN_STEPS = [
     "earlier" => "10", "earlier_dropped" => broken_list("give_earlier!(Vector{List}, Bool)", "[1], 2"),
     "between" => broken_list("give_between!(List)", "[1, 2], 3"),
     "caught" => "maintains 2", "caught_wrong" => broken_list("give_caught!(List, Int)", "[1, 2], 4"),
-    "caught_only" => broken_list("give_caught_only!(List)", "[1, 2], 3"),
+    "caught_only" => "maintains 1000",
+    "caught_left" => "maintains 4 1000", "caught_dropped" => broken_list("catch_left!(List, String)", "[1, 2, 8], 5"),
+    "caught_set" => broken_list("catch_left!(List, String)", "[1, 2, 8, 7], 6"), "caught_repaired" => "maintains 1 1000",
+    "caught_stack" => "maintains 1", "caught_stack_changed" => broken_stack("catch_stack!(Vector{Int}, Bool)", "[1, 1, 1], 2"),
+    "caught_finally" => broken_list("break_finally!(List)", "[1, 2], 9"), "many_caught" => "60000", "many_caught_given" => "60000",
     "meter" => "2", "meter_given" => "the meter is high", "meter_good" => "4",
     "many" => "60000", "many_wrong" => broken_list("give_many!(Int, Int)", "Int64[], 1"),
     "same" => "60000", "same_wrong" => broken_list("give_same!(Vector{List}, Int, Int)", "[1], 2"),
@@ -1297,6 +1411,47 @@ const WAITING_STEPS = [
     end
     calls = ["run_step" => name for (name, _) in WAITING_STEPS]
     @test find_differences(WAITING_TEXT, calls; is_interpreted = true, safety_level = 1) == []
+end
+
+# A struct with type parameters has no condition. A use of an open value checks the condition of each other struct that has the field.
+const TYPED_TEXT = TEXT_FUNCTIONS * """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+    end
+    mutable struct Pile{T}
+        items::Vector{T}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    function change!(object, count::Int)
+        object.count = count
+        return count
+    end
+    function change_pile!(pile::Pile{T}, count::Int) where {T}
+        pile.count = count
+        return pile.count
+    end
+    function run_step(name::String)::String
+        if name == "list"
+            return make_number_text(change!(List([1, 2], 0), 2))
+        elseif name == "list_wrong"
+            return make_number_text(change!(List([1, 2], 0), 3))
+        elseif name == "pile"
+            return make_number_text(change!(Pile([1, 2], 0), 3))
+        end
+        return make_number_text(change_pile!(Pile(["a"], 0), 4))
+    end
+    """
+const TYPED_STEPS = [
+    "list" => "2", "list_wrong" => "`change!(Any, Int)` broke `list.count <= length(list.items)` of `List`, with list = List([1, 2], 3)", "pile" => "3", "pile_texts" => "4"]
+
+@testset "a condition beside a struct with type parameters" begin
+    for copy_limit in (100, 0)
+        program = compile_program(TYPED_TEXT; copy_limit)
+        @test find_wrong(is_number_text, program, "run_step", TYPED_STEPS) == []
+    end
+    @test find_differences(TYPED_TEXT, ["run_step" => name for (name, _) in TYPED_STEPS]; is_interpreted = true, safety_level = 1) == []
 end
 
 # A small round. The comparison `structs` of `run-comparisons.jl` does the large rounds, with new seeds.

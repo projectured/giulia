@@ -134,6 +134,17 @@ const REPORT_PROGRAM = """
     function test_report()
         return count_words(make_line()) == 0
     end
+    function test_sleep()
+        sleep(3600)
+        return count_words(make_line()) == 0
+    end
+    function run_many_reports()
+        count = 0
+        for round in 1:100
+            count = count + count_words(make_line())
+        end
+        return count
+    end
     struct Report
         count::Int
         name::String
@@ -250,6 +261,17 @@ const REPORT_PROGRAM = """
                                            "{\"method\": \"add_counts(Vector{Int})\", \"expression\": \"run_reports()\"}, " *
                                            "{\"method\": \"closure $number of run_tasks()()\", \"expression\": \"add_counts(counts)\"}]}")
                 end
+            end
+            @testset "a test has the clock of a test, so it does not wait for its sleep" begin
+                answer = profile("test_sleep", "--time", "1")
+                @test only(read_numbers(answer, "runs")) > 1
+                @test !contains(answer, "\"end\"")
+            end
+            @testset "the time of the profile ends in the last run, and the answer gives the function no end" begin
+                # A run needs about 50 ms, so the last one hardly ever ends in the rest of the second.
+                answer = profile("run_many_reports", "--time", "1")
+                @test only(read_numbers(answer, "runs")) > 1
+                @test !contains(answer, "\"end\"")
             end
             @testset "a wrong request" begin
                 @test profile("find_word") == "{\"error\": \"the branch main has no function find_word() without arguments\"}\n"

@@ -58,6 +58,9 @@ function read_request_text(program::Program, text::String)
     end
     code = read_field!(reader)
     request = read_request(code, names, variables, types)
+    if length(request.reading.error_lines) == 0
+        put_type_meanings!(program, request.tree)
+    end
     if length(request.reading.error_lines) == 0 && length(scan_closures(names, request.tree).uses) > 0
         used_names = String[]
         used_types = String[]
@@ -108,6 +111,9 @@ function compute_request(program::Program, name::Int)
     end
     if length(reading.error_lines) == 0
         checker = check_request(program, request)
+        if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+            add_language_errors!(checker, find_language_errors(program, list_reached_slots(checker)))
+        end
         if program.needed != 0
             return ""
         end
@@ -368,16 +374,16 @@ function is_request_value(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
            node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT || node.kind == NODE_FIELD ||
            node.kind == NODE_INDEX || node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE || node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
-           node.kind == NODE_INVOKE ||
+           node.kind == NODE_INVOKE || node.kind == NODE_SPLAT_TUPLE ||
            (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
-           node.kind == NODE_CALL && node.name >= FIRST_SIGN && node.name <= LAST_SIGN
+           node.kind == NODE_CALL && is_value_operator(node.name)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the checker
 
 # Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
 function check_request(program::Program, request::RequestReading)
-    return check_tree(program, request.tree.name, request.tree, true)
+    return check_tree(program, request.tree.name, request.tree, true, false)
 end
 
 function check_request_once!(checker::FunctionChecker)
@@ -401,14 +407,14 @@ function check_request_once!(checker::FunctionChecker)
     elseif is_request_value(last)
         add_last_value!(checker, last, find_value_type!(checker, last))
     elseif last.kind == NODE_CALL && !ends_path(last)
-        last.type = find_call_type!(checker, last)
+        keep_call_type!(last, find_call_type!(checker, last))
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_C_CALL
         last.type = find_c_call_type!(checker, last)
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_VALUE_CALL
         # When only the run finds the function and it gives no value, the address of the value is 0.
-        last.type = find_value_call_type!(checker, last)
+        keep_call_type!(last, find_value_call_type!(checker, last))
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)

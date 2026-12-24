@@ -27,9 +27,10 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
-field that a use finds by its name, when a write finds a field of a struct that can not change, or when a number does not fit into the type of a field.
+field that a use finds by its name, when a write finds a field of a struct that can not change, when a value does not fit into the type of a field, when a condition gets a
+value that is no `Bool`, when a value does not have the type behind it, as in `f(x)::Int`, or when an index is outside of a text or an array.
 """
-function run_tests_in_julia(program, tests)
+function run_tests_in_julia(program, tests; get_shown_name = identity)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
     function start_call(slot)
         push!(used_slots, slot)
@@ -37,7 +38,7 @@ function run_tests_in_julia(program, tests)
         (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
         return nothing
     end
-    julia_module = load_in_julia(program; is_interpreted = true, start_call)
+    julia_module = load_in_julia(program; is_interpreted = true, start_call, get_shown_name)
     return Dict(test => begin
                     empty!(used_slots)
                     call_count[] = 0
@@ -46,8 +47,9 @@ function run_tests_in_julia(program, tests)
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
                         # These stop the run, as in the language.
-                        is_stop = exception isa Union{MethodError,FieldError,InexactError} ||
-                                  exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct")
+                        is_stop = exception isa Union{MethodError,FieldError,InexactError,BoundsError} ||
+                                  exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct") ||
+                                  exception isa TypeError && exception.func in (:setfield!, :if, :typeassert)
                         is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))
@@ -84,22 +86,27 @@ get_random_key(random, dict) = rand(random, sort!(collect(keys(dict))))
 can_call_itself(checks, slot) = slot in find_reached_slots(checks, values(checks[slot].called_slots))
 
 """
-The definitions of a program that a random text can use: those without an error in which no name needs the number of a thing, and which need no other struct.
+The definitions of a program that a random text can use: those without an error in which no name needs the number of a thing, and which need no other struct, also
+not in the body of a function.
 """
 function find_usable_definitions(program, checks)
     usable = filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions)
     is_usable(type) = all(name -> haskey(usable, name) || name in ("Int", "Bool", "Vector", "Any", "Union", "Nothing"), find_type_names(type))
     find_needed_types(slot, definition) = definition isa FunctionDefinition ? [find_types(definition); checks[slot].result_type] : find_types(definition)
+    # The slot of a function has parentheses, so a word that is a slot names a type or a constant.
+    used_names = Dict(slot => [String(word.match) for word in eachmatch(r"\w+", definition.text) if haskey(program.definitions, word.match)] for (slot, definition) in usable)
     # A struct that goes away can be the type of a field in another one.
     while true
         count = length(usable)
-        filter!(((slot, definition),) -> all(is_usable, find_needed_types(slot, definition)), usable)
+        filter!(((slot, definition),) -> all(is_usable, find_needed_types(slot, definition)) && all(name -> haskey(usable, name), used_names[slot]), usable)
         length(usable) == count && return usable
     end
 end
 
 # The chance that a function of a random program is an own method of an operator or of a function of the language.
 const OPERATION_CHANCE = 0.25
+# The chance that a struct of a random program has an own `show`. The program also has functions that read the text of a value.
+const PRINT_CHANCE = 0.4
 
 """
 A generator for a new text of a program. It knows the types of some definitions, and it calls only the given functions, also those with a name
@@ -153,6 +160,47 @@ const OPEN_WRITE_PROGRAM = """
     end
     function test_put_5()
         return put_first(W1(3), W1(4)) == 0
+    end
+    """
+
+# A name that is a value finds a field, and `fieldnames` gives the names of now. The other functions here have a symbol, which stands for a field beside its struct.
+const FIELD_NAME_PROGRAM = """
+    function take_named(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function find_name(type::DataType, name::Symbol)
+        place = 1
+        for other in fieldnames(type)
+            if other === name
+                return place
+            end
+            place = place + 1
+        end
+        return 0
+    end
+    function change_second!(holder::W2, value::Int)
+        setfield!(holder, :x2, value)
+        return getfield(holder, :x2) + 1
+    end
+    function test_name_1()
+        return take_named(W2(1, 2), :x2) === 2
+    end
+    function test_name_2()
+        return find_name(typeof(W3(1, W1(2))), :x1) == 2
+    end
+    function test_name_3()
+        return change_second!(W2(1, 2), 5) == 6 && hasfield(W2, :x2) && fieldtype(W2, :x2) === Int
+    end
+    function test_name_4()
+        holder = W3(1, W1(2))
+        setfield!(holder, Symbol("x1"), W1(4))
+        return take_named(holder, :x1) === W1(4)
+    end
+    function test_name_5()
+        return isdefined(W1(3), Symbol("x1")) && !hasfield(typeof(W1(3)), Symbol("x2")) && fieldcount(typeof(W3(1, W1(2)))) == 2
+    end
+    function test_name_6()
+        return setfield!(W2(1, 2), Symbol("x2"), W1(3)) === W1(3)
     end
     """
 
@@ -299,7 +347,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     get_checked(branch) = get_branch_state!(server, branch).checked
     get_definitions(branch) = make_named_program(get_checked(branch)).definitions
     branches = ["main", "agent-a", "agent-b"]
-    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE) * "\n" * OPEN_WRITE_PROGRAM)
+    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE) * "\n" * OPEN_WRITE_PROGRAM * FIELD_NAME_PROGRAM)
     foreach(branch -> ask("branch", branch, "main"), branches[2:end])
     old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
     while counts[:edits] < edit_count
@@ -372,17 +420,21 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         new_checks, exact_program = check_program(new_program), make_julia_program(after)
         slots = collect(String, keys(after.checks))
         exact_slots = Dict(zip(show_names(after, slots), make_exact_slots(after, slots)))
-        julia_outcomes = run_tests_in_julia(exact_program, [exact_slots[test] for test in keys(outcomes)])
+        # The program for Julia has the exact names, and a text can hold the name of a struct.
+        shown_names = Dict(exact => shown for (shown, exact) in exact_slots)
+        julia_outcomes = run_tests_in_julia(exact_program, [exact_slots[test] for test in keys(outcomes)]; get_shown_name = name -> get(shown_names, name, name))
         definitions = Set(show_slot.(keys(exact_program.definitions)))
-        is_equal &= all(outcomes) do (test, (outcome, used_slots))
+        differences = filter(collect(outcomes)) do (test, (outcome, used_slots))
             julia_outcome = julia_outcomes[exact_slots[test]]
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
             ran = intersect!(Set(show_slot(exact_slots[slot]) for slot in used_slots), definitions)
             julia_ran = Set(show_slot.(last(julia_outcome)))
-            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)
+            return !(outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran))
         end
-        is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
+        is_equal &= isempty(differences)
+        with_julia = [(test, first(outcome), julia_outcomes[exact_slots[test]]) for (test, outcome) in first(differences, 3)]
+        is_equal || @error "the three systems do not agree" with_julia counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
 
         counts[:outcomes] += length(outcomes)
@@ -440,22 +492,40 @@ end
 """
 Run random programs in which each state has the results of some functions, and make random edits. Julia runs the same
 programs, one step for each step of the process. After each edit, another agent makes new code in its own branch, and
-deletes the old code of the store. Return how many steps were equal and how many differed, and how many
-edits the programs took and refused.
+deletes the old code of the store. An edit can give `advance` a call without an end. Then the process must say that its stack is full, and Julia must
+throw a `StackOverflowError`. The process waits for a change of its code after that, so the edits of this program end. Return how many steps were equal,
+how many differed, how many ended with a full stack, and how many edits the programs took and refused.
 """
 function compare_runs(random, program_count, edit_count)
-    counts = Dict(name => 0 for name in (:equal, :different, :taken, :refused))
+    counts = Dict(name => 0 for name in (:equal, :different, :stack_full, :taken, :refused))
+    is_stack_full(line) = contains(line, "\"fault\": \"stack_full\"")
     for _ in 1:program_count
         with_open_server(; draw_seed = make_seed_source(1)) do server, send
             text = make_random_steps(random)
             first(send("set", "main"; input = text)) == 0 || error("the program is not correct:\n$text")
             send("branch", "other", "main")
             send("set", "other"; input = "function test_steps()\n return advance(make_state()).count == 1\nend")
-            with_run(server, "main") do process
+            with_run(server, "main"; seconds = 300) do process
+                "The next line of the program. Each line has a limit of its own, because a slow machine can need more than 30 s for all edits together."
+                function read_line()
+                    time = @elapsed line = with_time_limit(() -> readline(process), process)
+                    isempty(line) || return line
+                    wait(process)
+                    error(time >= 30 ? "the program gave no line in 30 s" : "the program ended, with the exit code $(process.exitcode) and the signal $(process.termsignal)")
+                end
                 state = nothing
                 steps = load_steps(get_checked_program(server.store, "main"))
                 first_type = steps.type                                    # the process prints the names of its first fields
                 show(state) = "\"state\": $(write_state(convert_state(first_type, state)))}"
+                "The next state in Julia, or `nothing` when the call is too deep for the stack."
+                function find_next_state()
+                    try
+                        return steps.advance(state)
+                    catch exception
+                        exception isa StackOverflowError || rethrow()
+                        return nothing
+                    end
+                end
                 versions = [get_program(server.store, "main")]
                 for edit_index in 0:edit_count
                     place = "after $edit_index edits"
@@ -475,20 +545,27 @@ function compare_runs(random, program_count, edit_count)
                         push!(versions, get_program(server.store, "main"))
                         send("set", "other"; input = last(send("show", "main"))), send("test", "other"), send("collect")
                     end
-                    while is_state((line = readline(process);))
+                    while is_state((line = read_line();))
                         state = steps.advance(state)
                         compare_state(line, state)
                     end
+                    # A step of the same code can call too deep for the state that it got.
+                    is_stack_full(line) && find_next_state() === nothing && (counts[:stack_full] += 1; break)
                     new_steps = load_steps(get_checked_program(server.store, "main"))
                     can_take = new_steps !== nothing && new_steps.form == steps.form
                     compare_results("$place: does the program take the edit? $line", contains(line, "\"changed\""), can_take) || (counts[:different] += 1)
                     counts[can_take ? :taken : :refused] += 1
                     can_take && (steps = new_steps)
                     state = edit_index == 0 ? steps.make_state() : convert_state(steps.type, state)
-                    edit_index == 0 && compare_state(readline(process), state)
+                    edit_index == 0 && compare_state(read_line(), state)
                     # One step or more after each edit, so that an edit does not hide the one before it.
-                    state = steps.advance(state)
-                    compare_state(readline(process), state)
+                    next_state, line = find_next_state(), read_line()
+                    if next_state === nothing
+                        counts[compare_results("$place: is the stack full? $line", is_stack_full(line), true) ? :stack_full : :different] += 1
+                        break
+                    end
+                    state = next_state
+                    compare_state(line, state)
                 end
             end
         end
@@ -498,7 +575,7 @@ end
 
 "A random program with a state. `advance` puts the results of random functions into the next state."
 function make_random_steps(random)
-    text = make_random_program(random; function_count = 12, operation_chance = OPERATION_CHANCE)
+    text = make_random_program(random; function_count = 12, operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE)
     program = make_program(text)
     # A state holds values of exact types only, so `advance` calls the functions whose types are exact.
     is_state_type(type) = type in ("Int", "Bool") ||
@@ -584,17 +661,20 @@ function compare_with_twin(random, command_count)
     seed = Ref(UInt64(0))
     draw_seed() = seed[]
     with_server(server -> with_server(; draw_seed) do twin
+        # The server keeps the checked program of each branch. A read of the store alone would check the whole program again.
+        read_definitions(branch) = make_named_program(remove_group_lines(Giulia.remove_head(ask_server(server, "show", branch).text))).definitions
+        read_stored_texts(branch) = Dict(thing => content.text for (thing, content) in get_program(server.store, branch).contents)
         function ask(arguments...; input = "")
             seed[] = rand(random, UInt64)
             answer, expected = (ask_server(one, arguments...; input) for one in (server, twin))
             compare_results("in the answer to $(join(arguments, ' '))", remove_work(answer.text), remove_work(expected.text)) || (counts.different[] += 1)
             return answer
         end
-        ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE))
+        ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE))
         branches = ["main"]
         for index in 1:command_count
             branch, choice = rand(random, branches), rand(random)
-            old_definitions = get_named_program(server.store, branch).definitions
+            old_definitions = read_definitions(branch)
             if choice < 0.15 && length(branches) < 6
                 ask("branch", "agent-$index", branch)
                 push!(branches, "agent-$index")
@@ -607,13 +687,13 @@ function compare_with_twin(random, command_count)
                 answer = ask("merge", source, branch, "--all")
                 if !answer.is_good
                     counts.conflicts[] += 1
-                    definitions = get_named_program(server.store, source).definitions
+                    definitions = read_definitions(source)
                     slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                     removed = filter(slot -> !haskey(definitions, slot), slots)
                     ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
                 end
             else
-                definitions = get_named_program(server.store, branch).definitions
+                definitions = read_definitions(branch)
                 slots = sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition])
                 slot = rand(random, slots)
                 # A function goes with its methods, or only one method goes.
@@ -622,7 +702,7 @@ function compare_with_twin(random, command_count)
             if contains(ask("test", branch).text, "\"outcome\": \"time_over\"")
                 # The command made a method that calls itself without an end. The store keeps no result of a test that ran out of its time, so such a test
                 # uses its whole time at each later command. The branch takes its old definitions back, and the round ends in its time.
-                definitions = get_named_program(server.store, branch).definitions
+                definitions = read_definitions(branch)
                 slots = sort!([slot for (slot, old) in old_definitions if !haskey(definitions, slot) || definitions[slot].text != old.text])
                 if !isempty(slots)
                     ask("set", branch; input = join((old_definitions[slot].text for slot in slots), "\n"))
@@ -633,7 +713,9 @@ function compare_with_twin(random, command_count)
             rand(random) < 0.3 || continue
             foreach(name -> ask("test", name), branches)
             ask_collect() = ask_server(server, "collect").text
+            stored_texts = map(read_stored_texts, branches)
             counts.deleted[] += parse(Int, match(r"\"programs\": (\d+)", ask_collect())[1])
+            map(read_stored_texts, branches) == stored_texts || (println("a branch has other texts in the store after `collect`"); counts.different[] += 1)
             # Nothing more goes, and each test that a branch has is still answered.
             answer = ask_collect()
             nothing_deleted = """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}"""
@@ -641,9 +723,18 @@ function compare_with_twin(random, command_count)
             counts.kept_work[] += count(name -> endswith(ask("test", name).text, "\"compiled\": [], \"ran\": []}\n"), branches) == length(branches)
             compare_results("in the code file", find_code_faults(server.store), []) || (counts.different[] += 1)
         end
+        # The store still has all that a compiler without an answer needs to check each program.
+        foreach(branch -> get_checked_program(server.store, branch), branches)
     end; draw_seed)
     return map(getindex, counts)
 end
+
+# A test without an end uses the whole time or the whole stack of a test, and the server keeps no result of it. So a program with some of them makes each
+# request slow.
+const ENDLESS_TEST_LIMIT = 2
+
+"Whether the answer of an edit has so many tests without an end that a random comparison takes the edit back."
+has_endless_tests(answer) = count(r"\"outcome\": \"(time_over|stack_full)\"", answer) > ENDLESS_TEST_LIMIT
 
 # Many agents at the same time.
 
@@ -661,24 +752,51 @@ have the order of the long numbers of a store, so they are sorted.
 remove_order(text) = sort_selection_names(replace(hide_numbers(remove_work(text)), r"(# |\")program\"?:? \d+" => ""))
 
 """
+Send the commands of an agent to a server. Each edit that makes tests without an end goes back with one more command. Return all commands, their
+answers, and how many edits went back.
+"""
+function run_agent_commands(server, commands)
+    sent, answers, taken_back = eltype(commands)[], String[], 0
+    function ask((arguments, input))
+        push!(sent, (arguments, input))
+        push!(answers, ask_server(server, arguments...; input).text)
+        return last(answers)
+    end
+    for command in commands
+        name, branch = first(command)
+        before = name == "set" ? ask_server(server, "show", branch).text : ""
+        answer = ask(command)
+        if name == "set" && has_endless_tests(answer)
+            ask((["set", branch, "--whole"], before))
+            taken_back += 1
+        end
+    end
+    return (; sent, answers, taken_back)
+end
+
+"""
 Start agents that work at the same time, each in its own branch, while another one sends `collect` again and again.
 Compare the answers with those of a server that gets the commands of one agent after the other. Return how many answers
-differ, and how many faults the code file has.
+differ, how many faults the code file has, and how many edits went back because of tests without an end.
 """
 function compare_agents(random, agent_count, edit_count)
-    text = make_tested_program(random; operation_chance = OPERATION_CHANCE)
+    text = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE)
     definitions = make_program(text).definitions
     agents = [make_agent_commands(random, "agent-$index", definitions, edit_count) for index in 1:agent_count]
     other_edits = filter(((arguments, _),) -> arguments[1] in ("branch", "set"), make_agent_commands(random, "other", definitions, 4))
-    commands = [(["set", "main"], text); other_edits]
+    alone, other = with_server() do server
+        ask_server(server, "set", "main"; input = text)
+        other = run_agent_commands(server, other_edits)
+        [run_agent_commands(server, commands) for commands in agents], other
+    end
     mktempdir() do folder
         answers = with_server_process(folder) do send
-            foreach(((arguments, input),) -> send(arguments...; input), commands)
+            foreach(((arguments, input),) -> send(arguments...; input), [(["set", "main"], text); other.sent])
             is_done = Ref(false)
             collecting = @async while !is_done[]
                 first(send("collect")) == 0 || error("`collect` failed")
             end
-            answers = asyncmap(commands -> [last(send(arguments...; input)) for (arguments, input) in commands], agents; ntasks = agent_count)
+            answers = asyncmap(run -> [last(send(arguments...; input)) for (arguments, input) in run.sent], alone; ntasks = agent_count)
             is_done[] = true
             wait(collecting)
             answers
@@ -686,15 +804,11 @@ function compare_agents(random, agent_count, edit_count)
         store = open_store(folder)
         faults = find_code_faults(store)
         close_store!(store)
-        with_server() do server
-            ask(commands) = [ask_server(server, arguments...; input).text for (arguments, input) in commands]
-            ask(commands)
-            different = 0
-            for (commands, agent_answers) in zip(agents, answers), ((arguments, _), answer, expected) in zip(commands, agent_answers, ask(commands))
-                different += !compare_results("in the answer to $(join(arguments, ' '))", remove_order(answer), remove_order(expected))
-            end
-            compare_results("in the code file", faults, [])
-            return (; different, faults = length(faults))
+        different = 0
+        for (run, agent_answers) in zip(alone, answers), ((arguments, _), answer, expected) in zip(run.sent, agent_answers, run.answers)
+            different += !compare_results("in the answer to $(join(arguments, ' '))", remove_order(answer), remove_order(expected))
         end
+        compare_results("in the code file", faults, [])
+        return (; different, faults = length(faults), taken_back = other.taken_back + sum(run -> run.taken_back, alone))
     end
 end

@@ -5,6 +5,7 @@
 
 #include "Runtime.h"
 #include <errno.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -66,12 +67,12 @@ static char *make_whole_path(char *path) {
     return result;
 }
 
-// The file of `build` is its third word that is not a part of an option. The options `--safety <level>` and `--small` can stand at each place after the
-// command.
+// The file of `build` is its third word that is not a part of an option. The options `--safety <level>`, `--processor <name>` and `--small` can stand at
+// each place after the command.
 static void make_build_path_whole(int argument_count, char **arguments) {
     int count = 0;
     for (int index = 1; index < argument_count; index++) {
-        if (strcmp(arguments[index], "--safety") == 0) {
+        if (strcmp(arguments[index], "--safety") == 0 || strcmp(arguments[index], "--processor") == 0) {
             index++;
         } else if (strcmp(arguments[index], "--small") != 0 && ++count == 3) {
             arguments[index] = make_whole_path(arguments[index]);
@@ -134,9 +135,17 @@ int run_client(int argument_count, char **arguments) {
         memcpy(request.bytes + request.size, arguments[index], size);
         request.size = request.capacity = request.size + size;
     }
+    // The folder of the agent is the last text. A test reads the files of the agent, and the server has another working folder.
+    char folder[PATH_MAX];
+    if (!getcwd(folder, sizeof folder)) strcpy(folder, "/");
+    size_t folder_size = strlen(folder) + 1;
+    request.bytes = reallocate(request.bytes, request.size + folder_size);
+    memcpy(request.bytes + request.size, folder, folder_size);
+    request.size = request.capacity = request.size + folder_size;
     if (has_input(argument_count, arguments)) read_all(&request, STDIN_FILENO);
     int connection = connect_to_server();
-    int64_t header[2] = {request.size, argument_count};
+    // The number of texts is negative. A positive number is the sign of a client that sends no folder.
+    int64_t header[2] = {request.size, -(argument_count + 1)};
     send_bytes(connection, header, sizeof header);
     send_bytes(connection, request.bytes, request.size);
     Buffer answer = {allocate(1, 1), 1, 1};

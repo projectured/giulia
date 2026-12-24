@@ -37,6 +37,7 @@ end
 # The layout of the struct, the abstract type or the set of restrictions with a name, of a name for a type or of a scoped value, as a text, or "" when
 # there is none.
 function compute_layout(program::Program, name::Int)
+    names = program.names
     tree = ask_tree(program, name)
     if is_restriction_set(tree)
         layout = make_layout(false)
@@ -55,33 +56,115 @@ function compute_layout(program::Program, name::Int)
     end
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
     layout.is_abstract = !is_struct(tree)
-    layout.has_condition = is_struct(tree) && ask_tree(program, get_condition_slot(program.names, name)).kind == NODE_FUNCTION
-    message = describe_unchecked_definition(tree)
-    if message != ""
-        add_layout_error!(layout, tree, message)
-        if is_struct(tree)
-            for field in get_fields(tree)
-                push!(layout.field_names, field.name)
-                push!(layout.field_types, field.children[1].name)
-            end
+    layout.has_condition = is_struct(tree) && !has_type_parameters(tree) && ask_tree(program, get_condition_slot(names, name)).kind == NODE_FUNCTION
+    if is_type_name(tree)
+        meaning = find_type_meaning(program, name, ask_type_names(program), Int[])
+        if meaning == 0
+            add_layout_error!(layout, tree.children[1], combine_texts(["the meaning of ", get_text(names, name), " needs ", get_text(names, name), " itself"]))
+        else
+            add_field_type!(program, layout, tree.children[1], meaning)
         end
+        layout.has_data = false
         return write_layout(program, layout)
+    elseif has_braces(names, name) && !is_layout_valid(ask_layout(program, get_type_family(names, name)))
+        layout.obstacle = get_type_family(names, name)
+        return write_layout(program, layout)
+    elseif has_type_parameters(tree)
+        layout.is_abstract = true
+        put_unknown_types!(names, tree)
+        check_limits!(program, layout, tree)
     end
     check_supertype!(program, layout, tree, name)
-    if layout.is_abstract
+    if tree.kind == NODE_ABSTRACT_TYPE
         layout.has_data = false
-    elseif holds_itself(program, tree, name)
+    elseif !has_braces(names, name) && holds_itself(program, tree, name)
         add_layout_error!(layout, tree, combine_texts([get_text(program.names, name), " holds itself"]))
     else
         types = String[]
+        shared_fields = Int[]
+        if is_thing_number(get_text(names, name))
+            shared_fields = read_lines(program, ask(program, ASK_SHARED_FIELDS, name))
+        end
         for field in get_fields(tree)
+            check_field_owner!(program, layout, field, name, shared_fields)
             push!(layout.field_names, field.name)
             push!(layout.field_types, field.children[1].name)
-            push!(types, add_field_type!(program, layout, field, field.children[1].name))
+            if !names_closure(names, field.children[1].name)
+                push!(types, add_field_type!(program, layout, field, field.children[1].name))
+            elseif check_named_types!(program, layout, field, field.children[1].name)
+                add_closure_part!(program, layout, field.children[1].name)
+            end
         end
-        layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+        if length(types) == length(layout.field_types)
+            layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+        end
     end
     return write_layout(program, layout)
+end
+
+# A field belongs to one struct, because a use of it has only the number of the field. `shared_fields` is the answer of `ASK_SHARED_FIELDS` about the struct.
+function check_field_owner!(program::Program, layout::Layout, field::Node, struct_name::Int, shared_fields::Vector{Int})
+    names = program.names
+    for index in 1:div(length(shared_fields), 2)
+        if shared_fields[2 * index - 1] == field.name
+            other = get_text(names, shared_fields[2 * index])
+            add_layout_error!(layout, field, combine_texts([get_text(names, field.name), " is a field of ", other, " too; define ", get_text(names, struct_name), " or ", other,
+                                                            " again, and it gets a field of its own"]))
+        end
+    end
+end
+
+# Whether a type is that of a closure or has one in its braces, as in `Filter{Closure {1, f(Int)}}`.
+function names_closure(names::TextTable, type::Int)::Bool
+    if is_closure_type(names, type)
+        return true
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if names_closure(names, member)
+                return true
+            end
+        end
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if names_closure(names, get_part_type(names, part))
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# A field whose type names a closure can hold a struct with an error, which is the obstacle of the layout.
+function add_closure_part!(program::Program, layout::Layout, type::Int)
+    names = program.names
+    if is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            add_closure_part!(program, layout, part)
+        end
+    elseif layout.obstacle == 0 && !is_plain_or_address(names, type) && !is_vector_type(names, type) && !is_function_type(names, type) && !is_open_type(program, type) &&
+           ask_tree_kind(program, type) != NODE_MUTABLE_STRUCT && !is_layout_valid(ask_stored_layout(program, type))
+        layout.obstacle = type
+    end
+end
+
+# Whether a field of a struct names a closure, so the stored layout has no type of LLVM. The variables of a closure come from the check of the method around it,
+# and this check can make a value of the struct. So the answer about the struct does not wait for them.
+function lacks_closures(layout::Layout)
+    return layout.fields_type == "" && length(layout.field_types) > 0
+end
+
+# The limit of each type parameter is a type. It can name another type parameter, which has its unknown type in the tree already.
+function check_limits!(program::Program, layout::Layout, tree::Node)
+    for parameter in get_type_parameters(tree)
+        if parameter.children[1].name != NAME_ANY
+            message = describe_unchecked_type(program.names, parameter.children[1].name)
+            if message != ""
+                add_layout_error!(layout, parameter, message)
+            else
+                check_named_types!(program, layout, parameter, parameter.children[1].name)
+            end
+        end
+    end
 end
 
 # The supertype of a type is an abstract type, and the type is not above itself. A supertype with an error is the obstacle of the type.
@@ -96,18 +179,73 @@ function check_supertype!(program::Program, layout::Layout, tree::Node, name::In
         add_layout_error!(layout, node, message)
         return
     end
-    other = ask_tree(program, supertype)
+    names = program.names
+    family = get_type_name(names, supertype)
+    other = ask_tree(program, family)
     if is_struct(other)
-        add_layout_error!(layout, node, combine_texts([get_text(program.names, supertype), " is a struct, so it can not be a supertype"]))
+        add_layout_error!(layout, node, combine_texts([get_text(names, supertype), " is a struct, so it can not be a supertype"]))
     elseif is_type_name(other)
-        layout.obstacle = supertype
+        layout.obstacle = family
     elseif other.kind != NODE_ABSTRACT_TYPE
-        add_layout_error!(layout, node, describe_missing_thing(program, supertype, "there is no abstract type ", "type"))
-    elseif supertype == name || has_number(find_supertypes(program, supertype), name)
-        add_layout_error!(layout, node, combine_texts([get_text(program.names, name), " is above itself in its supertypes"]))
+        add_layout_error!(layout, node, describe_missing_thing(program, family, "there is no abstract type ", "type"))
+    elseif !check_type_parts!(program, layout, node, supertype)
+        return
+    elseif leaves_part_open(program, supertype)
+        add_layout_error!(layout, node, combine_texts(["the supertype ", get_text(names, supertype), " needs a type for each type parameter of ", get_text(names, family)]))
+    elseif supertype == name || has_number(find_supertypes(program, supertype), get_type_name(names, name))
+        add_layout_error!(layout, node, combine_texts([get_text(names, get_type_name(names, name)), " is above itself in its supertypes"]))
     elseif !is_layout_valid(ask_layout(program, supertype))
         layout.obstacle = supertype
     end
+end
+
+# Check that each type in the braces of a type exists, and that the braces of it and of each type in them fit the definitions. Return whether they do.
+function check_type_parts!(program::Program, layout::Layout, node::Node, type::Int)::Bool
+    names = program.names
+    if !has_braces(names, type)
+        return true
+    end
+    message = ""
+    for part in get_type_arguments(names, type)
+        if !is_type_value(names, part)
+            part_type = get_part_type(names, part)
+            if !check_named_types!(program, layout, node, part_type)
+                return false
+            elseif message == "" && !grows_with_parts(names, type)
+                message = show_unknown_types(describe_inner_union(program, part_type))
+            end
+        end
+    end
+    if message == ""
+        message = describe_parts_fault(program, type)
+    end
+    if message != ""
+        add_layout_error!(layout, node, message)
+        return false
+    end
+    return true
+end
+
+# Check that each type that a type names exists, and that what stands in braces fits. Return whether this is so.
+function check_named_types!(program::Program, layout::Layout, node::Node, type::Int)::Bool
+    names = program.names
+    if is_unknown_type(names, type) || is_plain_type(type) || is_language_name(type)
+        return true
+    end
+    name = get_type_name(names, type)
+    if !is_language_name(name) && !is_function_type(names, type)
+        tree = ask_tree(program, name)
+        if is_type_name(tree)
+            if layout.obstacle == 0
+                layout.obstacle = name
+            end
+            return false
+        elseif !is_type_definition(tree)
+            add_layout_error!(layout, node, describe_missing_thing(program, name, "there is no type ", "type"))
+            return false
+        end
+    end
+    return check_type_parts!(program, layout, node, type)
 end
 
 # Find the type of LLVM for a field. Each type that the type of the field names must exist. A field that is an address needs only the names of
@@ -119,19 +257,8 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
         add_layout_error!(layout, field, message)
         return ""
     end
-    named = Int[]
-    collect_named_types!(named, names, type)
-    for name in named
-        tree = ask_tree(program, name)
-        if is_type_name(tree)
-            if layout.obstacle == 0
-                layout.obstacle = name
-            end
-            return ""
-        elseif !is_type_definition(tree)
-            add_layout_error!(layout, field, describe_missing_thing(program, name, "there is no type ", "type"))
-            return ""
-        end
+    if !check_named_types!(program, layout, field, type)
+        return ""
     end
     message = describe_named_tuple_fault(program, type)
     if is_address_type(names, type)
@@ -151,14 +278,15 @@ function get_type_slot(names::TextTable, type::Int)
     return get_number!(names, combine_texts([TYPE_SLOT_START, get_text(names, type)]))
 end
 
-# Add the structs that a type names, alone, as the element of an array, behind an address, or as a part of a tuple.
+# Add the structs that a type names, alone, as the element of an array, behind an address, or as a part of a tuple. Of a type that leaves a part open, no value
+# has to exist first.
 function add_named_structs!(found::Vector{Int}, names::TextTable, type::Int)
     if is_vector_type(names, type)
         add_named_structs!(found, names, get_element_type(names, type))
     elseif is_address_type(names, type)
         add_named_structs!(found, names, get_address_target(names, type))
-    elseif is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    elseif holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             add_named_structs!(found, names, part)
         end
     elseif !is_plain_type(type) && !is_function_type(names, type) && !is_union_type(names, type)
@@ -170,61 +298,6 @@ function list_named_structs(names::TextTable, type::Int)
     found = Int[]
     add_named_structs!(found, names, type)
     return found
-end
-
-# Whether an array can have an element of a type without a value, which `Vector{T}(undef, count)` makes. The first address in such an element is 0: a
-# text, a symbol, a type, an array, a struct that can change and a value of an open type are an address. A number is 0 instead, as each other element.
-function can_be_undefined(program::Program, type::Int)::Bool
-    names = program.names
-    if type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(program, type)
-        return !holds_nothing_first(program, type)
-    elseif is_plain_or_address(names, type)
-        return false
-    end
-    return find_undefined_field(program, type) != 0 || ask_layout(program, type).is_mutable
-end
-
-# The place of the first field of a struct, or of the first part of a tuple, that is an address in an element without a value, or 0. A field of an open type is one,
-# also when it can be `nothing`, because only an element that is itself of such a type gets the value `nothing`.
-function find_undefined_field(program::Program, type::Int)
-    field_types = ask_layout(program, type).field_types
-    for index in 1:length(field_types)
-        if is_open_type(program, field_types[index]) || can_be_undefined(program, field_types[index])
-            return index
-        end
-    end
-    return 0
-end
-
-# Whether each element of a new array is `nothing`. In Julia, an array keeps the values of a union in itself when no type of the union has an address,
-# and `Nothing` is the first one.
-function holds_nothing_first(program::Program, type::Int)
-    return is_union_type(program.names, type) && has_number(get_member_types(program.names, type), NAME_NOTHING_TYPE) && has_no_address(program, type)
-end
-
-# Whether no value of a type is or holds an address of a value in Julia.
-function has_no_address(program::Program, type::Int)::Bool
-    names = program.names
-    types = Int[]
-    if is_union_type(names, type)
-        types = get_member_types(names, type)
-    elseif type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(program, type)
-        return false
-    elseif is_plain_or_address(names, type)
-        return true
-    else
-        layout = ask_layout(program, type)
-        if layout.is_mutable
-            return false
-        end
-        types = layout.field_types
-    end
-    for member in types
-        if !has_no_address(program, member)
-            return false
-        end
-    end
-    return true
 end
 
 function add_layout_error!(layout::Layout, node::Node, message::String)
@@ -263,7 +336,7 @@ function get_whole_llvm_type(bits::Int)
 end
 
 # Whether no value of a struct can exist in Julia. A struct can hold an array of itself, because this array can be empty. It can not
-# do so through another struct, because Julia needs each of the two before the other one.
+# do so through another struct, because Julia needs each of the two before the other one. A struct with type parameters is one definition, so `Box{Int}` in `Box` is `Box`.
 function holds_itself(program::Program, tree::Node, name::Int)
     visited = Int[]
     for field in get_fields(tree)
@@ -271,7 +344,7 @@ function holds_itself(program::Program, tree::Node, name::Int)
             return true
         end
         for struct_name in list_named_structs(program.names, field.children[1].name)
-            if struct_name != name && reaches_struct(program, struct_name, name, visited)
+            if get_type_name(program.names, struct_name) != name && reaches_struct(program, struct_name, name, visited)
                 return true
             end
         end
@@ -282,7 +355,7 @@ end
 # Whether each value of a type holds a value of the type `name`: the type itself, or a tuple with it.
 function is_in_type(names::TextTable, type::Int, name::Int)::Bool
     if !is_tuple_type(names, type)
-        return type == name
+        return get_type_name(names, type) == name
     end
     for part in get_part_types(names, type)
         if is_in_type(names, part, name)
@@ -293,7 +366,7 @@ function is_in_type(names::TextTable, type::Int, name::Int)::Bool
 end
 
 function reaches_struct(program::Program, from::Int, name::Int, visited::Vector{Int})::Bool
-    if has_number(visited, from)
+    if has_number(visited, from) || get_type_name(program.names, from) != from && count_nested_types(program.names, from) > NESTED_TYPE_LIMIT
         return false
     end
     push!(visited, from)
@@ -301,7 +374,7 @@ function reaches_struct(program::Program, from::Int, name::Int, visited::Vector{
     if is_struct(tree)
         for field in get_fields(tree)
             for struct_name in list_named_structs(program.names, field.children[1].name)
-                if struct_name == name || reaches_struct(program, struct_name, name, visited)
+                if get_type_name(program.names, struct_name) == name || reaches_struct(program, struct_name, name, visited)
                     return true
                 end
             end
@@ -387,6 +460,15 @@ function ask_layout(program::Program, name::Int)::Layout
     elseif is_tuple_type(program.names, name)
         return ask_tuple_layout(program, name)
     end
+    layout = ask_stored_layout(program, name)
+    if lacks_closures(layout)
+        add_part_types!(program, layout)
+    end
+    return layout
+end
+
+# The layout of a struct as its answer has it: with the names and the types of all fields, also when a field needs the variables of a closure (`lacks_closures`).
+function ask_stored_layout(program::Program, name::Int)
     return read_layout(program, ask(program, ASK_LAYOUT, name))
 end
 

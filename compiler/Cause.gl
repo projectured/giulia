@@ -35,23 +35,12 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
     if program.needed != 0 || step < 1 || step > length(facts.kinds)
         return make_no_step()
     end
-    kind = facts.kinds[step]
     definition = find_code_definition(program, slot)
-    name = 0
-    if has_method_step(kind) || is_open_step(kind)
-        name = facts.slots[step]
-    elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
-        name = facts.slots[step]
-    elseif kind == STEP_EFFECT || kind == STEP_RUN_READ || kind == STEP_OPEN_READ
-        name = facts.sources[step]
-    elseif kind == STEP_THROW || is_make_step(kind)
-        name = get_number!(program.names, facts.fields[step])
-    elseif definition != 0
-        node = find_node(ask_tree(program, slot), facts.nodes[step])
-        if node.kind == NODE_CALL
-            name = node.name
-        end
+    tree = make_node(NODE_NONE, 0, Node[])
+    if definition != 0
+        tree = ask_tree(program, slot)
     end
+    name = find_step_name(program.names, facts, step, tree)
     number = facts.nodes[step]
     if definition != 0 && is_closure_slot(program.names, slot)
         # The text of a closure is a part of the text of its method, so the line comes from the node of this text.
@@ -60,7 +49,29 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
             definition = 0
         end
     end
-    return CauseStep(kind, definition, number, name)
+    return CauseStep(facts.kinds[step], definition, number, name)
+end
+
+# The name that a step of some local facts is about, as `CauseStep` says it. `tree` has the node of the step, or it is a node of the kind `NODE_NONE` when no
+# text has the code.
+function find_step_name(names::TextTable, facts::LocalFacts, step::Int, tree::Node)
+    kind = facts.kinds[step]
+    if has_method_step(kind) || is_open_step(kind)
+        return facts.slots[step]
+    elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
+        return facts.slots[step]
+    elseif kind == STEP_EFFECT || kind == STEP_RUN_READ || kind == STEP_OPEN_READ
+        return facts.sources[step]
+    elseif kind == STEP_THROW || is_make_step(kind)
+        return get_number!(names, facts.fields[step])
+    elseif tree.kind == NODE_NONE
+        return 0
+    end
+    node = find_node(tree, facts.nodes[step])
+    if node.kind == NODE_CALL
+        return node.name
+    end
+    return 0
 end
 
 # The way from the method in a slot to the cause of the value of a fact: its own step, and then the step of each method that the step before calls,
@@ -69,30 +80,37 @@ end
 # promise, and this way ends at the method that declares.
 function list_cause_parts(program::Program, slot::Int, fact::Int)
     parts = CausePart[]
+    add_cause_parts!(parts, program, slot, fact, 0)
+    return parts
+end
+
+# Add the parts of the way from the method in a slot. `followed` is the value of the fact that the way follows, or 0 when the way starts at this method, and
+# its own value then says it.
+function add_cause_parts!(parts::Vector{CausePart}, program::Program, slot::Int, fact::Int, followed::Int)
     seen = Int[]
-    followed = 0
     current = slot
     while current != 0 && length(seen) < CAUSE_LIMIT && !has_number(seen, current)
         push!(seen, current)
         text = ask(program, ASK_SUMMARY, current)
         if program.needed != 0
-            return parts
+            return
         end
         summary = read_summary(text)
         found = summary.values[fact]
-        if current == slot && is_declared_value(found)
+        is_start = followed == 0
+        if is_start && is_declared_value(found)
             followed = FACT_UNKNOWN
-        elseif current == slot
+        elseif is_start
             followed = found
         end
         part = CausePart(current, make_no_step(), "", false)
         next = 0
-        if current != slot && is_declared_value(found)
+        if !is_start && is_declared_value(found)
             part = CausePart(current, make_no_step(), describe_declared_value(program, current, fact, found), true)
         elseif followed == FACT_YES && summary.promises[fact] != 0
             part = make_step_part(program, current, fact, summary.promises[fact], true, false)
             next = find_next_method(program, current, fact, part)
-        elseif (found == followed || current == slot || followed == FACT_YES) && summary.causes[fact] != 0
+        elseif (found == followed || is_start || followed == FACT_YES) && summary.causes[fact] != 0
             if followed == FACT_YES
                 # A call in a condition also rests on a promise when its method is unknown for the fact.
                 followed = found
@@ -101,12 +119,11 @@ function list_cause_parts(program::Program, slot::Int, fact::Int)
             next = find_next_method(program, current, fact, part)
         end
         if program.needed != 0
-            return parts
+            return
         end
         push!(parts, part)
         current = next
     end
-    return parts
 end
 
 # The part of a way at a step of a method. A `while` that makes a declared value has a measure.
@@ -115,6 +132,10 @@ function make_step_part(program::Program, slot::Int, fact::Int, step::Int, is_pr
     if program.needed != 0
         return CausePart(slot, cause, "", false)
     end
+    return make_cause_part(program, slot, fact, cause, is_promise, is_measured)
+end
+
+function make_cause_part(program::Program, slot::Int, fact::Int, cause::CauseStep, is_promise::Bool, is_measured::Bool)
     text = describe_cause_step(program, slot, cause, fact, is_promise)
     if cause.kind == STEP_WHILE && is_measured
         text = "a `while` ends by its measure"
@@ -187,6 +208,8 @@ function describe_declared_value(program::Program, slot::Int, fact::Int, value::
         word = THROWS_WORD
     elseif fact == FACT_THROWS_NOTHING
         word = THROWS_NOTHING_WORD
+    elseif fact == FACT_MAKES_NOTHING && value == FACT_DECLARED_NO
+        word = MAKES_WORD
     elseif fact == FACT_MAKES_NOTHING
         word = MAKES_NOTHING_WORD
     elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
@@ -278,8 +301,10 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["the call ", name, " selects its method when the program runs"])
     elseif kind == STEP_BOX
         return combine_texts(["a value of the type ", name, " gets a box in a place of an open type"])
-    elseif kind == STEP_OPEN_USE && is_tuple_type(names, cause.name)
+    elseif kind == STEP_OPEN_USE && holds_tuples(names, cause.name)
         return combine_texts(["the run finds the parts of a value of the type ", name])
+    elseif kind == STEP_OPEN_USE && name == VALUE_FIELD_SLOT
+        return "the run finds a field whose name is a value"
     elseif kind == STEP_OPEN_USE && has_slot_start(names, cause.name, FIELD_SLOT_START)
         return combine_texts(["the run finds the field `", find_slot_field_name(program, cause.name), "` by its name"])
     elseif kind == STEP_OPEN_USE
@@ -352,6 +377,8 @@ function describe_break(program::Program, slot::Int, facts::LocalFacts, step::In
         return combine_texts(["an assignment changes a value of the type ", type])
     elseif node.kind == NODE_C_CALL
         return combine_texts(["a C function can change an array of ", type])
+    elseif node.kind == NODE_CALL && node.name == NAME_SETFIELD
+        return combine_texts(["`setfield!` changes a value of the type ", type])
     elseif node.kind == NODE_CALL && is_language_function(node.name) && node.name != NAME_NEW
         return combine_texts(["`", get_text(names, node.name), "` changes an array of ", type])
     end

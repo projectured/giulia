@@ -35,7 +35,7 @@ function thisind₈(text::String, index::Int)
         elseif !is_continuation(text, place)
             return index
         end
-        lowest = div(lowest + 256, 2)
+        lowest = (lowest + 256) ÷ 2
         place = place - 1
     end
     return index
@@ -310,15 +310,15 @@ function append_character!₅₇(bytes::Vector{UInt8}, character::Char)
         push!(bytes, UInt8(code))
         return nothing
     elseif code < 2048
-        push!(bytes, UInt8(192 + div(code, 64)))
+        push!(bytes, UInt8(192 + code ÷ 64))
     elseif code < 65536
-        push!(bytes, UInt8(224 + div(code, 4096)))
-        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+        push!(bytes, UInt8(224 + code ÷ 4096))
+        push!(bytes, UInt8(128 + code ÷ 64 % 64))
     else
-        push!(bytes, UInt8(240 + div(code, 262144)))
-        push!(bytes, UInt8(128 + rem(div(code, 4096), 64)))
-        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+        push!(bytes, UInt8(240 + code ÷ 262144))
+        push!(bytes, UInt8(128 + code ÷ 4096 % 64))
+        push!(bytes, UInt8(128 + code ÷ 64 % 64))
     end
-    push!(bytes, UInt8(128 + rem(code, 64)))
+    push!(bytes, UInt8(128 + code % 64))
     return nothing
 end

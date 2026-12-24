@@ -37,7 +37,7 @@ make_deep_test(depth) = """
 @testset "the names of the types for the print need only their slots" begin
     # An explanation names the types of old data too, so a struct can be gone from the program.
     slots = ["type Box", "type Union{Box,Nothing}", "type Vector{Union{Box,Int}}", "f(Int)"]
-    @test Giulia.find_type_names(slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
+    @test Giulia.find_type_names(Compiler.make_program(), slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
 end
 
 @testset "run process" begin
@@ -219,19 +219,101 @@ end
         @test all(((test, result),) -> result.used_slots == Set([test, "descend_after(Int)", "fill(Int)", "change(Large9, Int)", "descend(Large9, Int)"]), results)
     end
 
+    @testset "a test has a clock of its own, which jumps when no task can run" begin
+        text = """
+            function test_steps()
+             start = time_ns()
+             return time() == 1.767225600000001e9 && time_ns() - start == UInt64(2000)
+            end
+            function test_long_sleep()
+             start = time()
+             sleep(1.0e9)
+             pause = time() - start
+             return pause >= 1.0e9 && pause < 1.0e9 + 0.001
+            end
+            function test_loop()
+             limit = time_ns() + UInt64(1000000)
+             count = 0
+             while time_ns() < limit
+              count = count + 1
+             end
+             return count == 999
+            end
+            function test_order()
+             log = Int[]
+             for number in [300, 100, 200]
+              @async begin
+               sleep(number)
+               push!(log, number)
+              end
+             end
+             sleep(301)
+             return log == [100, 200, 300]
+            end
+            function test_yields()
+             is_done = false
+             count = 0
+             @async begin
+              sleep(0.001)
+              is_done = true
+             end
+             while !is_done
+              yield()
+              count = count + 1
+             end
+             return count == 1001
+            end
+            function test_no_end()
+             sleep(1.0e12)
+             return true
+            end
+            function test_system()
+             declares(outside_effect)
+             start = time_ns()
+             sleep(0.01)
+             return time() > 1.78e9 && time_ns() - start < UInt64(1000000000)
+            end
+            """
+        outcomes = get_outcomes(with_store(store -> run_branch_tests(store, text)))
+        @test outcomes == Dict([["test_$name()" => Giulia.passed for name in ("steps", "long_sleep", "loop", "order", "yields", "system")]; "test_no_end()" => Giulia.time_over])
+    end
+
+    @testset "each test starts with the random numbers of the seed 0" begin
+        text = """
+            function test_first()
+             return rand() == 0.4056994708920292
+            end
+            function test_second()
+             return rand() == 0.4056994708920292
+            end
+            function test_tasks()
+             first = rand()
+             second = fetch(@async rand())::Float64
+             Random.seed!(0)
+             return rand() == first && fetch(@async rand())::Float64 == second
+            end
+            function test_system()
+             declares(outside_effect)
+             return rand() != 0.4056994708920292
+            end
+            """
+        outcomes = get_outcomes(with_store(store -> run_branch_tests(store, text)))
+        @test outcomes == Dict("test_$name()" => Giulia.passed for name in ("first", "second", "tasks", "system"))
+    end
+
     @testset "a wrong request is an error, and not a result" begin
         with_store() do store
             run_branch_tests(store, EXAMPLE)
-            run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path`, numbers)
+            run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path /`, numbers)
             header = [2, 1, 1, 0, 1000, 1]
             # After the entries come the names of the types, here none, and then the tests.
             for (request, message) in ([header; 1; 0; 0] => "the request is not complete", [header; 3; 0; 0; 1] => "a slot is outside the table",
                                        [header; 1; 0; 1; 3; 0; 1] => "a name is outside the table", [header; 1; 0; 1; 1; 8] => "the request is not complete",
-                                       [header; 1; 1 << 40; 0; 1] => "an offset is outside the code file", [header; 1; 0; 0; 2] => "a test has no code",
+                                       [header; 1; 1 << 40; 0; 1] => "an offset is outside the code file", [header; 1; 0; 0; 2; 0] => "a test has no code",
                                        [2, 1, 1, 0, 0, 1] => "the request has no limit", [2, 1 << 62, 1, 0, 1000, 1] => "cannot get memory")
                 @test_throws message run(request)
             end
-            @test_throws "cannot open the code file: No such file or directory" run([header; 1; 0; 0; 1]; path = "/none")
+            @test_throws "cannot open the code file: No such file or directory" run([header; 1; 0; 0; 1; 0]; path = "/none")
             killed = make_changed_runtime(dirname(store.code_path), "kill -9 \$\$")
             @test_throws "the run process stopped with the signal 9" run_branch_tests(store, EXAMPLE; runtime_path = killed)
         end

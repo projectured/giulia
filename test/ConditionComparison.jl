@@ -12,8 +12,8 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 # function, `read_first(3)` prints, which only the declaration of a method forbids, and a call with another number does none of the two. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
 # field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
 # reads. An edit gives `use_tally` a declaration of what it changes. `step_down` and `step_other` are a cycle of calls: a call with a step above
-# 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure, which is right for some calls
-# and wrong for others, or no measure. `step_loop` has a loop that always ends, and an edit gives the loop such a measure. The exception that leaves
+# 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure or a depth, which is right for some calls
+# and wrong for others, or none of the two. `step_loop` has a loop that always ends, and an edit gives the loop such a measure. The exception that leaves
 # `throw_by` depends on its argument: there are three, and other numbers throw nothing. An edit gives `use_throws` a declaration of its exceptions, or a condition
 # that the numbers 4 and 5 break. `catch_throws` takes each exception and no broken declaration, and it makes the call two times, so the second call also
 # shows what the first exception left in the run. The call in `use_shape` selects its method when the program runs: `compute_area` makes a value for a
@@ -167,10 +167,12 @@ const READ_DECLARATIONS = ("", "    declares(no_outside_effect)\n", "    declare
                            "    declares(same_result)\n", "    declares(outside_effect)\n")
 # What `step_down` can declare about its end. Without a measure, the compiler can not say that the method ends, so a condition can not call it.
 # The measure `number` gets smaller when the step is above 0, and it is below 0 when the step goes over the 0. The measure `number * step` is
-# the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0.
+# the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0. The depth 2 is enough for each number up to 4
+# when the step is 1, the depth 1 only for a number that `step_other` brings to 0, and no depth for a step that is not above 0.
 const MEASURE_DECLARATIONS = ("", "", "    declares(ends, measure = number)\n", "    declares(ends, measure = number)\n",
                               "    declares(ends, measure = number + 2)\n", "    declares(ends, measure = number * step)\n",
-                              "    declares(ends, measure = 100 - number)\n")
+                              "    declares(ends, measure = 100 - number)\n", "    declares(ends, depth = 1)\n", "    declares(ends, depth = 2)\n",
+                              "    declares(ends, depth = 100)\n")
 # What the loop of `step_loop` can declare. The measure `20 - count` is right for each call, and the others are as those of `step_down`.
 const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)\n", "        declares(ends, measure = number)\n",
                            "        declares(ends, measure = number * step)\n", "        declares(ends, measure = 100 - number)\n",
@@ -182,13 +184,16 @@ const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares
                              "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
                              "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
 const THROWS_KINDS = (1, 2, 3, 4, 5, 6, 7, 8)
-# What `use_shape` can declare about the values that it makes. A `provides` that the size 1 breaks ends the run before the check of the declaration, and the
-# check of `reads_only` takes no memory of the program.
-const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes_nothing)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
+# What `use_shape` can declare about the values that it makes. The area of a `Grid` makes an array with one number, which has 56 bytes. A `provides` that the
+# size 1 breaks ends the run before the check of the declaration, and the check of `reads_only` takes no memory of the program.
+const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes, bytes = 55)\n", "    declares(makes, bytes = 56)\n",
+                            "    declares(makes, bytes = 28 * shape.size)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
                             "    provides(area -> area > 1)\n    declares(makes_nothing)\n")
 # What a method or a test can keep, and the restrictions of the set `Quiet`.
 const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result")
-const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends")
+# The sets of the language, each with its words.
+const LANGUAGE_SETS = Dict("condition" => ["reads_only", "no_outside_effect", "ends"], "test" => ["no_outside_effect"])
+const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends", "condition", "test, same_result")
 # The arguments of a call of `step_down` or of `step_loop` that an edit adds.
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
 const STEP_SIZES = (1, 1, 1, 2, 0, -1)
@@ -241,7 +246,7 @@ Return what happened.
 """
 function compare_conditions(random, edit_count)
     counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared, :print_declared,
-                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :makes_declared, :no_end, :pairs, :levels_differ, :kept, :broken, :function_sets))
+                                        :writes_declared, :measure_declared, :depth_declared, :loop_declared, :throws_declared, :makes_declared, :no_end, :pairs, :levels_differ, :kept, :broken, :function_sets))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -352,9 +357,9 @@ function check_branch!(counts, send, twin_folder, branch, check)
     end
     counts[:outcomes] += length(outcomes[2])
     # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A print has a count of its own, and so have
-    # a declaration of what a method changes, a measure of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
+    # a declaration of what a method changes, a measure of a method, a depth of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
     count_declaration(outcome) = endswith(outcome, "called the function `println`") ? :print_declared : startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
-                                 is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared :
+                                 is_broken_measure(outcome) ? :measure_declared : is_broken_depth(outcome) ? :depth_declared : is_broken_loop(outcome) ? :loop_declared :
                                  is_broken_throws(outcome) ? :throws_declared : is_broken_makes(outcome) ? :makes_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) || is_missing_field(outcome) ? :stopped :
                              is_broken_declaration(outcome) ? count_declaration(outcome) : outcome == "no end" ? :no_end : Symbol(outcome)
@@ -366,7 +371,8 @@ function list_restrictions(program, text)
     found = match(r"(?:\bconst \w+ = restrictions|^ +keeps|^keeps)\((.*)\)"m, text)
     found === nothing && return String[]
     names = split(found[1], ", ")[(startswith(found.match, "keeps") ? 2 : 1):end]
-    return unique(reduce(vcat, (name in RESTRICTION_WORDS ? [String(name)] : list_restrictions(program, program.definitions[name].text) for name in names)))
+    list_words(name) = name in RESTRICTION_WORDS ? [String(name)] : get(() -> list_restrictions(program, program.definitions[name].text), LANGUAGE_SETS, name)
+    return unique(reduce(vcat, list_words.(names)))
 end
 
 "The words of the set of a function, or none."
@@ -379,14 +385,15 @@ list_kept_words(program, definition) = union(list_restrictions(program, definiti
 function count_sets(program)
     checks = check_program(program)
     slots = [slot for (slot, definition) in program.definitions if definition isa FunctionDefinition && !isempty(list_kept_words(program, definition))]
-    broken = count(slot -> any(contains("` keeps `"), [error.message for error in checks[slot].errors]), slots)
+    broken = count(slot -> any(error -> is_broken_set(error.message), checks[slot].errors), slots)
     return count(slot -> is_valid(checks[slot]), slots), broken
 end
 
 """
-The text of a program without a `keeps`, and with a `declares` for each word that a method keeps and that the run checks at level 2: each word but `ends`, which
+The text of a program whose methods have no `keeps`, and a `declares` for each word that a method keeps and that the run checks at level 2: each word but `ends`, which
 needs a measure, and `exact_types`, `keeps_nothing` and `fresh_result`, which no method declares. A word whose fact the method declares already stays away, and so does `same_result` in a method that declares
-`outside_effect`: the checker refuses both words together, and a method whose body has no effect can keep `same_result` beside this declaration.
+`outside_effect`: the checker refuses both words together, and a method whose body has no effect can keep `same_result` beside this declaration. The line of a function stays, because a condition with a call that
+selects its method is valid only with the set of the function.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
@@ -402,7 +409,7 @@ function declare_restrictions(text)
         return join([head; side_statements; ["    declares($word)" for word in words if !(word in ("ends", "exact_types", "keeps_nothing", "fresh_result")) && !(word in declared)]; body], '\n')
     end
     # An empty line is between two definitions, and none is in one.
-    return join((replace(declare_words(String(definition)), r"^keeps\(([\w!]+), .*\)$"m => s"function \1 end") for definition in split(text, "\n\n")), "\n\n")
+    return join((declare_words(String(definition)) for definition in split(text, "\n\n")), "\n\n")
 end
 
 """
@@ -432,8 +439,15 @@ end
 "The outcome of some tests in stock Julia, as `read_outcomes` gives them. A test that calls too deep or too often has the outcome `no end`."
 function run_condition_tests_in_julia(program, tests)
     call_count, stack_address = Ref(0), get_stack_address()
-    # Stock Julia does not check the declaration `makes_nothing`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
-    is_made, is_declared = Ref(false), occursin("declares(makes_nothing)", program.definitions["use_shape(Shape)"].text)
+    # Stock Julia does not check the declarations `makes_nothing` and `makes`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
+    is_made, declaration = Ref(false), match(r"declares\((makes_nothing|makes, bytes = (.*))\)\n", program.definitions["use_shape(Shape)"].text)
+    function find_made_fault(test)
+        (is_made[] && declaration !== nothing) || return nothing
+        declaration[2] === nothing && return "`use_shape(Shape)` declares `makes_nothing`, and its run made a value"
+        size = match(r"Grid\((\d+)\)", program.definitions[test].text)[1]
+        limit = Meta.parse(replace(declaration[2], "shape.size" => size))
+        return (limit isa Int ? limit : *(limit.args[2:end]...)) < 56 ? "`use_shape(Shape)` declares `makes`, and its run made more bytes than `$(declaration[2])`" : nothing
+    end
     function start_call(slot)
         call_count[] += 1
         slot == "compute_area(Grid)" && (is_made[] = true)
@@ -445,7 +459,8 @@ function run_condition_tests_in_julia(program, tests)
         call_count[], is_made[] = 0, false
         try
             is_passed = Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))())
-            is_made[] && is_declared && return "`use_shape(Shape)` declares `makes_nothing`, and its run made a value"
+            fault = find_made_fault(test)
+            fault === nothing || return fault
             return is_passed ? "passed" : "failed"
         catch exception
             exception isa NoEndException && return "no end"
@@ -549,7 +564,7 @@ function, and the compiler can not say so; `read_first(3)` prints, and the compi
 compiler finds the effect of `read_parent()` and of a `println`. A call of
 `use_tally` changes a field of its tally, asks for the number of its tally, which changes the memory of the run and is another result each time, or only
 reads, and the compiler can not say which. A call of `step_down`
-ends or not, and the measure of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
+ends or not, and the measure or the depth of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
 not. A call of `catch_throws` ends the run or not, as `use_throws` declares its exception or not. A method can get one of these three calls in a `requires` too.
 """
 function change_declaration(random, text; can_require = false)
@@ -606,6 +621,16 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
     return change_declaration(random, last(found); can_require = !Giulia.is_test(program, first(found))), ["set", branch]
 end
 
+"The words whose facts are a yes in an answer of `explain --facts`. The type is written, because `intersect` of Julia 1.14.0-rc1 can fail for lists of different types."
+list_shown_words(answer) = String[found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
+
+"Some of the words that the compiler shows and of the sets of the language with such words only, or with a chance one random word or set of the language."
+function choose_restrictions(random, shown, random_chance)
+    rand(random) < random_chance && return [rand(random, [RESTRICTION_WORDS...; sort!(collect(keys(LANGUAGE_SETS)))])]
+    sets = [name for name in sort!(collect(keys(LANGUAGE_SETS))) if issubset(LANGUAGE_SETS[name], shown)]
+    return shuffle(random, [shown; sets])[1:min(end, rand(random, 1:3))]
+end
+
 """
 The input and the arguments of an edit of a `keeps` in a branch, or `nothing` for the arguments. One edit in eight gives the set `Quiet` other restrictions.
 Each other one gives a method or a test another `keeps`, or takes it away. Most of the words are facts that the compiler shows, so most methods keep their
@@ -621,8 +646,7 @@ function make_restriction_edit(random, send, branch, program)
     filter!(statement -> get_side_order(statement) < 4, side_statements)
     if !had_set || rand(random) < 0.6
         code, answer = send("explain", branch, slot, "--facts")
-        shown = code != 0 ? String[] : [found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
-        words = rand(random) < 0.15 ? [rand(random, RESTRICTION_WORDS)] : [String(word) for word in shuffle(random, shown)[1:min(end, rand(random, 1:3))]]
+        words = choose_restrictions(random, code != 0 ? String[] : list_shown_words(answer), 0.15)
         rand(random) < 0.25 && push!(words, rand(random, ("Quiet", "Careful")))
         isempty(words) || push!(side_statements, "    keeps($(join(words, ", ")))")
     end
@@ -640,8 +664,8 @@ function make_function_set_edit(random, send, branch, program)
     (occursin(r"^[\w!]+$", name) && !haskey(program.definitions, name)) || return "", nothing
     haskey(program.definitions, "keeps $name") && rand(random) < 0.3 && return "function $name end", ["set", branch]
     code, answer = send("explain", branch, name, "--facts")
-    shown = code != 0 ? String[] : intersect(([found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", facts)] for facts in split(answer, "\"facts\": ")[2:end])...)
-    words = rand(random) < 0.1 || isempty(shown) ? [rand(random, RESTRICTION_WORDS)] : [String(word) for word in shuffle(random, shown)[1:min(end, rand(random, 1:3))]]
+    shown = code != 0 ? String[] : intersect((list_shown_words(facts) for facts in split(answer, "\"facts\": ")[2:end])...)
+    words = choose_restrictions(random, shown, isempty(shown) ? 1.0 : 0.1)
     rand(random) < 0.2 && push!(words, "Quiet")
     return "keeps($name, $(join(words, ", ")))", ["set", branch]
 end

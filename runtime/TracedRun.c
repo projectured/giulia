@@ -45,6 +45,7 @@ typedef struct {
     int64_t old_time_limit, new_time_limit;
     int64_t has_no_result;              // whether the new program gave no result in a normal run
     int64_t can_print;                  // whether the test can print, so that the new program runs to its end for the text
+    int64_t has_outside_effect[2];      // whether the test declares an effect outside of the program in each program, and so has the clocks of the system
 } RequestHeader;
 
 enum Difference { NO_DIFFERENCE, CALL_DIFFERS, RUN_DIFFERS };
@@ -317,6 +318,8 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
 static void start_side_tasks(Side *side) {
     Machine machine = {.scoped_values = &side->scoped_values, .touched_values = &side->touched_values, .tasks = &side->tasks};
     side->tasks.table = side->outer.table;
+    close_test_folder(&side->tasks);
+    use_test_clock(!header.has_outside_effect[side - sides]);
     start_tasks(&machine, &(CallStack){.page = side->stack, .end = side->stack + STACK_LIMIT_SIZE + STACK_SIZE});
 }
 
@@ -392,16 +395,19 @@ static void list_calls(const Side *side, const Call *call, CallList *list) {
 }
 
 // The task whose calls the report lists at the end of a run without a result. When each task waits, the run ended in the last one that began to wait, but
-// the wait of the first task is the one that holds the test.
+// the wait of the first task is the one that holds the test. A task has no call before its function starts and after it ended, and then the list has the calls
+// of the test too.
 static const TaskRecord *get_fault_task(const Side *side) {
-    return side->fault_numbers[0] == FAULT_WAIT ? &side->tasks.first_record : side->tasks.current;
+    return side->fault_numbers[0] == FAULT_WAIT || !side->tasks.current->call ? &side->tasks.first_record : side->tasks.current;
 }
 
 static void describe_end(const Side *side, const Call *call, Description *description) {
     static const char WAIT_TEXT[] = "the call gives way to another task", THROW_TEXT[] = "the call ended with an exception";
     *description = (Description){0};
     if (side->event == EVENT_FAULT) {
-        if (!has_fault_method(side)) add_bytes(description, side->fault, strlen(side->fault));
+        // The text of a thrown tuple starts with the name of its type.
+        const char *text = side->fault + (side->fault_numbers[0] == FAULT_THROWN ? side->fault_numbers[1] / CONDITION_PLACE_UNIT : 0);
+        if (!has_fault_method(side)) add_bytes(description, text, strlen(text));
     } else if (side->event == EVENT_WAIT) add_bytes(description, WAIT_TEXT, strlen(WAIT_TEXT));
     else if (side->event == EVENT_COMPLETE) add_bytes(description, THROW_TEXT, strlen(THROW_TEXT));
     else describe_value(description, side->input, side->input->signatures[call->slot].result, call->result);
@@ -601,11 +607,12 @@ static void write_calls(const CallList *list, int64_t first) {
     }
 }
 
-void compare_test_runs(const char *code_path) {
+void compare_test_runs(const char *code_path, const char *agent_folder) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
+    enter_agent_folder(agent_folder);
     for (int64_t index = 2 - header.program_count; index < 2; index++) read_input(&inputs[index]);
     empty_file(STDIN_FILENO);
     answer_file = take_answer_file();

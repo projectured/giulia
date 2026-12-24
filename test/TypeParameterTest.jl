@@ -1,0 +1,564 @@
+# The types with type parameters: the rule of the subtypes, the layouts and the values, and the names for a type. Each rule is compared with stock Julia.
+
+load_helpers("LanguageRun", "LanguageText", "TypeParameterComparison")
+
+using Random: Xoshiro
+
+@testset "the rule of the subtypes" begin
+    @test compare_random_types(Xoshiro(1), 4000) == []
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the values
+
+const VALUE_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
+    struct Node{T}
+        value::T
+        next::Union{Nothing,Node{T}}
+    end
+    struct Own{T}
+        value::T
+        function Own(value::Int)
+            return new{Int}(value + 1)
+        end
+        function Own(value::String)
+            return new{Any}(value)
+        end
+    end
+    function find_sum(node::Node{Int})
+        sum = 0
+        current = node
+        while true
+            sum = sum + current.value
+            next = current.next
+            if next === nothing
+                return sum
+            end
+            current = next
+        end
+    end
+    function get_boxed(box::Cell)
+        return box.value
+    end
+    function measure_box(box::Box)
+        return "a box"
+    end
+    function measure_box(box::Box{Int})
+        return "a box with a number"
+    end
+    function measure_box(box::Holder{Vector{Int}})
+        return "a holder of numbers"
+    end
+    function measure_box(items::Vector{<:Item})
+        return "items"
+    end
+    function measure_box(items::Vector)
+        return "an array"
+    end
+    function measure_open(value)
+        if value isa Box{Int}
+            return make_number_text(value.value)
+        elseif value isa Slot
+            return "a slot"
+        elseif value isa Holder{Vector{Int}}
+            if value isa Shelf
+                return make_number_text(length(value.values))
+            end
+            return "another holder"
+        elseif value isa Holder
+            return "a holder"
+        end
+        return "a value"
+    end
+    function show_values(text::String)
+        slot = Slot{Int,String}(3, text)
+        slot.first = slot.first + 4
+        slot.second = join_texts([slot.second, text], "+")
+        box = Box{Slot{Int,String}}(slot)
+        box.value.first = box.value.first * 2
+        return join_texts([slot.second, make_number_text(slot.first)], " ")
+    end
+    function show_nodes(text::String)
+        node = Node{Int}(ncodeunits(text), nothing)
+        for number in 1:4
+            node = Node{Int}(number, node)
+        end
+        return make_number_text(find_sum(node))
+    end
+    function show_names(text::String)
+        cell = Cell(text)
+        row = Cell[]
+        push!(row, cell)
+        push!(row, Box{Any}(5))
+        value = get_boxed(row[1])
+        if value isa String && row isa Row
+            return join_texts([value, make_number_text(length(row))], " ")
+        end
+        return "no text"
+    end
+    function show_own(text::String)
+        other = Own(text).value
+        if other isa String
+            return join_texts([other, make_number_text(Own(4).value)], " ")
+        end
+        return ""
+    end
+    function show_selected(text::String)
+        return join_texts([measure_box(Box{Int}(3)), measure_box(Box{String}(text)), measure_box(Shelf{Int}([1, 2])), measure_box([Label(1)]),
+            measure_box([1, 2]), measure_box(Item[])], ", ")
+    end
+    function show_open(text::String)
+        values = Any[]
+        push!(values, Box{Int}(3))
+        push!(values, Box{String}(text))
+        push!(values, Slot{Int,Int}(3, 4))
+        push!(values, Shelf{Int}([1, 2]))
+        push!(values, Shelf{String}([text]))
+        push!(values, Tray(Label(3)))
+        push!(values, 5)
+        texts = String[]
+        for value in values
+            push!(texts, measure_open(value))
+        end
+        return join_texts(texts, ", ")
+    end
+    function show_same(text::String)
+        texts = String[]
+        if Box{Int}(3) === Box{Int}(3)
+            push!(texts, "same")
+        end
+        if typeof(Box{Int}(3)) === Box{Int}
+            push!(texts, "type")
+        end
+        if Slot{Int,Int}(3, 4) === Slot{Int,Int}(3, 4)
+            push!(texts, "never")
+        end
+        return join_texts(texts, ", ")
+    end
+    function throw_box(text::String)::String
+        throw(Box{Vector{Int}}([ncodeunits(text)]))
+    end
+    function throw_slot(text::String)::String
+        throw(Slot{Box{String},Union{Nothing,Label}}(Box{String}(text), nothing))
+    end
+    """
+
+@testset "values of types with type parameters" begin
+    names = ["show_values", "show_nodes", "show_names", "show_own", "show_selected", "show_open", "show_same", "throw_box", "throw_slot"]
+    @test find_differences(VALUE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
+end
+
+# ------------------------------------------------------------------------------------------------------------ the methods with type parameters
+
+const METHOD_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
+    mutable struct Channel{T}
+        values::Vector{T}
+        count::Int
+    end
+    struct Pair{T,S}
+        first::T
+        second::S
+    end
+    struct Tree{T<:Union{Int,String}}
+        value::T
+        children::Vector{Tree{T}}
+    end
+    function get_largest(items::Vector{T}) where {T}
+        largest = items[1]
+        for place in 2:length(items)
+            if largest < items[place]
+                largest = items[place]
+            end
+        end
+        return largest
+    end
+    function put!(channel::Channel{T}, value) where {T}
+        push!(channel.values, value::T)
+        channel.count = channel.count + 1
+        return channel
+    end
+    function take!(channel::Channel{T})::T where {T}
+        value = channel.values[channel.count]
+        channel.count = channel.count - 1
+        return value
+    end
+    function make_channel(first::T, second::T) where {T}
+        channel = Channel{T}(T[], 0)
+        put!(channel, first)
+        return put!(channel, second)
+    end
+    function make_list(value::T, count::Int = 2) where {T}
+        values = T[]
+        for place in 1:count
+            push!(values, value)
+        end
+        return values
+    end
+    function find_pair(value::T, other::S) where {T,S}
+        return Pair(value, other)
+    end
+    function turn(pair::Pair{T,S}) where {T,S}
+        return Pair{S,T}(pair.second, pair.first)
+    end
+    function make_text(value::Int)
+        return make_number_text(value)
+    end
+    function make_text(value::String)
+        return value
+    end
+    function make_text(values::Vector{T}) where {T}
+        texts = String[]
+        for value in values
+            push!(texts, make_text(value))
+        end
+        return join_texts(["[", join_texts(texts, " "), "]"], "")
+    end
+    function make_text(pair::Pair{T,S}) where {T,S}
+        return join_texts([make_text(pair.first), make_text(pair.second)], "=")
+    end
+    function make_text(box::Box{T}) where {T<:Item}
+        return "an item"
+    end
+    function make_text(box::Box{T}) where {T}
+        return make_text(box.value)
+    end
+    function make_text(value)
+        return "a value"
+    end
+    function draw(value::T; times::Int = 2, other::T = value) where {T}
+        values = make_list(value, times)
+        push!(values, other)
+        return make_text(values)
+    end
+    function apply(compute, value::T)::T where {T}
+        return compute(value)::T
+    end
+    function make_changer(value::T) where {T}
+        kept = [value]
+        return (other::T) -> begin
+            push!(kept, other)
+            return kept
+        end
+    end
+    function find_place(values::Vector{T}, value::T, place::Int)::Int where {T}
+        if place > length(values)
+            return 0
+        elseif values[place] == value
+            return place
+        end
+        return find_place(values, value, place + 1)
+    end
+    function is_type(value::T, other) where {T}
+        return other isa T
+    end
+    function is_int(value::T) where {T}
+        return T === Int
+    end
+    function count_nodes(tree::Tree{T})::Int where {T}
+        count = 1
+        for child in tree.children
+            count = count + count_nodes(child)
+        end
+        return count
+    end
+    function fill_empty(value::Union{Nothing,T}, other::T) where {T}
+        if value === nothing
+            return other
+        end
+        return value
+    end
+    function Base.length(box::Box{T}) where {T}
+        return 1
+    end
+    function Base.:(==)(a::Pair{T,S}, b::Pair{T,S}) where {T,S}
+        return a.first == b.first
+    end
+    function show_largest(text::String)
+        return join_texts([make_text(get_largest([3, ncodeunits(text), 2])), make_text(get_largest([2]))], " ")
+    end
+    function show_channel(text::String)
+        channel = make_channel(text, "b")
+        numbers = make_channel(1, 2)
+        put!(numbers, ncodeunits(text))
+        return join_texts([take!(channel), take!(channel), make_text(take!(numbers) + take!(numbers))], " ")
+    end
+    function show_lists(text::String)
+        return join_texts([make_text(make_list(text)), make_text(make_list(3, 4)), make_text(make_list([1, 2]))], " ")
+    end
+    function show_pairs(text::String)
+        pair = find_pair(text, 5)
+        other = turn(turn(find_pair(pair, [1])))
+        return join_texts([make_text(pair), make_text(turn(pair)), make_text(other)], " ")
+    end
+    function show_boxes(text::String)
+        return join_texts([make_text(Box(text)), make_text(Box(3)), make_text(Box(Label(3))), make_text(Box(Box(4))), make_text(Label(3)),
+            make_text(length(Box(3)))], " ")
+    end
+    function show_keywords(text::String)
+        return join_texts([draw(text), draw(text; times = 3), draw(1, other = 5), draw(1; other = 4, times = 1)], " ")
+    end
+    function show_closures(text::String)
+        change = make_changer(text)
+        change("b")
+        return join_texts([make_text(change("c")), make_text(apply((x::Int) -> x + 1, 4)), apply((x::String) -> join_texts([x, x], ""), text)], " ")
+    end
+    function show_places(text::String)
+        return join_texts([make_text(find_place(["a", text, "b"], text, 1)), make_text(find_place([1, 2, 3], 3, 1)), make_text(find_place([1], 3, 1))], " ")
+    end
+    function show_tests(text::String)
+        texts = String[]
+        if is_type(text, text)
+            push!(texts, "text")
+        end
+        if is_type(1, text)
+            push!(texts, "wrong")
+        end
+        if is_int(1)
+            push!(texts, "int")
+        end
+        if is_int(text)
+            push!(texts, "wrong")
+        end
+        if Pair(1, text) == Pair(1, "other")
+            push!(texts, "same")
+        end
+        if Pair(1, text) != Pair(2, text)
+            push!(texts, "different")
+        end
+        return join_texts(texts, " ")
+    end
+    function show_tree(text::String)
+        leaf = Tree(text, Tree{String}[])
+        tree = Tree("top", [leaf, Tree("inner", [leaf, leaf])])
+        return join_texts([make_text(count_nodes(tree)), fill_empty(nothing, text), fill_empty(text, "b"), make_text(fill_empty(3, 4))], " ")
+    end
+    function throw_exact(text::String)::String
+        throw(find_pair([text], Box(3)))
+    end
+    function throw_place(text::String)::String
+        return make_text(get_largest(Int[]))
+    end
+    """
+
+# Methods of types in braces: with the braces of the struct, with fewer types, with a written type, with a keyword and a default value, as an inner method, for a
+# type with a name of Julia, and called with a type parameter in the braces.
+const MADE_PROGRAM = TEXT_FUNCTIONS * """
+abstract type Item
+end
+struct Label <: Item
+    size::Int
+end
+struct Box{T}
+    value::T
+end
+mutable struct Channel{T}
+    values::Vector{T}
+    size::Int
+    sent::Int
+end
+struct Kept{T}
+    value::T
+    count::Int
+    function Kept{T}(value) where {T}
+        return new(value::T, 1)
+    end
+    function Kept{T}(value, count::Int) where {T}
+        return new{T}(value::T, count * 2)
+    end
+    function Kept(value::T) where {T}
+        return new{T}(value, 7)
+    end
+end
+struct Entry{K,V}
+    key::K
+    value::V
+end
+struct Tagged{T<:Item}
+    item::T
+    tag::String
+end
+struct Two{A,B}
+    first::A
+    second::B
+end
+const IntBox = Box{Int}
+function Channel{T}(size::Int) where {T}
+    return Channel{T}(T[], size, 0)
+end
+function Channel{T}(first::T, others::Vector{T}; size::Int = 9) where {T}
+    channel = Channel{T}(size)
+    put!(channel, first)
+    for other in others
+        put!(channel, other)
+    end
+    return channel
+end
+function put!(channel::Channel{T}, value::T) where {T}
+    push!(channel.values, value)
+    channel.sent = channel.sent + 1
+    return value
+end
+function take!(channel::Channel{T})::T where {T}
+    value = channel.values[1]
+    kept = T[]
+    for place in 2:length(channel.values)
+        push!(kept, channel.values[place])
+    end
+    channel.values = kept
+    return value
+end
+function Box{T}(value::Int, count::Int) where {T}
+    return Box{T}(T(value + count))
+end
+function Box{T}(value::T, other::T) where {T}
+    return Box{T}(other)
+end
+function Box{Int}(text::String)
+    return Box{Int}(ncodeunits(text))
+end
+function Box{Box{T}}(value::T, other::String) where {T}
+    return Box{Box{T}}(Box{T}(value))
+end
+function Box{T}() where {T<:Item}
+    return Box{T}(T(4))
+end
+function Box(value::Int, other::Int)
+    return Box{Float64}(value, other)
+end
+function Entry{K,V}(key::K) where {K,V}
+    return Entry{K,V}(key, V(0))
+end
+function Entry{K,Int}(key::K, value::String) where {K}
+    return Entry{K,Int}(key, ncodeunits(value))
+end
+function Tagged{T}(item::T, count::Int = 2) where {T<:Item}
+    return Tagged{T}(item, make_text(count))
+end
+function make_text(value::Int)
+    return make_number_text(value)
+end
+function make_text(value::String)
+    return value
+end
+function make_text(value::Float64)
+    if value == 7.0
+        return "7.0"
+    elseif value == 0.0
+        return "0.0"
+    end
+    return "a number"
+end
+function make_text(value::Label)
+    return join_texts(["label ", make_text(value.size)], "")
+end
+function make_text(box::Box{T}) where {T}
+    return join_texts(["(", make_text(box.value), ")"], "")
+end
+function make_text(kept::Kept{T}) where {T}
+    return join_texts([make_text(kept.value), make_text(kept.count)], "*")
+end
+function make_text(entry::Entry{K,V}) where {K,V}
+    return join_texts([make_text(entry.key), make_text(entry.value)], "=")
+end
+function convert_number(value::Int, sample::T) where {T}
+    return T(value)
+end
+function wrap_again(value::T) where {T}
+    return Box{Box{T}}(value, "again")
+end
+function Two{A}(first::A) where {A}
+    return Two{A,Int}(first, 3)
+end
+function Two{A}(first::A, second::B) where {A,B}
+    return Two{A,B}(first, second)
+end
+function Two{Int}(first::String)
+    return Two{Int}(ncodeunits(first))
+end
+function Two{A}(first::Box{A}; count::Int = 2) where {A}
+    return Two{A}(first.value, count)
+end
+function Two{A,B}(first::A) where {A,B<:Box}
+    return Two{A,B}(first, B(first))
+end
+function make_text(value::Two{A,B}) where {A,B}
+    return join_texts([make_text(value.first), make_text(value.second)], "-")
+end
+function show_channel(text::String)
+    channel = Channel{String}(3)
+    put!(channel, text)
+    put!(channel, "b")
+    first = take!(channel)
+    numbers = Channel{Int}(ncodeunits(text))
+    put!(numbers, 4)
+    return join_texts([first, take!(channel), make_text(take!(numbers)), make_text(numbers.size), make_text(numbers.sent)], " ")
+end
+function show_channel_values(text::String)
+    channel = Channel{Label}(Label(3), [Label(4), Label(ncodeunits(text))]; size = 2)
+    other = Channel{Label}(Label(3), [Label(4)])
+    return join_texts([make_text(take!(channel)), make_text(take!(channel)), make_text(take!(channel)), make_text(channel.size), make_text(other.size)], " ")
+end
+function show_boxes(text::String)
+    return join_texts([make_text(Box{Float64}(3, 4)), make_text(Box{String}(text, "b")), make_text(Box{Int}(text)), make_text(IntBox("abcd")), make_text(IntBox(5)),
+        make_text(wrap_again(text)), make_text(Box{Label}()), make_text(Box(3, 4)), make_text(Box(text)), make_text(Box{Float64}(0))], " ")
+end
+function show_kept(text::String)
+    return join_texts([make_text(Kept{Int}(3)), make_text(Kept{String}(text, 4)), make_text(Kept(text)), make_text(Kept{Float64}(7.0))], " ")
+end
+function show_entries(text::String)
+    return join_texts([make_text(Entry{String,Int}(text)), make_text(Entry{Int,Float64}(3)), make_text(Entry{String,Int}(text, "abc")), make_text(Entry{Int,String}(4, text)),
+        make_text(Entry(text, 3))], " ")
+end
+function show_tags(text::String)
+    return join_texts([Tagged{Label}(Label(3)).tag, Tagged{Label}(Label(3), 5).tag, Tagged{Label}(Label(3), text).tag, Tagged(Label(3), text).tag], " ")
+end
+function show_numbers(text::String)
+    return join_texts([make_text(convert_number(0, 7.0)), make_text(convert_number(3, 4)), make_text(convert_number(3, Label(4)))], " ")
+end
+function show_two(text::String)
+    return join_texts([make_text(Two{Int}(4)), make_text(Two{Int}(text)), make_text(Two{String}(text)), make_text(Two{String}(text, 5)), make_text(Two{String}(Box(text))),
+        make_text(Two{String}(Box(text); count = 7)), make_text(Two{String,Box{String}}(text))], " ")
+end
+"""
+
+@testset "methods with type parameters" begin
+    @test compare_random_selections(Xoshiro(1), 300)[1] == []
+    differences, equal_count = compare_equal_methods(Xoshiro(1), 300)
+    @test differences == []
+    @test equal_count > 10
+    @test compare_random_constructors(Xoshiro(1), 150)[1] == []
+    names = ["show_largest", "show_channel", "show_lists", "show_pairs", "show_boxes", "show_keywords", "show_closures", "show_places", "show_tests", "show_tree",
+             "throw_exact", "throw_place"]
+    @test find_differences(METHOD_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
+end
+
+@testset "methods of types in braces" begin
+    names = [found[1] for found in eachmatch(r"function (show_\w+)", MADE_PROGRAM)]
+    @test length(names) == 8
+    @test find_differences(MADE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
+end
+
+# A call of `new` with types in braces names one type for each type parameter of the struct, and each type fits its limit.
+@testset "the types in the braces of new fit the struct" begin
+    has_no_parameters = "Box has no type parameters, so nothing stands in braces behind it"
+    for (parameters, call, message) in (("", "new{T}(value)", has_no_parameters), ("", "new{Int}(value)", has_no_parameters), ("{S}", "new{T,T}(value)", "Box takes 1 type in its braces, and not 2"),
+                                        ("{S,R}", "new{T}(value)", "`new` needs a type for each type parameter of Box, as in `new{T}(value)`"),
+                                        ("{S<:Item}", "new{Int}(value)", "S of Box takes only a type below Item, and not Int"))
+        text = "abstract type Item end\nstruct Box$parameters\n value::Int\n function Box(value::T) where {T}\n return $call\n end\nend"
+        @test (call, find_errors(ask_about(text))) == (call, [("Box(Any)", 2, message)])
+    end
+end
+
+# The checker looks for the inner methods of a struct at each call of it, so it reads the text of a tree and makes no tree.
+@testset "the text of a tree has a call of new when the tree has one" begin
+    texts = ["function Box(value::T) where {T}\n return new{T}(value)\nend" => true, "function Box(size::Int)\n return new(size)\nend" => true,
+             "function Box(size::Int)\n if size > 2\n  return Box(size - 1)\n end\n value = new()\n return value\nend" => true,
+             "function newer(new_size::Int)\n return news(new_size)\nend" => false, "function run()\n return \"new\"\nend" => false, "function run()\n return renew(:new, 'n')\nend" => false,
+             "struct Box\n new_size::Int\nend" => false]
+    for (text, has_call) in texts
+        program = CompilerInJulia.make_program()
+        definition = only(CompilerInJulia.read_definitions(text, program.names).definitions)
+        bytes = UInt8[]
+        CompilerInJulia.append_tree!(bytes, program.names, definition.tree)
+        @test (text, CompilerInJulia.has_call_of_new(String(bytes)), CompilerInJulia.calls_new(program.names, definition.tree)) == (text, has_call, has_call)
+    end
+end

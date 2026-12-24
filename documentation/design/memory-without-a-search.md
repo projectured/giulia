@@ -5,7 +5,8 @@
 This document says how a program could get memory back before a search, and how a part of a program could run without any search. **Nothing of it is
 built.** It is the result of a discussion with the owner on 2026-12-22. The owner approved [the
 plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) on the same day, with its proposals P1 to P11. The names of functions, types and
-restrictions are those of the plan, and nobody used them yet.
+restrictions are those of the plan, and nobody used them yet. [The open arenas](#an-open-arena) came to this document on 2026-12-24, with the
+proposals P12 to P18, which the owner approved on that day. On the same day the owner dropped the [early release](#early-release-at-the-end-of-a-call).
 
 ## The goals
 
@@ -29,14 +30,17 @@ The result must be a part of the language, and not a tool for one kind of progra
 | So a wrapper type says how a place holds a value, and not the type of the value | the owner proposed it, and the assistant agreed |
 | Each loan is visible in the text | the owner |
 | A loan is a call of a function, and not an operator | the owner asked for it, and the assistant agreed |
+| Only the compiler decides that a write in an open arena needs no check, and no word of a program does | the owner |
+| No early release at the end of a call: the facts for its proof cost more than the searches | the assistant proposed it, and the owner agreed on 2026-12-24 |
 
-Everything else in this document is a proposal of the assistant. The owner approved P1 to P11 of the plan with the plan.
+Everything else in this document is a proposal of the assistant. The owner approved P1 to P11 of the plan with the plan, and P12 to P18 on 2026-12-24.
 
 ## The words
 
 | Word | What it means here |
 | --- | --- |
-| arena | memory with values of its own, which one task at a time can enter |
+| arena | memory with values of its own, which one task at a time can enter. Without another word, it is the closed one. |
+| open arena | the memory of one block, whose values can refer to older values outside |
 | place that owns a value | a variable, a field or an element of an array that keeps a value alive |
 | loan | the use of a value by code that does not own it |
 | fresh value | a value that nothing else holds. It is fact 11 of [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). |
@@ -50,14 +54,19 @@ Each part is useful alone, and each one needs less from the programmer than the 
 
 | Part | Who needs it | What the programmer writes |
 | --- | --- | --- |
-| [early release](#early-release-at-the-end-of-a-call) at the end of a call | each program | nothing |
+| [early release](#early-release-at-the-end-of-a-call) at the end of a call, which is dropped | each program | nothing |
 | [arenas](#an-arena) | programs with tasks, or with data that dies together | `Arena`, `enter`, `try_enter`, `close` |
+| [open arenas](#an-open-arena) | a piece of work that reads the rest of the program and leaves little behind | `run_in_arena`, `make_beside` |
 | [wrappers](#the-wrappers) | code that must not search | `Owned`, `Counted`, `lend`, `share` |
 | [restrictions](#a-function-that-never-searches) | code with a deadline | `keeps(never_searches, never_waits)` |
 
 One rule is below all of them: **a reference can point only to a value that lives at least as long as the value that holds it.**
 
 ## Early release at the end of a call
+
+**This part is dropped.** In the compiler, the facts for its proof cost about 20 times as much as all searches of the run
+([the second probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#97-the-probe-again-on-the-main-of-2026-12-24)). [An open arena](#an-open-arena) aims at
+the same memory and needs no proof for each value. The rest of this section says what the idea was.
 
 ```julia
 function count_words(text::String)::Int
@@ -145,6 +154,26 @@ end
 ```
 
 A function that can search can call one that never searches. The compiler refuses the other direction.
+
+## An open arena
+
+A closed arena copies each argument in. A piece of work that reads a large program or a large document needs another form:
+
+```julia
+number = run_in_arena() do
+    text = compute_text(program, question)     # reads `program` outside, without a copy
+    return add_answer!(program.answers, text)  # the one text that stays is made outside
+end                                            # all else that the block made becomes free here
+```
+
+- **A value of the arena can refer to each older value.** An older value can not refer to a value of the arena.
+- **What stays is made outside.** The new block of an array that grows lies where the array lies, and `make_beside(container) do … end` makes new values where the container lies.
+- **The compiler shows for a write that it follows the rule, or it gives the write a check.** A program can not turn this check off.
+- **A write that breaks the rule stays, and memory stays safe.** The block then frees nothing early, and its values wait for a search as ordinary ones.
+- **The end of the block reads no stack.** The block is a function that ended. Its result and an exception are copied out.
+- **One task uses it.** The block starts no task and does not wait. Open arenas can lie in each other.
+
+[Section 10 of the plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#10-the-open-arenas) has the rules, the end of a block, and the questions that a probe must answer first.
 
 ## The wrappers
 
@@ -241,9 +270,10 @@ A program can start with the search and get the restriction later. Each error th
 - **The operator `packet[]` for a loan.** It looks like the read of an array, `queue[1][]` is hard to read, and nobody can search for it.
 - **A loan without a sign in the text.** It is shorter, but a reader does not see where a value is lent and where it is given away.
 - **A release by hand.** A wrong one breaks memory.
-- **Regions with checks while the program runs,** as in [JuliaLang/julia#63038](https://github.com/JuliaLang/julia/pull/63038). Each write of a
+- **Regions with a check at each write,** as in [JuliaLang/julia#63038](https://github.com/JuliaLang/julia/pull/63038). Each write of a
   pointer then has a check, and the end of a region reads the stacks of all threads. A fault shows only when the program runs. The compiler of Giulia
-  can check the doors before the run.
+  can check the doors of a closed arena before the run. [The open arenas](#an-open-arena) take from these regions that a value can refer to an older one,
+  and they need neither a check at each write nor a read of the stacks.
 
 ## What the regions of Julia show
 
@@ -291,7 +321,7 @@ pages of a region never go back to the system.
 
 | What | Where | For |
 | --- | --- | --- |
-| facts 6 and 11: a method keeps no reference to an argument, and its result is fresh | [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 7 and 8 | each part |
+| facts 6 and 11: a method keeps no reference to an argument, and its result is fresh | [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 7 and 8, which are done | each part |
 | type parameters, and functions as values | [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | the wrappers, the block of `enter` |
 | tasks, threads and locks | [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) | the arenas |
 | a set of restrictions for a function | [the plan of the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | `never_searches`, `never_waits` |
@@ -299,10 +329,11 @@ pages of a region never go back to the system.
 ## Open questions
 
 [The plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided) answers each question that the discussion left open. Two
-questions needed a measurement, which was step 1 of the plan. The owner did not decide about its proposal yet:
+questions needed a measurement, which was step 1 of the plan. Its answers led to the decision to drop the early release:
 
 1. **How much dies early?** The share of the bytes that die before the call that made them returns, and the part of this share that the compiler can
    show, decide the value of the early release. In the compiler, the proof reaches
-   more than one half of the bytes with a release of each value on its own, and almost none with a release of the whole memory of a call.
+   about one half of the bytes with a release of each value on its own, and almost none with a release of the whole memory of a call. But the
+   facts for this proof cost about 20 times as much as all searches of the run.
 2. **Two kinds of values in one call.** Values that end with the call and values that stay need different pages, or a copy of the values that stay.
    Which way is better? The probe proposes different pages. A copy of the result reaches 33 to 35 % of the bytes.

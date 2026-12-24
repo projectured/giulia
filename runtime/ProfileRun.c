@@ -21,10 +21,11 @@ typedef struct {
     int64_t slot, caller_offset;        // the function, and the code that calls a function without arguments with its type of result
     int64_t time_limit;                 // in microseconds, of processor time for the runs, and of time until the last run starts
     int64_t sample_count;               // no more run starts after so many samples
+    int64_t has_test_clock;             // whether the function is a test that declares no effect outside of the program
 } RequestHeader;
 
 typedef struct {
-    int64_t outcome, signal;            // of the first run that did not come to its end, or `COMPLETE`
+    int64_t outcome, signal;            // of the first run that did not come to its end, or `COMPLETE`; the time can be over only in the first run
     int64_t kind, first, second, text_size;     // its fault
     int64_t run_count, sample_count;
     int64_t processor_time, waiting_time;       // in ns, as the times after them
@@ -44,6 +45,7 @@ static Program program;
 _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_limit) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    use_test_clock(header.has_test_clock);
     enum Outcome outcome = call_function(&program, header.caller_offset, header.slot, result, NULL, time_limit);
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) shared->calls = fault->calls;
@@ -85,11 +87,12 @@ static void write_answer(int file, AnswerHeader *answer, const SharedFault *faul
     write_bytes(file, words, count * sizeof *words);
 }
 
-void run_profile(const char *code_path) {
+void run_profile(const char *code_path, const char *agent_folder) {
     signal(SIGCHLD, SIG_DFL);           // without this, `waitpid` finds no copy when the parent process ignores the signal
     read_request(&header, sizeof header);
     if (header.time_limit < 1) fail("the request has no limit");
     program = open_program(code_path, header.slot_count);
+    enter_agent_folder(agent_folder);
     read_entries(&program, STDIN_FILENO, header.entry_count);
     read_names(&program, STDIN_FILENO);
     empty_file(STDIN_FILENO);
@@ -120,7 +123,8 @@ void run_profile(const char *code_path) {
         else if (WIFSIGNALED(status)) {
             answer.outcome = CRASHED;
             answer.signal = WTERMSIG(status);
-        } else answer.outcome = WEXITSTATUS(status);
+        } else if (WEXITSTATUS(status) != TIME_OVER || answer.run_count == 1) answer.outcome = WEXITSTATUS(status);
+        // The function came to its end before, so here only the rest of the time was too short, and this is no end of the function.
         int64_t used = samples->processor_time / 1000, passed = (read_steady_time() - start) / 1000;
         rest = header.time_limit - (used > passed ? used : passed);
     }

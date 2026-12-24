@@ -45,6 +45,7 @@ function read_new_programs!(programs, folder)
         program = apply_changes(change -> make_content(change.version), known.program, changes)
         origins = [(origin, name === nothing ? :all : Symbol(name)) for (origin, name) in
                    run_store_query(folder, "SELECT origin, (SELECT text FROM texts WHERE number = definition) FROM origins WHERE program = ?", number)]
+        check_field_structs(program)
         programs[number] = StoredProgram(make_checked_program(program, known), origins)
     end
 end
@@ -68,7 +69,7 @@ end
 Make random edits, small merges, full merges and collects in three branches of a server, and check each merge. Return how many steps of each kind there were.
 """
 function compare_program_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :decisions, :unclear, :same_types, :rules, :collects))
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :field_conflicts, :decisions, :unclear, :same_types, :rules, :collects))
     mktempdir() do folder
         with_new_server(folder; seed = rand(random, 1:1_000_000)) do send
             programs, branches = Dict{Int,StoredProgram}(), Dict{String,Int}()
@@ -146,6 +147,7 @@ function merge_and_check!(counts, random, programs, branches, folder, send, sour
     is_decided = false
     if contains(answer, "\"conflicts\": ")
         counts[:conflicts] += 1
+        counts[:field_conflicts] += contains(answer, "\"part\": \"struct\"")
         can_decide && rand(random) < 0.7 || return false
         conflicts = [(; slot = found["slot"], part = found["part"], source = found["from"], target = found["into"]) for found in first(read_json_value(answer))["conflicts"]]
         resolutions, _ = choose_resolutions(random, conflicts)
@@ -205,38 +207,8 @@ function check_program!(programs, from, into, number, named, is_small; is_decide
         push!(get!(() -> String[], things_by_starts, find_thing_starts(programs, from, into, Symbol(thing))), thing)
     end
     for (starts, things) in things_by_starts
-        check_merged_parts([programs[start].checked.program for start in starts], source, target, merged; things, is_decided, skips_left_names = true, options...)
+        check_merged_parts([programs[start].checked.program for start in starts], source, target, merged; things, is_decided, options...)
     end
-end
-
-"""
-Two texts in which each union has the members first that both texts have, and then the open names of one text stand where the other one has things. A union keeps its
-members in the order of their texts, so a name that gets its thing can move in it.
-"""
-function align_union_members(text, other)
-    sides = [[strip.(split(found[1], ',')) for found in eachmatch(r"Union\{([^{}]*)\}", value)] for value in (text, other)]
-    allequal(length.(sides)) || return text, other
-    function align(value, members, other_members, is_open_first)
-        place = 0
-        return replace(value, r"Union\{[^{}]*\}" => _ -> begin
-            place += 1
-            single = sort(setdiff(members[place], other_members[place]); by = member -> contains(member, '~') == is_open_first)
-            return "Union{$(join([sort(intersect(members[place], other_members[place])); single], ','))}"
-        end)
-    end
-    return align(text, sides[1], sides[2], true), align(other, sides[2], sides[1], false)
-end
-
-"""
-Whether two versions differ only in names that are open in one of them. An open name gets its thing when there is exactly one with this name, and this can be so only
-after the first of two merges.
-"""
-function is_same_but_open(version, other)
-    get_hash(version) == get_hash(other) && return true
-    version isa Giulia.Content && other isa Giulia.Content || version isa String && other isa String || return false
-    texts = align_union_members((value isa String ? value : value.text for value in (version, other))...)
-    names = find_content_names.(texts)
-    return allequal(hide_names.(texts)) && allequal(length.(names)) && all(((name, other_name),) -> name == other_name || contains(name, '~') != contains(other_name, '~'), zip(names...))
 end
 
 "The part of each thing that a slot of an answer can mean, by the number of the thing. A slot has a small number only when it needs one."
@@ -281,7 +253,7 @@ function check_order!(counts, random, programs, branches, folder, send, source, 
         branch = first(results) ? "y" : "x"
         conflicts = first(read_json_value(last(send("merge", source, branch))))["conflicts"]
         sides = [programs[branches[name]].checked for name in (source, branch)]
-        find_part(conflict) = findfirst(==(conflict["part"]), ("name", "place", "content", "number", "requires", "provides", "declares", "keeps"))
+        find_part(conflict) = findfirst(==(conflict["part"]), ("name", "place", "content", "number", "requires", "provides", "declares", "keeps", "struct"))
         # An open name can get a thing of the source with a small merge, and another one in the source. Then only a later merge asks which one the use means.
         is_about_names(conflict) = conflict["from"] !== nothing && conflict["into"] !== nothing && hide_names(conflict["from"]) == hide_names(conflict["into"]) ||
                                    has_only_open_edits(programs, branches[source], branches[branch], conflict["slot"], find_part(conflict))

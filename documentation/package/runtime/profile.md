@@ -23,7 +23,7 @@ A share is a part of the processor time, in percent.
 | Field | What it says |
 | --- | --- |
 | `runs` | how many times the function ran. A short function runs again until there are 1,000 samples or the time is over. |
-| `end` | how the first run ended that gave no result, with the fields of a test: `outcome`, `exception`, `reason` and `calls`. It is there only for such a run. The samples count all the same. |
+| `end` | how the first run ended that gave no result, with the fields of a test: `outcome`, `exception`, `reason` and `calls`. It is there only for such a run. The samples count all the same. The last run has only the rest of the time. When it does not end in it, and a run before it came to its end, the answer has no `end`. |
 | `processor_ms`, `waiting_ms` | the processor time of all runs, and the time in which they waited, such as for a file. The profile has no samples of the second one. |
 | `where` | the shares of the code of the program, of the machine, of the search for free memory, and of C functions that the program calls. `unknown` is the share without a list of calls. |
 | `own` | the share in which this method is the innermost one. The work of the machine and of a C function counts for the method that called it. |
@@ -55,7 +55,7 @@ the function ends        ──>  a new copy runs it again
 - **The memory.** The handler of the signal asks the system for nothing: the lists lie in memory that the process shares with its copies. There is room for 131,072 different lists. A list has at most 1,000 calls:
   of a deeper recursion, the first 900 and the last 100.
 - **A task.** The list of a sample in a [task](tasks.md) ends at the function of the task, and does not name the function that made the task. No sample comes during a switch to another task, and the next one counts for
-  this time. The start and the end of a task belong to no function, so their share is in `unknown`. A sleep counts for `waiting_ms`.
+  this time. The start and the end of a task belong to no function, so their share is in `unknown`. A sleep counts for `waiting_ms`. A test has [the clock of a test](tasks.md#the-line), so its sleeps take no time.
 - **A place inside of a function.** The walk of a fault starts only at a call. A sample can come at each instruction, so two rules are new ([WaitingCalls.c](../../../runtime/WaitingCalls.c)). The instructions that pop registers at the
   end of a function have no rows in the table, and the walk counts them. The code of a copy that lies behind the function gets its name from the calls in it.
 
@@ -98,4 +98,5 @@ with the calls and the returns that ran. `probe/profile.jl step` does the same w
   a call costs less there than the profile shows.
 - A search for free memory counts for the method that made the value before it. A run with few searches gives their time to a few methods by chance, so more rounds in the function give better shares when `search` is high.
 - A run of a function that changes files changes them in each run.
+- When the first runs of a function come to their end and a later one runs without end, the answer does not say it. Then `runs` is small, and the lists show the loop.
 - The server in Julia does not have the command.

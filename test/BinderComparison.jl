@@ -25,6 +25,35 @@ end
 get_definition_text(program, thing) =
     Giulia.join_definition(program.contents[thing].text, Giulia.get_side_parts(program, thing)...)
 
+"Whether the text of a definition is a method that makes its value with `new`."
+calls_new(text) = contains(text, r"^(@noinline )?function .*\n"m) && contains(text, r"\bnew[({]")
+
+"The methods that the text of a struct shows inside it, each with its struct: those that call `new` and lie in the group of the struct."
+function find_inner_methods(program)
+    owners = Dict{String,String}()
+    for (thing, content) in program.contents
+        content.definition isa FunctionDefinition && calls_new(content.text) || continue
+        owner = String(first(eachsplit(content.definition.name, '{')))
+        haskey(program.contents, owner) && program.contents[owner].definition isa StructDefinition && Giulia.get_group(program, owner) == Giulia.get_group(program, thing) &&
+            (owners[thing] = owner)
+    end
+    return owners
+end
+
+"""
+The groups in which a method that calls `new` stands apart from its struct. A text has the method inside its struct, so it does not say this order, and a text that is
+read again can give the things of such a group other places.
+"""
+function find_split_groups(program)
+    owners, last_owners, groups = find_inner_methods(program), Dict{String,String}(), Set{String}()
+    for thing in sort!(collect(keys(program.places)); by = thing -> program.places[thing])
+        group, owner = Giulia.get_group(program, thing), get(owners, thing, thing)
+        owner == thing || get(last_owners, group, "") == owner || push!(groups, group)
+        last_owners[group] = owner
+    end
+    return groups
+end
+
 "Whether a thing has the same content and the same conditions in two programs."
 has_same_definition(program, other, thing) = Giulia.get_hash(get(program.contents, thing, nothing)) == Giulia.get_hash(get(other.contents, thing, nothing)) &&
     Giulia.get_side_parts(program, thing) == Giulia.get_side_parts(other, thing)
@@ -67,6 +96,7 @@ function make_random_text(random, checked)
         choice == 4 && return "Val{:$(choose_name(random, "function"))}"
         return "$(make_name("struct")){Vector{$(isempty(parameter) ? "Int" : parameter)}}"
     end
+    make_braces_part() = !isempty(parameter) && rand(random) < 0.7 ? parameter : rand(random) < 0.5 ? "Int" : make_name("struct")
     # A type of a field or of an argument. The open types are an abstract type, `Any` and a union. A name of the type `Any` has no `::`, as the server
     # prints it.
     typed(name) = (written = type(); written == "Any" ? name : "$name::$written")
@@ -82,7 +112,7 @@ function make_random_text(random, checked)
     end
     function make_value(depth)
         rand(random) < 0.05 && return "nothing"
-        choice = rand(random, 1:(depth == 0 ? 3 : 7))
+        choice = rand(random, 1:(depth == 0 ? 3 : 8))
         choice == 1 && return string(rand(random, 0:9))
         choice == 2 && return make_name("constant")
         choice == 3 && return "x.$(choose_name(random, "field"))"
@@ -91,15 +121,27 @@ function make_random_text(random, checked)
             name, count = rand(random, OWN_METHODS)
             return write_call(name, ["x"; [make_value(depth - 1) for _ in 2:count]])
         end
+        choice == 6 && return "$(make_name("struct")){$(make_braces_part())}($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
         return "$(make_name("function"))($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
     end
     # What each value of a struct keeps reads the value.
     rand(random) < 0.04 && return "maintains($(make_name("struct")), x -> x.$(choose_name(random, "field")) == $(make_value(1)))"
-    # A set of restrictions holds words of the language and other constants.
-    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
+    # A set of restrictions holds words and sets of the language and other constants.
+    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only", "condition", "test")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
     # A comment belongs to the definition below it. The line of a function can have one too, and it can have the set of the function.
     rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
     rand(random) < 0.06 && return rand(random) < 0.7 ? "keeps($(make_name("function", 0.1)), $(make_restrictions()))" : "function $(make_name("function")) end"
+    # A method that makes the value with `new` stands inside the struct. It has type parameters of its own, which can have the name of that of the struct.
+    function make_inner_method(name)
+        rand(random) < 0.75 && return ""
+        note = rand(random) < 0.2 ? " # Inside $(rand(random, 1:3)).\n" : ""
+        outer, parameter = parameter, rand(random, ("", "P", "P", "Q"))
+        braces() = rand(random) < 0.5 ? "" : "{$(isempty(parameter) ? "Int" : parameter)}"
+        where_part = isempty(parameter) ? "" : " where {$parameter}"
+        text = "$note function $name$(braces())(x$(isempty(where_part) ? "" : "::$parameter"))$where_part\n  return new$(braces())($(make_value(1)))\n end\n"
+        parameter = outer
+        return text
+    end
     choice = rand(random, 1:8)
     # A constant is a number, a type or a set of restrictions.
     make_constant_value(choice) = choice < 0.1 ? make_braces_type() : choice < 0.6 ? rand(random, 0:9) : "restrictions($(make_restrictions()))"
@@ -110,7 +152,7 @@ function make_random_text(random, checked)
         parameters = make_parameter("")
         supertype = rand(random) < 0.4 ? " <: $(make_name("abstract"))$(isempty(parameter) ? "" : "{$parameter}")" : ""
         fields = shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]
-        return "struct $name$parameters$supertype\n" * join(" $(typed(field))\n" for field in fields) * "end"
+        return "struct $name$parameters$supertype\n" * join(" $(typed(field))\n" for field in fields) * make_inner_method(name) * "end"
     end
     # A condition reads the values of the call. A `provides` gives the result a name, which can be the name of a thing. A comment belongs to the condition
     # below it. A condition can have a level, also the default one, which the text that `show` gives does not have.
@@ -137,7 +179,7 @@ function make_random_text(random, checked)
         end
         make_place() = (choice = rand(random); choice < 0.4 ? "x" : choice < 0.9 ? "$(make_name("struct")).$(choose_name(random, "field"))" : make_name("constant"))
         places = join(", $(make_place())" for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1)))
-        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
+        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["depth", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
         return "$note declares($(make_word(fact))$places$values)\n"
     end
     make_kept() = rand(random) < 0.8 ? "" : (rand(random) < 0.2 ? " # Language $(rand(random, 1:3)).\n" : "") * " keeps($(make_restrictions()))\n"
@@ -151,6 +193,10 @@ function make_random_text(random, checked)
         (name, count), first_type = rand(random, OWN_METHODS), make_name("struct")
         other = count == 1 ? "" : ", $(rand(random) < 0.7 ? "y::$first_type" : typed("y"))"
         head = "$(write_method_name(name, first.(OWN_METHODS)))($argument::$first_type$other)$parameters"
+    end
+    if rand(random) < 0.1
+        # A method of a type in braces, whose name is that of the type.
+        head = "$(make_name("struct", 0.1)){$(make_braces_part())}($(typed(argument)))$parameters"
     end
     test = rand(random) < 0.2 ? " if $argument isa $(rand(random) < 0.1 ? make_braces_type() : make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
     return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() * make_kept() *
@@ -170,12 +216,19 @@ end
 
 """
 The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer: to the answer about a
-use that has no number, and to `ASK_FIELD`, which finds a field by its name. Each other answer reads `ASK_NAME_ROLE`.
+use that has no number, and to `ASK_FIELD`, which finds a field by its name. The exact code of a method also asks the name of a field that the struct lost: stock Julia
+then reads another field with this name. Each other answer reads `ASK_NAME_ROLE`.
 """
 function find_name_readers(checked)
     (; program) = Giulia.use_questions!(checked)
     is_reader(question) = !(question.kind in (Compiler.ASK_NAME_ROLE, Compiler.ASK_FIELD)) && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
-    has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
+    # The code of a slot that the compiler makes, such as an exact code, has the text of its definition.
+    function has_open_field(slot)
+        definition = Compiler.find_code_definition(program, Compiler.get_number!(program.names, slot))
+        definition == 0 && return false
+        fields = filter(startswith('.'), find_content_names(checked.program.definitions[program.names.texts[definition]]))
+        return any(!startswith(".var\"~"), fields) || !isempty(fields) && contains(slot, " where {")
+    end
     return [(question.kind, slot) for question in program.questions if is_reader(question)
             for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
 end
@@ -188,12 +241,30 @@ function choose_random_edit(random, checked)
     references = sort!(show_names(checked, [replace(slot, "~" => "~~") for slot in slots]))
     # The name of a function of the language means its methods.
     isempty(references) || append!(references, unique!(first.(OWN_METHODS)))
+    free_fields = list_free_fields(program)
+    if !isempty(free_fields) && rand(random) < 0.3
+        field = rand(random, free_fields)
+        return ["set"], "struct $(choose_name(random, "struct"))\n $(program.names[field])$(write_low(program.short_numbers[field]))::Int\nend"
+    end
     choice = rand(random)
     (choice < 0.5 || isempty(references)) && return ["set"], join((make_random_text(random, checked) for _ in 1:rand(random, 1:3)), "\n")
     choice < 0.65 && return ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "abstract", "function", "constant", "field"]))], ""
     choice < 0.75 && return ["delete", rand(random, references)], ""
     choice < 0.85 && return ["move", rand(random, references), rand(random, ["main.gl", "other.gl"])], ""
     return ["bind", rand(random, references), rand(random, references)], ""
+end
+
+"The fields of each struct of a program."
+list_struct_fields(program) =
+    [thing => [field.name for field in content.definition.fields] for (thing, content) in program.contents if content.definition isa StructDefinition]
+
+"Stop when two structs have one field. Its uses have only its number, so they could not say which struct they mean."
+check_field_structs(program) = allunique(Iterators.flatten(last.(list_struct_fields(program)))) || error("two structs have one field: $(list_struct_fields(program))")
+
+"The fields that something uses, and whose struct was deleted. A new struct can get such a field by its number."
+function list_free_fields(program)
+    used = Set(match[1] for content in values(program.contents) for match in eachmatch(r"\.var\"(~\w+)\"", content.text))
+    return sort!(collect(String, setdiff(used, Iterators.flatten(last.(list_struct_fields(program))))))
 end
 
 "The things of a program with a name."
@@ -207,6 +278,7 @@ end
 
 "Stop when a name waits for its thing and there is one, or when the checks are not those of a new compiler."
 function check_edited_program(checked)
+    check_field_structs(checked.program)
     for thing in keys(checked.program.contents)
         text = get_definition_text(checked.program, thing)
         for name in find_content_names(text)

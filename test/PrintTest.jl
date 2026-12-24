@@ -93,17 +93,13 @@ const PRINT_PROGRAM = """
     """
 
 @testset "print" begin
-    @testset "a print takes the values whose text holds no name of the program, and gives no value" begin
+    @testset "a print takes each value, and gives no value" begin
         errors_of(statement) = [(line, message) for (_, line, message) in
                                 find_errors(ask_about("struct State\n x::Int\nend\nfunction f(x::Int, state::State, y::Union{Nothing,Int})\n $statement\n return x\nend"))]
         for name in ("print", "println")
-            for values in ("", "x", "UInt8(x), Int8(x)", "1.5, 1.5f0", "'a', :a, x < 1, \"a\", nothing", "\"\$x\", string(x)", "state.x")
+            for values in ("", "x", "UInt8(x), Int8(x)", "1.5, 1.5f0", "'a', :a, x < 1, \"a\", nothing", "\"\$x\", string(x)", "state.x", "1, state", "1, [x]", "1, (x, x)", "y")
                 @test (values, errors_of("$name($values)")) == (values, [])
             end
-            for (value, shown, type) in (("state", "state", "State"), ("[x]", "the value", "Vector{Int}"), ("(x, x)", "the value", "Tuple{Int,Int}"))
-                @test errors_of("$name(1, $value)") == [(2, "`$name` takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, $shown gives $type")]
-            end
-            @test errors_of("$name(y)") == [(2, "`$name` needs a value of an exact type, y gives Union{Nothing,Int}; test it with `isa` first")]
             @test_throws "line 5: `$name(x)`: this call gives no value" errors_of("z = $name(x)")
         end
     end
@@ -118,7 +114,7 @@ const PRINT_PROGRAM = """
                   [("f()", 3, "show_lines(Int, Int) can have an effect outside of the program, and the method declares `$declared`")]
         end
         @test errors_of("function f(x::Int)\n requires(show_lines(1, x) == x)\n return x\nend") ==
-              [("f(Int)", 2, "a `requires` only reads, show_lines(Int, Int) can have an effect outside of the program")]
+              [("f(Int)", 2, "a `requires` keeps `no_outside_effect` of `condition`, and this call can have an effect outside of the program: in show_lines(Int, Int), `println` has an effect outside of the program")]
         # The text of a print is no value of the program, and a text with a value in it is none when the print takes it. Another text with a value is one.
         @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(x, \"a\", 1.5)\n print()\n return x\nend") == []
         for values in ("\"\$x\"", "\"a \$x b\", x", "string(x, \"a\")", "\"\$(string(x, \"\$x\"))\", \"\"")
@@ -519,6 +515,101 @@ const PRINT_PROGRAM = """
                 errors = IOBuffer()
                 process = run(pipeline(ignorestatus(`$path`); stdout = "/dev/full", stderr = errors))
                 @test (process.exitcode, String(take!(errors))) == (1, "start_large: cannot write the output: No space left on device\nstart_large: $made")
+            end
+        end
+    end
+
+    @testset "an executable keeps its output in a buffer when no terminal reads it" begin
+        program = """
+            const LIBC = "libc.so.6"
+
+            function print_numbers()
+                for number in 1:10_000
+                    println(number)
+                end
+            end
+
+            # The text comes out before the process waits.
+            function start_sleep()
+                print_numbers()
+                sleep(100.0)
+            end
+
+            # The texts of the program and of `puts` have one buffer.
+            function start_order()
+                println("first")
+                ccall((:puts, LIBC), Int32, (Ptr{UInt8},), "second")
+                println("third")
+                ccall((:puts, LIBC), Int32, (Ptr{UInt8},), "fourth")
+            end
+
+            function start_loop()
+                println("before")
+                number = 0
+                while true
+                    number = number + 1
+                end
+            end
+
+            function start_abort()
+                println("before")
+                ccall((:abort, LIBC), Cvoid, ())
+            end
+
+            # A read at the address 8, which no process has.
+            function start_crash()
+                println("before")
+                println(ccall((:strlen, LIBC), Int, (Int,), 8))
+            end
+
+            function start_exit()
+                println("before")
+                ccall((:exit, LIBC), Cvoid, (Int32,), Int32(4))
+            end
+            """
+        "The numbers of a process in a file of `/proc`, such as the count of its writes."
+        read_process(process, file) = read("/proc/$(getpid(process))/$file", String)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_json(send, "set", "main"; input = program)["errors"] == []
+                build(name) = (file = joinpath(folder, name); @test first(send("build", "main", "$name()", file)) == 0; file)
+                "Start a file with a pipe as its output, call the function with the pipe and the process, and give the end of the process with the rest of the text."
+                function follow_process(follow, name)
+                    pipe = Pipe()
+                    process = run(pipeline(ignorestatus(`$(build(name))`); stdout = pipe, stderr = devnull); wait = false)
+                    close(pipe.in)
+                    text = with_time_limit(() -> (follow(pipe, process); read(pipe, String)), process)
+                    wait(process)
+                    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, text)
+                end
+                wait_for_end(pipe, process) = nothing
+                numbers, writes = String[], 0
+                sleeping = follow_process("start_sleep") do pipe, process
+                    append!(numbers, readline(pipe) for _ in 1:10_000)
+                    writes = parse(Int, match(r"syscw: (\d+)", read_process(process, "io"))[1])
+                    kill(process, Base.SIGTERM)
+                end
+                @test sleeping == (-Base.SIGTERM, "")
+                @test numbers == string.(1:10_000)
+                # 48,894 bytes fit into one buffer.
+                @test writes == 1
+                @test follow_process(wait_for_end, "start_order") == (0, "first\nsecond\nthird\nfourth\n")
+                # The loop runs when the process used some processor time, and its text is still in the buffer.
+                looping = follow_process("start_loop") do pipe, process
+                    while parse(Int, split(last(split(read_process(process, "stat"), ") ")))[12]) < 5
+                        sleep(0.01)
+                    end
+                    kill(process, Base.SIGTERM)
+                end
+                @test looping == (-Base.SIGTERM, "before\n")
+                # `SIGABRT` and `SIGSEGV`.
+                @test follow_process(wait_for_end, "start_abort") == (-6, "before\n")
+                @test follow_process(wait_for_end, "start_crash") == (-11, "before\n")
+                @test follow_process(wait_for_end, "start_exit") == (4, "before\n")
+                # The error of a full disk comes at the end of the run, when the text goes out.
+                errors = IOBuffer()
+                process = run(pipeline(ignorestatus(`$(joinpath(folder, "start_order"))`); stdout = "/dev/full", stderr = errors))
+                @test process.exitcode == 1 && startswith(String(take!(errors)), "start_order: cannot write the output: No space left on device\n")
             end
         end
     end

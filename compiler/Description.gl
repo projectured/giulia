@@ -26,6 +26,7 @@ const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the pla
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
 const DESCRIPTION_UNION = 7                  # a union or `Any`: no value has it
 const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
+const DESCRIPTION_REPEATED = 10              # `Tuple{Int,Vararg{String}}`: no value has it; the types of the parts are in the place of the types above it
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -69,11 +70,11 @@ function has_made_code(names::TextTable, slot::Int)
     return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
 end
 
-# Whether the compiler makes the tree of a slot: a method of the language, and a method of default values, a slot with keywords or the code of a closure,
+# Whether the compiler makes the tree of a slot: a method of the language, and a method of default values, a slot with keywords, an exact code or the code of a closure,
 # whose trees come from the definition of its method, and the first value of a scoped value.
 function has_made_tree(names::TextTable, slot::Int)
     return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) ||
-           is_closure_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START)
+           is_closure_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || is_exact_slot(names, slot)
 end
 
 # Whether a slot has no definition, because the compiler makes its code or its tree.
@@ -93,7 +94,7 @@ end
 # a field that is an address needs only the names of its types.
 function is_wrong_type(program::Program, type::Int)
     names = program.names
-    if is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type)
+    if is_plain_or_address(names, type) || is_union_type(names, type) || get_type_name(names, type) == NAME_VECTOR || is_open_tuple_type(names, type)
         return false
     end
     return !is_layout_valid(ask_layout(program, type))
@@ -140,6 +141,9 @@ function compute_description(program::Program, slot::Int)
     elseif type == NAME_ANY || is_union_type(names, type)
         kind = DESCRIPTION_UNION
         llvm_type = "{}"
+    elseif is_open_tuple_type(names, type)
+        kind = DESCRIPTION_REPEATED
+        llvm_type = "{}"
     elseif is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
@@ -175,6 +179,10 @@ function compute_description(program::Program, slot::Int)
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, member)]))
+        end
+    elseif is_open_tuple_type(names, type)
+        for part in list_tuple_types(names, type)
+            push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, part)]))
         end
     end
     julia = make_julia_part(program, type, slots, llvm_type)
@@ -255,8 +263,15 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
             end
         end
     end
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
-        types = get_slot_types(program.names, method)
+    # The methods of `write`, `show`, `print` and `showerror` that the language has.
+    for method in list_language_methods(program.names, name)
+        count = length(get_slot_types(program.names, method))
+        if !has_number(counts, count)
+            push!(counts, count)
+        end
+    end
+    for method in ask_methods(program, name)
+        types = get_method_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
             for count in count_required_arguments(ask_tree(program, method)):length(types)
                 if !has_number(counts, count)
@@ -379,7 +394,126 @@ function get_value_kind(program::Program, type::Int)
     return VALUE_STRUCT
 end
 
-# The name of a type as Julia prints it, with the names of the store. The server gives it to a run process with `show_names`.
+# The name of a type as Julia prints it, with the names of now, for a run process.
+function get_shown_type_name(program::Program, type::Int)
+    return show_thing_names(program, get_julia_type_name(program, type))
+end
+
+# A text with the name of now of each thing in the place of its long number.
+function show_thing_names(program::Program, name::String)
+    if find_byte(name, THING_MARK) == 0
+        return name
+    end
+    names = program.names
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(name)
+        shown = ""
+        if has_thing_number(name, index)
+            shown = ask_shown_name(program, get_number!(names, get_text_part(name, index, index + THING_NUMBER_SIZE - 1)))
+        end
+        if shown == ""
+            push!(bytes, codeunit(name, index))
+            index = index + 1
+        else
+            append_text!(bytes, shown)
+            index = index + THING_NUMBER_SIZE
+        end
+    end
+    return make_text(bytes)
+end
+
+# The name of a method in a list of calls, as `get_part(::Vector{Int64}, ::Int64)`: the types stand behind a `::`, as Julia writes an argument without a name. A thing
+# has its long number. The call of a struct is `(::Adder)(::Int64)`, and that of a closure `(::closure 1 of run(Int64))(::Int64)`.
+function get_call_name(program::Program, slot::Int)
+    names = program.names
+    slot = get_named_slot(names, slot)
+    types = get_slot_types(names, get_positional_slot(names, slot))
+    texts = String[]
+    for index in (1 + count_called_values(names, slot)):length(types)
+        push!(texts, combine_texts(["::", get_julia_type_name(program, types[index])]))
+    end
+    return combine_texts([get_call_head(program, slot), "(", join_texts(texts, ", "), get_called_keywords(program, slot), ")"])
+end
+
+# The keywords in the name of a call, as `; width::Int64`, or "".
+function get_called_keywords(program::Program, slot::Int)
+    names = program.names
+    slot = get_named_slot(names, slot)
+    keywords = list_keyword_names(names, slot)
+    types = list_keyword_types(names, slot)
+    texts = String[]
+    for index in 1:length(keywords)
+        push!(texts, combine_texts([get_text(names, keywords[index]), "::", get_julia_type_name(program, types[index])]))
+    end
+    if length(texts) == 0
+        return ""
+    end
+    return combine_texts(["; ", join_texts(texts, ", ")])
+end
+
+# The name of the function that the call of a slot calls, in the form of `get_call_name`.
+function get_call_head(program::Program, slot::Int)
+    names = program.names
+    slot = get_named_slot(names, slot)
+    text = get_text(names, slot)
+    if count_called_values(names, slot) == 1
+        return combine_texts(["(::", get_julia_type_name(program, get_slot_types(names, slot)[1]), ")"])
+    elseif is_closure_slot(names, slot)
+        return combine_texts(["(::", show_function_types(get_text_part(text, 1, find_slot_byte(text, 40) - 1)), ")"])
+    elseif get_byte(text, 1) == 37
+        return get_text_part(text, 2, find_slot_byte(text, 40) - 1)
+    end
+    return get_text_part(text, 1, find_slot_byte(text, 40) - 1)
+end
+
+# The slot of the call or of the method behind a slot, such as `area(Any)` behind `methods area(Any)`.
+function get_named_slot(names::TextTable, slot::Int)
+    while is_selection_slot(names, slot) || has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START) ||
+          has_slot_start(names, slot, DEFAULT_SLOT_START)
+        slot = get_inner_slot(names, slot)
+    end
+    return slot
+end
+
+# The name of a slot for the texts with names of calls, with the name of now of each thing: that of a method, or for a block `methods f(T)` three lines with the name
+# of its function, the name of its call, and the keywords of the call. It is "" for each other slot.
+function make_call_text(program::Program, slot::Int)
+    names = program.names
+    if has_slot_start(names, slot, METHODS_SLOT_START)
+        return show_thing_names(program, combine_texts([get_call_head(program, slot), "\n", get_call_name(program, slot), "\n",
+            get_called_keywords(program, slot)]))
+    elseif is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) ||
+           find_slot_byte(get_text(names, slot), 40) == 0
+        return ""
+    end
+    return show_thing_names(program, get_call_name(program, slot))
+end
+
+
+# The rows `name X` for the name of the type of a slot, which is in a text of the run of a test: one for each thing in the name.
+function list_shown_names(program::Program, slot::Int)
+    rows = Int[]
+    names = program.names
+    name = ""
+    if is_type_slot(names, slot)
+        name = get_julia_type_name(program, get_slot_type(names, slot))
+    else
+        name = get_call_name(program, slot)
+    end
+    index = 1
+    while index <= ncodeunits(name)
+        if has_thing_number(name, index)
+            add_number!(rows, get_number!(names, combine_texts([SHOWN_NAME_START, get_text_part(name, index, index + THING_NUMBER_SIZE - 1)])))
+            index = index + THING_NUMBER_SIZE
+        else
+            index = index + 1
+        end
+    end
+    return rows
+end
+
+# The name of a type as Julia prints it, with the names of the store.
 function get_julia_type_name(program::Program, type::Int)::String
     names = program.names
     if type == NAME_INT
@@ -396,6 +530,18 @@ function get_julia_type_name(program::Program, type::Int)::String
         return combine_texts(["Union{", join_texts(texts, ", "), "}"])
     elseif is_tuple_type(names, type)
         return get_julia_tuple_name(program, type)
+    elseif is_repeated_part(names, type) && get_type_arguments(names, type)[1] == NAME_ANY
+        return "Vararg"
+    elseif has_braces(names, type)
+        texts = String[]
+        for part in get_type_arguments(names, type)
+            if is_limit(names, part)
+                push!(texts, combine_texts(["<:", get_julia_type_name(program, get_limit_type(names, part))]))
+            else
+                push!(texts, get_julia_type_name(program, part))
+            end
+        end
+        return combine_texts([get_text(names, get_type_family(names, type)), "{", join_texts(texts, ", "), "}"])
     end
     return show_function_types(get_text(names, type))
 end

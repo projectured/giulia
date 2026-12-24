@@ -27,6 +27,10 @@ using Statistics: median
 # The measures are those of a normal run, without the checks and the many searches of the memory that `Setup.jl` sets for the tests.
 foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL"))
 
+# A request searches for free memory late when enough memory is free. Here it never does, so no number depends on the other work of the machine, and the servers
+# of the parts that run at the same time stay in the memory of the job.
+ENV["GIULIA_SEARCH_RESERVE"] = "100000000"
+
 const PROJECT = dirname(@__DIR__)
 const TABLE_PATH = joinpath(PROJECT, "measure", "record.tsv")
 const IS_EXACT = get(ARGS, 1, "") == "exact"
@@ -788,7 +792,7 @@ because the other work of the machine can make one search longer. A run without 
 function measure_longest_search(command::Cmd)
     times = map(1:3) do _
         path = tempname()
-        read(addenv(command, "GIULIA_SEARCH_REPORT" => path))
+        run(pipeline(addenv(command, "GIULIA_SEARCH_REPORT" => path); stdout = devnull))
         report = match(r"^searches (\d+) longest_ns (\d+)\n$", read(path, String))
         rm(path)
         return parse(Int, report[2]) / 1e6
@@ -803,7 +807,8 @@ compute_memory_ratio(giulia, julia) = round(max(giulia, 1024) / max(julia, 1024)
 The programs of the measure (section 6 of the plan). The cost of a round in instructions and in processor time, and the memory of the work: the
 largest memory of a run with R rounds, less that of a run with no round. An exact run measures Giulia with one run at each count. A run of the
 times measures both systems with 5 runs at each count, compares the two, and measures the longest search for free memory of a run with R rounds.
-It also checks that a round of Giulia does the same work at each count, with one run at R, 2R and 4R with fixed addresses.
+It also checks that a round of Giulia does the same work at each count, with one run at R, 2R and 4R with fixed addresses. A program with a version in C has
+the processor time of a round in C too. The lines of a program that prints them go to `/dev/null` in each counted run.
 """
 function measure_programs(programs)
     folder = mktempdir()
@@ -820,9 +825,10 @@ function measure_program(path, program)
     results = MeasureResult[]
     name, rounds = get_program_name(program), program.round_count
     make_command(count) = make_giulia_command(path, program, count)
+    options = (has_fixed_addresses = IS_EXACT, keeps_output = !program.prints_lines)
     # `MeasureProgramTest` compares the small programs with stock Julia, but not the compiler, whose build costs too much for a test.
     julia_text = IS_EXACT && program.is_compiler ? @async(readchomp(make_julia_command([(program, 1)]))) : nothing
-    giulia = asyncmap(count -> count_program_runs(make_command, count, run_count; has_fixed_addresses = IS_EXACT), [0, rounds, 2rounds]; ntasks = IS_EXACT && program.is_compiler ? 3 : 1)
+    giulia = asyncmap(count -> count_program_runs(make_command, count, run_count; options...), [0, rounds, 2rounds]; ntasks = IS_EXACT && program.is_compiler ? 3 : 1)
     all(runs -> allequal(runs.outputs), giulia) || push!(CHECK_FAILURES, "$name: two runs of one count write two numbers")
     giulia_instructions = round(compute_round_cost(giulia[2], giulia[3], :instructions, rounds))
     giulia_memory = max(0, giulia[2].largest_kB - giulia[1].largest_kB)
@@ -832,7 +838,7 @@ function measure_program(path, program)
     julia_text === nothing || readchomp(make_command(1)) == fetch(julia_text) || push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
     IS_EXACT && return results
     push!(results, MeasureResult("$name: longest search for free memory", measure_longest_search(make_command(rounds))))
-    single, double, quadruple = [count_program_runs(make_command, count, 1; has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
+    single, double, quadruple = [count_program_runs(make_command, count, 1; options..., has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
     first_cost = compute_round_cost(single, double, :instructions, rounds)
     later_cost = compute_round_cost(double, quadruple, :instructions, 2rounds)
     # A round of the compiler makes about 300 MB of values in R = 3 rounds, so one search for free memory more or less in a run moves
@@ -841,7 +847,7 @@ function measure_program(path, program)
     is_within_step(rule_step, first_cost, later_cost) ||
         push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(first_cost)) instructions from R to 2R and " *
                               "$(format_value(later_cost)) from 2R to 4R")
-    julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count; has_fixed_addresses = IS_EXACT) for count in (0, rounds, 2rounds)]
+    julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count; options...) for count in (0, rounds, 2rounds)]
     first.(getfield.(julia, :outputs)) == first.(getfield.(giulia, :outputs)) ||
         push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
     giulia_time = compute_round_cost(giulia[2], giulia[3], :processor_ns, rounds) / 1000
@@ -853,6 +859,13 @@ function measure_program(path, program)
                       MeasureResult("$name: memory of the work in Julia", julia_memory),
                       MeasureResult("$name: processor time of a round, Giulia against Julia", round(giulia_time / julia_time; digits = 3)),
                       MeasureResult("$name: memory of the work, Giulia against Julia", compute_memory_ratio(giulia_memory, julia_memory))])
+    if program.c_file !== nothing
+        c_path = build_c_version(dirname(path), program)
+        c = [count_program_runs(count -> `$c_path $count`, count, run_count; options...) for count in (rounds, 2rounds)]
+        c_time = compute_round_cost(c..., :processor_ns, rounds) / 1000
+        append!(results, [MeasureResult("$name: processor time of a round in C", round(c_time; digits = 2)),
+                          MeasureResult("$name: processor time of a round, Giulia against C", round(giulia_time / c_time; digits = 3))])
+    end
     return results
 end
 

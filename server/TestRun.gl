@@ -18,7 +18,8 @@ end
 # Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 # the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
 # of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no
-# other kind describes has the slot of its type. A broken condition of a struct has the slot of the method that broke it, or 0 for a request, and its place is
+# other kind describes has the slot of its type, and for a tuple, the place is the number of the bytes at the start of the text that name the type. A
+# broken condition of a struct has the slot of the method that broke it, or 0 for a request, and its place is
 # the slot of the condition. A run that did not stop has the kind 0 and no text. The slot is a name in the memory.
 struct RunFault
     kind::Int
@@ -48,19 +49,16 @@ function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
 end
 
 # Why a run stopped, with the names of the program and the long numbers of things that `show_names` turns into names. A broken condition has the
-# text of the condition, and a broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the
-# reason names the method.
+# text of the condition, and a broken declaration names the method that declares.
 function describe_run_fault(bound::BoundProgram, fault::RunFault)
     if !has_fault_method(fault.kind)
-        return fault.text
+        return get_fault_reason(fault.kind, fault.place, fault.text)
     end
-    names = bound.program.names
     if fault.kind == FAULT_MAINTAINS
         return describe_struct_fault(bound, fault)
     end
-    slot = get_positional_slot(names, fault.slot)
     definition = show_definition(bound, find_code_thing(bound, fault.slot))
-    return describe_method_fault(bound.program, definition, get_text(names, slot), fault.kind, fault.place, fault.text)
+    return describe_method_fault(bound.program, definition, describe_run_method(bound.program, fault.slot), fault.kind, fault.place, fault.text)
 end
 
 # Whether a slot has the code of a closure in the text of a request.
@@ -73,7 +71,7 @@ function describe_struct_fault(bound::BoundProgram, fault::RunFault)
     names = bound.program.names
     method = ""
     if fault.slot != 0 && !is_request_closure(bound.program, fault.slot)
-        method = get_text(names, get_positional_slot(names, fault.slot))
+        method = describe_run_method(bound.program, fault.slot)
     end
     thing = find_code_thing(bound, fault.place)
     if thing == 0
@@ -92,15 +90,16 @@ end
 
 # The same with the names that the program shows.
 function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunFault)
-    exception = get_exception_name(bound.program.names, fault.kind, fault.slot)
+    exception = get_exception_name(bound.program.names, fault.kind, fault.slot, fault.place, fault.text)
     write_run_fault!(writer, show_names(bound, exception), show_names(bound, describe_run_fault(bound, fault)))
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
-# that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `signal` is that of a crash, and
+# that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `inputs` has the questions of the test about
+# files of the machine, such as `input getsize person.json`, and `input_keys` the hash of the answer of each one. `signal` is that of a crash, and
 # `fault` says why a test stopped. `depends_on_memory` says that the test called too deep, also when a `catch` took the exception and the test passed, or
-# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test. The slots are names
-# in the memory.
+# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test, and `tasks` those of each
+# task when each one waits for another one. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
@@ -108,8 +107,11 @@ struct TestResult
     depends_on_memory::Bool
     used::Vector{Int}
     selections::Vector{Int}
+    inputs::Vector{Int}
+    input_keys::Vector{String}
     fault::RunFault
     calls::WaitingCalls
+    tasks::WaitingTasks
 end
 
 # What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
@@ -218,23 +220,29 @@ end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
 function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
-    reached = make_number_map()
     list = Int[]
-    for slot in slots
-        set_value!(reached, slot, 1)
-        push!(list, slot)
-    end
-    index = 1
+    add_reached_slots!(program, kind, slots, make_number_map(), list)
+    return list
+end
+
+# Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
+# its slots calls.
+function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    index = length(list) + 1
+    add_new_slots!(slots, reached, list)
     while index <= length(list)
-        for called in read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots
-            if find_value(reached, called) == 0
-                set_value!(reached, called, 1)
-                push!(list, called)
-            end
-        end
+        add_new_slots!(read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])), reached, list)
         index = index + 1
     end
-    return list
+end
+
+function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    for slot in slots
+        if find_value(reached, slot) == 0
+            set_value!(reached, slot, 1)
+            push!(list, slot)
+        end
+    end
 end
 
 # The answer of a question outside of the computation of another one. It can need the questions of a chain, so `find_answer!` answers them first.
@@ -268,8 +276,9 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     append_slot_names!(bytes, make_run_names(program, reached, use.numbers, false))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
+        append_word!(bytes, Int(declares_outside_effect(program, test)))
     end
-    ending = run_program([read_link("/proc/self/exe"), "run-tests", make_code_path(use.file)], bytes)
+    ending = run_program([read_link("/proc/self/exe"), "run-tests", make_code_path(use.file), program.store.store.agent_folder], bytes)
     if ending.code != 0
         error(combine_texts(["the run process stopped with ", describe_process_end(ending.code), ": ", ending.message]))
     end
@@ -280,7 +289,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         used = Int[]
         read_types = Int[]
         for offset in 1:words[place + 8]
-            slot = find_value(slots, words[place + 9 + offset])
+            slot = find_value(slots, words[place + 10 + offset])
             if is_type_slot(program.names, slot)
                 push!(read_types, slot)
             else
@@ -288,35 +297,77 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
             end
         end
         size = words[place + 7]
-        selections_start = place + 10 + words[place + 8]
+        selections_start = place + 11 + words[place + 8]
         start = selections_start + words[place + 9]
         selections = read_selections(program, slots, words, selections_start, start)
+        inputs = Int[]
+        input_keys = String[]
+        read_inputs!(inputs, input_keys, program, get_text_address(ending.output) + 8 * (start - 1), words[place + 10])
+        start = start + div(words[place + 10] + 7, 8)
         for type in read_types
             push!(selections, type)
         end
         calls = read_waiting_calls(slots, words, start)
-        start = start + 1 + 2 * length(calls.slots)
+        start = start + count_call_numbers(calls)
+        tasks = read_waiting_tasks(slots, words, start)
+        start = start + count_task_numbers(tasks)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
         fault = read_run_fault(slots, words[place + 4], words[place + 5], text)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault, calls))
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, inputs, input_keys,
+            fault, calls, tasks))
         place = start + div(size + 7, 8)
     end
     return results
 end
 
-# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types.
+# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types. The slot
+# of a type, of a method and of a block `methods f(T)` stands for its name in a text of the run.
 function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     selections = Int[]
     place = first
     while place < after
-        types = Int[]
-        for offset in 1:words[place + 1]
-            push!(types, find_value(slots, words[place + 1 + offset]))
+        slot = find_value(slots, words[place])
+        if get_text(program.names, slot) == VALUE_FIELD_SLOT
+            push!(selections, make_found_name(program.names, read_row_name(words, place), find_value(slots, words[place + 2])))
+        elseif is_shown_slot(program.names, slot)
+            for name in list_shown_names(program, slot)
+                add_number!(selections, name)
+            end
+        else
+            types = Int[]
+            for offset in 1:words[place + 1]
+                push!(types, find_value(slots, words[place + 1 + offset]))
+            end
+            push!(selections, make_selected_name(program.names, slot, types))
         end
-        push!(selections, make_selected_name(program.names, find_value(slots, words[place]), types))
         place = place + 2 + words[place + 1]
     end
     return selections
+end
+
+# Read the questions of a test about files of the machine, each one with its key, from two texts with a zero byte after each one.
+function read_inputs!(inputs::Vector{Int}, keys::Vector{String}, program::Program, address::Int, size::Int)
+    place = 0
+    while place < size
+        name = read_c_text(address + place)
+        key = read_c_text(address + place + ncodeunits(name) + 1)
+        push!(inputs, get_number!(program.names, combine_texts([INPUT_NAME_START, name])))
+        push!(keys, key)
+        place = place + ncodeunits(name) + ncodeunits(key) + 2
+    end
+end
+
+# The name that the run looked for, in a row whose name was a value: the count of its bytes and the bytes stand behind the type. A row without them has no name.
+function read_row_name(words::Vector{Int}, row::Int)
+    if words[row + 1] == 1
+        return ""
+    end
+    count = words[row + 3]
+    bytes = UInt8[]
+    for index in 0:(count - 1)
+        append_byte!(bytes, (words[row + 4 + div(index, 8)] >>> (8 * rem(index, 8))) & 255)
+    end
+    return make_text(bytes)
 end
 
 # The 64-bit numbers whose bytes a text has.
@@ -330,10 +381,11 @@ end
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A test whose stack was full depends on the size of the
 # frames in its code, and on a function that could not start, which has no mark. A test in which a search made a `WeakRef` empty depends on when the search
-# started, and so on the memory that its code uses. `depends_on_memory` says both. A C function can also read what the store does not see, such as a file or a
-# clock, unless the program declares that its result depends only on its arguments.
+# started, and so on the memory that its code uses. `depends_on_memory` says both. A test that declares an effect outside of the program has the clocks of the
+# system, so it runs each time. A C function can also read what the store does not see, such as a file, unless the program declares that its result depends only
+# on its arguments.
 function is_kept(program::Program, result::TestResult)
-    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory
+    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory || declares_outside_effect(program, result.test)
         return false
     end
     for slot in result.used
@@ -344,15 +396,33 @@ function is_kept(program::Program, result::TestResult)
     return true
 end
 
-# The number of the key of a name of a run in the store, or 0 when the store does not have it.
+const INPUT_NAME_START = "input "            # and then the function of the system and the path
+
+function is_input_name(names::TextTable, name::Int)
+    return starts_with(get_text(names, name), INPUT_NAME_START)
+end
+
+# The number of the key of a name of a run in the store, or 0 when the store does not have it. The key of an input is that of the file of now. A request looks at each
+# file once.
 function find_name_key!(program::Program, name::Int)
+    if is_input_name(program.names, name)
+        store = program.store.store
+        number = find_name_number!(program, name)
+        key = find_value(store.input_keys, number)
+        if key == 0
+            question = get_text_part(get_text(program.names, name), ncodeunits(INPUT_NAME_START) + 1, ncodeunits(get_text(program.names, name)))
+            key = find_stored_text(store, read_c_text(ccall((:find_input_key, RUNTIME), Int, (Ptr{UInt8}, Ptr{UInt8}), store.agent_folder, question))) + 1
+            set_value!(store.input_keys, number, key)
+        end
+        return key - 1
+    end
     return find_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name))
 end
 
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0))
+    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -366,15 +436,18 @@ function find_kept_result(program::Program, test::Int)
             end_rows!(statement)
             used = Int[]
             selections = Int[]
+            inputs = Int[]
             for number in run.names
                 name = load_name!(program, number)
-                if is_selected_name(program.names, name)
+                if is_input_name(program.names, name)
+                    push!(inputs, name)
+                elseif is_selected_name(program.names, name)
                     push!(selections, name)
                 else
                     push!(used, name)
                 end
             end
-            return TestResult(test, outcome, 0, false, used, selections, make_no_fault(), make_waiting_calls(0))
+            return TestResult(test, outcome, 0, false, used, selections, inputs, String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
         end
     end
     return none
@@ -417,7 +490,7 @@ function find_run_maker!(program::Program, names::Vector{Int})
     end
     line = combine_texts(["\n  ", C_FLOAT_LINE, "\n"])
     for name in names
-        if !is_selected_name(program.names, name) && find_part(find_question_text!(program, ASK_CODE, name), line, 1) != 0
+        if !is_input_name(program.names, name) && !is_selected_name(program.names, name) && find_part(find_question_text!(program, ASK_CODE, name), line, 1) != 0
             return store.machine
         end
     end
@@ -463,7 +536,11 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             for name in result.selections
                 push!(numbers, store_name!(program, name))
             end
+            for name in result.inputs
+                push!(numbers, store_name!(program, name))
+            end
             sort_numbers!(numbers)
+            input_places = make_number_map()     # how many inputs with this name have their key in `codes`
             test = store_question_answer!(program, ASK_CODE, result.test)
             statement = prepare_query!(store, QUERY_ADD_RUN, "INSERT OR IGNORE INTO runs (test, slots) VALUES (?, ?)")
             bind_number!(statement, 1, test)
@@ -476,7 +553,13 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             names = load_names!(program, numbers)
             codes = [find_run_maker!(program, names)]
             for name in names
-                push!(codes, store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name)))
+                if is_input_name(program.names, name)
+                    place = find_number_place_from(result.inputs, name, find_value(input_places, name) + 1)
+                    push!(codes, store_text!(store, result.input_keys[place]))
+                    set_value!(input_places, name, place)
+                else
+                    push!(codes, store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name)))
+                end
             end
             statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
             bind_number!(statement, 1, run)
@@ -486,6 +569,15 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
         end
     end
     end_writing!(store)
+end
+
+# The first place from `first` on where a list has a number, which it must have. A file that changed during a test is two times in the list of its inputs.
+function find_number_place_from(numbers::Vector{Int}, number::Int, first::Int)
+    place = first
+    while numbers[place] != number
+        place = place + 1
+    end
+    return place
 end
 
 function sort_numbers!(numbers::Vector{Int})
@@ -657,11 +749,26 @@ function count_passed(report::TestReport)
     return count
 end
 
+# How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran.
+function count_outside_tests(program::Program, report::TestReport)
+    count = 0
+    for test in report.ran
+        if declares_outside_effect(program, test)
+            count = count + 1
+        end
+    end
+    return count
+end
+
 function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
     problems = list_problems(bound, report, AnswerRoom(request.limit, 3))
     shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report)], request.limit)
     open_object!(writer)
     write_number_field!(writer, "passed", count_passed(report))
+    outside_count = count_outside_tests(bound.program, report)
+    if outside_count > 0
+        write_number_field!(writer, "outside_count", outside_count)
+    end
     if request.is_again
         write_shown_list!(writer, shown[1])
     end
@@ -692,8 +799,8 @@ function write_names_or_count!(writer::JsonWriter, name::String, names::Vector{S
     return room - size
 end
 
-# The tests that did not pass, in the order of the names. The short form of a problem has the numbers of the functions that the test used and of the calls that
-# waited, and not their names.
+# The tests that did not pass, in the order of the names. The short form of a problem has the numbers of the functions that the test used, of the calls that
+# waited and of the tasks, and not their names.
 function list_problems(bound::BoundProgram, report::TestReport, room::AnswerRoom)
     problems = TestResult[]
     names = String[]
@@ -732,10 +839,14 @@ function describe_problem(bound::BoundProgram, problem::TestResult, name::String
     end
     if has_names
         write_waiting_calls!(entry, bound, problem.calls)
+        write_waiting_tasks!(entry, bound, problem.tasks)
         write_texts_field!(entry, "used", show_sorted_names(bound, problem.used))
     else
         if problem.calls.count > 0
             write_number_field!(entry, "call_count", problem.calls.count)
+        end
+        if problem.tasks.count > 0
+            write_number_field!(entry, "task_count", problem.tasks.count)
         end
         write_number_field!(entry, "used_count", length(problem.used))
     end

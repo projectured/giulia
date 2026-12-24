@@ -30,7 +30,17 @@ sleep, so `sleep_in_run` takes the time of the sleep away from it.
 `task` ended already, `waiter` goes to the end of the line at once. `Base._wait2(seconds, waiter)` puts it into the list of the tasks that sleep. So the time of a timer counts from the moment when the program makes the timer, and timers that are late
 start in the order of their times.
 
-When a task must wait, the line is empty and no task sleeps, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`.
+When a task must wait, the line is empty and no task sleeps, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`. `list_waiting_tasks` of
+[Machine.c](../../../runtime/Machine.c) then lists the calls of the first 20 tasks: the walk starts at the stack pointer that each task left at its switch.
+
+**The clock of a test** is a number in the line of the tasks, `test_time`. It starts at 2026-01-01 00:00:00 UTC, and each read moves it by 1 µs. In place of a sleep of the thread, it jumps to the first time in the list of
+the tasks that sleep. `time()`, `time_ns()`, `sleep` and `Base._wait2(seconds, waiter)` read this one clock, so a loop that waits for a time ends too. A time that the clock can not reach stays a sleep, which the limit of
+the run ends. `use_test_clock` says which clock the next runs have: `run-tests`, `run-profile` and the traced run of a report give each test this clock, but not one that declares `outside_effect`. A program, an
+instance and an executable have the clocks of the system.
+
+**The random numbers of a task** are a state of five words: four for the generator, and one that gives each new task a state of its own. The state of a task is in its object, and that of the first task in the line. `make_task`
+makes the state of the new task from the one of its maker (`split_random_state` of [Random.c](../../../runtime/Random.c)). `start_tasks` starts a run with the clock of a test as after `Random.seed!(0)`. Each other run gets its state
+from the system at the first use, so a run without random numbers and tasks does not ask for it. An instance keeps the state for the next request.
 
 ## The switch
 
@@ -63,7 +73,7 @@ The first frame of a task holds the address of `begin_task`, so the first switch
 
 The last handler of a task is at the base of its stack. An exception that no `try` of the task takes continues at `begin_failure`. The task then keeps the exception with the calls that waited at its throw, and its
 state is `:failed`. The field `is_monitored` of the object says whether somebody called `errormonitor` for the task. Then `write_task_failure` of [Machine.c](../../../runtime/Machine.c) writes the exception to the
-standard error in one call of `write`, so the lines of two processes do not mix. When a `TaskFailedException` ends the run, `write_reason` goes from task to task to the first exception, and gives its text and its calls.
+standard error in one call of `write`, in an executable with [the text of its `showerror`](executable.md#the-text-of-a-value-that-ends-the-run), so the lines of two processes do not mix. When a `TaskFailedException` ends the run, `write_reason` goes from task to task to the first exception, and gives its text and its calls.
 
 Before the task fails, `check_task_values` checks the values that the calls of the task touched, as a `catch` does, because another task can still use them. A broken value gives the task a `ConditionError` in place of its
 first exception.

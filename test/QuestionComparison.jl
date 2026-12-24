@@ -143,6 +143,88 @@ function is_unordered((no_outside_effect, same_result))
     return is_yes(same_result) && !is_yes(no_outside_effect) || is_no(no_outside_effect) && !is_no(same_result)
 end
 
+"""
+The depth of the calls of some functions, which walks through the calls find, or 0 when it is not known. A function in no cycle of calls has 1 more than the
+largest depth of the functions that it calls. In a cycle, each function with a declared depth waits as often as the depth says, and before and after each of these
+calls the others wait on the longest way that comes to none of these functions.
+"""
+function walk_call_depths(program, slots)
+    calls, declared, unknown, depths = Dict{String,Vector{String}}(), Dict{String,Int}(), Set{String}(), Dict{String,Int}()
+    function read_calls(slot)
+        return get!(calls, slot) do
+            facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+            facts.is_known || push!(unknown, slot)
+            found = match(r"\bdeclares\(ends, depth = (\d+)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
+            declared[slot] = found === nothing ? 0 : parse(Int, found[1])
+            called = unique(program.names.texts[facts.slots[step]] for step in eachindex(facts.kinds) if Compiler.is_call_step(facts.kinds[step]))
+            return filter(name -> !startswith(name, Compiler.FIRST_SLOT_START), called)
+        end
+    end
+    function find_reached(slot, reached = Set{String}())
+        foreach(name -> name in reached || find_reached(name, push!(reached, name)), read_calls(slot))
+        return reached
+    end
+    "The longest way from a function through those without a declared depth in a cycle, or a number that is too large when the way comes back."
+    walk_way(slot, cycle, way) = slot in way ? 10^9 : declared[slot] > 0 ? 0 : 1 + maximum((walk_way(name, cycle, [way; slot]) for name in read_calls(slot) if name in cycle); init = 0)
+    function walk(slot)
+        return get!(depths, slot) do
+            cycle = filter(name -> slot in find_reached(name), find_reached(slot))
+            members = isempty(cycle) ? [slot] : collect(cycle)
+            outside = [walk(name) for member in members for name in read_calls(member) if !(name in members)]
+            limit = sum(member -> declared[member], members)
+            longest = maximum(member -> walk_way(member, cycle, String[]), members)
+            waiting = isempty(cycle) ? 1 : limit + limit * longest + walk_way(slot, cycle, String[])
+            return any(in(unknown), members) || 0 in outside || waiting >= 10^9 ? 0 : waiting + maximum(outside; init = 0)
+        end
+    end
+    return map(walk, slots)
+end
+
+"""
+The most bytes that a call of some functions makes, which walks through the calls find, or `nothing` when they are not known. A walk that comes back to a function without a
+declared number finds none for it. A function whose set has `makes_nothing` makes nothing for its callers, also when it breaks the set.
+"""
+function walk_made_bytes(program, slots)
+    calls, declared, own, bytes = Dict{String,Vector{Tuple{String,Bool}}}(), Dict{String,Int}(), Dict{String,Union{Int,Nothing}}(), Dict{String,Union{Int,Nothing}}()
+    kept, reached = Dict{String,Bool}(), Dict{String,Set{String}}()
+    function read_calls(slot)
+        return get!(calls, slot) do
+            is_yes = Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
+            facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+            found = match(r"\bdeclares\(makes, bytes = (\d+)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
+            declared[slot] = found === nothing || is_yes || !facts.is_known ? 0 : parse(Int, found[1])
+            own[slot] = is_yes ? 0 : facts.is_known && facts.unknown_make == 0 ? facts.made_bytes : nothing
+            is_yes && return Tuple{String,Bool}[]
+            return [(program.names.texts[facts.slots[step]], facts.sources[step] & Compiler.STEP_REPEATS != 0) for step in eachindex(facts.kinds)
+                    if Compiler.is_call_step(facts.kinds[step]) && !(facts.kinds[step] == Compiler.STEP_CALL && facts.sources[step] & Compiler.CALL_LEAVES != 0)]
+        end
+    end
+    keeps_it(slot) = get!(() -> Compiler.has_fact(Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)).kept, Compiler.FACT_MAKES_NOTHING), kept, slot)
+    add_reached!(names, slot) = (foreach(((name, _),) -> name in names || add_reached!(push!(names, name), name), read_calls(slot)); names)
+    find_reached(slot) = get!(() -> add_reached!(Set{String}(), slot), reached, slot)
+    function walk(slot, path = String[])
+        haskey(bytes, slot) && return bytes[slot]
+        slot in path && return nothing
+        is_cut = slot in find_reached(slot) && declared[slot] > 0
+        found = is_cut ? declared[slot] : compute_sum(slot, [path; slot])
+        found = declared[slot] > 0 && (found === nothing || found > declared[slot]) ? declared[slot] : found
+        # A walk that ends because it came back says nothing about a function on its path that declares a number.
+        isempty(path) && (bytes[slot] = found)
+        return found
+    end
+    function compute_sum(slot, path)
+        read_calls(slot)
+        sum = own[slot]
+        for (name, is_repeated) in read_calls(slot)
+            sum === nothing && return nothing
+            called = keeps_it(name) ? 0 : walk(name, path)
+            sum = called === nothing || is_repeated && called != 0 ? nothing : sum + called
+        end
+        return sum
+    end
+    return map(walk, slots)
+end
+
 "Whether a function ends by the declaration, with a loop as the cause."
 function ends_by_loop(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
@@ -158,7 +240,7 @@ rule agrees with the facts: a word of the set holds when its fact is a yes that 
 function check_set(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
     messages = [message for (_, message) in get_function_errors(program, slot)]
-    broken = filter(contains("` keeps `"), messages)
+    broken = filter(is_broken_set, messages)
     (summary.kept == 0 || length(broken) < length(messages)) && return nothing, true
     has_answer(kind) = Compiler.read_function_answer(program, get_answer(program, kind, slot)).obstacle == 0
     has_answer(Compiler.ASK_FUNCTION) || return nothing, true
@@ -196,7 +278,7 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, a field that the run finds by its name, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+box, a tuple whose count only the run knows, a field that the run finds by its name, a question about the fields of a type, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
 exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
@@ -209,8 +291,11 @@ function list_open_steps(program, slot)
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
                              place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|convert_value)\b", code.text)
-    append!(steps, (found.match for found in questions if !ends_in_fault(found.offset)))
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|collect_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|take_called_field|write_called_field|ask_fields|list_field_names|convert_value)\b", code.text)
+    # `fieldnames(Label)` asks the run for the names of now, but the compiler knows the type: its slot is in the two lines before the call.
+    known_type = r"(%\w+) = getelementptr ptr, ptr %table, i64 \$(\d+)\n  (%\w+) = load ptr, ptr \1\n  %\w+ = call ptr @list_field_names\(ptr %table, i64 \$\d+, ptr \3,"
+    known_calls = [found.offset + first(findfirst("call", found.match)) - 1 for found in eachmatch(known_type, code.text) if startswith(slots[parse(Int, found[2])+1], Compiler.TYPE_SLOT_START)]
+    append!(steps, (found.match for found in questions if !ends_in_fault(found.offset) && !(found.offset in known_calls)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
         rest = first(eachsplit(SubString(code.text, found.offset), "\n}"))
@@ -343,7 +428,7 @@ runs. It can ask for the number of its array, which is another one in each run. 
 it has none, or that it gives the same result each time, and it can declare what it changes: nothing, or some of its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
 finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while` with a measure or without
 one. So a function in no cycle of calls ends, ends by the measure of its loop, or is not known to end. The function can declare that it ends, with
-a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
+a measure or a depth, so these declarations cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
 can have a `requires` that calls a plain function. The function can throw exceptions of the language or one of the program, it can take, throw again or let through
 those of its calls with a `try`, and it can declare that it throws nothing or which types it throws. It can keep words and sets of restrictions, so
 it breaks some of them by its own steps, by a call or by a promise. It can make values, let the tally keep the array, and declare that it makes no value.
@@ -378,14 +463,16 @@ function make_ring_definition(random, name)
                 is_quiet || rand(random) < 0.5 ? " count = count + read_step(tally.counter)\n" :
                 " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n"
     # Most functions that make a value do not declare that they make none, because this is an error.
-    makes = rand(random) < (!isempty(write) || occursin("Source[]", selection) ? 0.05 : isempty(selection) ? 0.3 : 0.7) ? " declares(makes_nothing)\n" : ""
+    makes = rand(random) < (!isempty(write) || occursin("Source[]", selection) ? 0.05 : isempty(selection) ? 0.3 : 0.7) ? " declares(makes_nothing)\n" :
+            rand(random) < 0.25 ? make_bytes_declaration(random) : ""
+    array = rand(random) < 0.15 ? make_array_statement(random) : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
     # A loop that changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.
     chance = rand(random)
     loop = chance < 0.15 ? " for value in values\n  count = count + value\n end\n" :
            chance < 0.3 && !isempty(write) ? " for value in values\n  push!(values, value)\n end\n" :
            chance < 0.45 ? make_count_loop(random) : ""
-    measure = rand(random) < 0.25 ? " declares(ends, measure = count)\n" : ""
+    measure = rand(random) < 0.25 ? make_end_declaration(random) : ""
     condition = rand(random) < 0.15 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
     chance = rand(random)
     fault = chance < 0.15 ? " count = values[count]\n" : chance < 0.3 ? " count = div(count, tally.calls)\n" : chance < 0.4 ? " if count == 7\n  throw(Refused(count))\n end\n" : ""
@@ -396,14 +483,15 @@ function make_ring_definition(random, name)
              chance < 0.4 ? " try\n  return $value\n finally\n  count = div(count, 2)\n end" : " return $value"
     keeps = rand(random) < 0.3 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
     return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws$makes$keeps if count <= 0\n" *
-           "  return 0\n end\n$loop$write$field_write$part_write$effect$selection$fault$ending\nend"
+           "  return 0\n end\n$array$loop$write$field_write$part_write$effect$selection$fault$ending\nend"
 end
 
 const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
+const LANGUAGE_SETS = ["condition", "test"]
 const SET_COUNT = 3
 
-"One or two restrictions: words, and names of some of the sets."
-choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, RESTRICTIONS) for _ in 1:rand(random, 1:2))
+"One or two restrictions: words, the sets of the language, and names of some of the sets."
+choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, [RESTRICTIONS; LANGUAGE_SETS]) for _ in 1:rand(random, 1:2))
 
 "A set of restrictions with a random number. It can hold a set with a smaller number, so no set holds itself."
 make_set_definition(random, number = rand(random, 1:SET_COUNT)) = "const Set$number = restrictions($(join(choose_restrictions(random, 1:number - 1), ", ")))"
@@ -423,6 +511,14 @@ function make_source_definition(random)
     return "function read_source(source::$type)::Int\n return $value\nend"
 end
 
+"A declaration that a function ends: with a measure, or with a depth."
+make_bytes_declaration(random) = " declares(makes, bytes = $(rand(random, (8, 56, 200, 1000, "count", "8 * length(values)"))))\n"
+
+"An array of two or three numbers, which has 64 or 72 bytes."
+make_array_statement(random) = " count = count + length([count, $(rand(random, ("1", "1, 2")))]) - 2\n"
+
+make_end_declaration(random) = " declares(ends, $(rand(random) < 0.6 ? "measure = count" : "depth = $(rand(random, 1:9))"))\n"
+
 "A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
 function make_count_loop(random)
     chance = rand(random)
@@ -435,7 +531,7 @@ make_plain_call(random, count) = "p$(rand(random, 1:PLAIN_SIZE))(values, tally, 
 
 """
 A plain function `p1` to `p3`: it only reads, has no effect outside of the program, and calls up to two plain functions. So a condition can
-call it when it ends. It ends when each `while` in it has a measure, and when the measures cut each cycle of calls that it is in.
+call it when it ends. It ends when each `while` in it has a measure, and when the measures and the depths cut each cycle of calls that it is in.
 It can keep words and sets of restrictions, and it breaks a word when it does not end, throws, or rests on a measure.
 Its own `requires` can call a plain function, so a cycle of calls can go through a condition. Its measure can call a plain function too, which
 is an error when the two are in one cycle of calls.
@@ -443,15 +539,17 @@ is an error when the two are in one cycle of calls.
 function make_plain_definition(random)
     callees = [make_plain_call(random, "count - 1") for _ in 1:rand(random, 0:2)]
     chance = rand(random)
-    measure = chance < 0.45 ? " declares(ends, measure = count)\n" :
+    measure = chance < 0.45 ? make_end_declaration(random) :
               chance < 0.55 ? " declares(ends, measure = $(make_plain_call(random, "0")))\n" : ""
     condition = rand(random) < 0.3 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
+    makes = rand(random) < 0.2 ? make_bytes_declaration(random) : ""
+    array = rand(random) < 0.3 ? make_array_statement(random) : ""
     chance = rand(random)
     loop = chance < 0.2 ? " for value in values\n  count = count + value\n end\n" : chance < 0.4 ? make_count_loop(random) : ""
     value = isempty(callees) ? "count" : join(callees, " + ")
     keeps = rand(random) < 0.4 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
-    return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure$keeps if count <= 0\n" *
-           "  return 0\n end\n$loop return $value\nend"
+    return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure$makes$keeps if count <= 0\n" *
+           "  return 0\n end\n$array$loop return $value\nend"
 end
 
 """
@@ -513,7 +611,8 @@ For the fact "makes nothing", return the functions that make no value, those tha
 their declaration. For the fact "keeps nothing", return the functions after which nothing keeps an object of an argument, and the others.
 For the sets, return the functions that keep their set and those that break it, and
 those with a call that selects its method and has the facts of a set. For the fact "exact types", return the functions with it, and those with a
-step of their own against it. For the condition of the tally, return the functions with a step that can break it. A rule that does not agree with the facts, a code that
+step of their own against it. For the condition of the tally, return the functions with a step that can break it. For the depth of the calls, return the
+functions with a call whose depth the compiler finds, those of them whose depth rests on a declared one, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
 does not agree with the exact types, and steps that do not agree with the text of a function count as a difference.
 """
 function compare_questions(random, edit_count)
@@ -523,7 +622,8 @@ function compare_questions(random, edit_count)
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws, prints = 0, 0, 0, 0, 0, 0, 0
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0, :selected => 0)
-    can_break = 0
+    can_break = known_depths = declared_depths = unknown_depths = 0
+    known_bytes = unknown_bytes = declared_bytes = 0
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
@@ -600,6 +700,19 @@ function compare_questions(random, edit_count)
             fresh_results += count(==(Compiler.FACT_YES), facts.fresh_result)
             other_values += count(==(Compiler.FACT_NO), facts.fresh_result)
             unknown_results += count(==(Compiler.FACT_UNKNOWN), facts.fresh_result)
+            slots = filter(endswith(')'), sort!(collect(keys(questions.known.definitions))))
+            depths, walked = read_call_depths(questions.program, slots), walk_call_depths(questions.program, slots)
+            known_depths += count(>(1), depths)
+            unknown_depths += count(==(0), depths)
+            declared_depths += length(list_promised_depths(questions.program, slots))
+            depths == walked || println("The depths of the calls differ: ", [(slot, pair...) for (slot, pair) in zip(slots, zip(depths, walked)) if !allequal(pair)])
+            different += depths != walked
+            bytes, walked = read_made_bytes(questions.program, slots), walk_made_bytes(questions.program, slots)
+            known_bytes += count(number -> number !== nothing && number > 0, bytes)
+            unknown_bytes += count(isnothing, bytes)
+            declared_bytes += length(list_promised_bytes(questions.program, slots))
+            bytes == walked || println("The bytes of the calls differ: ", [(slot, pair...) for (slot, pair) in zip(slots, zip(bytes, walked)) if !allequal(pair)])
+            different += bytes != walked
             for slot in keys(questions.known.definitions)
                 endswith(slot, ')') || continue
                 kind, is_right = check_set(questions.program, slot)
@@ -619,35 +732,50 @@ function compare_questions(random, edit_count)
                 is_right || println("The steps of $slot that can break the condition of the tally do not agree with its text:\n$(questions.known.definitions[slot].text)")
                 different += !is_right
             end
+            if Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(questions.program)) > LARGEST_MEMORY
+                known = questions.known
+                free_questions!(questions)
+                questions = make_new_questions(known, limit)
+            end
         end
     finally
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
-    # The garbage collector does not see how large the memory of the questions is, and the next round needs as much.
-    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(questions.program))
+    free_questions!(questions)
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
             fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], selected = set_counts[:selected],
-            exact = set_counts[:exact], open_steps = set_counts[:open], can_break)
+            exact = set_counts[:exact], open_steps = set_counts[:open], can_break, known_depths, declared_depths, unknown_depths, known_bytes, declared_bytes, unknown_bytes)
 end
 
 set_copy_limit!((; program), limit) =
     Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(program.names, "copy limit"), limit)
 
+# The memory of a program in Julia only grows. When it has this size after an edit, the program starts again with new questions, so a process has an end of its memory.
+const LARGEST_MEMORY = 2^30
+
+"New questions about a program, which have no answer from an earlier one."
+function make_new_questions(program, limit)
+    questions = Giulia.Questions()
+    set_copy_limit!(questions, limit)
+    Giulia.set_program!(questions, program)
+    Compiler.update_program!(questions.program)
+    return questions
+end
+
+"Free the memory of the compiler for some questions."
+free_questions!(questions) = free_program!(questions.program)
+
 "Compare each answer with the one of an empty program. Return how many answers there are, and 1 when there is a difference."
 function compare_answers(questions, limit)
     Compiler.update_program!(questions.program)
-    expected = Giulia.Questions()
-    set_copy_limit!(expected, limit)
-    Giulia.set_program!(expected, questions.known)
-    Compiler.update_program!(expected.program)
+    expected = make_new_questions(questions.known, limit)
     kept, new = collect_answers(questions), collect_answers(expected)
     for key in union(keys(kept), keys(new))
         get(kept, key, nothing) == get(new, key, nothing) || println("The answer to $key differs.\nkept: $(get(kept, key, nothing))\nnew:  $(get(new, key, nothing))")
     end
-    # The garbage collector does not see how large the memory of the new questions is.
-    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(expected.program))
+    free_questions!(expected)
     return (; answers = length(new), different = Int(kept != new))
 end

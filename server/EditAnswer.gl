@@ -253,7 +253,8 @@ function merge_edit!(bound::BoundProgram, edited::BoundProgram, base::Int, chanc
     return refusal
 end
 
-# The things that an edit changed, and those that the merged program must have for them: what they use, their functions, and their groups.
+# The things that an edit changed, and those that the merged program must have for them: what they use, their groups, and the structs and functions of the
+# methods with the names in their texts.
 function list_merged_things(edited::BoundProgram)
     things = copy(edited.changed_things)
     for index in edited.changed_things
@@ -277,9 +278,26 @@ function list_merged_things(edited::BoundProgram)
                     push!(things, other)
                 end
             end
+            if thing.kind == NODE_FUNCTION && thing.owner != 0
+                for other in list_owner_names(edited, thing.owner)
+                    push!(things, other)
+                end
+            end
         end
     end
     return listed
+end
+
+# The things whose names the text of the struct or of the function of a method has: the fields of the struct, and what it uses. When the branch deleted the
+# owner, the merge brings it back for the method, and the branch can have none of these names.
+function list_owner_names(edited::BoundProgram, owner::Int)
+    names = copy(load_thing!(edited, owner).uses)
+    if is_struct_thing(load_thing!(edited, owner))
+        for field in list_struct_fields(edited, owner)
+            push!(names, field)
+        end
+    end
+    return names
 end
 
 # The parts of a thing, in the order of their numbers: now, or before the edit. The text "" says that the program has no such part.
@@ -358,7 +376,7 @@ function make_conflict_answer(program::Int, conflicts::Vector{MergeConflict})
         start_value!(writer)
         open_object!(writer)
         write_text_field!(writer, "slot", conflict.slot)
-        write_text_field!(writer, "part", ["name", "place", "content", "number", "requires", "provides", "declares", "keeps"][conflict.part])
+        write_text_field!(writer, "part", ["name", "place", "content", "number", "requires", "provides", "declares", "keeps", "struct"][conflict.part])
         write_open_field!(writer, "from", conflict.source)
         write_open_field!(writer, "into", conflict.target)
         close_object!(writer)
@@ -699,10 +717,10 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     close_object!(writer)
     if old_result != result
         callers = Int[]
-        for caller in list_calling_definitions(old_bound, old_slot, true)
+        for caller in list_old_calling_definitions(old_bound, old_slot)
             push!(callers, move_name(old_bound, bound, caller))
         end
-        for caller in list_calling_definitions(bound, slot, false)
+        for caller in find_method_callers(bound, slot).definitions
             add_number!(callers, caller)
         end
         shown = Int[]
