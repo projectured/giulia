@@ -28,25 +28,38 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing, ge
     is_interpreted && Core.eval(julia_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     loaded = Set{String}()
     has_type(type, definition) = all(name -> name == definition.name || Base.invokelatest(isdefined, julia_module, Symbol(name)), find_type_names(type))
-    function load(definition)
-        get_slot(definition) in loaded && return
-        push!(loaded, get_slot(definition))
-        for type in find_types(definition), name in find_type_names(type)
-            type_definition = get(program.definitions, name, nothing)
-            type_definition === nothing || load(type_definition)
-        end
+    function read_expression(definition)
         expression = add_condition_checks(Meta.parseall(definition.text))
         if start_call !== nothing && definition isa FunctionDefinition
             body = only(filter(part -> Meta.isexpr(part, :function), expression.args)).args[2]
             pushfirst!(body.args, Expr(:call, start_call, get_slot(definition)))
         end
+        return expression
+    end
+    function load(definition)
+        is_inner_method(definition) && return load(program.definitions[definition.name])
+        get_slot(definition) in loaded && return
+        push!(loaded, get_slot(definition))
+        methods = definition isa StructDefinition ? filter(other -> is_inner_method(other) && other.name == definition.name, collect(values(program.definitions))) : []
+        for part in [definition; methods], type in find_types(part), name in find_type_names(type)
+            type_definition = get(program.definitions, name, nothing)
+            type_definition === nothing || load(type_definition)
+        end
+        expression = read_expression(definition)
         is_type_definition(definition) && hide_types!(type -> !has_type(type, definition), expression, definition)
+        for method in methods
+            block = only(filter(part -> Meta.isexpr(part, :struct), expression.args)).args[3]
+            append!(block.args, filter(part -> Meta.isexpr(part, :function), read_expression(method).args))
+        end
         Core.eval(julia_module, expression)
     end
     foreach(load, values(program.definitions))
     can_print_structs(program) && define_named_prints(julia_module, get_shown_name)
     return julia_module
 end
+
+"Whether a function is a method of a struct that calls `new`. Julia takes it only inside of the struct."
+is_inner_method(definition) = definition isa FunctionDefinition && occursin(r"\bnew[({]", definition.text)
 
 "Whether a program can write the name of a struct into a text."
 can_print_structs(program) = any(definition -> occursin(r"\b(repr|string)\(|\$", definition.text), values(program.definitions))
@@ -65,7 +78,7 @@ function print_struct(io, value, name)
     print(io, name, "(")
     for index in 1:nfields(value)
         index > 1 && print(io, ", ")
-        show(io, getfield(value, index))
+        isdefined(value, index) ? show(io, getfield(value, index)) : print(io, "#undef")
     end
     print(io, ")")
 end

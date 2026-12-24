@@ -662,7 +662,7 @@ Parts 1 to 3 are one commit, because their tests ran together.
 - [x] **Part 2: the read and `isdefined`.** The check at a known field, in an open use and in `getfield`, the reason of the run, and the facts. The tests have each row of the table of types, and also a field of the type `Task`, `WeakRef`
   and `Function`.
 - [x] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
-- [ ] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
+- [x] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
   read it, because Julia gives any bits there.
 - [ ] **Part 5: the cost.** Measures 1 to 4, and the documents.
 
@@ -679,6 +679,12 @@ Written on 2026-12-24, with parts 1 to 3.
 - **A `new` with an empty field makes the condition of the struct open,** as a write to a field does. The run checks it at the end of the inner method, or before the method gives the object to another one.
 - **The `result` of a task is no empty field.** A task whose code gives no value holds the address 0 there, and a program can pass this result on. So an open read tests only the fields of a struct of the program.
 - **The report of a failed test needed a change.** `is_undefined` in `Comparison.c` saw an address 0 only in the field itself, so an empty field that holds a struct gave `point.x: 0`. It now looks into a struct and a tuple, as the print does.
+- **The random programs** give a `mutable struct` two methods: one fills each field, and the short one gives values to the first fields and then writes each field that would have any bits in Julia. The programs read the empty fields,
+  ask `isdefined` in three forms and describe an empty field as `#undef`. In 8 rounds of `language` with such a struct in most programs (119 of 160), 4 rounds of `memory` and 5 of `proof`, no result differs from Julia. A struct with type
+  parameters has no short `new` in the random programs; `EmptyFieldTest` has it.
+- **A test of the proof has no symbol of a field alone.** `isdefined(holder, :x2)` is an error when an edit deletes the field, because the symbol keeps its number, and a store that reads only the text gives `false`. This rule is older than
+  this step.
+- **Not run in part 4:** `instances` and `executables` need more than 4 GB and more than 2 cores, with this step and without it. They run together with `questions` and `builds` after the merge.
 - **Open point: a `mutable struct` that holds itself.** `mutable struct Node; next::Node; Node() = (node = new(); node.next = node); end` is possible in Julia, because `new()` leaves `next` empty. The language still gives the error
   `Node holds itself`. The approved design does not speak of it. `Union{Nothing,Node}` works, and the editor has no such struct with an empty field that this step must accept.
 

@@ -3,6 +3,9 @@
 
 load_helpers("LanguageRun", "LanguageText")
 
+# The run process searches for free memory at each new value, and it moves each value that can move. So a search also meets each object whose fields have no value yet.
+const SEARCH_AT_EACH_VALUE = ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+
 "The fields of a struct that can be without a value, one for each kind of type: the name, the type, and a value."
 const EMPTY_FIELDS = [
     ("text", "String", "\"a\""), ("mark", "Symbol", ":b"), ("note", "Any", "5"), ("other", "Union{Nothing,String}", "nothing"), ("numbers", "Vector{Int}", "[1]"),
@@ -127,6 +130,7 @@ const READ_WAYS = ["known", "open", "maybe", "symbol", "name", "open name"]
              [call => text for call in ("use_cell", "use_full") for text in ("value", "text", "")]]
     program = compile_program(EMPTY_FIELD_PROGRAM)
     @test find_differences(program, EMPTY_FIELD_PROGRAM, calls) == []
+    withenv(() -> (@test find_differences(program, EMPTY_FIELD_PROGRAM, calls) == []), SEARCH_AT_EACH_VALUE...)
     read(call, way) = only(run_calls(program, [call => way])).text
     @test [read("read_new_text", way) for way in READ_WAYS] == fill("the program reads the field `text` of Holder before its first write", 6)
     @test read("read_written_label", "known") == "falsefalsefalsefalse true truetruetruetrue a value 1"
@@ -254,6 +258,7 @@ const TYPE_PARAMETER_EMPTY_PROGRAM = TEXT_FUNCTIONS * """
     program = compile_program(TYPE_PARAMETER_EMPTY_PROGRAM)
     calls = [call => text for call in ("use_text", "use_number") for text in ("read", "open", "others", "a")]
     @test find_differences(program, TYPE_PARAMETER_EMPTY_PROGRAM, calls) == []
+    withenv(() -> (@test find_differences(program, TYPE_PARAMETER_EMPTY_PROGRAM, calls) == []), SEARCH_AT_EACH_VALUE...)
     @test only(run_calls(program, ["use_text" => "read"])).text == "the program reads the field `value` of Slot{String} before its first write"
 end
 
@@ -383,6 +388,7 @@ const EMPTY_CONDITION_PROGRAM = TEXT_FUNCTIONS * """
     @test [name => result.text for ((name, _), result) in zip(steps, results)] == steps
     holds = ["run_step" => name for (name, text) in steps if !occursin(" ", text)]
     @test find_differences(program, EMPTY_CONDITION_PROGRAM, holds) == []
+    withenv(() -> (@test find_differences(program, EMPTY_CONDITION_PROGRAM, holds) == []), SEARCH_AT_EACH_VALUE...)
 end
 
 @testset "a condition reads no field of another object, also not by `isdefined`" begin
@@ -452,5 +458,6 @@ const EMPTY_PRINT_PROGRAM = TEXT_FUNCTIONS * """
 @testset "a print shows a field without a value as `#undef`" begin
     program = compile_program(EMPTY_PRINT_PROGRAM)
     @test find_differences(program, EMPTY_PRINT_PROGRAM, ["show_cell" => "a", "show_tree" => ""]) == []
+    withenv(() -> (@test find_differences(program, EMPTY_PRINT_PROGRAM, ["show_cell" => "a", "show_tree" => ""]) == []), SEARCH_AT_EACH_VALUE...)
     @test startswith(only(run_calls(program, ["show_cell" => "a"])).text, "Cell(#undef, false) Cell(#undef, false) Cell[Cell(#undef, false)] ")
 end
