@@ -28,7 +28,6 @@ static bool is_concrete_type(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     mark_type(table, type);
     if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return false;
-    if (part->kind == VALUE_NAMED_TUPLE) return !has_parts_limit(part);
     if (part->kind != VALUE_TUPLE) return true;
     check_stack();
     for (int64_t index = 0; index < part->count; index++)
@@ -59,15 +58,6 @@ static bool has_parts_below(char **table, TupleTypeParts parts, TupleTypeParts o
     return parts.repeated < 0 || is_type_below(table, parts.repeated, others.repeated);
 }
 
-// A type such as `@NamedTuple{a::Any}` is below no other type with the same names. Only the type of values that the run finds has other types below it.
-static bool is_named_type_below(char **table, const JuliaPart *part, const JuliaPart *other) {
-    const Text *names = get_part_names(part), *other_names = get_part_names(other);
-    if (!has_parts_limit(other) || names->count != other_names->count || memcmp(names->bytes, other_names->bytes, names->count) != 0) return false;
-    for (int64_t index = 0; index < part->count && !has_parts_limit(part); index++)
-        if (!is_concrete_type(table, part->fields[2 * index + 1])) return false;
-    return has_parts_below(table, (TupleTypeParts){part->fields + 1, 2, part->count, -1}, (TupleTypeParts){other->fields + 1, 2, other->count, -1});
-}
-
 // `S <: T`, as `is_subtype` of the compiler says it.
 static bool is_type_below(char **table, int64_t type, int64_t other) {
     const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other];
@@ -90,7 +80,8 @@ static bool is_type_below(char **table, int64_t type, int64_t other) {
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
     bool is_unnamed_tuple = part->kind == VALUE_TUPLE || description->kind == DESCRIPTION_REPEATED;
     if (other_description->kind == DESCRIPTION_TUPLE) return has_part_names(other_part) ? part->kind == VALUE_NAMED_TUPLE : is_unnamed_tuple;
-    if (part->kind == VALUE_NAMED_TUPLE) return other_part->kind == VALUE_NAMED_TUPLE && is_named_type_below(table, part, other_part);
+    // A type such as `@NamedTuple{a::Any}` is below no other type with the same names. A type whose parts have only a limit is no value, so no question has it.
+    if (part->kind == VALUE_NAMED_TUPLE) return false;
     if (is_unnamed_tuple)
         return (other_part->kind == VALUE_TUPLE || other_description->kind == DESCRIPTION_REPEATED) &&
                has_parts_below(table, list_tuple_parts(description), list_tuple_parts(other_description));
