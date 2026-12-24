@@ -46,6 +46,10 @@ end
 function list_changed_fields(bound::BoundProgram, changed::ChangedThings)
     names = bound.program.names
     fields = FieldReference[]
+    is_listed = make_number_map()
+    for index in changed.indices
+        set_value!(is_listed, index, 1)
+    end
     for place in 1:length(changed.indices)
         index = changed.indices[place]
         before = changed.befores[place]
@@ -54,9 +58,10 @@ function list_changed_fields(bound::BoundProgram, changed::ChangedThings)
         elseif (before.kind == NODE_STRUCT || before.kind == NODE_MUTABLE_STRUCT) && before.content != load_thing!(bound, index).content
             for use in collect_uses(names, read_content_text(bound, before.content).tree)
                 if use.role == USE_MEMBER
-                    field = load_thing!(bound, get_thing!(bound, get_used_name(names, use)))
-                    if field.name != 0
-                        push!(fields, FieldReference(index, field.name))
+                    # A field that changed itself can have another name now, and it is in the list with the name from before.
+                    field = get_thing!(bound, get_used_name(names, use))
+                    if find_value(is_listed, field) == 0 && load_thing!(bound, field).name != 0
+                        push!(fields, FieldReference(index, load_thing!(bound, field).name))
                     end
                 end
             end

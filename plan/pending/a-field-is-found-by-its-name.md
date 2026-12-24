@@ -617,6 +617,19 @@ So all parts have what they need.
   an open use of the name. Measure 5 of section 11 gives its limit of 50 ms, without the tests. An edit that takes no name from a struct must need the same instructions as before.
   - **The new name needs 43 ms,** at a load of 15 on the machine, and 71 million instructions, so 71,000 for each use. That is the check of one definition.
   - **An edit needs 0.0 to 0.2 % more instructions** than `own-show` 83ff6dfb, and the `set` of one function of the compiler 0.4 %. This is not the same count, as the plan asked. No count of instructions is more than 1 % worse.
+- [x] **Part 7: the repair of three faults.** Done on 2026-12-24. The session "Giulia adversarial" searched for faults in e38a8c0c, and found these three in the lists. Both servers had each of them, so no comparison of the two servers could show them.
+  - **A lost field with a use that the compiler knows (fault 32).** The answer to `set` and `merge` had no list at all. The lists took the lost fields from the parts of the fields that changed. But a field that its struct does not have
+    any more keeps its name while a use has its number, so no part of it changes. Now the text of each changed struct before and after the command gives the lost fields too. The lists do not depend on the number of the known uses:
+    a test has no such use, one and two, each with `set` without the field, `set` with another name, `rename`, `set --whole` and `merge`. `delete` of a field is refused, and `delete` of a struct loses no field.
+    When one merge takes a field away and gives it another name, the lost name is the one that the struct of the branch had. The comparison `servers` found this case, because only the server in the language had it wrong at first.
+  - **A merge that brings only a text (fault 33).** The names that a merge looks for came only from the open uses of the definitions that it brings. Now they come from their texts and symbols too, when the program gets a field by a
+    name that is a value.
+  - **A use in a default value (fault 34)** had `tests` 0. The small code that computes the default value had no definition in the count. The same held for a constant such as `const NAME = :size`, whose value is in the code of its users.
+  - **The comparison `field-renames` could find none of them,** because it gave each new name with `rename`, its merges brought only an open use, and its programs had no default value. It has all of this now.
+
+**Open point: fault 36.** `main` has it too, and the coordinator of the lands decided on 2026-12-24 that this entry does not repair it. A closure of a request to an instance, such as `read = y -> y.size`, can not be called in a later
+request, when the program itself has no open use of the name: "the request calls closure 1 of a request, which can not run". The cause: `bind_request_code!` gives the compiler the structs with a field for each name in the code of the
+request, but not for the names in the closures of older requests, whose texts are in the types of the variables. The test is `test/adversarial/ClosureOfRequestWithField.jl` in the commit 447588c0 of the branch `adversarial-faults-tuples`.
 
 ## 18. The design of the fields without a value
 

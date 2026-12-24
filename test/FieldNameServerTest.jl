@@ -455,6 +455,12 @@ const KNOWN_USE_PROGRAM = """
             @test find_lost_uses(answer) == ["get_size(Item)" => 1; index < 3 ? [] : ["has_size()" => 0]; "read_size(Item)" => 1]
             @test contains(ask("merge", branch("lost"), branch("target")), make_lists(0))
             @test contains(ask("merge", branch("named"), branch("named-target")), make_lists(1))
+            # The source gave the field another name and then took it away. The struct of the target lost the name that it had, and not the other one.
+            ask("branch", branch("gone"), branch("renamed")), ask("set", branch("gone"); input = struct_text(""))
+            ask("branch", branch("gone-target"), branch("all"))
+            ask("set", branch("gone-target"); input = "struct Box <: Item\n    height::Int\nend\nfunction get_height(item::Item)\n    return item.height\nend")
+            answer = ask("merge", branch("gone"), branch("gone-target"))
+            @test contains(answer, make_lists(0)) && !contains(answer, "\"field\": \"Label.height\"")
             # The next edit of the struct lost nothing, although the field keeps its name for the known uses.
             @test !contains(ask("set", branch("named"); input = struct_text("    height::Int\n    depth::Int\n")), "\"field\": \"Label.size\"")
         end

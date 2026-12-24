@@ -282,8 +282,8 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 
 The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
 things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `move` runs no test, because it changes no code. A
-`rename` runs tests only when [the run finds a field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type) by the old or the new name, or by a name that is a value. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and
-`giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+`rename` runs tests only when [the run finds a field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type) by the old or the new name, or by a name that is a value. A new name can make a function a test, such as `test_wrap` for `check_wrap`, or change a text that a test compares, such as
+`string(Label(1)) == "Label(1)"`. `giulia test` then runs this test. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
 
 When a struct loses the name of a field, the uses that the compiler knows get the new name, or have an error. A use such as `item.size` with a value of an open type keeps the old name, and the
 run looks for it. So the answer to `rename`, `set` and `merge` lists these uses under `open_uses`, when the value can have the struct:

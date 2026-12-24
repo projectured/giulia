@@ -4461,8 +4461,8 @@ and that a `rename` runs the tests when the program finds fields by their names.
   An edit in an older program follows the same rule.
 - **The texts and the symbols that are equal to the old name** are in a list of their own, but only when the program has code that gets a field by a name that is a value. **The owner** decided this on
   2026-12-24. Such code has a mark in `field_users`: a row with the name `getfield`. One query of the store finds the definitions whose text has `"size"` or `:size`, and their trees decide.
-- **A `rename` runs tests only when an open use has the old or the new name, or when the program has this mark.** Each other new name changes the result of no test. The changes of a `rename` have half of the room in each case, because only the stored program says
-  whether the tests run.
+- **A `rename` runs tests only when an open use has the old or the new name, or when the program has this mark.** No run looks for any other name of a field. But a new name can also change a text that a test compares, such as
+  `string(Label(1))`. The answer then runs no test, and the next `giulia test` does. The changes of a `rename` have half of the room in each case, because only the stored program says whether the tests run.
 - **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
   For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that `fieldnames` gives.
   In an exact code of a method with type parameters, the compiler answers `hasfield(T, :size)` itself, so the record of the test has no name. A test that used such a code counts too.
