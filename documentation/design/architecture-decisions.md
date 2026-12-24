@@ -4430,6 +4430,33 @@ build it is a choice of the assistant. In the process of a request, a search tha
 - **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
   [HolderTest.jl](../../test/HolderTest.jl).
 
+## 200. A field belongs to one struct
+
+**Built in [Merge.gl](../../compiler/Merge.gl), [Layout.gl](../../compiler/Layout.gl) and [Thing.gl](../../compiler/Thing.gl)** by section 14 of
+[a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md). **The owner** approved both parts on 2026-12-24: the merge asks about a field that two structs get, and the
+compiler gives both structs an error. The way to build them is a choice of the assistant.
+
+A use of a field has only the number of the field, so one number can not mean the fields of two structs ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)). An edit gives a field to a second struct only
+after the first one is deleted. But a merge could bring both structs together: one branch deletes `Box` and gives its field to `Bag`, and the other one keeps `Box`. The compiler then took one of the two structs
+for each use, without a word. A `maintains` of the other struct was not checked, and a read of the field with the type of the other struct could end the run with signal 11.
+
+- **The merge asks.** The struct of the target keeps the field, and the one of the source gets a new field with the same name. This is a conflict with the part `struct`, until an agent gives one of the
+  two definitions. A use of the old field in a definition of the source means the other struct then, and it has an error. Only an agent knows which use must change.
+- **The field is new before the merge reads the text of the agent.** So a name in this text means the field that the agent saw in the conflict. When the first struct loses the field in the decision, the second one gets
+  it back.
+- **The compiler gives both structs an error.** A struct with an error has no value, so no test runs with a wrong type. This also holds for a program that an older version stored, and for one that a person wrote into the
+  files of git.
+- **The input `ASK_SHARED_FIELDS` has the other structs of a field,** by the number of each struct. It is empty for a usual struct. The binder gives it when a second struct gets a field, so nobody
+  searches the program for it.
+- **One definition repairs the program.** A field without a number in the text of a struct is a new field when another struct has it too.
+- **Rejected: a field that belongs to more than one struct.** Each use would need all structs of its field, and a new name for the field of one struct would change the other one.
+- **Rejected: a search for the structs of each field when a program is loaded.** It reads the users of all fields. The input costs nothing until a field has two structs.
+- **Rejected: a question for each field.** A layout would ask one question more for each field. Now it asks one for each struct.
+- **Rejected: the merge gives the new field without a question.** The errors of the uses would stand in the answer, but no line would say why.
+- **Shown by:** "a field that one branch gave to another struct" in [MergeTest.jl](../../test/MergeTest.jl), "a field of two structs is an error in both" in [BinderTest.jl](../../test/BinderTest.jl), "a stored program with one
+  field in two structs has errors, runs no test, and one definition repairs it" in [NewServerTest.jl](../../test/NewServerTest.jl), and the comparisons `merges` and `program-merges`, whose random edits give the
+  field of a deleted struct to another one.
+
 ## Open decisions
 
 | Question | Used now |

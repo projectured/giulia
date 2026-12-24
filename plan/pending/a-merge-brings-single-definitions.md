@@ -888,3 +888,40 @@ The other random comparisons with merges have no difference on the same code: `m
 
 **The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it. The repairs 9 to 11
 have no exact run of their own yet.
+
+## 14. A field of two structs
+
+In work since 2026-12-24, on the branch `two-owners`. The owner approved the two parts of the repair on this day, without a land.
+
+**12. A merge could give two structs one field,** also a full merge, in both servers. This fault is older than this plan, and `main` has it. A use of a field has only its number, so the compiler
+could not say which struct a use means.
+
+| Step | What occurs |
+|---|---|
+| `main` has `struct Box` with the field `size`, and `read_box` reads it. | The use in `read_box` holds the number of the field. |
+| Alice deletes `Box`. | The text of `read_box` shows `box.size₆` now. |
+| Alice writes `struct Bag` with the field `size₆`. | `Bag` gets the field of `Box`, so each use of the field stays right. This is the usual way to give a struct another name with other methods. |
+| `giulia merge alice main --only Bag`, or a full merge when `main` gave `Box` a new method, a new condition or a new field | Before the repair, both structs lived in `main` with one field, and there was no question. |
+
+What could occur in such a program:
+
+- A `maintains` of one of the two structs did not run after a write to the field through a value of the type `Any`.
+- When the field has the type `Int` in one struct and `String` in the other one, a read took the wrong type. The run ended with signal 11.
+- A new name for the field of one struct changed the other one too.
+- After an agent gave `Bag` a field of its own, a read of a `Box` could still end with the `FieldError` "a value of Box has no field size", until somebody wrote `Box` again.
+
+**The repair has two parts** ([decision 200](../../documentation/design/architecture-decisions.md#200-a-field-belongs-to-one-struct)):
+
+- [x] **The merge asks.** The struct of the target keeps the field, and the one of the source gets a new field with the same name. This is a conflict with the part `struct`, which has the texts of
+  both structs. The agent decides it as each other conflict ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)).
+- [x] **The compiler gives both structs an error** when two structs of a program have one field. No edit and no merge makes such a program now, but a store or a git repository of an older version can have
+  one. One `set` of one of the two structs repairs it, also with the same text.
+
+**What the work found:**
+
+- *The new field must exist before the merge reads the text of the agent.* The first design separated the fields after it. Then a name in the text could mean the field of the other struct, and when both branches gave
+  the field a new name, a second question came after the decision.
+- *The first struct can lose the field in the decision.* Then the second one gets the old field back, and all uses of the source stay right.
+- *The random edits did not reach the fault.* They now give the field of a deleted struct to another struct by its number, and each program of a comparison gets the check that no field has two structs.
+- *The tests are red without the repair:* the new tests of `MergeTest`, `BinderTest`, `SmallMergeTest` and `NewServerTest`, 6 of 30 rounds of `merges` (seeds 1 to 30), and 3 of 26 rounds of
+  `program-merges` (seeds 41000 to 41025). With the repair, 32 rounds of `program-merges` (seeds 41000 to 41031) have no fault.

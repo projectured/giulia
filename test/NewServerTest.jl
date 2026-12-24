@@ -3360,6 +3360,44 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # An older version of Giulia could store a program with one field in two structs. A test of it read the field of one struct with the type of the other one, so its
+    # run could end with signal 11.
+    @testset "a stored program with one field in two structs has errors, runs no test, and one definition repairs it" begin
+        make_struct(name, type) = "struct $name\n    size::$type\nend"
+        reader = "function count_size(value)\n    return ncodeunits(value.size)\nend\nfunction test_size()\n    return count_size(Bag(\"abc\")) == 3\nend"
+        errors = r"\{\"slot\": \"(Bag|Box)\", \"line\": 2, \"message\": \"size is a field of (Bag|Box) too; define (Bag|Box) or (Bag|Box) again, and it gets a field of its own\"\}"
+        list_structs(answer) = sort!([found.captures for found in eachmatch(errors, answer)])
+        expected = [["Bag", "Box", "Bag", "Box"], ["Box", "Bag", "Box", "Bag"]]
+        mktempdir() do folder
+            files = joinpath(folder, "files")
+            mkdir(files), git(files, "init", "-q", "-b", "main")
+            with_new_server(folder; seed = 1) do send
+                ask(arguments...; input = "") = last(send(arguments...; input))
+                ask("set", "main"; input = join((make_struct("Box", "Int"), make_struct("Bag", "String"), reader), "\n")), ask("save", "main", files)
+                path = joinpath(files, "main.gl")
+                box_field, bag_field = (found.match for found in eachmatch(r"\bsize[₀-₉]+(?=::)", read(path, String)))
+                write(path, replace(read(path, String), bag_field => box_field))
+                # No definition has the old field of `Bag` now, so it has no line in the file `numbers`.
+                number, numbers = map(digit -> '0' + (digit - '₀'), match(r"[₀-₉]+", bag_field).match), joinpath(files, "numbers")
+                write(numbers, join(line for line in eachline(numbers; keep = true) if !startswith(line, "$number "))), write_hash(files), commit_folder(files)
+                @test list_structs(ask("load", files, "again")) == expected
+                @test startswith(ask("test", "again", "--safety", "2"), "{\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_size()\"")
+            end
+            # A check by another compiler finds the two structs again.
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                run_query!(database, "DELETE FROM states WHERE question % 64 = ?", Giulia.CompilerInJulia.ASK_SHARED_FIELDS)
+            finally
+                Giulia.close_database!(database)
+            end
+            with_new_server(folder; seed = 1, settings = "copy limit=0") do send
+                @test list_structs(last(send("set", "again"; input = "function other()\n    return 1\nend"))) == expected
+                answer = last(send("set", "again"; input = make_struct("Bag", "String")))
+                @test isempty(list_structs(answer)) && contains(answer, "\"errors\": [") && contains(last(send("show", "again")), make_struct("Bag", "String"))
+            end
+        end
+    end
+
     @testset "save writes only what changed, and keeps the work of a person" begin
         mktempdir() do folder
             with_new_server(folder) do send
