@@ -278,7 +278,8 @@ end
 # The definition that blocks a slot which is not valid: for `language !=(Color, Color)` the one that its body needs, and for each other slot that the compiler
 # makes the one of `find_made_definition`. The code of `default f(Shape)` selects its method, which can be another one than its definition, so without an error
 # of its own it is blocked by the one that this code needs. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types
-# bring, because the definition of that code has no error.
+# bring, because the definition of that code has no error. An exact code answers for itself, without a question about its definition: the check of `f(x::T)` with the
+# call `f(nothing)` asks for this slot too, and would then block itself.
 function find_blocking_method(program::Program, slot::Int)
     names = program.names
     definition = find_made_definition(program, slot)
@@ -289,12 +290,7 @@ function find_blocking_method(program::Program, slot::Int)
         if program.needed != 0 || !is_valid
             return definition
         end
-    elseif is_exact_slot(names, slot)
-        text = ask(program, ASK_BODY, definition)
-        if program.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
-            return definition
-        end
-    elseif !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
+    elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
         return definition
     end
     text = ask(program, ASK_BODY, slot)
