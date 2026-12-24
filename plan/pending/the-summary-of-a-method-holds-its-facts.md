@@ -2291,6 +2291,10 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **Six faults by hand,** five in `runtime/Machine.c` and one in the search of `compiler/Bound.gl`. The tests find all six, but at first four of them had no test that could find them:
     - The tests start a search after each 100 values, and with this setting no array grows in its place. LanguageTest now also has the settings of a normal start.
     - `explain` runs a test again only when it failed. So the test of a run that keeps its history has a wrong test now, whose methods make exactly the bytes that they declare.
+  - **A fault that the session of the SDL2 work found in this step, repaired in 2bb2207b:** `explain` gave no first difference when only one of the two programs dropped the first elements of an array. A traced run now gives an array the same
+    room as another run, and this room depends on the number of the dropped elements. So after a changed call, the comparison of the two runs gives both arrays the smaller number of them, as it does for the room. ExplanationTest has
+    the check, and nobody ran this file after the change of the machine. **Rejected: a room that does not depend on the dropped elements in a traced run,** because an array then grows at other calls than in another run, and its method counts
+    other bytes also when no changed function used the array. One limit remains: an array that a changed function left with another room can grow earlier in the report.
 
 **The proof.**
 
