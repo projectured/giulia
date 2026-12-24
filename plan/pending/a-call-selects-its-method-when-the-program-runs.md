@@ -2430,6 +2430,26 @@ the type of `other`. A place of a method accepts a list of type numbers in the r
 the known value, so the types of the call now decide each place where all the values fit (`compute_methods_block`). The run compares numbers only for the other places. One rule replaces the one for tuples alone. A table of
 about 900 calls with 27 types of a parameter compares it with stock Julia, and the random programs with type parameters have such calls too (`make_known_calls`).
 
+**A type parameter with two places in one limit,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. `f(rows::Vector{<:Tuple{T,T}}) where {T}` accepted a `Vector{Tuple{Int,String}}`, and stock
+Julia has no method for this call. The slot of the method already lost the fact: it was `f(Vector{<:Tuple{Any,Any}})`. A table with 29 heads and about 80 calls shows the rule of Julia:
+
+- The places of `T` as the type of a value, a part of a tuple or a member of a union form groups. The arguments are one group. Each limit is a group of its own: a limit in braces, and that of another type parameter.
+- `T` must be one exact type when one group has two places of it or more, and `T` stands nowhere in braces. `Vararg{T}` counts as two, and a union counts as its member with the most places.
+- Two groups do not add up. `f(a::T, b::Vector{<:Tuple{T}})` takes `f(1, [("a",)])`, with a union for `T`.
+
+The slot of the method, the match of a call and the comparison of two methods now use this one rule (`count_group_uses`, `fit_limit!`). The random methods and the random pairs of equal methods have such types too. The
+general code of part 3 needs the same rule in the run.
+
+**Open: the limit of a struct in the order of two methods,** found on 2026-12-24 by the session of the tuples. The fault is on `main`, and it is rare. For `struct Box{T<:Union{Int,String}}`, stock Julia compares two methods
+without the limit of the struct, and the compiler puts this limit into `Box{<:Real}` first:
+
+| Methods | The call `take(Box(1))` in Julia | The compiler |
+|---|---|---|
+| `take(::Box{<:Union{Int,Float64}})` and `take(::Box)` | a `MethodError`, because no method wins | the first method |
+| `take(::Box{<:Real})` and `take(::Box)` | the second method | the first method |
+
+A limit below that of the struct, as `Item{<:Integer}` for `struct Item{T<:Real}`, has the right order. The repair comes after the land of `exact-codes-land`.
+
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
 number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
 
