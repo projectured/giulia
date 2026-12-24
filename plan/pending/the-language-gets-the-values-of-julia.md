@@ -977,7 +977,8 @@ the branch of the type parameters, as its session says.
       the function, and the types come from the values. The test `ShowErrorTest` has 18 such calls.
     - A print of an array with elements such as `Tuple{Vararg{Bool}}` gives each part its known type, so `true` is a `1` there, as in Julia.
     - A stop inside `Any[a, b]` takes the place of the whole array, as a stop inside each other form does.
-  - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it.
+  - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it. The owner approved on
+    2026-12-24 one common land of this part with the bounds of the calls and `Ref`, when all checks pass and no measure is more than 2 % worse.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
