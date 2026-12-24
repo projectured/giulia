@@ -555,8 +555,8 @@ The points below are decisions of the assistant.
   never runs asks none. More questions in the check would make each edit slower. The table `users` is no place for the names either: an edit of a function with `.size` would then read all other definitions with `.size`.
 - **The cost** is one check for each definition with the name, only in the request that asks. Part 6 measures it.
 - **Possible later: the rows of `field_users` in `users`,** with the negative number of the name in the place of the number of the used thing. Both tables have the same two columns, and an edit of a function asks only for the numbers of
-  things, so it reads no row of a name. SQLite reads the text of each table at the start of a request. A trial on 2026-12-24 gave 47,000 instructions more for `show main wrap` (2.6 %) and 74,000 for `show main wrap State work_1`
-  (2.9 %), and the new table is the probable cause. Nobody measured the gain of one table less.
+  things, so it reads no row of a name. `show` reads neither of the two, but SQLite reads the text of each table at the start of a request. The gain is small: in a trial on 2026-12-24, all branches of this land together gave
+  1.1 % more instructions for `show main wrap` and 0.5 % more for `show main wrap State work_1`, against the run of the group before them. Nobody measured the share of the table.
 - **A store of an older version** gets the new tables at the first start of the new server, without a command. The server throws the computed tables away and makes them again, as after each change of these tables. Measured on 2026-12-24 with
   2 cores, for a store with the program of the compiler (6,900 contents) and 200 edits: the start takes 0.4 to 0.6 s in place of 0.03 s, and the first `list` of a group 2.6 s in place of 0.3 s. The first `build` compiles all 2,467 functions
   again, in 14 s in place of 0.2 s. The programs, the branches and the history stay. The results of the tests go, so the first `test` runs each one again.
