@@ -277,3 +277,10 @@ more. All kinds need 14 jobs. The short comparison `builds` has 20 rounds in pla
 **The check of each day makes up to four runs.** The second run of `main` gave 123.8 %, the third one 116.0 % and the fourth one 117.2 %. So when the second run is over the limit, the files run
 again, at most two times, until two runs differ by less than 1 point. It has 3 processes in place of 4: with 4 of them, the system ended processes because the 8 GB were full, and
 `FaultsTest` did not pass.
+
+**Two proposals wait for the word of the owner,** and nothing of them is built:
+
+- **An entry that contains the commit of a red entry must not enter again by itself.** Some branches merge the branch in front of them, to solve a conflict before the land. When the
+  entry in front is red, `land.sh` enters the ones behind it again without it, but such a branch brings the red code along. The tests of its own entry can miss
+  the fault, because it can name fewer comparisons. Until then, a session with such a branch enters only when the other branch is on `main`.
+- **A job whose branch `queue/*` is gone ends in its first step.** GitHub goes on with the run of a deleted branch, and the jobs take machines from the entries that wait.
