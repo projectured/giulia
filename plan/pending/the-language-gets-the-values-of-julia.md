@@ -1693,6 +1693,12 @@ that took the machine code of one branch, `checked_programs[2:end]` in `collect_
 The check reads the rows of the store itself. The command `test` does not show a lost result, because the server has the results of each branch in its memory too.
 Five planted faults in `Collect.jl` are found, two of them only by this check: the machine code of one branch, and the results of one branch. The 24 rounds have no difference and the same counts as before, in 236 s in place of 229 s.
 
+**The second entry at GitHub, 2026-12-24, was red for two limits of time, and no program of Giulia was at fault.** 16 of 18 jobs passed.
+- `programs` had a difference for the seeds 1007 and 1014. The comparison gave the program that runs 30 s for all 50 edits together. The program runs 12.6 s here, but a round at GitHub needed about 27 s on average, so the limit ended the two slowest programs.
+  With a limit of 4 s, both seeds give the same picture here. Now each line of the program has the limit of 30 s, and a program with 150 edits runs 38 s and passes. A program that hangs and a program that crashes are faults with a text of their own, and both
+  stay red: a stop signal gives "the program gave no line in 30 s", and the signal 6 gives "the program ended, with the exit code 0 and the signal 6". The 24 rounds have no difference.
+- The job `builds store prints` had no difference and reached its 15 minutes in the second in which it ended. The table of the seconds in `tests.yml` had no number for `prints`, which needs 258 s, and 220 s for `builds`, which needed 407 s.
+
 **The same commands need 2.0 and 2.6 % more instructions than on `main`,** for two recorded rounds of `collect` without a print. That is the size of the rows "from the edit to its results" above. The answers are the same, apart from the line breaks of the printer.
 
 **Fault 25, on the branch `print-with-more-values`, which goes behind this one:** `print` as a value of an open type threw a `MethodError` for 0, 1, 3 or more values, and for two values without an `IO`. So did `show` for one value. A `catch` took it, and the
