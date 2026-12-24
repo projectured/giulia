@@ -1540,6 +1540,15 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 **For the merge with the type parameters** ([the plan](a-call-selects-its-method-when-the-program-runs.md)): a method that a slot of its own calls, as `f(M)`, gets its code with `find_run_code(program, method)`. A type that only the run makes has a number above
 `SLOT_LIMIT` and its name in `names[type]`, so `record_slot_name` of `Machine.c`, which writes the number of a type as a slot, needs a form for such a type. The one that merges second does this.
 
+**The trial merges, in the night to 2026-12-24.** The local branch `own-show-merge-buffer` holds this step, `exact-types` and `buffer-and-native`. The decisions are of the assistant, and the real merge takes them over:
+
+- **The selection of a print knows the type parameters.** `list_own_prints` gives the own methods for a slot, and `is_print_decided` says if the compiler can select one. An own `show` can have type parameters, and it takes the values that it takes in Julia.
+- **The code of the language checks no condition of a struct.** With the word `maintains`, each touched value has a check at the end of a method, so a program could not print a value whose condition is broken. The text of the exception that ends an executable needs this print.
+- **The check of a condition names the type of its value** for the end of an executable, as a `throw` does.
+- **The header of an executable has two new numbers,** one of each branch: first the count of the end texts, then the instruction sets.
+- **The buffer of the output is empty before a text goes to the standard error,** so the lines stay in the order of the program.
+- **Two more tests had a helper with the name `show`,** which is now `tell`.
+
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
 
