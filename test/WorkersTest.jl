@@ -228,6 +228,9 @@ read_group(path) = parse(Int, read(path * ".group", String))
               (; share = "70.0 %", lines = ["with the files that only GitHub runs: 120.0 % of the budget"], is_over = false)
         @test describe_budget([make_result("File1", 10^9), make_result("File2", nothing)]) ==
               (; share = nothing, lines = ["this machine can not count instructions, so the command checks no budget"], is_over = false)
+        # The memory of a job of its own holds when it is over the limit of all jobs.
+        @test run_job(Job("own", `sleep 0.5`; own_memory = 2^30); time_limit = 10, memory_limit = 1).fault == ""
+        @test run_job(Job("common", `sleep 0.5`; own_memory = 1); time_limit = 10, memory_limit = 2).fault == "over the limit of 0 MB of memory"
         small = run_job(Job("small", `true`); time_limit = 10, memory_limit = 2^30, instruction_limit = 10^9)
         @test small.fault == ""
         # A machine that can not count checks no limit of instructions.

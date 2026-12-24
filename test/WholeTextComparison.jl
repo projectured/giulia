@@ -1,7 +1,7 @@
 # The random comparison of the edits by text: a whole text gives the program of this text, whatever program was there before. The expected text
 # comes from the parts of the text, and not from the compiler.
 
-using Giulia: EditException, PART_NAME, set_text, set_whole_text, write_program
+using Giulia: EditException, PART_NAME, PART_PLACE, set_text, set_whole_text, write_program
 
 load_helpers("NamedProgram", "BinderComparison")
 
@@ -14,15 +14,19 @@ end
 
 copy_groups(groups) = [GroupText(group.name, group.comment, copy(group.blocks)) for group in groups]
 
+"The definitions of a text of a group. No empty line is between two constants, and one is before each method inside a struct."
+split_blocks(text) = filter(!isempty, map(String ∘ strip, split(replace(text, r"^(const .*)\n(?=const )"m => s"\1\n\n"), r"\n\n(?! )")))
+
+"The same definitions, with each method of a struct as a block of its own."
+list_definitions(blocks) = isempty(blocks) ? String[] : split_blocks(format_text(join(blocks, "\n\n")))
+
 "Read a whole text, as `show` prints it, without the compiler."
 function read_groups(text)
     groups = GroupText[]
     for part in split(text, r"(?:\A|(?<=\n\n))# group "; keepempty = false)
         name, rest = split(part, '\n'; limit = 2)
         comment = match(r"^(#.*\n)*", rest).match
-        # No empty line is between two constants.
-        blocks = split(replace(rest[ncodeunits(comment)+1:end], r"^(const .*)\n(?=const )"m => s"\1\n\n"), "\n\n")
-        push!(groups, GroupText(name, comment, filter(!isempty, map(String ∘ strip, blocks))))
+        push!(groups, GroupText(name, comment, split_blocks(rest[ncodeunits(comment)+1:end])))
     end
     return groups
 end
@@ -48,6 +52,23 @@ function find_head(block)
     return String(replace(line, "function " => "", r"\w+::" => ""))
 end
 
+"""
+The text of some blocks as the server prints it, with their numbers. A method that calls `new` stands inside the struct with its name when the same group has it, after
+the fields and in the order of the group. `format_text` takes each method out of its struct.
+"""
+function format_blocks(blocks)
+    parts = split(chomp(format_text(join(blocks, "\n\n"))), "\n\n")
+    find_struct(name, number) = findfirst(part -> contains(part, Regex("^(mutable )?struct $name$number\\b", "m")), parts)
+    owners = map(parts) do part
+        found = calls_new(part) ? match(r"^(?:@noinline )?function ([A-Za-z_]\w*?)([₀-₉]*)[({]"m, part) : nothing
+        found === nothing ? nothing : something(find_struct(found[1], found[2]), find_struct(found[1], ""), Some(nothing))
+    end
+    return join(map(filter(place -> owners[place] === nothing, eachindex(parts))) do place
+        methods = ["\n\n" * replace(part, r"^(?=.)"m => "    ") for (part, owner) in zip(parts, owners) if owner == place]
+        isempty(methods) ? parts[place] : chopsuffix(parts[place], "\nend") * join(methods) * "\nend"
+    end, "\n\n") * "\n"
+end
+
 "The text that `show` prints for some groups, without numbers. The line of a function with a method stands there only with a comment."
 function make_expected_text(groups)
     # The name of a method of a type in braces, such as `Box{T}(value)`, is the one of the type.
@@ -61,7 +82,7 @@ function make_expected_text(groups)
         end
         position(text) == 0 || print(text, '\n')
         print(text, "# group ", drop_numbers(group.name), '\n', group.comment)
-        isempty(blocks) || print(text, '\n', drop_numbers(format_text(join(blocks, "\n\n"))))
+        isempty(blocks) || print(text, '\n', drop_numbers(format_blocks(blocks)))
     end
     return String(take!(text))
 end
@@ -111,7 +132,7 @@ members of a union have the order of their names, because the printer orders the
 function list_names(text)
     get_name(member) = replace(member, r"[₀-₉]+" => "")
     text = replace(text, r"Union\{([^{}]*)\}" => found -> "Union{$(join(sort(strip.(split(chop(found; head = 6, tail = 1), ',')); by = get_name), ','))}")
-    blocks = filter(block -> !contains(strip(block), FUNCTION_LINE), split(text, "\n\n"))
+    blocks = filter(block -> !contains(strip(block), FUNCTION_LINE), split(text, r"\n\n(?! )"))
     return [(match[1], match[2]) for block in blocks for match in eachmatch(r"([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*)", block)]
 end
 
@@ -141,7 +162,7 @@ function check_numbers(before, after, text)
 end
 
 "Why a whole text can be refused: it defines something two times, or it has a name that does not say which thing it means."
-const REFUSALS = r"two times|the name \w+ too|is a variable here|the result needs a name that no argument and no variable has|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is (a struct|a function|a constant|a method|an abstract type), and the text|is no abstract type, so|needs an argument that takes only structs|is a type parameter|can not be a type parameter|only the type parameters before it"
+const REFUSALS = r"two times|the name \w+ too|is a variable here|the result needs a name that no argument and no variable has|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is (a struct|a function|a constant|a method|an abstract type), and the text|is no abstract type, so|needs an argument that takes only structs|is a type parameter|can not be a type parameter|only the type parameters before it|is a method of it, so it has the name"
 
 "Do an edit. Return the checked program after it, or the reason why it is refused."
 function try_edit(edit, checked, seed)
@@ -157,6 +178,16 @@ end
 
 set_whole(text, group = "") = bound -> Compiler.set_whole_text!(bound, text, group)
 
+"""
+Whether an edit changes a program. The text shows a method that calls `new` inside its struct, also when another definition stands between the two in the order of the
+group. So the text put back can change the place of such a method, and no text.
+"""
+function has_changes(program, edited)
+    return any(edited.changes) do (; thing, part)
+        part != PART_PLACE || !haskey(program.contents, thing) || !calls_new(get_definition_text(program, thing))
+    end
+end
+
 "The text of a program in both forms leads back to the same program, and the text of each group too."
 function check_way_back(checked, counts)
     for group in read_groups(write_program(checked))
@@ -166,7 +197,7 @@ function check_way_back(checked, counts)
             is_name_unclear(exception, [get_definition_text(checked.program, thing) for thing in keys(checked.program.contents)]) || rethrow()
             continue
         end
-        isempty(edited.changes) || error("the text of $(group.name) does not lead back: $(edited.changes)\n$(write_program(checked, true))")
+        has_changes(checked.program, edited) && error("the text of $(group.name) does not lead back: $(edited.changes)\n$(write_program(checked, true))")
     end
     for has_numbers in (false, true)
         text = write_program(checked, has_numbers)
@@ -178,7 +209,7 @@ function check_way_back(checked, counts)
             counts[:unclear] += 1
             continue
         end
-        isempty(edited.changes) || error("the text does not lead back: $(edited.changes)\n$text")
+        has_changes(checked.program, edited) && error("the text does not lead back: $(edited.changes)\n$text")
         counts[:same] += 1
     end
 end
@@ -236,7 +267,8 @@ function check_changed_text(random, checked, empty, groups, counts)
     expected = make_expected_text(groups)
     # An empty line stands below the comment of a group, also when the group is empty.
     strip(drop_numbers(write_program(after))) == strip(expected) || error("the text gives another program:\n$text\n--- expected:\n$expected\n--- found:\n$(write_program(after))")
-    check_numbers(checked, after, write_groups(sort(groups; by = group -> group.name)))
+    printed = [GroupText(group.name, group.comment, isempty(group.blocks) ? String[] : [format_blocks(group.blocks)]) for group in sort(groups; by = group -> group.name)]
+    check_numbers(checked, after, write_groups(printed))
     check_edited_program(after)
     check_way_back(after, counts)
     counts[:changed] += 1
@@ -276,8 +308,10 @@ function check_changed_group(random, checked, counts)
         return length(found) == 1 && !(is_in_part && !haskey(after.program.contents, only(found))) ? only(found) : name
     end
     find_thing_head(block, is_in_part) = replace(find_head(block), r"[A-Za-z_][A-Za-z_0-9]*[₀-₉]*" => name -> find_thing(name, is_in_part))
-    heads = Set(find_thing_head(block, true) for block in part.blocks)
-    whole = [group === chosen ? part : GroupText(group.name, group.comment, filter(block -> !(find_thing_head(block, false) in heads), group.blocks)) for group in groups]
+    heads = Set(find_thing_head(block, true) for block in list_definitions(part.blocks))
+    # A method inside a struct stays in its group when the struct goes to the other one.
+    list_others(group) = filter(block -> !(find_thing_head(block, false) in heads), list_definitions(group.blocks))
+    whole = [group === chosen ? part : GroupText(group.name, group.comment, list_others(group)) for group in groups]
     other, _ = try_edit(set_whole(write_groups(whole)), checked, rand(random, UInt64))
     if other isa String
         # A name without a number in the other groups can mean another thing than in the text of the group.
@@ -286,6 +320,8 @@ function check_changed_group(random, checked, counts)
         return
     end
     # Another group can use a thing that went away. The use then has the number of this thing, and in a whole text it is a name without a thing.
-    drop_numbers(write_program(after)) == drop_numbers(write_program(other)) || error("the group gives another program:\n$text\n--- expected:\n$(write_program(other))\n--- found:\n$(write_program(after))")
+    # A text that shows a method inside its struct does not say the place that the method has when it stands alone.
+    order_methods(program) = [(group.name, group.comment, filter(!calls_new, group.blocks), sort(filter(calls_new, group.blocks))) for group in read_groups(drop_numbers(write_program(program)))]
+    order_methods(after) == order_methods(other) || error("the group gives another program:\n$text\n--- expected:\n$(write_program(other))\n--- found:\n$(write_program(after))")
     counts[:groups] += 1
 end

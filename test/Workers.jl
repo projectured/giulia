@@ -14,10 +14,12 @@ const RESULT_MARK = "#result "
 # The start of the line with which a process says that it skipped a test, and why.
 const SKIP_MARK = "  skipped: "
 
-"A command with the name that the answer has for it."
+"A command with the name that the answer has for it. `own_memory` is the memory in bytes that this job can use when the limit of all jobs is smaller."
 struct Job
     name::String
     command::Cmd
+    own_memory::Int
+    Job(name, command; own_memory = 0) = new(name, command, own_memory)
 end
 
 """
@@ -78,6 +80,7 @@ end
 function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int), end_time = Inf)
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece = start
+    memory_limit = max(memory_limit, job.own_memory)
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
     process = open(pipeline(detach(make_stopped_command(job.command)); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
