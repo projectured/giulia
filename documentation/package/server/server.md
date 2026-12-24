@@ -212,6 +212,11 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 | `keeps_nothing` | After a call that comes back, nothing new holds an object of an argument. With a `no`, `keeps` says who keeps what: `groups keeps group`, `the result keeps the parts of page`, `C keeps bytes`, or `a task keeps job`. A task keeps its function, the value of a `schedule` or a `notify`, and a task that waits for it, and the line of the tasks that can run keeps each task in it. An exception that leaves the call can hold each object of the arguments, and the fact says nothing about it. |
 | `fresh_result` | After a call that comes back, each object that the result gives is new, and nothing else refers to it, so the caller can free it. A result that is no object, such as an `Int` or `nothing`, is a `yes` too. A tuple and a struct that can not change stand for their parts. What an object of the result holds is no part of the fact: `keeps_nothing` says it. The fact is `no` when the result can be an argument, a part of an argument, or a written text, and when an argument, C, a task, or another object of the result can hold it after the call. It is `unknown` when the compiler can not tell two values of the method apart, as in a list of nodes, where each node holds the one before, and when nothing is known about a called method or after a wait for another task. No declaration gives this fact, because a wrong one would break the memory. |
 
+`call_depth` is a number and no `yes`: the most calls of methods that can wait on one stack inside a call of the method, with this call. A method that calls no other one has 1. Its `cause` is the way of the calls
+that goes deepest. A call in a condition or in a measure counts, and so does the check of the condition of a struct, also where a run leaves it out. The function of a new task does not count, because a task has a
+stack of its own. A C function does not count either, because it is no method. The value is `unknown` when the method reaches a cycle of calls, a call that selects its method when the program runs, or a call of a
+value whose code the run finds. The `cause` is then the way to this call. The compiler computes the number for the answer, and keeps it nowhere ([Bound.gl](../../../compiler/Bound.gl)).
+
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
 keywords, has no line. The answer is one line of JSON, and this example shows it in more lines:
@@ -231,12 +236,14 @@ $ giulia explain main add_two --facts
     {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"},
     {"method": "add(Vector{Int}, Int)", "line": 3, "step": "makes a value of the type `Vector{Int}`"}]},
   "keeps_nothing": {"value": "yes"},
-  "fresh_result": {"value": "yes"}}}]}
+  "fresh_result": {"value": "yes"},
+  "call_depth": {"value": 2, "cause": [
+    {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"}]}}}]}
 ```
 
 Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about
 a method that calls one of them. The last step of the cause says which one. The summary of a method names only the first step of the method
-itself that made a fact so. The server follows the calls from one summary to the next one (`write_cause!`), and a method that it saw already ends
+itself that made a fact so. The server follows the calls from one summary to the next one (`find_cause_parts!`), and a method that it saw already ends
 the way. The parts of this way come from the compiler (`list_cause_parts` in [Cause.gl](../../../compiler/Cause.gl)), because an error of a `keeps` has them too.
 For `ends`, a call of a method of the same cycle of calls is the cause itself, so the way ends there: "calls step(Vector{Int}, Int),
 which is in the same cycle of calls".

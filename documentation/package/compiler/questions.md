@@ -219,6 +219,7 @@ reader: the stored answers read the value that the process has
 | [StructStep.gl](../../../compiler/StructStep.gl) | the steps of a function that can break the condition of a struct |
 | [Summary.gl](../../../compiler/Summary.gl) | `ASK_LOCAL_FACTS`, `ASK_SUMMARY`, the question of each fact, and the rule that a condition only reads |
 | [Cycle.gl](../../../compiler/Cycle.gl) | `ASK_CALLS`, `ASK_GROUP_CALLS`, `ASK_CYCLES`, `ASK_CYCLE` and `ASK_CYCLE_FACTS`: the cycles of calls as data |
+| [Bound.gl](../../../compiler/Bound.gl) | the depth of the calls of a method, from the local facts of each method that it reaches. No question keeps it. |
 | [Cause.gl](../../../compiler/Cause.gl) | the way from a method to the step that is the cause of a fact, and the text of each step of the way. An error of a set and `explain --facts` show it. It also has the text of each step that can break the condition of a struct. |
 | [Restriction.gl](../../../compiler/Restriction.gl) | the words and the sets of a `keeps`, the line of a function with its set, and the rule of a method that keeps one of them |
 | [StructCondition.gl](../../../compiler/StructCondition.gl) | the rule of a `maintains`: its type, and what it reads |

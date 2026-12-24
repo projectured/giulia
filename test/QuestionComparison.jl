@@ -143,6 +143,25 @@ function is_unordered((no_outside_effect, same_result))
     return is_yes(same_result) && !is_yes(no_outside_effect) || is_no(no_outside_effect) && !is_no(same_result)
 end
 
+"""
+The depth of the calls of some functions, which a walk through the calls finds: 1 more than the largest depth of the functions that a function calls, or 0
+when it comes back to itself or reaches something whose depth is not known.
+"""
+function walk_call_depths(program, slots)
+    depths, open = Dict{String,Int}(), Set{String}()
+    function walk(slot)
+        haskey(depths, slot) && return depths[slot]
+        slot in open && return 0
+        push!(open, slot)
+        facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+        called = unique(program.names.texts[facts.slots[step]] for step in eachindex(facts.kinds) if Compiler.is_call_step(facts.kinds[step]))
+        found = [walk(name) for name in called if !startswith(name, Compiler.FIRST_SLOT_START)]
+        delete!(open, slot)
+        return depths[slot] = !facts.is_known || 0 in found ? 0 : 1 + maximum(found; init = 0)
+    end
+    return map(walk, slots)
+end
+
 "Whether a function ends by the declaration, with a loop as the cause."
 function ends_by_loop(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
@@ -513,7 +532,8 @@ For the fact "makes nothing", return the functions that make no value, those tha
 their declaration. For the fact "keeps nothing", return the functions after which nothing keeps an object of an argument, and the others.
 For the sets, return the functions that keep their set and those that break it, and
 those with a call that selects its method and has the facts of a set. For the fact "exact types", return the functions with it, and those with a
-step of their own against it. For the condition of the tally, return the functions with a step that can break it. A rule that does not agree with the facts, a code that
+step of their own against it. For the condition of the tally, return the functions with a step that can break it. For the depth of the calls, return the
+functions with a call whose depth the compiler finds, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
 does not agree with the exact types, and steps that do not agree with the text of a function count as a difference.
 """
 function compare_questions(random, edit_count)
@@ -523,7 +543,7 @@ function compare_questions(random, edit_count)
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws, prints = 0, 0, 0, 0, 0, 0, 0
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0, :selected => 0)
-    can_break = 0
+    can_break = known_depths = unknown_depths = 0
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
@@ -600,6 +620,12 @@ function compare_questions(random, edit_count)
             fresh_results += count(==(Compiler.FACT_YES), facts.fresh_result)
             other_values += count(==(Compiler.FACT_NO), facts.fresh_result)
             unknown_results += count(==(Compiler.FACT_UNKNOWN), facts.fresh_result)
+            slots = filter(endswith(')'), sort!(collect(keys(questions.known.definitions))))
+            depths, walked = read_call_depths(questions.program, slots), walk_call_depths(questions.program, slots)
+            known_depths += count(>(1), depths)
+            unknown_depths += count(==(0), depths)
+            depths == walked || println("The depths of the calls differ: ", [(slot, pair...) for (slot, pair) in zip(slots, zip(depths, walked)) if !allequal(pair)])
+            different += depths != walked
             for slot in keys(questions.known.definitions)
                 endswith(slot, ')') || continue
                 kind, is_right = check_set(questions.program, slot)
@@ -630,7 +656,7 @@ function compare_questions(random, edit_count)
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
             fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], selected = set_counts[:selected],
-            exact = set_counts[:exact], open_steps = set_counts[:open], can_break)
+            exact = set_counts[:exact], open_steps = set_counts[:open], can_break, known_depths, unknown_depths)
 end
 
 set_copy_limit!((; program), limit) =

@@ -1,0 +1,138 @@
+# How deep the calls of a method go. The numbers come from the local facts of each method that it reaches, when somebody asks for them. They are no part of a
+# summary: a number changes with almost each edit, and a new summary makes the compiler solve the summary of each caller again.
+
+# The methods that some methods reach through calls, and the depth of the calls of each one. A method has a place in `graph.slots`.
+struct CallDepths
+    graph::CallGraph
+    places::Vector{Int}                      # for each name, the place of its slot in the graph, or 0
+    depths::Vector{Int}                      # for each method, the most calls of methods that can wait on one stack inside a call of it, with this call; 0
+                                             # when the compiler can not say
+end
+
+# Find the depth of the calls of some methods and of each method that they reach. A call in a condition or in a measure counts, and so does the check of the
+# condition of a struct, also where a run leaves it out. The function of a new task does not count, because a task has a stack of its own. A C function is no
+# method, and neither is the first value of a scoped value.
+function find_call_depths!(program::Program, slots::Vector{Int})::CallDepths
+    graph = CallGraph(Int[], Int[], Int[])
+    places = Int[]
+    for slot in slots
+        if get_slot_place(places, slot) == 0
+            add_slot!(graph, places, slot)
+        end
+    end
+    is_known = Bool[]
+    place = 1
+    while place <= length(graph.slots)
+        facts = find_local_facts!(program, graph.slots[place])
+        push!(is_known, facts.is_known)
+        push!(graph.starts, length(graph.targets) + 1)
+        for step in 1:length(facts.kinds)
+            if is_deeper_step(program.names, facts, step)
+                add_target!(graph, places, facts.slots[step])
+            end
+        end
+        place = place + 1
+    end
+    push!(graph.starts, length(graph.targets) + 1)
+    return CallDepths(graph, places, compute_depths(graph, is_known))
+end
+
+# The local facts of the method in a slot, with the answer to each question that they need.
+function find_local_facts!(program::Program, slot::Int)::LocalFacts
+    find_answer!(program, get_question!(program, ASK_LOCAL_FACTS, slot))
+    return read_local_facts(program, ask(program, ASK_LOCAL_FACTS, slot))
+end
+
+# Whether a step puts a call of a method on the stack of its method.
+function is_deeper_step(names::TextTable, facts::LocalFacts, step::Int)
+    return is_call_step(facts.kinds[step]) && !has_slot_start(names, facts.slots[step], FIRST_SLOT_START)
+end
+
+# The depth of each method of a graph, or 0. A method gets its depth when each method that it calls has one, so a method of a cycle of calls gets none, and
+# neither does a method that reaches one. Most methods are in the graph after their callers, so a round goes from the last one to the first one.
+function compute_depths(graph::CallGraph, is_known::Vector{Bool})
+    count = length(graph.slots)
+    depths = Int[]
+    for place in 1:count
+        push!(depths, 0)
+    end
+    is_changed = true
+    while is_changed
+        is_changed = false
+        for index in 1:count
+            place = count + 1 - index
+            if depths[place] == 0 && is_known[place]
+                depths[place] = compute_depth(graph, depths, place)
+                is_changed = is_changed || depths[place] != 0
+            end
+        end
+    end
+    return depths
+end
+
+# The depth of a method from the depths of the methods that it calls, or 0 when one of them has none.
+function compute_depth(graph::CallGraph, depths::Vector{Int}, place::Int)
+    deepest = 0
+    for edge in graph.starts[place]:(graph.starts[place + 1] - 1)
+        depth = depths[graph.targets[edge]]
+        if depth == 0
+            return 0
+        elseif depth > deepest
+            deepest = depth
+        end
+    end
+    return deepest + 1
+end
+
+# The depth of the calls of the method in a slot, or 0 when the compiler can not say.
+function get_call_depth(found::CallDepths, slot::Int)
+    requires(get_slot_place(found.places, slot) != 0)
+    return found.depths[get_slot_place(found.places, slot)]
+end
+
+# The way from the method in a slot to the reason of its depth: the call of each method that goes deepest. When the depth is unknown, it is the first call of each
+# method whose own method has no depth, down to the method that is the reason: one with an error, a call that selects its method, or a method of a cycle.
+function list_depth_parts(program::Program, found::CallDepths, slot::Int)
+    parts = CausePart[]
+    seen = Int[]
+    current = slot
+    while current != 0 && length(seen) < CAUSE_LIMIT && !has_number(seen, current)
+        push!(seen, current)
+        text = ask(program, ASK_LOCAL_FACTS, current)
+        if program.needed != 0
+            return parts
+        end
+        step = find_deepest_step(program.names, found, read_local_facts(program, text), get_call_depth(found, current))
+        next = 0
+        if step != 0
+            part = make_step_part(program, current, FACT_ENDS, step, false, false)
+            next = find_next_method(program, current, FACT_ENDS, part)
+            push!(parts, part)
+        elseif get_call_depth(found, current) == 0
+            push!(parts, CausePart(current, make_no_step(), "", false))
+        end
+        if program.needed != 0
+            return parts
+        end
+        current = next
+    end
+    return parts
+end
+
+# The first call that goes deepest, or for a method with the depth 0 the first call of a method without a depth. It is 0 when there is no such call.
+function find_deepest_step(names::TextTable, found::CallDepths, facts::LocalFacts, depth::Int)
+    deepest = 0
+    deepest_step = 0
+    for step in 1:length(facts.kinds)
+        if is_deeper_step(names, facts, step)
+            called = get_call_depth(found, facts.slots[step])
+            if depth == 0 && called == 0
+                return step
+            elseif depth != 0 && called > deepest
+                deepest = called
+                deepest_step = step
+            end
+        end
+    end
+    return deepest_step
+end

@@ -1443,13 +1443,13 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                # The exceptions that can leave a method, the exact types, the made values, the kept objects and the fresh result have checks of their own below, so the text of the other facts comes
-                # without them.
+                # The exceptions that can leave a method, the exact types, the made values, the kept objects, the fresh result and the depth of the calls have checks of their own below, so the text of
+                # the other facts comes without them.
                 find_fact(name) = Regex(", \"$name\": (\\{(?:[^{}]|(?1))*\\})")
                 throws_fact = find_fact("throws_nothing")
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"))...)
+                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result", "call_depth"))...)
                 end
                 explain_fact(name, method) = only(match(find_fact(name), last(send("explain", "main", method, "--facts"))))
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
@@ -1457,6 +1457,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
                 call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
                 @test explain("get_size") == write_answer(write_facts("get_size(Vector{Int})", yes, yes))
+                # The depth of the calls has the way of the calls that goes deepest. An unknown one has the way to the reason.
+                @test explain_fact("call_depth", "get_size") == "{\"value\": 1}"
+                @test explain_fact("call_depth", "use_part") == "{\"value\": 2, $(write_cause([("use_part(Vector{Int})", 2, "calls find_part(Vector{Int}, Int)")]))}"
+                @test explain_fact("call_depth", "use_show") ==
+                      "{$(unknown(("use_show(Box)", 2, "calls show_part(Shape)"), ("show_part(Shape)", 3, "calls select describe(Shape)"),
+                                  ("select describe(Shape)", 0, "selects its method when the program runs")))}"
                 # A method that makes a value has the first step that makes one, and a method that keeps an object has who keeps what.
                 step(method, line, text) = "{\"method\": \"$method\", \"line\": $line, \"step\": \"$text\"}"
                 give_no(cause...; keeps = "") = "{\"value\": \"no\"$keeps, \"cause\": [$(join(cause, ", "))]}"

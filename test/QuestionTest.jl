@@ -3036,6 +3036,82 @@ const OPEN_SHAPES = """
     end
 end
 
+@testset "the depth of the calls of a method is the longest way through the calls" begin
+    source = """
+        const LIMIT = ScopedValue(1)
+        struct Circle
+            size::Int
+        end
+        struct Square
+            size::Int
+        end
+        function get_size(shape::Circle)::Int
+            return shape.size
+        end
+        function get_size(shape::Square)::Int
+            return shape.size
+        end
+        function add_one(count::Int)::Int
+            return count + LIMIT[]
+        end
+        function add_two(count::Int)::Int
+            return add_one(add_one(count))
+        end
+        function choose_way(count::Int)::Int
+            if count > 5
+                return add_one(count)
+            end
+            return add_two(count)
+        end
+        function check_count(count::Int)::Int
+            requires(add_two(count) > 0)
+            return count
+        end
+        function call_closure(count::Int)::Int
+            step = () -> add_two(count)
+            return step()
+        end
+        function start_task(count::Int)
+            return @async add_two(count)
+        end
+        function count_down(count::Int)::Int
+            if count == 0
+                return add_two(count)
+            end
+            return count_down(count - 1)
+        end
+        function call_down(count::Int)::Int
+            add_two(count)
+            return count_down(count)
+        end
+        function find_size(shape::Any)::Int
+            return get_size(shape)
+        end
+        function call_value(step::Function)::Int
+            return step()
+        end
+        """
+    program = ask_about(source)
+    @test find_errors(program) == []
+    depths = ["get_size(Circle)" => 1, "add_one(Int)" => 1, "add_two(Int)" => 2, "choose_way(Int)" => 3, "check_count(Int)" => 3, "call_closure(Int)" => 4,
+              "start_task(Int)" => 1, "count_down(Int)" => 0, "call_down(Int)" => 0, "find_size(Any)" => 0, "call_value(Function)" => 0]
+    @test read_call_depths(program, first.(depths)) == last.(depths)
+    "The way from a method to the reason of its depth: what each step does."
+    function read_way(slot)
+        number = Compiler.get_number!(program.names, slot)
+        # Each question about the steps has its answer after the summary.
+        get_answer(program, Compiler.ASK_SUMMARY, slot)
+        return [part.text for part in Compiler.list_depth_parts(program, Compiler.find_call_depths!(program, [number]), number)]
+    end
+    @test read_way("add_one(Int)") == []
+    # The way takes the call that goes deepest, and not the first one.
+    @test read_way("choose_way(Int)") == ["calls add_two(Int)", "calls add_one(Int)"]
+    # An unknown depth has the way to the method that is the reason. The compiler has no text about a call that selects its method.
+    @test read_way("call_down(Int)") == ["calls count_down(Int)", "calls count_down(Int), which is in the same cycle of calls"]
+    @test read_way("find_size(Any)") == ["calls select get_size(Any)", ""]
+    @test read_way("call_value(Function)") == ["calls a value, whose code the run finds"]
+end
+
 @testset "a fact that rests on a promise says so, and a caller reads what a method keeps" begin
     source = OPEN_SHAPES * """
         const Quiet = restrictions(no_outside_effect, reads_only)

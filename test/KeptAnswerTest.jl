@@ -31,4 +31,6 @@ load_helpers("QuestionComparison")
     @test counts.can_break >= 20
     # Some functions have a call that selects its method, and the call has facts of the set of the called function.
     @test counts.selected >= 10
+    # The compiler knows the depth of the calls of some functions with a call, and not that of others.
+    @test counts.known_depths >= 20 && counts.unknown_depths >= 20
 end

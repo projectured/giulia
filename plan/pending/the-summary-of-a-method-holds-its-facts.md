@@ -2158,7 +2158,7 @@ end
 **What the number says.** It is the largest number of calls of methods that can wait on one stack inside a call of the method, with this call. A method that calls no other one has the depth 1.
 
 - A call in a condition counts, at each safety level, because a fact is data of the program. A call of a closure counts too. An operation of the language that needs no method, such as `+`, does not count.
-- A C function counts as one call. The compiler does not see what it calls.
+- A C function does not count, because it is no method. The run keeps a reserve of the stack for it. *Changed at the build:* the first form of this section counted it as one call.
 - The function of a new task does not count, because a task has a stack of its own.
 
 **How the compiler finds it.** Without a cycle, the depth is 1 more than the largest depth of the called methods. It is unknown behind a call that selects its method when the program runs, and in a cycle of
@@ -2203,10 +2203,12 @@ makes a value, for `copy`, `push!`, a text and an array with a computed length, 
 
 ### Where the numbers are
 
-**The two numbers are no part of `ASK_SUMMARY`,** which changes P1 for this fact. Two new questions give them, and only `explain` and a rule ask them. The depth comes from the calls, the cycles and the limits, and the memory from the local facts.
+**The two numbers are no part of `ASK_SUMMARY`,** which changes P1 for this fact. The compiler computes them when somebody asks, from the local facts of each method that the method reaches.
 
 - **The reason:** a yes or a no changes seldom, and a number changes with almost each edit. One new helper function would give a new summary to each method that reaches it, and each of these summaries would be solved again.
 - **Rejected: two more fields in the summary.** Then the way of an edit does not stop at the first equal summary any more.
+- **Rejected at the build: a question for each number,** as this section had it first. An edit gives a new answer to each kept question that it reaches. After one `explain`, each edit would then compute the numbers of all callers
+  again, also when nobody asks for them any more. Without a question, the store needs no new form, and an edit costs nothing. A later use can get a question of its own.
 
 ### What the step can not give
 
@@ -2215,15 +2217,15 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
 
 ### The parts
 
-- [ ] **Part 1: the depth without a declaration.** The question, `explain --facts`, and the count for the methods of the compiler.
+- [ ] **Part 1: the depth without a declaration.** `explain --facts`, and the count for the methods of the compiler.
 - [ ] **Part 2: `declares(ends, depth = 50)`.** The text, the rule, the fact `ends`, the check at level 2 in each kind of run, and the check in stock Julia.
-- [ ] **Part 3: the memory.** The question, `declares(makes, bytes = ...)`, the check, and the count of an array that grows.
+- [ ] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows.
 - [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.
 
 **The proof.**
 
-- **The depth:** the random programs of `language` count their waiting calls in stock Julia. The largest count is never above the computed depth. `questions` compares each kept answer with a new one, and small programs with a search through all
-  ways of the calls.
+- **The depth:** the random programs of `language` count their waiting calls in stock Julia. The largest count is never above the computed depth. `questions` compares the depth of each method
+  with that of a second search, which walks through the calls.
 - **The memory:** each method of a random program with a computed bound declares it, so a run ends when the compiler was wrong. The bound is 0 exactly when `makes_nothing` is a yes.
 - **The fault of 2026-12-24 shows why the proof needs the machine code too.** `makes_nothing` was a wrong yes for a tuple whose part gets a box in a field that only the run finds (repair 09a681f8). A forgotten step also makes a bound too
   small. So the check that compares the fact with the steps of the machine code compares the bytes of the steps with a known size too. Part 3 starts after this repair is on `main`.

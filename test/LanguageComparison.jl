@@ -1,7 +1,7 @@
 # The random comparisons of the language: the reader with the parser of Julia, the printer with the reader, and the results of a program with
 # those of stock Julia.
 
-load_helpers("Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
+load_helpers("CallDepths", "Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
 const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
@@ -193,31 +193,35 @@ function compare_random_prints(random, count)
 end
 
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
-# The same functions with the check of the objects of the arguments.
-const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = add_kept_check)
+# The same functions with the check of the objects of the arguments and of the calls that wait.
+const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = expression -> add_depth_check(expression, add_kept_check))
 
 """
 Run `count` random programs of the whole language, each one with or without direct code, and compare each call with stock Julia. Also compare the
 selections of the methods of the families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, its machine code takes no memory, and stock Julia
-checks what the result and the objects of the arguments hold after each call. After them, `count` programs of objects get this check too.
+checks what the result and the objects of the arguments hold after each call. The calls that wait in stock Julia are never more than the depth that the compiler finds. After them, `count` programs of objects get this check too.
 """
 function compare_language_programs(random, count)
-    calls = different = no_winner = limited = selections = made_nothing = checked = kept = results = fresh = 0
+    calls = different = no_winner = limited = selections = made_nothing = checked = kept = results = fresh = exact_depths = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
         program = ask_about(TEXT_FUNCTIONS * text)
         check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
+        depths = start_depth_check!(slot -> only(read_call_depths(program, [slot])))
         declared_text, declared = declare_made_nothing(program, text)
         memory = find_memory_differences(program)
         different += length(memory)
         isempty(memory) || println("The code takes memory where the fact says that it does not, or the other way round: ", join(memory, ", "), "\nin the program:\n$text\n")
         differences = find_differences(declared_text, program_calls; known_text = TEXT_FUNCTIONS, known = CHECKED_TEXT_MODULE, is_interpreted = true,
-                                       time_limit = 0.02, change = add_kept_check, is_direct = rand(random, Bool))
+                                       time_limit = 0.02, change = expression -> add_depth_check(expression, add_kept_check), is_direct = rand(random, Bool))
         made_nothing, checked, kept, results = made_nothing + declared, checked + sum(values(check.calls); init = 0), kept + check.kept, results + check.results
         fresh += check.fresh
         different += length(check.faults)
         isempty(check.faults) || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
+        exact_depths += depths.exact
+        different += length(depths.faults)
+        isempty(depths.faults) || println("The calls go deeper than the compiler says: ", join(depths.faults, '\n'), "\nin the program:\n$text\n")
         calls += length(program_calls)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
         limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
@@ -234,7 +238,7 @@ function compare_language_programs(random, count)
     end
     objects = compare_kept_objects(random, count)
     return (; calls, different = different + objects.different, no_winner, limited, selections, made_nothing, checked = checked + objects.checked,
-            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh)
+            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, exact_depths)
 end
 
 """

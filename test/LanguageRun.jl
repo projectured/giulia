@@ -48,6 +48,13 @@ function get_answer(program, kind, slot)
     return Compiler.ask(program, kind, name)
 end
 
+"The depth of the calls of some methods, or 0 for one whose depth the compiler does not know."
+function read_call_depths(program, slots)
+    numbers = [Compiler.get_number!(program.names, slot) for slot in slots]
+    found = Compiler.find_call_depths!(program, numbers)
+    return [Compiler.get_call_depth(found, number) for number in numbers]
+end
+
 "The slots of the methods in all groups of a program, in the order of their texts."
 function list_all_methods(program)
     read_lines(kind, name) = split(get_answer(program, kind, name), '\n'; keepempty = false)
