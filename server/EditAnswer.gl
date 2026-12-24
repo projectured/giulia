@@ -158,14 +158,15 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
     return end_change_answer(stored.answer, stored.programs[1], stored.number, is_tested, room)
 end
 
-# Whether the program has an open use of a field with one of these names. Then a new name of the field can change what a test finds.
+# Whether the run can look for a field with one of these names: the program has an open use of it, or gets a field by a name that is a value. Then a new name of the field can
+# change what a test finds.
 function has_field_users(bound::BoundProgram, names::Vector{Int})
     for name in names
         if length(load_field_users!(bound, name)) > 0
             return true
         end
     end
-    return false
+    return length(names) > 0 && length(load_name_value_users!(bound)) > 0
 end
 
 # The word of the command of an edit.
@@ -465,8 +466,8 @@ end
 struct ChangeAnswer
     fields::JsonWriter                       # without an object around them
     shown::Vector{ShownList}                 # the lists in `fields`
-    lost_uses::Vector{LostUse}               # their list comes after the tests, which give the counts
-    use_room::Int                            # the largest number of characters of the entries of this list together
+    lost_uses::Vector{LostUse}               # their two lists come after the tests, which give the counts
+    use_room::Int                            # the largest number of characters of the entries of these lists together
     field_names::Vector{Int}                 # the names that fields got or lost
 end
 
@@ -482,12 +483,14 @@ function start_reported_answer(bound::BoundProgram, report::ChangeReport, change
     lists = copy(report.lists)
     first = length(lists)
     lost_uses = list_lost_uses(bound, changed, sources)
-    push!(lists, list_shown_changes(bound, changed, AnswerRoom(room, first + 5)))
+    push!(lists, list_shown_changes(bound, changed, AnswerRoom(room, first + 6)))
     push!(lists, faults.errors)
     push!(lists, faults.warnings)
     push!(lists, list_same_names(bound, changed))
-    push!(lists, list_open_uses(bound, lost_uses, room))
+    push!(lists, list_shown_uses(bound, "open_uses", choose_uses(lost_uses, false), room))
+    push!(lists, list_shown_uses(bound, "texts", choose_uses(lost_uses, true), room))
     shown = share_room(lists, room)
+    pop!(shown)
     pop!(shown)
     use_room = room
     for list in shown
@@ -532,17 +535,19 @@ function end_change_answer(changes::ChangeAnswer, bound::BoundProgram, number::I
     if runs_tests
         tests = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, Int[], room, make_no_candidate(), changes.lost_uses)).value
     end
-    lost_uses = sort_lost_uses(changes.lost_uses)
-    list = list_open_uses(bound, lost_uses, changes.use_room)
-    open_uses = take_entries(list, list.entries, changes.use_room)
+    open_uses = sort_lost_uses(choose_uses(changes.lost_uses, false))
+    texts = sort_lost_uses(choose_uses(changes.lost_uses, true))
+    lists = share_room([list_shown_uses(bound, "open_uses", open_uses, changes.use_room), list_shown_uses(bound, "texts", texts, changes.use_room)], changes.use_room)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
     write_refusal_field!(writer, move.check)
     write_made_fields!(writer, changes.fields)
-    write_open_uses!(writer, lost_uses, open_uses)
+    write_lost_uses!(writer, open_uses, lists[1])
+    write_lost_uses!(writer, texts, lists[2])
     shown = copy(changes.shown)
-    push!(shown, open_uses)
+    push!(shown, lists[1])
+    push!(shown, lists[2])
     write_left_out_counts!(writer, shown)
     write_commit_fields!(writer, move)
     write_check_fields!(writer, move.check)

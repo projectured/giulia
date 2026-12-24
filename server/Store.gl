@@ -227,7 +227,8 @@ const QUERY_LEFT_CANDIDATES = 121
 const QUERY_FIELD_USERS = 122
 const QUERY_ADD_FIELD_USER = 123
 const QUERY_CHANGED_FIELDS = 124
-const QUERY_COUNT = 124
+const QUERY_NAME_TEXTS = 125
+const QUERY_COUNT = 125
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

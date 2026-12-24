@@ -28,7 +28,7 @@ mutable struct Thing
     uses::Vector{Int}                        # the things that the content names, each one time
     users::Vector{Int}                       # the things whose content names this one
     open_names::Vector{Int}                  # the names in the content that no thing has, without those of fields
-    open_fields::Vector{Int}                 # the names of the fields that the content uses without a number, each one time
+    open_fields::Vector{Int}                 # the names of the fields that the content uses without a number, each one time; `getfield` is a mark, as `load_name_value_users!` says
     is_changed::Bool                         # it is in `changed_things`
 end
 
@@ -523,11 +523,42 @@ function remove_links!(bound::BoundProgram, index::Int)
     end
 end
 
+# The things whose content finds a field by a name that is a value, as in `getfield(item, name)`, or goes through the names of a struct. They have the name `getfield` in the
+# names of their open uses. A field with this name shares the mark.
+function load_name_value_users!(bound::BoundProgram)
+    return load_field_users!(bound, NAME_GETFIELD)
+end
+
+function add_open_field!(bound::BoundProgram, index::Int, name::Int)
+    thing = load_thing!(bound, index)
+    if !has_number(thing.open_fields, name)
+        entry = get_named_things!(bound, name)
+        push!(entry.field_users, index)
+        push!(thing.open_fields, name)
+        give_field_structs!(bound, name)
+    end
+end
+
+function has_field_name_value(node::Node)::Bool
+    if node.kind == NODE_CALL && (node.name == NAME_FIELDNAMES || takes_field_name(node.name) && node.children[2].kind != NODE_FIELD_NAME)
+        return true
+    end
+    for child in node.children
+        if has_field_name_value(child)
+            return true
+        end
+    end
+    return false
+end
+
 function add_links!(bound::BoundProgram, index::Int, definition::Definition)
     requires(index >= 1 && index <= length(bound.things))
     thing = load_thing!(bound, index)
     names = bound.program.names
     tree = definition.tree
+    if has_field_name_value(tree)
+        add_open_field!(bound, index, NAME_GETFIELD)
+    end
     for use in collect_uses(names, tree)
         name = get_used_name(names, use)
         if use.role == USE_MEMBER
@@ -549,12 +580,7 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
                 add_user!(bound, used, index)
             end
         elseif use.role == USE_FIELD
-            if !has_number(thing.open_fields, name)
-                entry = get_named_things!(bound, name)
-                push!(entry.field_users, index)
-                push!(thing.open_fields, name)
-                give_field_structs!(bound, name)
-            end
+            add_open_field!(bound, index, name)
         elseif !has_number(thing.open_names, name)
             entry = get_named_things!(bound, name)
             push!(entry.users, index)

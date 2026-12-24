@@ -451,6 +451,34 @@ function find_lost_field_uses(bound::BoundProgram, field::FieldReference, users:
     return uses
 end
 
+# The definitions among some things with a text or a symbol that is equal to a name, such as `"size"` and `:size`, in the order of the program. Code can give such a value to
+# `getfield`. A part of a text with values in it is none, and neither is a symbol beside its object, which is a use of the field.
+function find_name_texts(bound::BoundProgram, name::Int, things::Vector{Int})
+    uses = DefinitionUses[]
+    for index in sort_by_groups(bound, things, Int[])
+        slot = load_thing!(bound, index).slot
+        nodes = Int[]
+        if slot != 0
+            add_name_texts!(nodes, ask_written_tree(bound.program, slot), name)
+        end
+        if length(nodes) > 0
+            push!(uses, DefinitionUses(index, nodes))
+        end
+    end
+    return uses
+end
+
+function add_name_texts!(nodes::Vector{Int}, node::Node, name::Int)
+    if (node.kind == NODE_TEXT || node.kind == NODE_SYMBOL) && node.name == name
+        push!(nodes, node.number)
+    end
+    for child in node.children
+        if node.kind != NODE_JOINED_TEXT || child.kind != NODE_TEXT
+            add_name_texts!(nodes, child, name)
+        end
+    end
+end
+
 # Whether the object of a node can have a type. A method with type parameters has another type of the object in each of its exact codes. When no call gives it one, the
 # limit of the type parameter counts.
 function compute_object_fit(program::Program, objects::Vector{Vector{Int}}, node::Int, type::Int)

@@ -391,6 +391,28 @@ function load_field_users!(bound::BoundProgram, name::Int)
     return entry.field_users
 end
 
+# The things of the program whose definition has `"name"` or `:name` somewhere in its text.
+function load_text_users!(bound::BoundProgram, name::Int)
+    program = bound.program
+    text = get_text(program.names, name)
+    # The query starts from the versions of the definitions, because `texts` also has each answer of the compiler.
+    statement = prepare_query!(program.store.store, QUERY_NAME_TEXTS, "SELECT DISTINCT changes.thing FROM changes JOIN texts ON texts.number = changes.version
+                               WHERE (changes.part = ? OR changes.part BETWEEN ? AND ?) AND (instr(texts.text, ?) > 0 OR instr(texts.text, ?) > 0)")
+    bind_number!(statement, 1, PART_CONTENT)
+    bind_number!(statement, 2, PART_REQUIRES)
+    bind_number!(statement, 3, PART_DECLARES)
+    bind_text!(statement, 4, combine_texts(["\"", text, "\""]))
+    bind_text!(statement, 5, combine_texts([":", text]))
+    things = Int[]
+    for number in load_names!(program, take_numbers!(statement))
+        index = get_thing!(bound, number)
+        if is_live(load_thing!(bound, index))
+            push!(things, index)
+        end
+    end
+    return things
+end
+
 function load_groups!(bound::BoundProgram)
     for index in load_listed_things!(bound, LIST_GROUPS)
         load_thing!(bound, index)

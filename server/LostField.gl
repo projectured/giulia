@@ -1,11 +1,13 @@
-# The open uses that a command leaves behind when it takes the name of a field from a struct. A new name of `Label.size` changes each use that the compiler knows, and an
-# open use such as `item.size` keeps the old name. So the answer to the command lists the open uses that can mean the field, with the number of the tests that ran them.
+# What a command leaves behind when it takes the name of a field from a struct. A new name of `Label.size` changes each use that the compiler knows, and an open use such as
+# `item.size` keeps the old name. So the answer to the command lists the open uses that can mean the field, with the number of the tests that ran them. When the program gets a
+# field by a name that is a value, as in `getfield(item, name)`, the answer also lists the texts and the symbols that are equal to the old name.
 
-# A definition with open uses of a field that its struct does not have any more.
+# A definition with open uses of a field that its struct does not have any more, or with its old name as a value.
 mutable struct LostUse
     field::String                            # as the answer names it, such as `Label.size`
     thing::Int                               # the definition
     nodes::Vector{Int}                       # its uses
+    is_text::Bool                            # they are texts or symbols with the name
     slot::String                             # of the definition. Its text holds in the process of the tests too.
     found::String                            # the start of the name for this field and struct in the record of a test, such as `found size(Label`
     test_count::Int                          # the tests that this command ran, that used the definition, and that looked for the name in the struct
@@ -125,10 +127,26 @@ function list_lost_uses(bound::BoundProgram, changed::ChangedThings, sources::Ve
         found = combine_texts([FOUND_NAME_START, get_text(names, field.reference.name), "(", type])
         users = choose_definitions(field, load_field_users!(bound, field.reference.name), brought)
         for use in find_lost_field_uses(bound, field.reference, users)
-            push!(uses, LostUse(field.shown, use.thing, use.nodes, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
+            push!(uses, LostUse(field.shown, use.thing, use.nodes, false, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
+        end
+        if length(load_name_value_users!(bound)) > 0
+            for use in find_name_texts(bound, field.reference.name, choose_definitions(field, load_text_users!(bound, field.reference.name), brought))
+                push!(uses, LostUse(field.shown, use.thing, use.nodes, true, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
+            end
         end
     end
     return uses
+end
+
+# The uses for one of the two lists of an answer.
+function choose_uses(uses::Vector{LostUse}, is_text::Bool)
+    chosen = LostUse[]
+    for use in uses
+        if use.is_text == is_text
+            push!(chosen, use)
+        end
+    end
+    return chosen
 end
 
 # ---------------------------------------------------------------------------------------------------------------------------------- the tests
@@ -197,9 +215,9 @@ end
 
 # --------------------------------------------------------------------------------------------------------------------------------- the answer
 
-# The list for the answer. It has the entries until one does not fit into the room.
-function list_open_uses(bound::BoundProgram, uses::Vector{LostUse}, room::Int)
-    list = make_answer_list("open_uses", length(uses))
+# One of the lists for the answer. It has the entries until one does not fit into the room.
+function list_shown_uses(bound::BoundProgram, name::String, uses::Vector{LostUse}, room::Int)
+    list = make_answer_list(name, length(uses))
     for use in uses
         if list.size <= room
             entry = make_json_writer()
@@ -236,11 +254,11 @@ function sort_lost_uses(uses::Vector{LostUse})
 end
 
 # Write the entries that the answer shows, together for each field. `uses` has the uses in the order of the entries.
-function write_open_uses!(writer::JsonWriter, uses::Vector{LostUse}, shown::ShownList)
+function write_lost_uses!(writer::JsonWriter, uses::Vector{LostUse}, shown::ShownList)
     if length(shown.entries) == 0 && shown.left_out_count == 0
         return
     end
-    write_key!(writer, "open_uses")
+    write_key!(writer, shown.name)
     open_list!(writer)
     for place in 1:length(shown.entries)
         if place == 1 || uses[place].field != uses[place - 1].field

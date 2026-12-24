@@ -291,7 +291,7 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
 end
 
 """
-What an answer says about the changes of a request, before the tests of the request ran. `lost_uses` can have `use_room` characters of entries together, and `field_names` has the
+What an answer says about the changes of a request, before the tests of the request ran. The two lists of `lost_uses` can have `use_room` characters of entries together, and `field_names` has the
 names that fields got or lost. The number of the program is not here, because the store gives it later.
 """
 struct EditAnswer
@@ -313,9 +313,14 @@ function answer_edit!(edit::Function, server::Server, branch::String, from::Stri
     return is_tested ? answer_tested_edit!(server, state, answer, room) : make_answer(true, finish_edit_answer(state, answer))
 end
 
-"Whether the program has an open use of a field with one of some names. Then a new name of the field can change what a test finds."
-has_field_users(checked::CheckedProgram, names::Set{String}) =
-    use_things(bound -> any(name -> !isempty(Compiler.load_field_users!(bound, Compiler.get_number!(bound.program.names, name))), names), checked)
+"""
+Whether the run can look for a field with one of some names: the program has an open use of it, or gets a field by a name that is a value. Then a new name of the field can change
+what a test finds.
+"""
+has_field_users(checked::CheckedProgram, names::Set{String}) = !isempty(names) && use_things(checked) do bound
+    has_users(name) = !isempty(Compiler.load_field_users!(bound, Compiler.get_number!(bound.program.names, name)))
+    return !isempty(Compiler.load_name_value_users!(bound)) || any(has_users, names)
+end
 
 """
 The room of what a request did, when the entries of its answer have at most `limit` characters together. The changes and the faults get one half of them, and
@@ -388,8 +393,9 @@ function describe_edit(before::CheckedProgram, after::CheckedProgram, edited::Ed
     lists = (; changes = AnswerList(changes, map(shorten_change, changes)), errors = AnswerList(errors), warnings = AnswerList(warnings),
              same_names = AnswerList(find_same_names(before, after, edited.changes)))
     lost_uses = find_lost_uses(before, after, edited.changes, source)
-    shown, left_out = share_room((; lists..., open_uses = AnswerList(map(describe_lost_use, lost_uses))), room)
-    left_out = Base.structdiff(left_out, NamedTuple{(:open_uses,)})
+    find_entries(is_text) = AnswerList([describe_lost_use(use) for use in lost_uses if use.is_text == is_text])
+    shown, left_out = share_room((; lists..., open_uses = find_entries(false), texts = find_entries(true)), room)
+    left_out = Base.structdiff(left_out, NamedTuple{(:open_uses, :texts)})
     use_room = room - sum(measure_entries(shown[name]) for name in keys(lists))
     # An answer names the warnings and the equal names only when there are some.
     others = NamedTuple(name => shown[name] for name in (:warnings, :same_names) if !isempty(lists[name].entries))
@@ -400,12 +406,15 @@ end
 "The fields of the answer to an edit. `counts` has the number of the tests of each lost use, and those with a test come first for their field."
 function finish_edit_answer(state::BranchState, answer::EditAnswer, counts::Vector{Int} = zeros(Int, length(answer.lost_uses)))
     order = sort(collect(eachindex(counts)); by = place -> (answer.lost_uses[place].field, counts[place] == 0))
-    entries = [describe_lost_use(answer.lost_uses[place], counts[place]) for place in order]
-    shown = take_entries(entries, answer.use_room)
-    fields = [answer.lost_uses[place].field for place in order[eachindex(shown)]]
-    open_uses = [(; field, definitions = shown[fields .== field]) for field in unique(fields)]
-    left_out = (; answer.left_out..., open_uses = length(entries) - length(shown))
-    return (; program = state.number, answer.fields..., (isempty(entries) ? (;) : (; open_uses))..., describe_left_out(left_out)...)
+    places = map(is_text -> filter(place -> answer.lost_uses[place].is_text == is_text, order), (; open_uses = false, texts = true))
+    shown, left_out = share_room(map(list -> AnswerList([describe_lost_use(answer.lost_uses[place], counts[place]) for place in list]), places), answer.use_room)
+    groups = map(places, shown) do list, entries
+        fields = [answer.lost_uses[place].field for place in list[eachindex(entries)]]
+        return [(; field, definitions = entries[fields .== field]) for field in unique(fields)]
+    end
+    # An answer names a list only when it has entries.
+    lists = NamedTuple(name => groups[name] for name in keys(groups) if !isempty(places[name]))
+    return (; program = state.number, answer.fields..., lists..., describe_left_out((; answer.left_out..., left_out...))...)
 end
 
 "The short form of a change. It has the number of the callers and not their names."

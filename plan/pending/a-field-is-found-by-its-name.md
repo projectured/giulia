@@ -560,9 +560,11 @@ The points below are decisions of the assistant.
 
 ### The texts
 
-- **A definition gets a mark in the store** when its code finds a field by a name that is a value, or goes through `fieldnames`. The first such definition is enough for the list of the texts.
+- **A definition gets a mark in the store** when its code finds a field by a name that is a value, or goes through `fieldnames`. The first such definition is enough for the list of the texts. The mark is a row of `field_users` with the
+  name `getfield`, so the store needs no new column. A field with the name `getfield` shares the mark. This can only run the tests one time too often.
 - **An entry is a definition with a text or a symbol that is equal to the old name:** `"size"` and `:size`. A symbol that holds the number of the field is none, because it has the new name already. A symbol beside a type
   that only the run knows is an open use.
+- **An entry has the number of its tests too,** as an open use has: the tests that used the definition with the text, and that looked for the old name in the struct.
 - **The search reads the stored contents with one query,** and then the trees of those that contain the name. A name that the code makes from parts is in no list, as [section 14](#14-risks) says.
 
 ### The tests of an answer
@@ -596,7 +598,8 @@ So all parts have what they need.
   Both servers find the uses with one function of the compiler, and the comparison `servers` compares the lists and counts them.
 - [x] **Part 3: `merge` and `--from`.** Done on 2026-12-24. The names that only the source of a merge had. The two repairs of the merge of names have a test with an open use, and so has a struct that one side deleted while the other
   side gave its field a new name.
-- [ ] **Part 4: the names as values.** The symbols beside a type that only the run knows, the mark of a definition, and the texts.
+- [x] **Part 4: the names as values.** Done on 2026-12-24. The mark of a definition, and the list `texts`. Part 1 has the symbols beside a type that only the run knows. A `rename` of a field in a program with the mark runs the tests,
+  so the next `giulia test` runs only those that stopped with a `FieldError`: the store keeps no result of a test that stopped.
 - [ ] **Part 5: the proof of the step.** 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
   is put in on purpose, such as a list without `hasfield`. The documents are up to date. The random edits of `servers`, `store` and `forms` are no proof: 13 rounds with 3,900 commands had only 18 entries in `open_uses`, because few random programs have an open use and lose
   the name of a field.

@@ -62,36 +62,34 @@ const FIELD_STORE_PROGRAM = """
     end
     """
 
-"The tests that a request ran, and those that did not pass."
-function find_test_lists(answer)
-    list_names(text) = [String(name[1]) for name in eachmatch(r"\"(test_\w+)\(\)\"", text)]
-    return list_names(match(r"\"ran\": \[(.*?)\]", answer)[1]), [String(name[1]) for name in eachmatch(r"\"test\": \"(test_\w+)\(\)\", \"outcome\"", answer)]
-end
+"The tests in an answer that did not pass."
+find_broken_tests(answer) = [String(name[1]) for name in eachmatch(r"\"test\": \"(test_\w+)\(\)\", \"outcome\"", answer)]
 
 @testset "a new name of a field compiles nothing, and repeats only the tests that went through the fields of the struct" begin
     with_both_servers() do ask
         @test contains(ask("set"; input = FIELD_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 7,")
+        find_counts(answer) = parse.(Int, match(r"\"compiled_count\": (\d+), \"ran_count\": (\d+)", answer).captures)
+        # The program gets fields by names that are values, so a `rename` runs the tests. Return how many ran, and which ones did not pass.
         function rename_and_test(old, new)
-            ask("rename", old, new)
-            answer = ask("test")
-            @test contains(answer, "\"compiled\": []")
-            return find_test_lists(answer)
+            answer = ask("rename", old, new)
+            compiled_count, ran_count = find_counts(answer)
+            @test compiled_count == 0 && find_broken_tests(ask("test")) == find_broken_tests(answer)
+            return ran_count, find_broken_tests(answer)
         end
-        @test rename_and_test("Box.size", "width") == (["test_box"], ["test_box"])
+        @test rename_and_test("Box.size", "width") == (1, ["test_box"])
         # The report has the call where the two runs differ, although no code changed.
         @test contains(ask("explain", "test_box()"), "\"first_difference\": {\"call\": \"read_field(Box(2, 3), :size)\", \"before\": \"2\", \"now\": \"a value of Box has no field size\"")
         # The old name gives the old results.
-        @test rename_and_test("Box.width", "size") == ([], [])
-        @test rename_and_test("Ring.size", "width") == (["test_names", "test_ring"], ["test_names", "test_ring"])
+        @test rename_and_test("Box.width", "size") == (0, [])
+        @test rename_and_test("Ring.size", "width") == (2, ["test_names", "test_ring"])
         @test contains(ask("explain", "test_names()"),
                        "\"first_difference\": {\"call\": \"list_names(Ring)\", \"place\": \"result\", \"before\": \"\\\"size \\\"\", \"now\": \"\\\"width \\\"\"")
-        @test rename_and_test("Ring.width", "size") == ([], [])
+        @test rename_and_test("Ring.width", "size") == (0, [])
         # `setfield!` with a name that is a value.
-        @test rename_and_test("Counter.step", "pace") == (["test_change"], ["test_change"])
+        @test rename_and_test("Counter.step", "pace") == (1, ["test_change"])
         @test contains(ask("explain", "test_change()"), "\"reason\": \"a value of Counter has no field step\"")
-        @test rename_and_test("Counter.pace", "step") == ([], [])
+        @test rename_and_test("Counter.pace", "step") == (0, [])
         # No test looks at the new struct. Another order of the fields changes what each name finds.
-        find_counts(answer) = parse.(Int, match(r"\"compiled_count\": (\d+), \"ran_count\": (\d+)", answer).captures)
         @test find_counts(ask("set"; input = "struct Cube <: Shape\n    size::Int\nend\n")) == [0, 0]
         answer = ask("set"; input = "struct Box <: Shape\n    weight::Int\n    size::Int\nend\n")
         @test find_counts(answer) == [0, 2] && contains(answer, "\"test\": \"test_box()\", \"outcome\": \"failed\"")
@@ -397,7 +395,7 @@ const TYPE_PARAMETER_STORE_PROGRAM = """
         @test contains(ask("set"; input = TYPE_PARAMETER_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,")
         ask("rename", "Slot.value", "content")
         answer = ask("test")
-        @test contains(answer, "\"compiled\": []") && find_test_lists(answer) == (["test_name"], ["test_name"])
+        @test contains(answer, "\"compiled\": []") && find_broken_tests(answer) == ["test_name"]
         @test contains(ask("show", "get_value"), "return getfield(slot, :content)")
         shown = ask("show", "set_value!")
         @test contains(shown, "setfield!(slot, :content, value)") && contains(shown, "isdefined(slot, :content) && hasfield(Slot{T}, :content) &&") && contains(shown, "fieldtype(Slot{T}, :content) === T")
@@ -422,9 +420,9 @@ end
         @test contains(answer, "{\"slot\": \"get_total(Counter)\", \"line\": 2, ") && contains(answer, "{\"slot\": \"set_total!(Counter, Int)\", \"line\": 3, ")
         # A symbol of a field that the struct never had is `false`, and it gets the number of the field that comes later.
         ask("set"; input = "function has_depth(ring::Ring)\n    return hasfield(typeof(ring), :depth)\nend\nfunction test_depth()\n    return has_depth(Ring(1))\nend\n")
-        @test "test_depth" in last(find_test_lists(ask("test")))
+        @test "test_depth" in find_broken_tests(ask("test"))
         ask("set"; input = "struct Ring <: Shape\n    depth::Int\nend\n")
-        @test !("test_depth" in last(find_test_lists(ask("test"))))
+        @test !("test_depth" in find_broken_tests(ask("test")))
         ask("rename", "Ring.depth", "height")
         @test contains(ask("show", "has_depth"), "hasfield(typeof(ring), :height)")
     end

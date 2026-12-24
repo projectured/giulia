@@ -1,10 +1,11 @@
-# The open uses that a command leaves behind when it takes the name of a field from a struct, as `server/LostField.gl` finds them.
+# The open uses, the texts and the symbols that a command leaves behind when it takes the name of a field from a struct, as `server/LostField.gl` finds them.
 
 """
-A definition with open uses of a field that its struct does not have any more. `field` and `slot` are as the answer names them, and `definition` has its long numbers. `found`
-is the start of the name for this field and struct in the record of a test, such as `found size(Label`.
+A definition with open uses of a field that its struct does not have any more; or, with `is_text`, with texts or symbols that are equal to the old name. `field` and `slot` are as
+the answer names them, and `definition` has its long numbers. `found` is the start of the name for this field and struct in the record of a test, such as `found size(Label`.
 """
 struct LostUse
+    is_text::Bool
     field::String
     slot::String
     lines::Vector{String}
@@ -13,6 +14,8 @@ struct LostUse
 end
 
 describe_lost_use(use::LostUse, count::Int = 0) = (; use.slot, use.lines, tests = count)
+
+has_name_text(text::String, name::String) = contains(text, "\"$name\"") || contains(text, ":$name")
 
 is_struct(content) = content !== nothing && content.definition isa StructDefinition
 
@@ -64,10 +67,17 @@ function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::
             field = Compiler.FieldReference(get_index(bound, owner), Compiler.get_number!(names, name))
             users = collect(Compiler.load_field_users!(bound, field.name))
             (owner, name) in source_fields && filter!(in(brought), users)
-            for use in Compiler.find_lost_field_uses(bound, field, users)
-                slot, lines = Compiler.show_slot(bound, use.thing), collect(Compiler.find_node_lines(bound, use.thing, use.nodes))
-                push!(uses, LostUse(Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], "$(Compiler.FOUND_NAME_START)$name($owner"))
+            function add_uses!(found, is_text)
+                for use in found
+                    slot, lines = Compiler.show_slot(bound, use.thing), collect(Compiler.find_node_lines(bound, use.thing, use.nodes))
+                    push!(uses, LostUse(is_text, Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], "$(Compiler.FOUND_NAME_START)$name($owner"))
+                end
             end
+            add_uses!(Compiler.find_lost_field_uses(bound, field, users), false)
+            isempty(Compiler.load_name_value_users!(bound)) && continue
+            things = [get_index(bound, thing) for thing in keys(after.program.contents) if has_name_text(join_definition(after.program.contents[thing].text, get_side_parts(after.program, thing)...), name)]
+            (owner, name) in source_fields && filter!(in(brought), things)
+            add_uses!(Compiler.find_name_texts(bound, field.name, things), true)
         end
         return sort!(uses; by = use -> use.field)
     end
