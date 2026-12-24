@@ -201,7 +201,8 @@ last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-o
 - **Why:** with only one common program, a merge dropped a resolution without a message. A test shows this
   case.
 - **Cost:** a merge can ask for a resolution that is not necessary.
-- **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict.
+- **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict. When the use got one
+  thing on one side and another one on the other side, it is a conflict, because the merge can not know which one it means.
 - **Both versions of a conflict have the names of the merged program.** An agent can change one of them and send it back.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), and 100,000 random steps in which a second description of the rules gave the same versions and the same
   conflicts.
@@ -408,7 +409,7 @@ computation again.
 - **Why:** a chain of 10,000 calls needs no deep stack. The loop also sees a circle: the missing question waits already.
 - **Rejected:** a question that calls the next one. A long chain then needs as many calls in the compiler.
 - **Cost:** a function starts again for each callee that has no answer yet. After an edit, most answers are there.
-- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl), with a chain of 10,000 functions and with circles.
+- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl) with a chain of 10,000 functions, and [CheckerTest.gl](../../test/CheckerTest.gl) with circles.
 
 ## 28. A record holds the compiler functions that made the answer, and no others
 
@@ -1036,7 +1037,7 @@ arguments of the command line. The function gives the exit code.
 
 ## 67. An executable has the same form of code as the tests
 
-**Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
+**Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. The code is also for the same processor ([decision 183](#183-a-build-makes-code-for-the-processor-of-the-machine)).
 
 - **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
 - **Rejected:** direct calls. Each proof must then cover two forms of code. [Decision 161](#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process) makes one exception.
@@ -1280,6 +1281,7 @@ runs, and the one of each x86-64 processor for the code of the server and of a s
 - **Why:** a seed in git must run on each x86-64 processor, and the server can then copy its own code into a seed. Step 2 of the plan measured the difference:
   the compiler compiled its source in 0.113 s with the general code, and in 0.110 s with the code for this processor.
 - **Rejected:** the code of this processor for the server of a store. `write-seed` would then compile the whole server again.
+- **An executable is another case:** [decision 183](#183-a-build-makes-code-for-the-processor-of-the-machine) gives it the code of this processor.
 
 ## 84. Only the server in the language writes a seed or an executable
 
@@ -1768,7 +1770,8 @@ end
   1. A delete on one side and a new condition on the other side give a conflict of the content, as a delete and a new body do.
   2. A condition where only open names got their things is no edit. The name that counts is the one of the source, also when the target gave the thing another name. Otherwise
      a call that an agent changed from `g` to `u` looks as if the open name `g` got its thing, when the target has the function `u` under the name `g`.
-     When the target changed nothing, it gets such a condition of the source, as it gets such a body.
+     When the target changed nothing, it gets such a condition of the source, as it gets such a body. When both sides gave an open name a thing, and the two things
+     are not the same, the condition conflicts, as a body does.
   3. When the merged parts do not make a definition that the reader accepts, the definitions conflict, and the merged program keeps the definition of
      the target. This occurs when the name of the result of a `provides` of one side is a name in the body of the other side. A conflict shows the
      merged parts with the source version of each part in conflict, or the whole definition of the source for a conflict of the content.
@@ -3325,8 +3328,8 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   minutes, and 326 of them were random comparisons and runs with faults.
 - **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
   changes the budget.
-- **Seven test files run only on GitHub,** because they cost much and each one tests a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
-  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest` and `ReaderComparisonTest`. **The owner**, on
+- **Eight test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest` and `TestProgramTest`. **The owner**, on
   2026-12-23. The budget does not count them, and the check of each day also gives the share of all files.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
@@ -4132,7 +4135,7 @@ corrections. The other points are proposals of the assistant in the work on the 
 **Built** in step 3 of [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) ([Summary.gl](../../compiler/Summary.gl),
 [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [Machine.c](../../runtime/Machine.c), [Output.c](../../runtime/Output.c), [ProgramOutput.gl](../../server/ProgramOutput.gl)).
 **The owner** approved the proposals P2 to P6 of the plan on 2026-12-22: the values of a print are those of a text, a test can print without a statement, each call writes at once, and only
-`evaluate` and `explain` show the output. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
+`evaluate` and `explain` show the output. For an executable, [decision 182](#182-an-executable-keeps-its-output-in-the-buffer-of-the-c-library) replaces "each call writes at once". The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
 
 - **One more value of a fact.** `FACT_ONLY_PRINTS` is a no of `no_outside_effect` and of `same_result` that only a print makes. The check of a test reads it, and each other rule reads it as a no. A
   C function in the same method gives the no of before, which is stronger. So the error of a test names the C function, also when the test prints first.
@@ -4146,7 +4149,7 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **An error of the output ends an executable** with a reason, and no `catch` takes it. A full disk is no fault of the program, and `IOError` does not exist before
   [the plan of the files](../../plan/pending/a-program-has-tasks-files-and-processes.md).
 - **A test that declares `outside_effect` and only prints gets a warning,** as each `declares` that the compiler does not need.
-- **Rejected:** a print as an effect also in a test, no effect at all, and a buffer. [The plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
+- **Rejected:** a print as an effect also in a test, and no effect at all. [The plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
 - **Cost:** two names of the language, one entry of the machine, and 10 kB of memory for each instance. A program with an own function `print` or `println` gets an error with this version of
   Giulia, and a `rename` of the function repairs it.
 - **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
@@ -4321,6 +4324,40 @@ end
   effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
   For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
 
+## 182. An executable keeps its output in the buffer of the C library
+
+**Built in [Executable.c](../../runtime/Executable.c)** for [section 23.1](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#231-a-buffer-for-the-output-of-an-executable)
+of the plan of the measures. **The owner** approved the buffer on 2026-12-23. **The rules are proposals.** A `print` puts its text into the buffer of `stdout`, and the C library writes it in blocks of 64 kB.
+A terminal gets each text at once. [executable.md](../package/runtime/executable.md#the-output) has the table of the moments when the buffer goes out.
+
+- **Why:** a call of the system for each line needs more time than the program. The towers of Hanoi with 20 disks print 1,048,575 lines. A program in C needs 48 ms with a buffer, and 238 ms with a call of the
+  system for each line.
+- **The buffer of the C library, and not one of our own:** the lines of the program and of a C function such as `puts` then keep the order of their calls.
+- **The text goes out before each wait** of the program: for a time, and for its tasks. A reader then sees all that the program printed before it waits.
+- **The text also goes out at a signal** that ends the process, such as `SIGTERM` or a crash. A program in C loses it there. An error is the time when a person needs the last lines most. The writer
+  takes no lock and no memory there, and it does not wait for a reader.
+- **A test, `evaluate` and `explain` have no such buffer.** Their text lies in shared memory and needs no call of the system.
+- **Rejected:** a call of the system for each print, because of its time. **Rejected:** a buffer also at a terminal, because a person then sees the lines late.
+- **Cost:** `SIGKILL` loses the text in the buffer. A C function that calls `write` for the standard output itself can write before an older text of the program.
+- **Shown by:** "an executable keeps its output in a buffer when no terminal reads it" in [PrintTest.jl](../../test/PrintTest.jl), with a case for each moment of the table.
+
+## 183. A build makes code for the processor of the machine
+
+**Built in [Build.gl](../../server/Build.gl) and [Processor.c](../../runtime/Processor.c)** for
+[section 23.2](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#232-code-for-the-processor-of-this-machine) of the plan of the measures. **The owner, 2026-12-23:** "we should
+compile for the native CPU by default unless a different is asked for". **The option and the check are proposals.** `giulia build` makes the code for this processor, and `--processor x86-64` makes it for each
+x86-64 processor.
+
+- **The tests run this code too.** So the tests check the code that people run, and a build takes the blocks of the tests from the store.
+- **The file names the instruction sets that its code can use,** and the run process compares them with those of its processor. Without the check, a run on an older processor ends at some later time with
+  `SIGILL`, and nobody knows the reason. The check names the missing sets and the option.
+- **A table of our own, and not the list of LLVM:** an executable has no LLVM, so the run process must ask the processor itself. The build asks with the same function, so both use one table. A test compares it
+  with the list of LLVM on each machine that runs the tests, and it fails for a set that is in neither the table nor the list of the test.
+- **The check asks for all sets of the processor of the build,** also when the program does not use them. LLVM does not say which ones it used.
+- **Rejected:** a comparison of the names of the processors, because a newer processor has another name and runs the code. **Rejected:** both codes in one file, because each file gets larger.
+- **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
+- **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
+
 ## 186. A condition and a test keep a set of the language
 
 **Built in [Restriction.gl](../../compiler/Restriction.gl) and [Cause.gl](../../compiler/Cause.gl)** by step 4 of
@@ -4350,7 +4387,7 @@ const Checked = restrictions(condition, exact_types)
 - **One error for each step, and one error for each word in an expression.** A step that breaks a word for sure comes before a step about which the compiler can not say. So the second of two such calls
   in one `requires` gets its error after the first one is right.
 - **Two rules stay apart.** A `maintains` reads only what its struct holds, which is no fact of a method. And the rule of a `declares` compares a promise with what the compiler finds.
-- **Shown by:** "a condition only reads" and "`condition` and `test` are sets of the language" in [CheckerTest.jl](../../test/CheckerTest.jl).
+- **Shown by:** the tests under "A condition keeps the set `condition`" and "`condition` and `test` are sets of the language" in [CheckerTest.gl](../../test/CheckerTest.gl).
 
 ## Open decisions
 

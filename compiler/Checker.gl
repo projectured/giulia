@@ -3367,12 +3367,15 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         return 0
     end
     add_call!(checker, node, select)
+    if result == ""
+        # Also a call that gets an error here can close a circle, and its node is the place of the error of the circle.
+        set_obstacle!(checker, find_select_obstacle(program, call, select), node)
+    end
     if add_form_error!(checker, node, call)
         return 0
     end
     add_winner_warning!(checker, node, call, "the call ")
     if result == ""
-        set_obstacle!(checker, find_select_obstacle(program, call, select), node)
         return 0
     end
     message = find_tree_error(program, call, checker.slot)

@@ -136,6 +136,16 @@ function switch_off_crash_report(process_id)
     return
 end
 
+"Let the system end a process, and each one that it starts later, before the others when the memory is full."
+function offer_to_system(process_id)
+    try
+        write("/proc/$process_id/oom_score_adj", "1000")
+    catch exception
+        exception isa SystemError || rethrow()
+    end
+    return
+end
+
 """
 Prepare the first process of a job, which stopped itself, and let it go on. When the memory is full, the system ends this process before the
 command that has the results. A counter counts the instructions of the process and of each thread and process that it starts. Return the
@@ -145,11 +155,7 @@ function prepare_job_process(process_id)
     timedwait(() -> read_process_state(process_id) in ('T', 'Z', 'X', nothing), WAIT_FOR_ROOM; pollint = INTERVAL / 4)
     read_process_state(process_id) == 'T' || return nothing
     switch_off_crash_report(process_id)
-    try
-        write("/proc/$process_id/oom_score_adj", "1000")
-    catch exception
-        exception isa SystemError || rethrow()
-    end
+    offer_to_system(process_id)
     counter = open_instruction_counter(process_id)
     @ccall kill(process_id::Cint, SIGNAL_CONTINUE::Cint)::Cint
     return counter
