@@ -329,6 +329,19 @@ function is_held_command(command::String)
     return false
 end
 
+const SEARCH_RESERVE = "GIULIA_SEARCH_RESERVE"    # the setting with the megabytes of memory that must be free, so that a request searches late
+
+# Let the process of a request search for free memory late, because all its memory goes back to the system at its end. The run process reads the free
+# memory only when a search is due, so a small request pays nothing.
+function delay_searches()
+    ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 1048576 * read_setting(SEARCH_RESERVE, 8192))
+end
+
+# Let this process search at the usual limits again, because it lives long.
+function end_search_delay()
+    ccall((:end_search_delay, RUNTIME), Cvoid, ())
+end
+
 # Make a copy of the server for a request.
 function start_request(state::ServerState, connection::Int)
     fault = make_memory_file()
@@ -339,6 +352,7 @@ function start_request(state::ServerState, connection::Int)
         close_file(state.events)
         close_file(state.holders)
         replace_file(2, fault)
+        delay_searches()
         answer_connection(connection, state.compiler)
         end_process(0)
     end

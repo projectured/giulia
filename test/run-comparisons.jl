@@ -5,7 +5,7 @@
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
 #   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, where most kinds need more than the time of a job
-#   julia test/run-comparisons.jl kinds                                the kinds as a list in JSON, for the workflow of the night
+#   julia test/run-comparisons.jl jobs                                 the jobs of a night as a list in JSON, for the workflow of the night
 #
 #   kind       one round
 #   proof      60 edits: the server, an empty store and stock Julia give the same outcome of each test
@@ -62,7 +62,8 @@
 #   reports    3 faults in the compiler: the report names the changed function, or one that calls it
 #   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
-#   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
+#   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
+#              start function the program from before the edit gives its file again; and most edits lead to a file
 #   conditions 7 edits of a program with conditions, declarations and sets in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both;
@@ -71,12 +72,15 @@
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. `--time <number>` says after how many seconds the comparison ends, also when it did not make
-# all its rounds. The exit code is 1 when a round found a difference or did not end, and when this time ended before the rounds of the short comparison.
+# all its rounds. `--full` prints at the end all that each round with a difference printed. The exit code is 1 when a round found a difference or did not end,
+# when this time ended before the rounds of the short comparison, and when the rounds of a kind did too little of what the kind compares.
 
 include("Workers.jl")
 
 # Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
 # round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night makes at most its number of rounds in the time of the job.
+# `night_jobs` says how many jobs of a night the kind has, and it is 1 without a number. The kinds that find the most faults in an hour have two.
+# `least` names a count and its least mean for a round: a comparison whose random edits seldom lead to what it compares does not pass.
 const COMPARISONS = Dict(
     "proof" => (; helper = "SystemComparison", short = 8, night = 300, compare = random -> compare_three_systems(random, 60)),
     "programs" => (; helper = "SystemComparison", short = 24, night = 1100, compare = random -> compare_runs(random, 1, 50)),
@@ -97,31 +101,46 @@ const COMPARISONS = Dict(
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
-    "loads" => (; helper = "LoadComparison", short = 200, night = 8100, compare = random -> compare_loads(random, 200)),
+    "loads" => (; helper = "LoadComparison", short = 200, night = 3500, compare = random -> compare_loads(random, 200)),
     "queries" => (; helper = "QueryComparison", short = 120, night = 5200, compare = random -> compare_queries(random, 100)),
     "texts" => (; helper = "WholeTextComparison", short = 200, night = 6000, compare = random -> compare_whole_texts(random, 60)),
     "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
-    "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
-    "forms" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
+    "store" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true)),
+    "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
-    "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 700, compare = random -> compare_git_merges(random, 60)),
+    "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
-    "exchange" => (; helper = "ExchangeComparison", short = 32, night = 1100, compare = random -> compare_exchanges(random, 60)),
+    "exchange" => (; helper = "ExchangeComparison", short = 32, night = 500, compare = random -> compare_exchanges(random, 60)),
     "git-moves" => (; helper = "GitBranchComparison", short = 16, night = 700, compare = random -> compare_followed_moves(random, 40)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
-    "builds" => (; helper = "ExecutableComparison", short = 24, night = 1000, compare = random -> compare_kept_builds(random, 50)),
+    "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
     "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
+
+# The seeds of the second job of a kind start so many after those of the first one, and no job of a night makes more rounds.
+const SEEDS_OF_A_JOB = 5000
+
+"""
+The jobs of a night in JSON: the name, the kind, and how many seeds the job leaves out. The second jobs come last, so the two jobs of a kind
+do not write its issue at the same time.
+"""
+function show_night_jobs()
+    kinds = sort!(collect(keys(COMPARISONS)))
+    jobs = [(kind, number) for number in 1:2 for kind in kinds if number <= get(COMPARISONS[kind], :night_jobs, 1)]
+    return "[" * join(("{\"name\": \"$kind$(number == 1 ? "" : " $number")\", \"kind\": \"$kind\", \"skipped\": $((number - 1) * SEEDS_OF_A_JOB)}" for (kind, number) in jobs), ", ") * "]"
+end
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"
 const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
+# The most characters of the output of one round that `--full` prints.
+const OUTPUT_OF_A_ROUND = 200_000
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
@@ -145,10 +164,11 @@ count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault 
 
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
-and for each other one the file with what it printed. Return whether there is none, and whether at least `least_round_count` rounds ended.
+and for each other one the file with what it printed. With `has_all_output`, all that these rounds printed comes at the end. Return whether there is
+none, and whether at least `least_round_count` rounds ended, with at least the mean count that `least` names.
 """
-function run_comparison(kind, seeds; least_round_count, process_count, limits...)
-    counts, different_seeds, ended_count = Dict{String,Int}(), String[], 0
+function run_comparison(kind, seeds; least_round_count, least, process_count, has_all_output, limits...)
+    counts, different_seeds, outputs, ended_count = Dict{String,Int}(), String[], String[], 0
     make_command(some_seeds) = `$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`
     piece_count = min(ROUNDS_OF_A_PROCESS, cld(length(seeds), process_count))
     least_free_memory = Sys.free_memory()
@@ -167,6 +187,7 @@ function run_comparison(kind, seeds; least_round_count, process_count, limits...
             println("  what it printed is in $path")
         end
         push!(different_seeds, name)
+        push!(outputs, output)
     end
     close(timer)
     println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",
@@ -175,8 +196,15 @@ function run_comparison(kind, seeds; least_round_count, process_count, limits...
     has_enough = ended_count >= least_round_count
     has_enough || println("  these are fewer than the ", least_round_count, " rounds of the short comparison, so this comparison did not pass")
     println("  ", join(("$name $(counts[name])" for name in sort!(collect(keys(counts)))), ", "))
+    if least !== nothing
+        name, least_mean = least
+        mean = get(counts, name, 0) / max(ended_count, 1)
+        println("  $name in a round: ", round(mean; digits = 1), ", and the least mean is ", least_mean, mean < least_mean ? ", so this comparison did not pass" : "")
+        has_enough &= mean >= least_mean
+    end
     println("  memory: up to ", maximum(result -> result.memory, process_results) ÷ 2^20, " MB in a process, ", min(process_count, cld(length(seeds), piece_count)),
             " processes at the same time, at least ", least_free_memory ÷ 2^20, " MB free, the system ended ", count_ended_processes(process_results), " processes")
+    has_all_output && foreach((name, output) -> println("\nall that the round of the seed $name printed:\n", first(output, OUTPUT_OF_A_ROUND)), different_seeds, outputs)
     return isempty(different_seeds) && has_enough
 end
 
@@ -188,11 +216,12 @@ end
 
 if IS_PROCESS
     foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
-elseif ARGS == ["kinds"]
-    println("[", join(repr.(sort!(collect(keys(COMPARISONS)))), ", "), "]")
+elseif ARGS == ["jobs"]
+    println(show_night_jobs())
 else
     # A test that fills the memory has 4 GB before the run process stops it.
-    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000, time = typemax(Int)))
+    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000,
+                                               time = typemax(Int), full = false))
     comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
     round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
                   length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short
@@ -203,7 +232,7 @@ else
     end
     build_package()
     has_passed = run_comparison(arguments[1], range(options.seed; length = round_count); least_round_count = min(round_count, comparison.short),
-                                process_count = options.processes, time_limit = options.limit, memory_limit = options.memory * 2^20,
-                                end_time = time() + options.time)
+                                least = get(comparison, :least, nothing), process_count = options.processes, has_all_output = options.full,
+                                time_limit = options.limit, memory_limit = options.memory * 2^20, end_time = time() + options.time)
     exit(has_passed ? 0 : 1)
 end

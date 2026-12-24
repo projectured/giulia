@@ -130,7 +130,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - A struct can have a condition that each value of it keeps: `maintains(List, list -> list.count <= length(list.items))`, as a definition of its own beside the struct. A method can break it between two of its steps. A run ends
   when it is false at the end of the method, or when the method gives the value to another method before.
 - `keeps(reads_only, ends)` at the start of a method forbids each code for which the compiler can not show these facts. `keeps(area, reads_only)` outside of a function says it for each method of
-  `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set.
+  `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set. `keeps(condition)` says that each condition can call the method.
 - A program calls a C library with `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write the memory of C, and a wrong address ends the run. A test that writes there needs `declares(outside_effect)`. There is no `Ref`.
 - A comment above a definition is its documentation, and a text above it is an error.

@@ -118,7 +118,7 @@ const PRINT_PROGRAM = """
                   [("f()", 3, "show_lines(Int, Int) can have an effect outside of the program, and the method declares `$declared`")]
         end
         @test errors_of("function f(x::Int)\n requires(show_lines(1, x) == x)\n return x\nend") ==
-              [("f(Int)", 2, "a `requires` only reads, show_lines(Int, Int) can have an effect outside of the program")]
+              [("f(Int)", 2, "a `requires` keeps `no_outside_effect` of `condition`, and this call can have an effect outside of the program: in show_lines(Int, Int), `println` has an effect outside of the program")]
         # The text of a print is no value of the program, and a text with a value in it is none when the print takes it. Another text with a value is one.
         @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(x, \"a\", 1.5)\n print()\n return x\nend") == []
         for values in ("\"\$x\"", "\"a \$x b\", x", "string(x, \"a\")", "\"\$(string(x, \"\$x\"))\", \"\"")

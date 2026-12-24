@@ -324,9 +324,9 @@ end
 const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|take_part|take_named_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
 # The constant of a box, such as that of a number of the text, in a place of an open type.
 has_constant_box(text) = contains(text, r"^@b\$0_"m)
-# These take memory only for a value that needs a box, or for a number that changes, which the code does not say. The run at level 2 checks a method that has one and
-# makes nothing.
-const FIELD_CALL = r"call [^\n]*@(read_field|write_field|convert_value)\("
+# These take memory only for a value that needs a box, for a number that changes, or for the last index of a value of an open type, which the code does not say.
+# The run at level 2 checks a method that has one and makes nothing.
+const FIELD_CALL = r"call [^\n]*@(read_field|write_field|convert_value|compute_operation)\("
 
 "The bytes and the alignment of a value of a type of LLVM, as `{ i64, [2 x i32], ptr }`, from the place in the text on, and the next place."
 function read_type_size(text, place = 1)
@@ -401,7 +401,7 @@ end
 
 """
 Whether the code of a method takes memory. This includes the functions that LLVM copies into it. With `comes_back` it counts only the blocks from which the end of the
-function can be reached, and else each block that does not end in an exception. Only then a use of a field that the run process finds counts too.
+function can be reached, and else each block that does not end in an exception. Only then a use of a field that the run process finds counts too, and an operation that it computes.
 """
 function takes_memory(text; comes_back)
     functions = Dict(match(r"@[^(]*", part).match => first(split(part, "\n}")) for part in split(text, r"^define "m)[2:end])

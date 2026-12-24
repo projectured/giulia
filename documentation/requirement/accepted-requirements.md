@@ -198,6 +198,8 @@ a condition is data of the store, a field of a thing, and that a method has it.
   ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
   compiler refuses one that can change a value that existed before it or the memory of the run, or that can have an effect outside of the program
   ([decision 105](../design/architecture-decisions.md#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)).
+  These are the restrictions of the set `condition`, which a method can keep too
+  ([decision 186](../design/architecture-decisions.md#186-a-condition-and-a-test-keep-a-set-of-the-language)).
   A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).

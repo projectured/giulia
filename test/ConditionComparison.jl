@@ -191,7 +191,9 @@ const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(m
                             "    provides(area -> area > 1)\n    declares(makes_nothing)\n")
 # What a method or a test can keep, and the restrictions of the set `Quiet`.
 const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result")
-const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends")
+# The sets of the language, each with its words.
+const LANGUAGE_SETS = Dict("condition" => ["reads_only", "no_outside_effect", "ends"], "test" => ["no_outside_effect"])
+const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends", "condition", "test, same_result")
 # The arguments of a call of `step_down` or of `step_loop` that an edit adds.
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
 const STEP_SIZES = (1, 1, 1, 2, 0, -1)
@@ -369,7 +371,8 @@ function list_restrictions(program, text)
     found = match(r"(?:\bconst \w+ = restrictions|^ +keeps|^keeps)\((.*)\)"m, text)
     found === nothing && return String[]
     names = split(found[1], ", ")[(startswith(found.match, "keeps") ? 2 : 1):end]
-    return unique(reduce(vcat, (name in RESTRICTION_WORDS ? [String(name)] : list_restrictions(program, program.definitions[name].text) for name in names)))
+    list_words(name) = name in RESTRICTION_WORDS ? [String(name)] : get(() -> list_restrictions(program, program.definitions[name].text), LANGUAGE_SETS, name)
+    return unique(reduce(vcat, list_words.(names)))
 end
 
 "The words of the set of a function, or none."
@@ -382,7 +385,7 @@ list_kept_words(program, definition) = union(list_restrictions(program, definiti
 function count_sets(program)
     checks = check_program(program)
     slots = [slot for (slot, definition) in program.definitions if definition isa FunctionDefinition && !isempty(list_kept_words(program, definition))]
-    broken = count(slot -> any(contains("` keeps `"), [error.message for error in checks[slot].errors]), slots)
+    broken = count(slot -> any(error -> is_broken_set(error.message), checks[slot].errors), slots)
     return count(slot -> is_valid(checks[slot]), slots), broken
 end
 
@@ -617,6 +620,16 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
     return change_declaration(random, last(found); can_require = !Giulia.is_test(program, first(found))), ["set", branch]
 end
 
+"The words whose facts are a yes in an answer of `explain --facts`. The type is written, because `intersect` of Julia 1.14.0-rc1 can fail for lists of different types."
+list_shown_words(answer) = String[found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
+
+"Some of the words that the compiler shows and of the sets of the language with such words only, or with a chance one random word or set of the language."
+function choose_restrictions(random, shown, random_chance)
+    rand(random) < random_chance && return [rand(random, [RESTRICTION_WORDS...; sort!(collect(keys(LANGUAGE_SETS)))])]
+    sets = [name for name in sort!(collect(keys(LANGUAGE_SETS))) if issubset(LANGUAGE_SETS[name], shown)]
+    return shuffle(random, [shown; sets])[1:min(end, rand(random, 1:3))]
+end
+
 """
 The input and the arguments of an edit of a `keeps` in a branch, or `nothing` for the arguments. One edit in eight gives the set `Quiet` other restrictions.
 Each other one gives a method or a test another `keeps`, or takes it away. Most of the words are facts that the compiler shows, so most methods keep their
@@ -632,8 +645,7 @@ function make_restriction_edit(random, send, branch, program)
     filter!(statement -> get_side_order(statement) < 4, side_statements)
     if !had_set || rand(random) < 0.6
         code, answer = send("explain", branch, slot, "--facts")
-        shown = code != 0 ? String[] : [found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
-        words = rand(random) < 0.15 ? [rand(random, RESTRICTION_WORDS)] : [String(word) for word in shuffle(random, shown)[1:min(end, rand(random, 1:3))]]
+        words = choose_restrictions(random, code != 0 ? String[] : list_shown_words(answer), 0.15)
         rand(random) < 0.25 && push!(words, rand(random, ("Quiet", "Careful")))
         isempty(words) || push!(side_statements, "    keeps($(join(words, ", ")))")
     end
@@ -651,8 +663,8 @@ function make_function_set_edit(random, send, branch, program)
     (occursin(r"^[\w!]+$", name) && !haskey(program.definitions, name)) || return "", nothing
     haskey(program.definitions, "keeps $name") && rand(random) < 0.3 && return "function $name end", ["set", branch]
     code, answer = send("explain", branch, name, "--facts")
-    shown = code != 0 ? String[] : intersect(([found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", facts)] for facts in split(answer, "\"facts\": ")[2:end])...)
-    words = rand(random) < 0.1 || isempty(shown) ? [rand(random, RESTRICTION_WORDS)] : [String(word) for word in shuffle(random, shown)[1:min(end, rand(random, 1:3))]]
+    shown = code != 0 ? String[] : intersect((list_shown_words(facts) for facts in split(answer, "\"facts\": ")[2:end])...)
+    words = choose_restrictions(random, shown, isempty(shown) ? 1.0 : 0.1)
     rand(random) < 0.2 && push!(words, "Quiet")
     return "keeps($name, $(join(words, ", ")))", ["set", branch]
 end

@@ -1462,7 +1462,7 @@ instructions in the first start in place of 269 G. So this branch lands together
 - **The cost of the local test files** is 136.6 % of their budget. It is over the budget because of `exact-types`, which alone needs 145.3 % in a run of all files.
 - **The exact run** against that of cfcf3a96: the rounds of `GrownArray` need 29 % fewer instructions, `MatrixProduct` 22 %, `Quicksort` 14 %, `Mandelbrot` 14 % and `Bodies` 12 %. The compiler needs 0.6 % fewer. The three
   rows that the owner accepted get worse by 6.1 % (the first build), 4.3 % (the start of a file) and 2.3 % (the size of `giulia`).
-- **Three more rows are above 2 %,** and they wait for the word of the owner:
+- **Three more rows are above 2 %.** The owner accepted them on 2026-12-24:
 
 | Row that gets worse | cfcf3a96 | ffad9769 | Change |
 |---|---|---|---|
@@ -1473,6 +1473,9 @@ instructions in the first start in place of 269 G. So this branch lands together
 The other files of the measure get 1.6 to 1.9 % larger. The buffer and the table of the instruction sets add 5,088 bytes to the small run process. Its constant data now ends 1,632 bytes after the end of a page, so each
 file gets one page of 4,096 bytes more. The code of `Shapes` for this processor needs one page more too. A table without the names would save 1,344 bytes, which is not enough, and an error could then not name what the
 processor does not have.
+
+**The records of 2026-12-24** come from the exact run of 54edc37c, which also has the repair of `giulia save` and the longer pause of a holder. 11 rows get better and 18 get worse. The start of a file is
+5.6 % above its record, 168,707 to 178,177 instructions: this branch adds 4.3 %, and `exact-types` adds 1.3 %, which was inside the step of the row. `CloneTest` needs 12.4 % of the budget on this code.
 
 ### 23.5 The probe of the read of a page
 

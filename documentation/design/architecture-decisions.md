@@ -409,7 +409,7 @@ computation again.
 - **Why:** a chain of 10,000 calls needs no deep stack. The loop also sees a circle: the missing question waits already.
 - **Rejected:** a question that calls the next one. A long chain then needs as many calls in the compiler.
 - **Cost:** a function starts again for each callee that has no answer yet. After an edit, most answers are there.
-- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl), with a chain of 10,000 functions and with circles.
+- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl) with a chain of 10,000 functions, and [CheckerTest.gl](../../test/CheckerTest.gl) with circles.
 
 ## 28. A record holds the compiler functions that made the answer, and no others
 
@@ -901,9 +901,16 @@ Julia with many random arguments.
   keywords as each other one. [Decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) gives the calls that select when the program runs.
 - **A made slot is blocked by its definition.** An agent reads and edits only definitions, so the obstacle of a function and the walk to an
   error name the definition of the method in place of a slot with keywords or of `default f(Int)` (`find_made_method`). The check of the
-  definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
+  definition covers each default value and the body, so the definition is not valid when a slot with keywords is not valid. Both servers take such a
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
+  The code of `default f(Shape)` ends with a call that selects its method, and this can be another method than the definition. So when the code has no
+  error of its own, the slot is blocked by the definition that the code needs (`find_blocking_method`), as a method of the language is. An example is a
+  valid `f(Shape, Int)` beside an `f(Box, Int)` with an error: `f(Box, Int)` blocks each caller of `f(shape)`.
+  This call can also have an error that no definition has, for example when it fits two methods (`has_own_errors`). The error then stands at the first line of
+  the method with the default values, with the names of the arguments that the call leaves out, and only when a definition makes such a call. The walk to the error
+  (`find_error_slot`) ends at this method, also when it calls itself. A place at each call was rejected: one error would then stand many times, and an edit of the
+  method corrects it.
   A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
   struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
   function calls the constructor, so the answer of the edit stopped with a fault.
@@ -1512,7 +1519,7 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
   A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
   texts that the store got since the holder read its program. For the same reason a question reads its records again when it read them for an earlier
-  request: another branch can have stored one.
+  request: another branch can have stored one. And an answer that an earlier read left in memory gets no second record when another branch stored it since then.
 - **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
   locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
 - **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
@@ -1523,7 +1530,9 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Memory:** a holder of 10,000 functions has 57 MB when no request ran in it yet, 158 MB after the edit that made its program, and about 60 MB after a search for free memory. A
   copy for an edit shares it. A holder searches when no request came for 100 ms and no copy of it runs, because a search moves no value out of a shared page
   ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). The next holder of an edit searches before its first
-  request when it has 128 MB more than after the last search, because an agent that makes one edit after the other leaves no pause. Before a search the
+  request when it has 128 MB more than after the last search, because an agent that makes one edit after the other leaves no pause. It
+  waits up to 1 s for the end of the holder before it and of the process of the edit. With a wait of 10 ms, a busy machine often left no search, and the
+  memory grew by 21 MB with each edit of 100 functions, up to 468 MB after 20 edits. Before a search the
   holder drops the texts of the answers that no question names: 210 edits, half of them by code, left 562 MB without this, and 65 MB with it.
 - **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
@@ -1838,7 +1847,7 @@ function first_part(lists::Vector{Vector{Int}})     # summary: the result can be
     return lists[1]
 end
 function f(lists::Vector{Vector{Int}})
-    requires(add_zero!(first_part(lists)))          # error: a `requires` only reads, add_zero!(Vector{Int}) can change lists
+    requires(add_zero!(first_part(lists)))          # error: this call can change lists, and a `requires` keeps `reads_only`
     requires(add_zero!(copy(lists[1])))             # no error: the change is in a new array
     return 1
 end
@@ -2254,7 +2263,7 @@ answers: a proposal.** Two questions give the answer about a method:
 - `ASK_BODY` checks the body. Its answer has the result type, the called slots, the warnings and the parts of the code, or the errors of the check.
   It reads no fact about a method. `ASK_RESULT_TYPE` reads the type of a method without a written result type from it.
 - `ASK_FUNCTION` reads the answer of `ASK_BODY` and runs each rule that needs facts. When no rule finds an error, its answer is the answer of the
-  body. Else its answer has the errors of the body and of the rules, and no code. The one rule now is that a condition only reads
+  body. Else its answer has the errors of the body and of the rules, and no code. One of the rules is that a condition only reads
   ([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)). The code of a method, the list of the
   faults of a program and each server ask `ASK_FUNCTION`, so one answer has all errors of a method.
 
@@ -2264,7 +2273,7 @@ function a(values::Vector{Int})::Bool
     return b(values) > 0
 end
 function b(values::Vector{Int})
-    requires(a(values))          # error: a `requires` only reads, a(Vector{Int}) can change values
+    requires(a(values))          # error: this call can change values, and a `requires` keeps `reads_only`
     return 1
 end
 ```
@@ -3328,19 +3337,23 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   minutes, and 326 of them were random comparisons and runs with faults.
 - **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
   changes the budget.
-- **Nine test files run only on GitHub,** because they cost much and each one tests a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
-  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `CheckedProgramTest` and `FaultsTest`. **The owner**, on
-  2026-12-23. The budget does not count them, and the check of each day also gives the share of all files.
+- **Thirteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
+  `FaultsTest`, `LanguageProgramTest`, `BuildTest` and `ProfileTest`. **The owner**, on
+  2026-12-23, for the first ten, and on 2026-12-24 for the last three. The budget does not count them, and the check of each day also gives the share of all files.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
 - **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
-  session whose land added the most makes room. The second of two runs counts, because the first run of new code also pays for the work of Julia to compile it.
+  session whose land added the most makes room. The last run counts, because the first run of new code also pays for the work of Julia to compile it. There are two runs, and up
+  to four when the second one is over the limit, until two runs differ by less than 1 point.
 - **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
 - **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The one of a night
   is the most rounds that a night makes.
 - **A comparison of a night ends itself after 45 minutes,** and says how many rounds it made. **The owner**, on 2026-12-24. Without this, GitHub stopped 18 of 27 kinds
   at the limit of the job in the night of 2026-12-23, so each of them opened an issue without a count, also the ones without a difference. A night with fewer rounds
-  than the short comparison does not pass, so that a kind that nearly stopped is seen.
+  than the short comparison does not pass, so that a kind that nearly stopped is seen. A kind can also name the least mean of a count, such as the files of `builds`, because
+  random edits that seldom lead to what the kind compares find nothing and pass.
+- **The kinds that find the most faults in an hour have two jobs in a night,** with other seeds: `store` and `forms`. The kind passed when both jobs passed.
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
@@ -3817,6 +3830,7 @@ new bytes. It then changes no value, and the next one starts when the run took 2
   ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
 - **Why not less than 64 MB:** with at least 8 MB, small programs need 10 MB, and two programs of the measure are 14 to 20 % faster, because their pages stay in the cache of the processor. But three
   programs then need 3 to 13 % more instructions.
+- **A request of the server** has another limit ([decision 187](#187-a-request-of-the-server-searches-for-free-memory-late)).
 - **Rejected:** one limit of 128 MB for each program. A small program then needs two times the memory that it needs now, and the build of the compiler gets its search at the worst time.
 - **Rejected:** a second early search at 128 MB, which gives up when more than 4 MB live. The compiler has many small values, and a search follows each of them, so
   the build then needed 3.5 % more instructions.
@@ -4362,6 +4376,66 @@ x86-64 processor.
 - **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
 - **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
 
+## 186. A condition and a test keep a set of the language
+
+**Built in [Restriction.gl](../../compiler/Restriction.gl) and [Cause.gl](../../compiler/Cause.gl)** by step 4 of
+[a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). **The owner** approved the step with the plan on 2026-12-22. The points below are decisions
+of the assistant in the work on the step. A condition and a test had a rule of their own, with messages of their own. Each of the two is a set of restrictions now, and one rule checks it:
+
+| Set | Its restrictions | Who keeps it without a word in the text |
+| --- | --- | --- |
+| `condition` | `reads_only`, `no_outside_effect`, `ends` | a `requires`, a `provides`, each measure, and a `maintains`, which keeps `same_result` too |
+| `test` | `no_outside_effect` | a test without `declares(outside_effect)` |
+
+```julia
+keeps(area, condition)                          # each method of `area` can stand in a condition
+const Checked = restrictions(condition, exact_types)
+```
+
+- **Both are words of the language,** as `ends` is one. So `keeps(condition)` says that a method can stand in each condition, and no set of a program can have one of the two names.
+- **The rule for an expression is the rule for a method.** An expression has no slot, so no question has its facts. The rule solves its local facts in memory, with the variables that it reads as
+  arguments, and the solution and the summary are those of a method.
+- **An error names the word, the set and the way to the cause:** "a `requires` keeps `reads_only` of `condition`, and this call can change values: in add_zero!(Vector{Int}), `push!` changes a value".
+  The old message named only the called method, and `explain --facts` had the rest.
+- **Who keeps a set without a word in the text accepts a promise.** A method that declares `reads_only` can stand in a condition, as before. A `keeps` in the text accepts no promise, also in a test.
+- **The message names what helps.** When the compiler can not say, it names the word that the called method can declare. When the call selects its method, it names the word that the function can keep.
+- **Only a sure effect breaks the set of a test.** The run of level 2 stops at an effect that the compiler can not see, as before. A condition has no such check of its own, so it needs a yes or a promise.
+- **A test can print, and `keeps(test)` can not.** The run process takes the text of a test ([decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). But a set stands for its words,
+  and a method that prints does not have `no_outside_effect`. **Rejected: a tenth fact, "no effect but a print".** Each summary would hold it for this one word.
+- **One error for each step, and one error for each word in an expression.** A step that breaks a word for sure comes before a step about which the compiler can not say. So the second of two such calls
+  in one `requires` gets its error after the first one is right.
+- **Two rules stay apart.** A `maintains` reads only what its struct holds, which is no fact of a method. And the rule of a `declares` compares a promise with what the compiler finds.
+- **Shown by:** the tests under "A condition keeps the set `condition`" and "`condition` and `test` are sets of the language" in [CheckerTest.gl](../../test/CheckerTest.gl).
+
+## 187. A request of the server searches for free memory late
+
+**Built in [Machine.c](../../runtime/Machine.c), [Server.gl](../../server/Server.gl) and [Holder.gl](../../server/Holder.gl)** by step 1 of
+[the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the late search and the limit of 8 GB with the plan on 2026-12-23. The way to
+build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB, which is a quarter of its region. The limits of
+[decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) hold for each other process, and for a request when less than 8 GB of memory are free.
+
+- **Why:** each search goes through all values that live, and they grow with the program: up to 429 MB for 9,200 functions. The check takes 17.7 GB for them, so with the usual limits it searches 58 times, which takes
+  8.5 s. With 1 GB between two searches, it searches 17 times, which takes 3.0 s. The memory of a request goes back to the system at its end in each case.
+- **What it gives:** the `set` of a whole program with 9,200 functions needs 12.4 s in place of 17.2 s, and with 18,400 functions 31.0 s in place of 39.3 s
+  ([large-check-times.jl](../../probe/large-check-times.jl)).
+- **Cost:** the largest memory of the server and its processes during the `set` of 9,200 functions is 1.5 GB in place of 0.9 GB.
+- **Cost for the edits after it:** the values that live lie among more freed ones, so the next holder keeps 147 MB in place of 129 MB for a program of 2,300 functions. An edit of one function then took about
+  2 ms more, of 50 ms. For 9,200 and 18,400 functions the measure shows no difference.
+- **When the free memory is read:** at the moment when a search is due, and not at the start of the request. So a small request pays nothing, and the number is that of the moment that matters.
+- **Many requests at the same moment:** a search waits for 256 MB more, and then the process reads the free memory again. So ten requests that all see 8 GB take at most 2.5 GB before they look again, and then
+  they search at the usual limits. **Rejected:** one look and then 1 GB. Ten requests could then take 10 GB when 8 GB are free.
+- **The limit of a control group counts,** such as that of a container or of a job. In a group of 4 GB, the `set` of 9,200 functions had the usual limits, with 0.95 GB. With a reserve of 1.5 GB, four requests with 4,600 functions
+  each took 3.2 GB of these 4 GB at the same time. With a reserve of 0, the system ended one of them. The memory of files counts as used there, so the process can search too early, and never too late.
+- **The freed pages stay for the run.** Without this, each search gave up to 750 MB back, and the run took the same pages again. The kernel then needed 21 % of the time, and the gain was 17 % in place of 28 %.
+- **Which requests keep the usual limits:** the request of `giulia run`, because it stays as long as the program runs. And the process of an edit that becomes the next holder goes back to the usual limits.
+- **Rejected:** the late search for each run. A program of a person would then need 1 GB in place of 67 MB.
+- **Rejected:** large pages of the system (`MADV_HUGEPAGE`) for a request. In one run, the `set` of 9,200 functions was slower with them than without.
+- **The read of the free memory keeps the error number of the last call of C,** because a search can come between this call and the read of its error number.
+- **An executable does not carry the code that reads the free memory,** because only `delay_searches` names it. So the small run process has the same size as before.
+- **The measures** ([run-measures.jl](../../test/run-measures.jl)) keep the usual limits, so their numbers do not depend on the free memory.
+- **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
+  [HolderTest.jl](../../test/HolderTest.jl).
+
 ## 191. A method declares how deep its calls go, and how many bytes a call makes
 
 **Built in [Bound.gl](../../compiler/Bound.gl), [Summary.gl](../../compiler/Summary.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by step 10 of
@@ -4403,7 +4477,9 @@ end
 - **Cost:** the bytes are unknown for a text, a `copy`, a `push!`, a value in a loop, and behind a call that selects its method. So most methods that make values need a declaration for a number. No declaration says what
   stays after a call.
 - **Shown by:** "a run at level 2 ends when more calls of a method wait inside each other than its depth" and "a run at level 2 ends when a call of a method makes more bytes than the method declares" in
-  [LanguageTest.jl](../../test/LanguageTest.jl), and "the compiler says how many bytes a call can make, or why it can not" in [QuestionTest.jl](../../test/QuestionTest.jl).
+  [LanguageTest.jl](../../test/LanguageTest.jl); the tests under "The depth of the calls of a method is the longest way through the calls" and "The compiler says how many bytes a call can make, or
+  why it can not" in [QuestionTest.gl](../../test/QuestionTest.gl); and those under "A method declares that it ends, with a depth for the calls of it inside each other" and "A method declares how many bytes a call of it can
+  make" in [CheckerTest.gl](../../test/CheckerTest.gl).
 
 ## Open decisions
 

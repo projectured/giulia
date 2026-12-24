@@ -118,10 +118,24 @@ function is_inner_method(bound::BoundProgram, index::Int)
     return thing.kind == NODE_FUNCTION && has_number(list_inner_methods(bound, thing.owner), index)
 end
 
-# Put a method into the tree of its struct, after the fields. Its nodes get the numbers after those of the struct.
+# Put a method into the tree of its struct, after the fields and before the type parameters, which are always the last child. Its nodes get the numbers after those
+# of the struct and of the methods before it.
 function add_inner_method!(definition::Definition, method::Definition)
-    offset = get_last_number(definition.tree)
-    push!(definition.tree.children, method.tree)
+    children = definition.tree.children
+    offset = definition.tree.number
+    for child in children
+        last = get_last_number(child)
+        if last > offset
+            offset = last
+        end
+    end
+    if has_type_parameters(definition.tree)
+        parameters = pop!(children)
+        push!(children, method.tree)
+        push!(children, parameters)
+    else
+        push!(children, method.tree)
+    end
     number_nodes!(method.tree, offset + 1)
     for note in method.notes
         push!(definition.notes, Note(note.node + offset, note.kind, note.text))

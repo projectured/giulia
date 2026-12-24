@@ -95,6 +95,8 @@ mutable struct LlvmWriter
     touched_types::Vector{Int}               # the structs whose condition has a constant in the text
     given_types::Vector{String}              # the type of each memory for the arguments of a call that `write_given_check!` can use again
     given_memories::Vector{String}           # and its name
+    indexed_names::Vector{Int}               # the name of each index with an `end` whose object is no variable
+    indexed_values::Vector{String}           # and the value of this object
 end
 
 function make_writes_check()
@@ -117,7 +119,7 @@ end
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, "", "",
                       make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
-                      String[])
+                      String[], Int[], String[])
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -1450,7 +1452,7 @@ end
 # Give a field or an element a value of a type, after the code computed the value. `array` is the array of an index whose code stands before that of the value, or "".
 function write_place!(writer::LlvmWriter, place::Node, array::String, value::String, type::Int)
     if calls_method(place)
-        write_index_call!(writer, place, value, type)
+        write_index_call!(writer, place, array, value, type)
         return
     end
     if place.kind == NODE_FIELD
@@ -1492,8 +1494,8 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
 end
 
 # The call of a method of `setindex!` for `object[index] = value`, where `type` is the type of the value. As in Julia, the value comes before the object and the index in time, and between
-# them in the call.
-function write_index_call!(writer::LlvmWriter, node::Node, value::String, type::Int)
+# them in the call. `array` is the object when its code stands before that of the value, or "".
+function write_index_call!(writer::LlvmWriter, node::Node, array::String, value::String, type::Int)
     checker = writer.checker
     types = get_called_types(checker, checker.called_slots[node.target])
     arguments = String[]
@@ -1503,7 +1505,13 @@ function write_index_call!(writer::LlvmWriter, node::Node, value::String, type::
             place = index + 1
         end
         part = node.children[index]
-        push!(arguments, write_argument!(writer, write_value!(writer, part), part.type, types[place]))
+        part_value = array
+        if index > 1
+            part_value = write_value!(writer, part)
+        elseif array == ""
+            part_value = write_indexed!(writer, node)
+        end
+        push!(arguments, write_argument!(writer, part_value, part.type, types[place]))
         if index == 1
             push!(arguments, write_argument!(writer, value, type, types[2]))
         end
@@ -2158,7 +2166,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         write_defined_check!(writer, element, node.type)
         return element
     elseif node.kind == NODE_LAST_INDEX
-        return write_last_index!(writer, node.children[1])
+        return write_last_index!(writer, node)
     elseif node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY
         return write_array!(writer, node)
     elseif node.kind == NODE_EMPTY_ARRAY
@@ -2381,22 +2389,42 @@ function write_element_address!(writer::LlvmWriter, node::Node, array::String, i
     return add_value!(writer, ["getelementptr ", get_value_type(writer, node), ", ptr ", elements, ", i64 ", place])
 end
 
-# The array or the text of an index. When the index has an `end` and this value is no variable, it goes into the variable that the checker made for it.
+# The object of an index. When the index has an `end` and this object is no variable, the writer keeps the value for the `end`.
 function write_indexed!(writer::LlvmWriter, node::Node)::String
     value = write_value!(writer, node.children[1])
     if node.name != 0
-        write_store_variable!(writer, node.name, value)
+        push!(writer.indexed_names, node.name)
+        push!(writer.indexed_values, value)
     end
     return value
 end
 
-# `end` in an index of an array or of a text.
-function write_last_index!(writer::LlvmWriter, object::Node)::String
-    value = write_value!(writer, object)
+# The object of the index that an `end` belongs to: a variable, or the value that `write_indexed!` kept last for this index.
+function write_object_of_end!(writer::LlvmWriter, object::Node)::String
+    if object.kind != NODE_NONE
+        return write_value!(writer, object)
+    end
+    place = length(writer.indexed_names)
+    while writer.indexed_names[place] != object.name
+        place = place - 1
+    end
+    return writer.indexed_values[place]
+end
+
+# `end` in an index of an array, of a text, or of a value of an open type, whose last index the run process finds.
+function write_last_index!(writer::LlvmWriter, node::Node)::String
+    object = node.children[1]
+    value = write_object_of_end!(writer, object)
     if object.type == NAME_STRING
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_FIND_LAST_CHARACTER), "(ptr ", value, ")"])
+    elseif is_vector_type(writer.checker.program.names, object.type)
+        return write_length!(writer, value)
     end
-    return write_length!(writer, value)
+    note_node!(writer, node)
+    opened = write_converted!(writer, value, object.type, NAME_ANY)
+    index = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_LAST_INDEX + OPERATION_WITHOUT_METHOD),
+        ", ptr ", opened, ", ptr null, ptr null, ptr ", write_language_types!(writer), ")"])
+    return write_unbox!(writer, index, NAME_INT)
 end
 
 # Write the check that an element of an array has a value (`can_be_undefined`).
@@ -2499,7 +2527,13 @@ function write_call!(writer::LlvmWriter, node::Node)
     end
     for index in 1:length(node.children)
         argument = get_argument(node.children[index])
-        push!(arguments, write_argument!(writer, write_value!(writer, argument), argument.type, types[index]))
+        value = ""
+        if index == 1 && node.kind == NODE_INDEX
+            value = write_indexed!(writer, node)
+        else
+            value = write_value!(writer, argument)
+        end
+        push!(arguments, write_argument!(writer, value, argument.type, types[index]))
     end
     return write_call_of!(writer, node, arguments)
 end

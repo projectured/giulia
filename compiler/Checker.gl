@@ -197,10 +197,11 @@ function compute_body(program::Program, slot::Int)
     return write_checked_function(program, slot, tree)
 end
 
-# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. The condition of a struct has it too. A method with a `declares`, also in a loop, and a
-# test have the rule of a declaration, which can also add a warning to the answer of the body. A method with a `keeps`, or of a function with a set, has the
-# rule of its restrictions. The definition of a method with keywords has the errors of its body, which is checked in the slot of the body.
+# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. Four kinds of
+# methods have the rule of the restrictions: a method with a condition or a measure, and the condition of a struct, which keep the set `condition`, a test,
+# which keeps the set `test`, and a method with a `keeps` or of a function with a set. A method with a `declares`, also in a loop, has the rule of a
+# declaration, which can also add a warning to the answer of the body. The definition of a method with keywords has the errors of its body, which is checked
+# in the slot of the body.
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     if is_exact_slot(program.names, slot)
@@ -249,10 +250,15 @@ function compute_function(program::Program, slot::Int)
     if program.needed == 0 && is_struct_condition
         check_maintained_reads!(checker)
     elseif program.needed == 0
-        check_conditions_only_read!(checker)
+        check_conditions!(checker)
     end
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
-        check_declared_facts!(checker, is_test)
+        if is_test
+            check_test_effect!(checker)
+        end
+        if program.needed == 0
+            check_declared_facts!(checker, is_test)
+        end
     end
     is_blocked = checker.obstacle == 0 && is_restricted && !is_layout_valid(ask_layout(program, get_function_set_slot(program.names, function_name)))
     if is_blocked
@@ -807,7 +813,7 @@ end
 # its errors name the definition. The errors of an exact code name its method, because the servers put the types before each one.
 function get_method_text(checker::FunctionChecker)
     names = checker.program.names
-    return get_text(names, get_general_slot(names, get_positional_slot(names, checker.slot)))
+    return get_text(names, get_shown_method(names, get_positional_slot(names, checker.slot)))
 end
 
 # The next method of the program in `program.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
@@ -2443,8 +2449,9 @@ function change_to_typed_array!(checker::FunctionChecker, node::Node)
     return true
 end
 
-# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part reads the object again. Only a
-# variable can give it a second time, so each other object gets a variable without a name, whose number the index then has as its name.
+# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part reads the object again. A
+# variable gives it a second time. For each other object, the index gets its own number as its name, and the `end` gets a `NODE_NONE` with this name and the
+# type of the object. The code then takes the value that the index has (`write_indexed!`).
 function find_index_types!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     object = node.children[1]
@@ -2461,10 +2468,9 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     elseif has_end
         value = object
         if object.kind != NODE_NAME || object.target == 0
-            node.name = add_variable!(checker, 0, types[1])
-            value = make_node(NODE_NAME, 0, Node[])
+            node.name = node.number
+            value = make_node(NODE_NONE, node.number, Node[])
             value.type = types[1]
-            value.target = node.name
         end
         for index in 2:length(node.children)
             set_last_index!(node.children[index], value)
@@ -4160,6 +4166,11 @@ function find_new_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif node.name != NAME_NEW
         type = make_braces_type(names, get_type_name(names, type), get_type_arguments(names, node.name))
+        fault = describe_parts_fault(program, type)
+        if fault != ""
+            add_check_error!(checker, node, fault)
+            return 0
+        end
     end
     if leaves_part_open(program, type)
         add_check_error!(checker, node, combine_texts(["`new` needs a type for each type parameter of ", get_text(names, get_type_name(names, type)), ", as in `new{T}(value)`"]))

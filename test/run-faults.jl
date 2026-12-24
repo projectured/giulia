@@ -2,13 +2,19 @@
 #
 #   julia --project test/run-faults.jl random 200 --in Binder,Edit -- BinderTest StoreTest    200 random faults in two files of `compiler/`
 #   julia --project test/run-faults.jl random --only 17,93 --in Binder,Edit -- BinderTest     two of them again
+#   julia --project test/run-faults.jl random 200 --in Reader -- TestProgramTest              the tests in Giulia
 #   julia --project test/run-faults.jl listed faults.txt -- TestRunTest                       the faults of a file
 #   julia --project test/run-faults.jl report 30                                              30 random faults in each part of the compiler
+#   julia --project test/run-faults.jl report 30 --time 2700                                  as many of them as the tests end in 2,700 s
 #
 # A random fault is another word, another number or a line less in a function of the compiler. Its number is its seed, and the first one is
 # `--seed <number>`. Without `--in`, the faults are in all files of `compiler/`. A process of the tests gets the machine code of the fault, so
 # nothing is built. A server that a test starts as a process of its own has no fault. The end of the run says how many of the found faults end at a
 # broken condition of the compiler, and where this condition is: in the function with the fault, in one that calls it, or in one that it calls.
+#
+# `TestProgramTest` gets a random fault in another way, because its tests run in a server. A server without the fault holds two branches: the compiler with its
+# tests, and the server. The fault is an edit of each one. First the tests of the first branch run with the fault. When they do not find it, the second branch
+# gives a server that has the fault, and this server runs the tests of the language.
 #
 # The file of the listed faults has the path of a source, the old text after `- ` and the new text after `+ `, and an empty line between
 # two faults:
@@ -17,14 +23,17 @@
 #   -     isempty(rows) && return nothing
 #   +     return nothing
 #
-# Each of them gets a copy of the project, which is built, so a fault can be in each source and also in the C program.
+# Each of them gets a copy of the project, which is built, so a fault can be in each source and also in the C program. A copy without a fault gives the
+# limits of the test files, because a test file can build the server in a copy, and this needs much more memory than in the project.
 #
 # A report takes the parts of the compiler and their test files from `COMPILER_PARTS`. It has the form of Markdown, and a fault that no test found does
 # not change its exit code, because some faults change nothing that a program can see.
 #
 # `--processes <number>` says how many processes run at the same time at most, `--limit <number>` how many seconds a test file can take at most, and
 # `--memory <number>` how many MB of memory. With a fault, a file can take five times as long as without one and 10 s more, and two times the memory and
-# 200 MB more. The exit code is 1 when a fault was missed, but not for a report.
+# 200 MB more. `--time <number>` says after how many seconds the command starts no other fault, and the faults that run then have no result. Each part of
+# a report gets the same share of the time that is left. The exit code is 1 when a fault was missed, but not for a report. It is also 1 when the time
+# ended before the first result of a part.
 
 include("Workers.jl")
 include("TestFiles.jl")
@@ -32,17 +41,20 @@ include("Setup.jl")
 
 """
 A fault, with its number in the answer, its place, and the lines that it changes. `prepare` makes the project that has it and gives its folder, and
-`code_path` has the machine code that the process of a test loads.
+`code_path` has the machine code that the process of a test loads. `slot` and `text` are the changed function of the compiler, or empty for a fault of a list.
 """
 struct Fault
     number::Int
     place::String
+    slot::String
+    text::String
     old_lines::Vector{String}
     new_lines::Vector{String}
     prepare::Function
     code_path::String
 end
 
+const START_TIME = time()
 const FOLDER = mktempdir()
 const PROJECT = dirname(@__DIR__)
 
@@ -87,7 +99,7 @@ function make_random_fault(seed, names)
         old_lines, new_lines = split(text, '\n'), split(fault_text, '\n')
         line = findfirst(index -> get(new_lines, index, "") != old_lines[index], eachindex(old_lines))
         new_line = length(new_lines) == length(old_lines) ? new_lines[line:line] : String[]
-        return Fault(seed, "$name, $(find_place(text, line))", old_lines[line:line], new_line, () -> PROJECT, path)
+        return Fault(seed, "$name, $(find_place(text, line))", name, fault_text, old_lines[line:line], new_line, () -> PROJECT, path)
     end
 end
 
@@ -100,23 +112,23 @@ function find_place(text, line)
     end
 end
 
-# The parts of the compiler for a report: the files of each part, and the test files that must find a fault in them. The fastest test file comes first.
+# The parts of the compiler for a report: the files of each part, and the test files that must find a fault in them. The file that finds the most faults in the least time comes first.
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
-                     ["ReaderTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
-    "the type parameters" => (["TypeParameter", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["ReaderTest", "BinderTest", "CheckerTest", "StopTest"]),
-    "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "PrinterTest", "QueryTest"]),
-    "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "BinderTest"]),
+                     ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
+    "the type parameters" => (["TypeParameter", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
+    "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "TestProgramTest", "PrinterTest", "QueryTest"]),
+    "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
-    "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
-    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction", "CMemory"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest"]),
-    "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
-    "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
-    "the tasks" => (["Task"], ["TaskTest", "ReaderTest"]),
-    "the random numbers" => (["Random"], ["RandomTest", "TestRunTest", "CheckerTest"]),
-    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "NamedTupleTest", "ReaderTest", "CheckerTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
-    "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]
+    "the queries and the requests" => (["Query", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "InstanceTest"]),
+    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest"]),
+    "the scoped values" => (["ScopedValue"], ["TestProgramTest", "ScopedValueTest"]),
+    "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
+    "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
+    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TestProgramTest", "TupleTest", "NamedTupleTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
+    "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)
@@ -143,23 +155,25 @@ function read_listed_fault(number, lines)
     place_count == 1 || stop_command("the old text of the fault $number is $place_count times in $path")
     line = count('\n', source[1:first(findfirst(old_text, source))-1]) + 1
     write(joinpath(FOLDER, "no-code"), "")
-    return Fault(number, "$path:$line", old_lines, new_lines, () -> copy_project(number, path, replace(source, old_text => join(new_lines, '\n'))), joinpath(FOLDER, "no-code"))
+    return Fault(number, "$path:$line", "", "", old_lines, new_lines, () -> copy_project(number, path => replace(source, old_text => join(new_lines, '\n'))), joinpath(FOLDER, "no-code"))
 end
 
-"Make a copy of the project in which a source has another text, and build it."
-function copy_project(number, path, text)
+"Make a copy of the project for the fault with a number, in which some sources have another text, and build it. The number 0 is the copy without a fault."
+function copy_project(number, texts...)
     project = mkpath(joinpath(FOLDER, "project-$number"))
     foreach(name -> cp(joinpath(PROJECT, name), joinpath(project, name)), filter(!=(".git"), readdir(PROJECT)))
     # The compiled code of the packages belongs to the folder of the project.
     rm(joinpath(project, "build", "depot"); recursive = true, force = true)
-    chmod(joinpath(project, path), 0o644)
-    write(joinpath(project, path), text)
+    for (path, text) in texts
+        chmod(joinpath(project, path), 0o644)
+        write(joinpath(project, path), text)
+    end
     # A fault that has no build is a mistake in the list, and no test found it.
     build = "include(ARGS[1]); import Giulia; Giulia.build_runtime(ARGS[2])"
     result = run_job(Job("build", `$(make_julia_command(project)) -e $build $(joinpath(project, "test", "Depot.jl")) $(joinpath(project, "giulia"))`); time_limit = 600, memory_limit = OPTIONS.memory * 2^20)
     isempty(result.fault) && return project
     show_output(result.output)
-    stop_command("the fault $number has no build")
+    stop_command(number == 0 ? "a copy of the project without a fault has no build" : "the fault $number has no build")
 end
 
 # The faults and the tests.
@@ -174,15 +188,149 @@ fault in the compiler must not build the server of this project, because this se
 """
 find_server(file, project) = project == PROJECT && loads_helper(get_test_path(file), "NewServerUse") ? get_built_server() : nothing
 
+# The tests in Giulia.
+
+const GIULIA_TESTS = "TestProgramTest"
+
+# The most memory that the servers and the processes of their tests use for one fault.
+const MEMORY_OF_A_GIULIA_FAULT = 2^30
+# The most memory of one process of a server. A process without a fault holds up to 650 MB, and the compiler with a fault can ask for memory without an end.
+const MEMORY_OF_A_SERVER_PROCESS = 2^30
+
+"The processes of the servers that this process started, with the server at a path or with each server."
+find_server_processes(server = "") = [process.id for process in list_process_tree(getpid()) if startswith(process.command, server) && occursin("/giulia start ", process.command)]
+
+end_process(process) = @ccall kill(process::Cint, SIGNAL_KILL::Cint)::Cint
+
 """
-Run the test files with a fault until one of them finds it. Return the name of this file, how its process ended and its output, or `nothing`.
-`limits` has the limits of each file.
+End each process of a server that uses more memory than a process without a fault, all the time. The server then gives an error, so the tests find the fault. The memory
+can be full before the next look, and then the system ends such a process, and not this one.
 """
-function find_fault(fault, files, limits)
+function watch_server_processes()
+    known = Set{Int}()
+    while true
+        processes = find_server_processes()
+        foreach(offer_to_system, setdiff(processes, known))
+        union!(known, processes)
+        foreach(process -> something(read_memory(process), 0) > MEMORY_OF_A_SERVER_PROCESS && end_process(process), processes)
+        sleep(0.1)
+    end
+end
+
+"Whether the tests in Giulia get a fault as an edit. A fault of a list is in a copy of the project, and there `TestProgramTest` builds the server with it."
+takes_edit(file, fault) = file == GIULIA_TESTS && !isempty(fault.text)
+
+"""
+A server without a fault. Its branch `tests` has the compiler with its tests, and its branch `server` the program of the server. Return the function that sends a
+command to it.
+"""
+const get_giulia_server = OncePerProcess() do
+    folder, program = joinpath(FOLDER, "giulia-tests"), first(TEST_PROGRAMS)
+    process = start_new_server(mkpath(folder); server = get_built_server(), search_each = string(program.search_each))
+    atexit(() -> foreach(end_process, find_server_processes()))
+    errormonitor(@async watch_server_processes())
+    send(arguments...; options...) = send_command(folder, arguments...; options...)
+    # The edit with the whole server is a large one, and other work on the machine can slow it down.
+    problems = [give_files(send, "server", list_files("server/groups"); limit = 120); give_files(send, program.branch, list_files(program.list))]
+    answer = find_wrong_answer(send, program.branch, program)
+    answer === nothing || push!(problems, answer)
+    isempty(problems) || stop_command("$GIULIA_TESTS does not pass without a fault: $(first(problems))")
+    return send
+end
+
+"Change the function of a fault in a new branch, which comes from another one. Return the answer of the edit."
+function change_function(send, branch, from, fault)
+    code, answer = send("branch", branch, from)
+    code == 0 || error("the store makes no branch $branch")
+    # The text of the first function of a file has the comment of the file, which an edit reads as the comment of a group.
+    function_text = replace(fault.text, r"\A(#[^\n]*\n|\n)*" => "")
+    code, answer = send("set", branch, "--from", read_program_number(answer); input = function_text)
+    code == 0 && occursin("\"errors\": []", answer) || error("the store does not take the fault $(fault.number): $answer")
+    return answer
+end
+
+"Call a function with a branch that has a fault, and delete the branch. A command that gets no answer in time is a fault that the tests found."
+function with_fault_branch(action, send, fault, from)
+    branch = "$from-$(fault.number)"
+    try
+        change_function(send, branch, from, fault)
+        return action(branch)
+    catch exception
+        exception isa ErrorException && endswith(exception.msg, "got no answer in time") || rethrow()
+        return "over the limit of a command", ""
+    finally
+        send("delete-branch", branch)
+    end
+end
+
+"Find a fault with the tests in Giulia. Return which tests found it and their answer, or `nothing`."
+function find_fault_in_giulia(fault)
+    send = get_giulia_server()
+    found = with_fault_branch(send, fault, "tests") do branch
+        code, answer = send("test", branch)
+        return code == 0 ? nothing : ("by the tests of the compiler", answer)
+    end
+    # Only the program of the tests has the files that take the place of a store. The server can have another function with the same name.
+    found === nothing && match(r"compiler/\w+\.gl", fault.place).match in list_files("server/groups") || return found
+    server_folder = joinpath(FOLDER, "server-$(fault.number)")
+    try
+        return find_fault_with_server(send, fault, mkpath(server_folder))
+    finally
+        rm(server_folder; recursive = true)
+    end
+end
+
+"Find a fault with the tests of the language in a server that has the fault. The server gets its place in a folder."
+function find_fault_with_server(send, fault, server_folder)
+    found = with_fault_branch(send, fault, "server") do branch
+        code, answer = send("write-seed", branch, joinpath(server_folder, "seed"))
+        return code == 0 ? nothing : ("by the seed", answer)
+    end
+    found === nothing || return found
+    server = joinpath(server_folder, "giulia")
+    cp(get_built_server(), server)
+    cp(joinpath(dirname(get_built_server()), "tools"), joinpath(server_folder, "tools"))
+    # The tests of the compiler ran with the fault already. They take three times as long as the other programs, which test more of the machine code.
+    for program in TEST_PROGRAMS[2:end]
+        problem = find_first_problem(program, server)
+        problem === nothing || return "by the server with $(program.branch)", problem
+    end
+    return nothing
+end
+
+"Run a program of tests in a server that has a fault. Return the first problem, or `nothing`. The server can also end, or give no answer."
+find_first_problem(program, server) = mktempdir() do folder
+    try
+        with_new_server(folder; server, errors = devnull, search_each = string(program.search_each)) do send
+            try
+                problems = give_files(send, program.branch, list_files(program.list))
+                return isempty(problems) ? find_wrong_answer(send, program.branch, program) : first(problems)
+            finally
+                # A process that loops without an end does not see that its server ended.
+                foreach(end_process, find_server_processes(server))
+            end
+        end
+    catch exception
+        exception isa Union{ErrorException,Base.IOError} || rethrow()
+        return exception.msg
+    end
+end
+
+"""
+Run the test files with a fault until one of them finds it. Return the name of this file, how its process ended and its output, or `nothing`. When `end_time`
+comes first, return `missing`. `limits` has the limits of each file.
+"""
+function find_fault(fault, files, limits; end_time)
     project = fault.prepare()
     for file in files
+        if takes_edit(file, fault)
+            found = find_fault_in_giulia(fault)
+            found === nothing || return file, found...
+            continue
+        end
         job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project, server = find_server(file, project))
-        result = run_job(job; limits[file]...)
+        result = run_job(job; end_time, limits[file]...)
+        result.fault == ENDED_BY_TIME && return missing
         isempty(result.fault) || return file, result.fault, result.output
     end
     return nothing
@@ -191,9 +339,16 @@ end
 # The conditions in the source of the compiler.
 
 const CONDITION_REASON = r"the caller broke the `requires` \d+ of the function in the slot (\d+)|the function in the slot (\d+) broke its `provides`"
+# The same in an answer of the server, which names the method.
+const NAMED_CONDITION_REASON = r"\"reason\": \"(?:the caller broke `[^`]*` of `([^`]*)`|`([^`]*)` broke its `)"
 
-"The function of the compiler whose condition a test output names as broken, or `nothing`. The slot `n` is the function `count + 1 - n`."
+"""
+The function of the compiler whose condition a test output names as broken, or `nothing`. The slot `n` is the function `count + 1 - n`. A function of the tests
+is no function of the compiler.
+"""
 function find_condition_function(output)
+    named = match(NAMED_CONDITION_REASON, output)
+    named === nothing || return find_part(something(named[1], named[2])) === nothing ? nothing : something(named[1], named[2])
     found = match(CONDITION_REASON, output)
     found === nothing && return nothing
     return Compiler.PART_NAMES[length(Compiler.PART_NAMES) + 1 - parse(Int, something(found[1], found[2]))]
@@ -217,10 +372,15 @@ end
 
 """
 Run each test file without a fault. Return the limits of each file with one, and how many processes can run at the same time. A fault that
-makes a file much slower or much larger is found too.
+makes a file much slower or much larger is found too. A listed fault runs in a copy of the project, so a copy also gives its limits: a test file can build
+the server there, which needs more time and memory than its tests.
 """
 function find_limits(files)
-    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))"); server = find_server(file, PROJECT)) for file in files];
+    # The tests in Giulia have the limits of their server, which checks them without a fault at its start.
+    KIND == "listed" || GIULIA_TESTS in files && (get_giulia_server(); files = filter(!=(GIULIA_TESTS), files))
+    isempty(files) && return Dict{String,NamedTuple}(), clamp(Int(Sys.free_memory()) ÷ MEMORY_OF_A_GIULIA_FAULT, 1, OPTIONS.processes)
+    project = KIND == "listed" ? copy_project(0) : PROJECT
+    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))"); project, server = find_server(file, project)) for file in files];
                        process_count = OPTIONS.processes, time_limit = OPTIONS.limit, memory_limit = OPTIONS.memory * 2^20)
     for (; job, fault, output) in filter(result -> !isempty(result.fault), results)
         show_output(output)
@@ -239,7 +399,8 @@ function show_fault((; number, place, old_lines, new_lines))
     foreach(line -> println("  + ", line), new_lines)
 end
 
-const OPTIONS, ARGUMENTS = read_options(ARGS, (; in = join(CompilerInJulia.FILES, ','), only = "", seed = 1, processes = find_process_count(), limit = 60, memory = 3000))
+const OPTIONS, ARGUMENTS = read_options(ARGS, (; in = join(CompilerInJulia.FILES, ','), only = "", seed = 1, processes = find_process_count(), limit = 60, memory = 3000,
+                                          time = typemax(Int)))
 const KIND = get(ARGUMENTS, 1, "")
 const ONLY = something.(tryparse.(Int, split(OPTIONS.only, ','; keepempty = false)), 0)
 # The count is not necessary when the command has the numbers of the faults.
@@ -263,25 +424,34 @@ function make_random_faults(source_files)
     return unique(fault -> (fault.place, fault.new_lines), faults)
 end
 
-"Run test files with each fault, and print each fault that none of them found and the counts. Return how many faults no test found."
-function test_faults(faults, files)
-    process_count, results = 0, []
-    time = @elapsed begin
-        limits, process_count = find_limits(files)
-        results = asyncmap(faults; ntasks = process_count) do fault
-            result = find_fault(fault, files, limits)
-            result === nothing && show_fault(fault)
-            return result
-        end
+"""
+Run test files with each fault, and print each fault that none of them found and the counts. After `share_end`, no other fault starts, and at `end_time` the faults that run
+end without a result. Return how many faults have a result, and how many of them no test found.
+"""
+function test_faults(faults, files; share_end = Inf, end_time = Inf)
+    process_count, results, start = 0, [], time()
+    limits, process_count = find_limits(files)
+    results = asyncmap(faults; ntasks = process_count) do fault
+        time() < share_end || return missing
+        result = find_fault(fault, files, limits; end_time)
+        result === nothing && show_fault(fault)
+        return result
     end
+    fault_count, has_result = length(faults), .!ismissing.(results)
+    faults, results = faults[has_result], results[has_result]
     missed_count = count(isnothing, results)
-    println(length(faults), " different faults: ", length(faults) - missed_count, " found, ", missed_count, " missed, ", round(time; digits = 1), " s with $process_count processes")
+    println(length(faults), " different faults: ", length(faults) - missed_count, " found, ", missed_count, " missed, ", round(time() - start; digits = 1),
+            " s with $process_count processes")
+    length(faults) < fault_count && println("  the time ended before the other ", fault_count - length(faults), " of the ", fault_count, " faults")
     for file in files
-        ends = [result[2] for result in results if result !== nothing && first(result) == file]
-        println("  ", basename(file), " found ", length(ends), isempty(ends) ? "" : ": " * join(("$(count(==(text), ends)) $text" for text in sort!(unique(ends))), ", "))
+        places = findall(result -> result !== nothing && first(result) == file, results)
+        ends = [results[place][2] for place in places]
+        print("  ", basename(file), " found ", length(ends), isempty(ends) ? "" : ": " * join(("$(count(==(text), ends)) $text" for text in sort!(unique(ends))), ", "))
+        # A later file gets only the faults that the files before it missed, so the numbers say what these files can not see.
+        println(file == first(files) || isempty(ends) ? "" : ". Their numbers: " * join((faults[place].number for place in places), ","))
     end
     # A random fault is in one function of the compiler, so its broken condition has a place in the calls.
-    KIND == "listed" && return missed_count
+    KIND == "listed" && return length(faults), missed_count
     roles = String[]
     for (fault, result) in zip(faults, results)
         result === nothing && continue
@@ -291,18 +461,29 @@ function test_faults(faults, files)
     end
     println(length(roles), " of the found faults end at a condition",
             isempty(roles) ? "" : ": " * join(("$(count(==(role), roles)) $role" for role in sort!(unique(roles))), ", "))
-    return missed_count
+    return length(faults), missed_count
 end
 
-# These helpers read the whole compiler, which costs more than all checks of the command. So a wrong command ends before them.
-load_helpers("CompilerFaults", "QuestionComparison")
 build_package()
+# A build of the server needs as much memory as the helpers, so it ends before they load.
+any(file -> find_server(file, PROJECT) !== nothing, KIND == "report" ? reduce(union, last(files) for (_, files) in COMPILER_PARTS) : FILES)
+# These helpers read the whole compiler, which costs more than all checks of the command. So a wrong command ends before them.
+load_helpers("CompilerFaults", "QuestionComparison", "TestPrograms")
+const END_TIME = START_TIME + OPTIONS.time
 if KIND == "report"
-    for (part, (source_files, test_files)) in COMPILER_PARTS
+    parts_without_result = String[]
+    for (index, (part, (source_files, test_files))) in enumerate(COMPILER_PARTS)
+        time() < END_TIME || (push!(parts_without_result, part); continue)
         println("## The faults in ", part, "\n\n```")
-        test_faults(make_random_faults(source_files), test_files)
+        # The parts after this one need their share of the time.
+        share_end = time() + (END_TIME - time()) / (length(COMPILER_PARTS) - index + 1)
+        has_result = first(test_faults(make_random_faults(source_files), test_files; share_end, end_time = END_TIME)) > 0
         println("```\n")
+        has_result || push!(parts_without_result, part)
     end
+    isempty(parts_without_result) || println("The time ended before the first result of ", join(parts_without_result, ", "), ".")
+    exit(isempty(parts_without_result) ? 0 : 1)
 else
-    exit(test_faults(KIND == "random" ? make_random_faults(SOURCE_FILES) : LISTED_FAULTS, FILES) == 0 ? 0 : 1)
+    result_count, missed_count = test_faults(KIND == "random" ? make_random_faults(SOURCE_FILES) : LISTED_FAULTS, FILES; share_end = END_TIME, end_time = END_TIME)
+    exit(result_count > 0 && missed_count == 0 ? 0 : 1)
 end
