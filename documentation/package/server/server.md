@@ -377,7 +377,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
-| [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |
+| [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
 
 The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).

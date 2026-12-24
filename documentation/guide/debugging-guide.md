@@ -85,3 +85,8 @@ of the code (`GIULIA_SEARCH_EACH_CHECKS=1`), and with the normal start.
 An error in the source of the server stops the start, and the answer names the error. The line of the error is the line in the text of all files
 of the server together, in the order of [server/groups](../../server/groups). When the old seed can not compile the new source, the change needs a
 new seed ([build-guide.md](build-guide.md#a-new-seed)).
+
+- **A start that ended early,** for example with Ctrl-C, leaves nothing that stops the next one.
+- **An error that refuses the edit,** such as a wrong syntax, leaves no branch `server`. After the repair of the file, the next start reads the files again.
+- **An error in a function,** such as an unknown name, is in the store with the whole program. The store reads nothing from the clone after that, so start with a new store after the
+  repair.

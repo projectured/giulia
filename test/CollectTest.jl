@@ -253,7 +253,7 @@ end
                     @test contains(collect_before_write(folder, "load", clone, "loaded"), "\"commits\": 1") && is_sound(send, "loaded", "Float64")
                 end
                 # The merge of a program with the tools of an instance.
-                send("start", "main", "a"), send("stop", "a"), send("set", "main", "main.gl"; input = "const A = 1")
+                send("start", "main", "a"), send("stop", "a"), send("set", "main", "main.gl"; input = "const A = 1"), leave_text(3.0)
                 @test contains(collect_before_write(folder, "start", "main", "b"), "\"instance\": \"b\"") && is_sound(send, "main", "Int")
                 send("stop", "b"), send("branch", "old", "loaded"), send("set", "old", "main.gl"; input = "const A = 1")
             end
@@ -261,6 +261,18 @@ end
             with_new_server(folder; seed = 1, settings = "copy limit=0") do send
                 send("show", "old", "use_one"), send("delete-branch", "old")
                 @test contains(collect_before_write(folder, "show", "loaded", "use_one"), "\"result\": \"Float64\"") && is_sound(send, "loaded", "Float64")
+            end
+        end
+    end
+
+    @testset "a first start of an instance holds when another one makes the tools before its write, and after a collect" begin
+        for change in (send -> send("start", "main", "b"), send -> send("collect"))
+            mktempdir() do folder
+                with_new_server(folder; seed = 1) do send
+                    send("set", "main"; input = write_functions(1)), send("branch", "old", "main"), send("set", "old"; input = write_one(2.0)), send("delete-branch", "old")
+                    @test contains(act_before_write(() -> (@test first(change(send)) == 0), folder, "start", "main", "a"), "\"instance\": \"a\"")
+                    @test contains(last(send("evaluate", "a", "get_text(program, \"get_one\")")), "return 1")
+                end
             end
         end
     end
