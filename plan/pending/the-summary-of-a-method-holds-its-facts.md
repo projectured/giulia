@@ -2262,7 +2262,7 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **A method that keeps `makes_nothing` and breaks its set** has the number of its own steps, and its callers read 0, as for each other fact.
   - **The check of the machine code** (`find_memory_differences`) adds the sizes in the code of each method, and compares them with the bytes of its own steps. So a step that the compiler forgets is a difference, also when no run
     comes to it.
-- [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision. The documents and [decision 191](../../documentation/design/architecture-decisions.md#191-a-method-declares-how-deep-its-calls-go-and-how-many-bytes-a-call-makes) are written.
+- [x] **Part 4: the proof and the measures 1 to 4,** the documents and the decision. *Done on 2026-12-24. The records of the measures come with the last merge of `main`.* The documents and [decision 191](../../documentation/design/architecture-decisions.md#191-a-method-declares-how-deep-its-calls-go-and-how-many-bytes-a-call-makes) are written.
   - **Measure 3** ([declaration-costs.jl](../../probe/declaration-costs.jl), median of 9 runs, on a machine with other jobs). The ratio is above 2 for a method with almost no work, as for the older declarations. The costs stay below the proposed
     limit of 3 ns for each call.
 
@@ -2273,6 +2273,8 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
     | `bytes-open`: 100,000,000 calls of a method with `makes` whose call selects its method | 0.435 s | 0.169 s | 2.57 times, 2.7 ns more for each call |
     | `makes-open`: the same method with `makes_nothing` | 0.432 s | 0.169 s | 2.55 times, 2.6 ns more for each call |
     | `bytes-copy`: 10,000,000 copies of an array of 100 numbers, whose bytes the declaration computes from its length | 0.414 s | 0.389 s | 1.07 times, 2.5 ns more for each call |
+  - **Measure 1 holds:** the check of each definition of the compiler takes 0.87 s, the local facts 0.29 s and the summaries 1.47 s, the median of 3 rounds. This is 2.0 times the time of the check, and the limit is 3
+    times. At d838276b it is 2.0 times too.
   - **Measure 4 holds:** the machine code of the 388 functions of the language tests, which declare nothing, is the same text as at d838276b at each of the three levels.
   - **The exact run** against d838276b, on which this branch stands. It found two costs that the step did not need, and both are corrected: the growth of an array did the work of a traced run too (`TextWork`, 3.1 % more
     instructions, now 1.9 %), and the search for the cycles kept a set for each function of the program at each edit (2.1 % more, now 1.3 %).
