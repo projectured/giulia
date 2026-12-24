@@ -76,6 +76,9 @@ CloneTest           over the limit of 462 G instructions  41.0 s  104 % of the l
 1 of 2 files did not pass, 2,420 checks, 41.9 s, 738 G instructions
 ```
 
+The first run of new code costs up to 13 points of the limit more, because Julia compiles this code and keeps it for later runs. A source file of the package that changes during a run costs much more: the next test
+process builds the package, and one build needs 624 G instructions. So when a file is over its limit, run it a second time, without an edit beside it, and take this count.
+
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
 

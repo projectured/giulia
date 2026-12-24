@@ -152,3 +152,21 @@ No step changes the compiler, the server or the seed.
 merge with `main` fe293417, used 8,181 G instructions in 7:42 minutes, with 3 processes. This is 248 % of the old budget, and the sum stopped nothing. 89 files passed. The only fault was the link of `CLAUDE.md` to the old
 heading of the testing guide, and `CLAUDE.md` changes with the land. The files nearest to their limits are `CloneTest` with 90 %, `TestProgramTest` with 88 %, `KeptAnswerTest` with 85 %, `NewServerTest` with 73 % and
 `LanguageTest` with 70 %.
+
+**The count of a file does not depend on the memory of its job.** `KeptAnswerTest` needed 12.0 to 13.7 % and once 28.7 % of the old budget in several jobs, so its count was measured on 2026-12-24, on the end commit of the
+branch with own `==` and `hash` (bead666e):
+
+| Run | Share of the limit of 429 G |
+|---|---|
+| collector of Julia with a limit of 4,096 MB, the first run of the new code | 107.3 % |
+| the same, with the code of Julia from the run before | 94.2 % |
+| limit of 5,120 MB | 95.4 % |
+| limit of 8,192 MB | 94.8 % |
+| 8,192 MB, with an empty object cache of Julia | 102.1 % |
+| the same, with the cache of the run before | 93.3 % |
+
+- The limit of the collector changes nothing, also with 3.2 GB of live data. So no test process gets a fixed limit.
+- The first run of new code costs 9 to 13 points more. 13.7 % of the old budget is 105 % of the limit, as such a first run. The daily check takes the second run.
+- One build of the package needs 624 G instructions, 18.9 % of the old budget. A test process builds the package when a source file changed after the start of the run. This fits the 28.7 %, but the log of that run is gone, so it is not proven.
+- **`KeptAnswerTest` has only 5 to 7 % of room on this branch,** and its cost grows with the program of the compiler, which it edits. Step 3 does not help it, because it runs few test programs. When it is over the limit, the
+  session whose land made it so moves edits to the comparison `questions`, or divides the file.
