@@ -91,22 +91,34 @@ end
         @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)
     end
 
-    # The limit of `P` has an error, so the check of the method ends before it asks for the body of the exact code. Another question, of an earlier program or of a report, can ask for it.
-    @testset "the obstacle of an exact code does not depend on the questions before" begin
-        text = "struct Item\n size::Missing\nend\nfunction count_items(size::Int) where {P<:Item}\n return count_items(8)\nend\n"
+    # An earlier program or a report can ask for the body of an exact code that the check of the method does not need.
+    @testset "the check of an exact code does not depend on the questions before" begin
         slot = "count_items(Int) where {_}"
-        checked = make_checked_program(make_program(text))
-        @test checked.checks[slot].blocked_by == "count_items(Int)"
-        @test Giulia.find_obstacles(checked.checks)["count_items(Int)"] == "Item"
-        body = @lock Giulia.COMPILER_LOCK begin
-            questions = Giulia.use_questions!(checked)
-            Compiler.find_answer!(questions.program, Compiler.get_question!(questions.program, Compiler.ASK_BODY, Compiler.get_number!(questions.program.names, slot)))
-            Giulia.make_made_check(questions, slot)
+        # The limit of `P` blocks the method, and the exact code has an error of its own. In the second program the method has the error, so it blocks the exact code.
+        item_text = "struct Item\n size::Missing\nend\nfunction count_items(size::Int) where {P<:Item}\n return count_items(8)\nend\n"
+        error_text = "function count_items(size::Int) where {P}\n count_items(8)\n return missing_name(size)\nend\n"
+        for (text, messages, obstacle, first_error) in ((item_text, ["count_items(Int) calls itself and has no written result type"], nothing, "Item"),
+                                                        (error_text, [], "count_items(Int)", "count_items(Int)"))
+            checked = make_checked_program(make_program(text))
+            again = @lock Giulia.COMPILER_LOCK begin
+                questions = Giulia.use_questions!(checked)
+                Compiler.find_answer!(questions.program, Compiler.get_question!(questions.program, Compiler.ASK_BODY, Compiler.get_number!(questions.program.names, slot)))
+                Giulia.make_made_check(questions, slot)
+            end
+            for check in (checked.checks[slot], again)
+                @test ([error.message for error in check.errors], check.blocked_by) == (messages, obstacle)
+            end
+            @test Giulia.find_obstacles(checked.checks)["count_items(Int)"] == first_error
         end
-        @test (body.errors, body.blocked_by) == ([], "count_items(Int)")
+        # The method has an error, so `count_all(Any) where {String}` names no called slot. The test is blocked by the exact code that this code calls.
+        text = "struct Box{T}\n value::T\nend\nfunction count_all(value::T) where {T}\n if value isa Int\n  return missing_name(value)\n end\n return count_all(Box(1))\nend\n" *
+               "function test_all()\n count_all(\"a\")\n return true\nend\n"
+        checks = check_program(make_program(text))
+        @test checks["test_all()"].blocked_by == "count_all(Any) where {Box{Int}}"
+        @test Giulia.find_obstacles(checks)["test_all()"] == "count_all(Any)"
         # The type is right first, and an edit brings the error.
-        before = make_checked_program(make_program(replace(text, "Missing" => "Int")))
-        program = make_program_like(before.program, text)
+        before = make_checked_program(make_program(replace(item_text, "Missing" => "Int")))
+        program = make_program_like(before.program, item_text)
         @test is_same(make_checked_program(program, before), make_checked_program(program))
     end
 end
