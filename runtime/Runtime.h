@@ -24,6 +24,7 @@ typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction,
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
 enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
+enum { MADE_NAME_LIMIT = 1 << 24 };    // the most bytes of the names of these types together
 
 typedef struct {
     int code_file;

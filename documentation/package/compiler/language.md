@@ -758,8 +758,8 @@ end
   the struct. `hash(name)` is then an error at the edit when the compiler knows the type, and else a `MethodError` in the run. Julia gives such a struct the hash of `objectid`. A struct whose own `==` takes only another
   type, such as `==(a::Name, b::String)`, keeps its hash.
 - **An own `hash` has two arguments:** the value, and the seed with the type `UInt64`. `hash(x)` always calls `hash(x, seed)` with one fixed number, and so does Julia. With an own `hash(name::Name)`, a value has two hashes in Julia: one alone, and another one in an array.
-- **A method with a type parameter,** such as `==(a::Box{T}, b::Box{T}) where {T}`, works for values whose types the compiler knows. A call with a value of an open type that can reach this method is an error of the edit,
-  for `a == b`, for `isequal(a, b)`, which calls it, and for `hash(a)`, which asks whether the value has its own equality.
+- **A method with a type parameter,** such as `==(a::Box{T}, b::Box{T}) where {T}`, works as each other method. For a value of an open type, the run finds the types and selects it, for `a == b`, for `isequal(a, b)`, which
+  calls it, and for `hash(a)`, which asks whether the value has its own equality.
 - **The seed joins hashes:** `hash(point.x, hash(point.y, seed))` is the hash of two parts, and their order counts.
 - **Each method of `hash` gives a `UInt64`, and each method of `isequal` with two values a `Bool`.** The compiler knows this before the body, so a method can call the function for a field of an open type, also when this call can select the method again. An own
   `==` needs a written result type there.
@@ -804,7 +804,7 @@ end
 
 - **An array, a range, a text and a tuple keep their own loops,** which call no function. No program can write an `iterate` for them.
 - **The state is a value of each type:** a number, the rest of a list, or the state of another `iterate`. A struct with an array gives its loop to the array with `iterate(items.values)` and `iterate(items.values, state)`.
-- **`iterate` of the language** takes an array, a text and a tuple, also one with names and one whose count of parts only the run knows. The state is an `Int`. It is a function only at a call: `map(iterate, values)` is refused.
+- **`iterate` of the language** takes an array, a text and a tuple, also when only the run knows the type of the elements or the count of the parts. The state is an `Int`. It is a function only at a call: `map(iterate, values)` is refused.
 - **An abstract type or a union** works when each of its values is of the program: `for item in shape` with `shape::Shape` selects `iterate` in the run. When the methods give tuples of one size, each part of
   the element has the type that they agree on. A value of the type `Any`, or a union with `Nothing` or an array, needs a test with `isa` first. So does a type below `Number`, `AbstractString` or `AbstractChar`, because Julia has methods of its own for them.
 - **The compiler does not know whether such a loop ends,** because no rule says that `iterate` gives `nothing` at some time. So its method can not keep `ends`, as with a `while` without a measure.
@@ -1011,7 +1011,8 @@ A tuple is a list of values that can not change, and each part has its own type.
   variable of a loop over a tuple.
 - **`a, b = value` takes a tuple or an array.** The parts that are too many are lost, as in Julia. A tuple with too few parts is an error of the edit, and an array with too few elements throws a
   `BoundsError`. A value of an open type can also be a tuple with names, a text or a number, which gives its parts, its characters or itself, as in Julia. A loop over a value of an open type
-  takes the same values. Another value, such as `nothing`, ends the run with "not in the language yet", because `iterate` is not in the language.
+  takes the same values. Another value, such as `nothing`, ends the run with "not in the language yet". So does a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate), which needs
+  a test with `isa` first.
 - **The order of `a, b = value` is that of Julia.** With the values in the text, as in `x[i], i = 2, 9`, the code computes all values and then writes each place from left to right. With another
   value, each variable gets its part when the code reads it, and the fields and the elements get theirs after the last part.
 - **`==` compares the parts** by the rules of `==` for their types, and two tuples with different counts are not equal. So a part that is an array is compared element by element, and a method of
@@ -1739,8 +1740,8 @@ reach the method.
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Type{T}` and `Val`, and of `Type`, `Vector`, or a type of the program with type parameters as a value. The definition is right, and the checker does not know it yet. |
-| ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: part 3 of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
-| ``a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows, is not in the language yet: part 3 of …`` | `new{T}(1)` with fewer values than fields for a `struct` that can not change, in a method that a call with a value of an open type reaches |
+| ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: a later part of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
+| ``a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows, is not in the language yet: a later part of …`` | `new{T}(1)` with fewer values than fields for a `struct` that can not change, in a method that a call with a value of an open type reaches |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` `` | other braces behind the name of a method, such as `function Box{}(value)` |
 | ``Box takes 1 type in its braces, and not 2`` | `Box{Int,Int}` for `struct Box{T}` |
 | ``Label has no type parameters, so nothing stands in braces behind it`` | `Label{Int}` |

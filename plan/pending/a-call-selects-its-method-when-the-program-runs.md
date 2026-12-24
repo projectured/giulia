@@ -2819,8 +2819,8 @@ What the language has for open values then does the work: a field by its name, a
   - *The members of a union have one order,* that of the texts of the compiler, with `Nothing` first. So a union that the run makes has the name and the number that the compiler gives it.
   - *The names of the fields of a made type* come from the slot of its block `forms Box`, so both servers show its values and find a field by its name.
   - *A circle of calls through a general code* needs a written result type, as one through an exact code. The error stands at the method and names "a call that selects in the run".
-- [ ] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
-  It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type.
+- [x] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
+  It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type. Done on 2026-12-24.
   - *The first half stands before step 3.3,* because the run process already had these operations for a value of the type `Any`. `length`, an index, `push!`, `pop!`, `copy`, the comparisons and `for` take an array
     with open elements. `[value]` needs a type that the run makes, so it follows step 3.3.
   - *A text and a `print` with an open value* come with the own `show` methods of the branch `own-show` ([the language gets the values of Julia](the-language-gets-the-values-of-julia.md)): there, `"$value"` with an open
@@ -2881,7 +2881,7 @@ What the language has for open values then does the work: a field by its name, a
   - *A method of a type in braces,* such as `Held{T}(value, 1)`, selects with one more type behind those of the values: `Vector{Held{T}}`, as the signature of such a method has it. When only the run knows this type, the
     caller gives its number to `select Held{T}(Any, Int)` in the word of the machine. A call that both a method and the default constructor can take stays a stop.
   - *`hasmethod(f, Tuple{T})`* gives the number of the type to the question of the run process. *`invoke(f, Tuple{T}, value)`* stays a stop.
-- [ ] **Step 3.5b: the calls that the language makes by itself.** No text of the program shows such a call, so each one needs its own look: an own method with type parameters must win there for a value of an open type, or the
+- [x] **Step 3.5b: the calls that the language makes by itself.** Done on 2026-12-24. No text of the program shows such a call, so each one needs its own look: an own method with type parameters must win there for a value of an open type, or the
   check must refuse it with "not in the language yet". The session of the lands asked for this list on 2026-12-24, after an own `show` with a type parameter stopped each test of a branch. The list comes from the source of
   the compiler. A row without a branch has no test of its own yet.
 
@@ -2893,7 +2893,7 @@ What the language has for open values then does the work: a field by its name, a
   | `show` | `print`, `string`, a text with a value in it, `repr`, and the parts of a shown value | in this branch since the merge of `own-show`: `OwnPrintTest` compares 18 forms with stock Julia beside an own method for `Box{T}` |
   | `print` | `string`, `println` and a text with a value in it | the same |
   | `showerror` | the report of an exception that ends the run | the same, and an executable writes its last value with such an own `show` |
-  | `iterate` | `for value in values`, `first, second = values` and `f(values...)` | the language has no own `iterate` yet |
+  | `iterate` | `for value in values` | done: `IterateTest` has 124 calls beside own methods for each `T` and for some types, for values whose types only the run knows. A loop over a value of the type `Any` with an own `iterate` stays a stop, and `first, second = values` with such a value an error of the edit; the language has no `f(values...)` for it |
   | `convert` | a place with a type, a field and a result | the language has no own `convert` yet |
   | the default constructor and `maintains` | `Box(value)`, `Box{T}(value)` and `new(value)` | steps 3.4 and 3.5 |
   | the call of a value | `f(x)` for a function or a struct value, `f ∘ g` and `x \|> f` | step 3.5 |
@@ -2908,7 +2908,8 @@ What the language has for open values then does the work: a field by its name, a
   - *A question for a method with type parameters* also waits for the limit of each type parameter when a type in it does not exist (`list_block_types`). The block of such a method has all its limits, also behind a value that
     always fits.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
-  measures and the documents follow.
+  measures and the documents follow. State on 2026-12-24: the random programs, the measures and the documents are done. *Open, for after the land:* the exact code in place of the general code. It changes the cost of a call and
+  no value.
   - *The random programs of `language` call general codes:* a call of a function with type parameters gets a value of an open type at some places, so the run selects the method, and the run tests the type of the
     result. The program without these values is the one with exact codes. A function with a tuple as an argument gets no such call, because a call selects no method by the types in a tuple yet.
   - *A call such as `P1{T}(value)` in a general code* is one of the default constructor when no method of the program takes this count of values, also when the struct has a method for another count.
@@ -2922,12 +2923,19 @@ What the language has for open values then does the work: a field by its name, a
   - *`new{T}(value)` with fewer values than fields* runs in a general code too. `make_struct` gets the count of the values, and behind them the value `nothing` for the fields that start with it. Only a `mutable struct`
     permits it there: for another struct the compiler refuses the code, because only the run knows whether the empty field holds an address.
   - *An empty `T[]` beside a change of a struct with a `maintains`* ended each test of the branch (fault 61, found by the session "Giulia adversarial"). The facts of the general code asked for the size of an element of
-    `Vector`, which has no type in braces. An array without elements needs no size. `GeneralCodeTest` now asks for the facts and for the traced code of each general code in its programs.
+    `Vector`, which has no type in braces. An array without elements needs no size. `GeneralCodeTest` and `MadeTypeTest` ask for
+    the facts and for the traced code of each general code in their programs.
   - *An element without a value in a new array* was `nothing` in a general code for each union with `Nothing` as its first member, also for `Union{Nothing,Vector{Int}}`, where Julia throws an `UndefRefError` for the read. The run
     process now asks whether a type of the union has an address, as the checker does.
   - *An instance did not find a new type after an update,* because the table of the known types stayed that of the first program. The update empties it now.
   - *The call of a value whose method has a type such as `Vector` or `Box{<:Real}`* (fault 40) selects the right method with this part. On `main` such a call gives the value of a wider method, or a wrong `MethodError`.
     `GeneralCodeTest` compares 109 such calls with stock Julia. *Rejected:* a stop of the run at such a call on `main` before this part (`dce3f211f`). This part comes first, so the stop would only cost a seed.
+  - *`iterate` of the language takes an array whose type of the elements only the run knows,* as `for` does. An own `iterate(items::Wrap{T}) where {T}` often gives the loop to the array in the struct with
+    `iterate(items.values)`, and its general code stopped there. The tree of the language is the same one as for an exact array.
+  - *The text of a stop names "a later part of step 4",* because part 3 does not bring `T(value)`, `string(T)`, `invoke` and a type parameter whose value is a tuple.
+  - *The names of the types that a run makes had no limit* (fault 62, found by the session "Giulia adversarial"). A method that gives `Two{T,T}(value, value)` in a loop makes a name that is two times as long in each step:
+    2.8 GB after 25 steps, outside of the memory limit of a run, so an executable could take the memory of the machine. Now all these names have at most 16 MB together, which is 256 bytes for each of the 65,536 types.
+    The number of 16 MB is a proposal of the assistant. The run counts the bytes before it writes a name. Stock Julia has no such limit. An instance makes no type, so it stops at the first one and answers the next request.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
@@ -2954,7 +2962,7 @@ What the language has for open values then does the work: a field by its name, a
   Since these faults, the near tests of this branch are all test files without `CloneTest`, `SelfCompileTest`, `ManyAgentsTest`, `SeedTest` and `LandTest`, which the large runs have.
 
   The session of the coordinator asked for one more form on 2026-12-24, because about 400 structs of the editor wait for it: a constructor that calls `Held{T}(value)` with a value of the type `Any`. "A constructor calls a type in
-  braces with a value whose type only the run knows" of `GeneralCodeTest` compares 456 such calls with stock Julia, for the `T` of the constructor, the `T` of the method around the call, and an exact type.
+  braces with a value whose type only the run knows" of `MadeTypeTest` compares 456 such calls with stock Julia, for the `T` of the constructor, the `T` of the method around the call, and an exact type.
 
 **What part 3 does not do:** the record of a test with a type that only the run made, and an instance and its update, are part 5. Until then, a test that makes
 a type is not kept, and it runs again at each request.

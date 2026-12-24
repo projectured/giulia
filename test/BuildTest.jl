@@ -1259,6 +1259,19 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             function count_numbers(values::Vector{T})::Int where {T<:Number}
                 return length(values)
             end
+            struct Two{A,B}
+                first::A
+                second::B
+            end
+            function make_two(value::T)::Any where {T}
+                return Two{T,T}(value, value)
+            end
+            function repeat_two(value, count::Int)::Int
+                for step in 1:count
+                    value = make_two(value)
+                end
+                return 0
+            end
             function put_first!(queue::Queue{T}, value::T)::Int where {T}
                 requires(length(queue.values) == 0)
                 push!(queue.values, value)
@@ -1283,6 +1296,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     return put_first!(Queue{Int}([1], 2), 1)
                 elseif kind == "method"
                     return count_numbers(fill_list(value))
+                elseif kind == "ten"
+                    return repeat_two(value, 10)
+                elseif kind == "sixty"
+                    return repeat_two(value, 60)
                 end
                 throw(wrap(value))
             end
@@ -1307,6 +1324,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test get_reason.(run_all("small")) == in_queue(2, 1)
                 @test get_reason.(run_all("throw")) == [(1, "start: Box{$type}($value)") for (type, value) in zip(types, values)]
                 @test get_reason.(run_all("method")) == [(2, ""), (1, "start: no method fits the call count_numbers(Vector) with the types of its values"), (2, "")]
+                # Each step gives a type whose name is two times as long, and the memory of a file has no other limit.
+                @test run_all("ten") == fill((0, "", ""), 3)
+                @test get_reason.(run_all("sixty")) == fill((1, "start: the run made types whose names have more than 16 MB"), 3)
                 @test get_reason.(run_all("exact")) == fill((1, "start: the caller broke `length(queue.values) == 0` of `put_first!(Queue{T}, T) with T = Int`"), 3)
             end
         end
