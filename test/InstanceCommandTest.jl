@@ -1395,6 +1395,36 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a variable that a closure shares refuses an update also before it has a value" begin
+        text = """
+            struct Point
+                x::Int
+            end
+            function make_late(count::Int)
+                if count > 0
+                    point = Point(count)
+                end
+                late = function ()
+                    point = Point(5)
+                    return point.x
+                end
+                return late
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "late = make_late(0)\nnothing")["code"] == 0
+            # The box of the variable has the size of the old struct, and the new code of the closure writes a new struct into it.
+            newest = set_program!(send, replace(text, "x::Int" => "x::Int\n    y::Int", "Point(count)" => "Point(count, 0)", "Point(5)" => "Point(5, 0)"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Point", 1, ["late.point"])]
+            ask_json(send, "forget", "a", "late")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "late = make_late(0)\nlate()")["value"] == "5"
+        end
+    end
+
     @testset "the place of an old value behind 100 fields has the first and the last of them" begin
         text = """
             mutable struct Row

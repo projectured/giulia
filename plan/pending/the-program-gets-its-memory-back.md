@@ -1393,5 +1393,21 @@ another number for it, or a new order after an update. Section 10 says that such
 - [ ] **Part 3: the documents, the measures and the search for missed faults.** The documents are done.
   - **38 faults in the C code of the check,** one after the other: the first round missed 14. One of these lines was superfluous, and it is gone. The other 13 showed places without a test: a constant
     in a `with`, a task that waits, an address that C keeps, the elements of an array without the array, and a tuple in a place of an open type. After the new tests, the second round found all 13.
+  - **29 faults in the server part.** The first round missed 16. Four of them change only the time of an update. Three lines were superfluous, and they are gone. One of these was a rule for an open
+    type whose name belongs to a struct now. A type keeps its identity over an edit, so an open type never becomes a struct. A test set outside the first round finds one more. The other eight have
+    new tests, and the second round found them. The important ones are an empty array whose struct gets or loses `mutable`, a variable that only the server can refuse, and a variable that a closure shares
+    and that has no value yet. In the last case the box has the size of the old struct, and the new code would write past its end.
+  - **The time of an update,** from the command to its answer, for an instance with 1,000, 1 million and 5 million values on the heap:
+
+    | update | 1,000 | 1 million | 5 million |
+    |---|---|---|---|
+    | only a function changed, so no search | 9 ms | 9 ms | 15 ms |
+    | a struct changed, and the search finds no old value | 5 ms | 20 ms | 89 ms |
+    | refused: one value is old | 3 ms | 45 ms | 214 ms |
+    | refused: each value is old | 3 ms | 52 ms | 265 ms |
+
+    The values of the rows "refused" are the best of 3 runs, and the others are one run.
+  - **`CloneTest` needs a new seed.** Its 10 checks pass, but it uses 15.3 % of the budget, and its limit is 13 %.
+  - The exact measures are open.
 
 **The test with a dictionary** comes with part 4 of step 4, because `Dict` is not in the language yet. A dictionary is a struct of the library with arrays, so the check needs no rule for it.
