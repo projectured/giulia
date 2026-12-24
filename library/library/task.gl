@@ -205,6 +205,8 @@ function Base.notify(event::Event)
     return nothing
 end
 
+function reset₇₂ end
+
 function reset₇₂(event::Event)
     event.is_set = false
     return nothing

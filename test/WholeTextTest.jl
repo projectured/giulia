@@ -69,6 +69,33 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
         end
     end
 
+    @testset "the line of a group in a text of another editor" begin
+        with_two_groups() do server, ask, show
+            # Windows ends a line with two bytes, and an editor can leave a tab at the end of a line.
+            for (line_end, comment_end) in (("\r\n", "\r\n"), ("\t\n", "\n"), (" \r\n", "\n"))
+                text = replace(TWO_GROUPS, r"^(# group .*)\n"m => SubstitutionString("\\1$line_end"), "\n" => comment_end)
+                @test find_changes(ask("set", "main"; input = text)) == [] && find_changes(ask("set", "main", "--whole"; input = text)) == []
+            end
+            @test show() == TWO_GROUPS
+            # A group with only a comment, and one with nothing.
+            ask("set", "main"; input = "# group a.gl\r\n# Only a note.\r\n\r\n# group b.gl\r\n\r\n")
+            @test startswith(show(), "# group a.gl\n# Only a note.\n\n# group b.gl\n\n# group motion.gl\n")
+            # A name that is no name of a group.
+            for text in ("# group motion\n\nconst A = 1", "# group motion\n", "# group motion\n# How a body moves.\n\nconst A = 1"), form in ((), ("--whole",))
+                @test ask("set", "main", form...; input = text) == """{"error": "`motion` is no name of a group, such as `motion.gl` or `model/motion.gl`"}"""
+            end
+            # A right line with a space in front of it.
+            text = "# group c.gl\n\nfunction get_count()\n    return 3\nend\n"
+            for spaced in (" " * text, "\t" * text, "\n " * text, "\r\n  " * text, replace(text, r"^(?=.)"m => "    ")), form in ((), ("--whole",))
+                @test ask("set", "main", form...; input = spaced) == """{"error": "the line `# group c.gl` has a space in front of it; write it at the start of the line"}"""
+            end
+            # Directly above a definition, the line is a comment.
+            ask("set", "main", "b.gl"; input = "# group theory\nconst ORDER = 2")
+            ask("set", "main"; input = "# group theory needs it.\nconst ORDER = 3")
+            @test show("b.gl") == "# group theory needs it.\nconst ORDER = 3\n"
+        end
+    end
+
     @testset "the numbers of the things" begin
         with_two_groups() do server, ask, show
             text = show("--numbers")

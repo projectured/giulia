@@ -36,12 +36,14 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  J6 [label="Operations 6 · questions\nabout types\n(in work)"];
+  C5 [label="C5 · check before\nan update\n(in work)", group=C];
   C4D [label="C4 · hash, iterate\n(part 3 in work),\ndictionaries, IdSet", group=C];
   A4P [label="A4 · print: own show\n(in work)"];
   B4 [label="B4 · type parameters\nparts 1 and 2 of 6 are done\n(part 3 on a branch)", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
-  B2 [label="B2 · abstract types\npart 6.3 of 6 is done,\nthe report of 6.4 is next\n(in work)", group=B];
+  B2 [label="B2 · abstract types\npart 6.4 of 6 is done\n(edit and memory\nin work)", group=B];
   B3 [label="B3 · closures\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 4 of 6 are done,\nthe proof comes later", group=C];
 
@@ -55,12 +57,10 @@ digraph plan_map_language {
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(half is done)"];
-  C5 [label="C5 · check before\nan update", group=C];
   A2N [label="A2 · tuples of each length\n(first half done)", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   D4 [label="D4 · own getproperty", group=D];
-  J6 [label="Operations 6 · questions\nabout types (two are\ndone on a branch)"];
   P3 [label="Port 3 · the cells\n(the next goal)", group=P];
   P4 [label="Port 4 · the JSON editor", group=P];
 
