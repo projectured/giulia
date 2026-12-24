@@ -388,7 +388,7 @@ end
 
 # Whether a type in braces can be that of a struct.
 function is_struct_name(names::TextTable, type::Int)
-    return has_braces(names, type) && !is_union_type(names, type) && !is_tuple_type(names, type) && !is_address_type(names, type) && get_type_family(names, type) != NAME_VECTOR &&
+    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && get_type_family(names, type) != NAME_VECTOR &&
            describe_unchecked_type(names, type) == ""
 end
 

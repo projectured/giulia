@@ -2208,11 +2208,12 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
             if (is_type_below(table, type, other_above[index], reads)) return true;
         return false;
     }
+    // The list of the supertypes has other types for a tuple type whose last part repeats.
+    TupleTypes parts, others;
+    if (read_tuple_types(description, &parts)) return read_tuple_types(other_description, &others) && is_tuple_below(table, &parts, &others, reads);
     for (int64_t index = 1; index <= above[0]; index++)
         if (above[index] == other) return true;
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
-    TupleTypes parts, others;
-    if (read_tuple_types(description, &parts) && read_tuple_types(other_description, &others)) return is_tuple_below(table, &parts, &others, reads);
     if (part->kind == VALUE_NAMED_TUPLE && other_part->kind == VALUE_NAMED_TUPLE) return is_named_tuple_below(table, part, other_part, reads);
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;

@@ -333,8 +333,8 @@ function add_named_types!(writer::LlvmWriter, type::Int)
     if is_named_tuple_type(names, type)
         get_type_number!(writer, type)
     end
-    if is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    if holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             add_named_types!(writer, part)
         end
     end

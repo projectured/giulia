@@ -2712,6 +2712,8 @@ What the language has for open values then does the work: a field by its name, a
   - *A part of a tuple type that repeats* has a form of its own, `TYPE_FORM_REPEATED`. It stands only as the last part of `TYPE_FORM_TUPLE` and of `TYPE_FORM_MADE_TUPLE`. The match in the run has the rule of the compiler: such a
     part counts as two parts, so `T` in `Vector{<:Tuple{Vararg{T}}}` takes only one exact type. The run process can make a type such as `Tuple{Int,Vararg{Label}}`, and `Tuple{Vararg{Any}}` is `Tuple`. The description of `Tuple` has
     the type number of `Any` at its end, because the run compares it with other tuple types. The code is written on 2026-12-24, and no test ran on it yet.
+  - *The number of `Tuple` has two meanings in the match of the run:* the type `Tuple` in braces, as in `Vector{Tuple}`, and a tuple in the place of an open type, whose types only its value has. The match uses a negative number for
+    the second one. So `Vector{Tuple}` gets an answer, and only a tuple that is a value of the call can be a stop.
 - [x] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
   Done on 2026-12-24: 945 calls of 15 functions, with 23 kinds of values, give the results of stock Julia. `invoke` stays a stop.
   The decisions below are those of the assistant.

@@ -897,7 +897,7 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
     int64_t selected[PARAMETER_LIMIT] = {0};
     for (int64_t index = 0; index < method[0]; index++) {
         FormTypes members = {0};
-        for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, found[index].types[place]);
+        for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, llabs(found[index].types[place]));
         if (members.count) selected[index] = find_union(table, &members);
     }
     if (ready_count < made_count) complete_new_types(table);

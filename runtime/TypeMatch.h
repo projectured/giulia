@@ -19,7 +19,8 @@ enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, 
 // A match keeps its data in one struct, so a copy of it is one assignment. A call that needs more ends the run.
 enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
 
-// The members of a union, or one type.
+// The members of a union, or one type. A tuple in the place of an open type has its types in its value, and its type number is that of `Tuple` or of `NamedTuple`. Such a number is
+// negative here, because the same number in braces is the type `Tuple` itself.
 typedef struct {
     int64_t count;
     int64_t types[MEMBER_LIMIT];
@@ -48,6 +49,10 @@ _Noreturn static RARE void stop_match(char **table, const char *reason) {
     stop(table, FAULT_NOT_YET, 0, 0);
 }
 
+static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : type, match->reads); }
+
+_Noreturn static RARE void stop_tuple_match(TypeMatch *match) { stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple"); }
+
 static void add_member(TypeMatch *match, TypeSet *set, int64_t type) {
     for (int64_t index = 0; index < set->count; index++)
         if (set->types[index] == type) return;
@@ -72,12 +77,20 @@ static TypeSet make_type_set(TypeMatch *match, int64_t type) {
     return set;
 }
 
-// Whether a type is below another one. A tuple in the place of an open type has its types in its value, and not in its type number, so only the value says whether it is below
-// a tuple type.
+static bool holds_parts(const TypeDescription *description) {
+    int64_t kind = find_julia_part(description)->kind;
+    return description->kind == DESCRIPTION_REPEATED || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE || kind == VALUE_OPEN_TUPLE;
+}
+
+// Whether a type is below another one. Only the value of a tuple in the place of an open type says whether it is below a tuple type.
 static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
-    if (type == other) return true;
-    if (read_type(match->table, type, match->reads)->kind != DESCRIPTION_TUPLE) return is_type_below(match->table, type, other, match->reads);
-    const TypeDescription *description = read_type(match->table, other, match->reads);
+    if (type == other || type == -other) return type < 0 || other > 0;
+    if (type > 0 && other > 0) return is_type_below(match->table, type, other, match->reads);
+    const TypeDescription *description = read_member(match, other);
+    if (type > 0) {
+        if (holds_parts(read_member(match, type))) stop_tuple_match(match);
+        return false;
+    }
     if (description->kind == DESCRIPTION_UNION) {
         const int64_t *members = description->places + description->place_count;
         if (members[1] == 0) return true;
@@ -85,9 +98,7 @@ static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
             if (is_member_below(match, type, members[index])) return true;
         return false;
     }
-    int64_t kind = find_julia_part(description)->kind;
-    if (description->kind == DESCRIPTION_REPEATED || (description->kind != DESCRIPTION_TUPLE && (kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE)))
-        stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
+    if (description->kind != DESCRIPTION_TUPLE && holds_parts(description)) stop_tuple_match(match);
     return false;
 }
 
@@ -136,7 +147,8 @@ typedef struct {
 } TypeParts;
 
 static bool find_type_parts(TypeMatch *match, int64_t type, int64_t family, bool takes_above, TypeParts *found) {
-    const TypeDescription *description = read_type(match->table, type, match->reads);
+    const TypeDescription *description = read_member(match, type);
+    if (description->kind == DESCRIPTION_REPEATED) return false;
     if (description->kind == DESCRIPTION_ARRAY) {
         found->count = 1;
         found->parts[0].is_limit = 0;
@@ -161,7 +173,7 @@ static bool find_type_parts(TypeMatch *match, int64_t type, int64_t family, bool
 
 // Ends the run for an address, because only its name says the type of its target.
 static bool is_address(TypeMatch *match, int64_t type) {
-    if (find_julia_part(read_type(match->table, type, match->reads))->kind != VALUE_POINTER) return false;
+    if (find_julia_part(read_member(match, type))->kind != VALUE_POINTER) return false;
     stop_match(match->table, "a call that selects a method with type parameters by the type of an address");
 }
 
@@ -219,7 +231,7 @@ static bool fit_member(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
             members[count++] = member;
         }
     }
-    if (parameter && !has_open_part(read_type(match->table, type->types[0], match->reads))) members[count++] = parameter;
+    if (parameter && !has_open_part(read_member(match, type->types[0]))) members[count++] = parameter;
     return count > 0 && fit_type(match, choices, type, members[choose_member(match, choices, count)], is_value);
 }
 
@@ -241,9 +253,10 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     if (*form == TYPE_FORM_ADDRESS) return is_address(match, type->types[0]);
     if (*form == TYPE_FORM_UNION) return fit_member(match, choices, type, form, is_value);
     if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) {
-        // A tuple in the place of an open type has the number of `Tuple`. In braces, this number is the type itself.
-        const TypeDescription *description = read_type(match->table, type->types[0], match->reads);
-        if (is_value && description->kind == DESCRIPTION_TUPLE) stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
+        if (type->types[0] < 0) {
+            if (has_part_names(find_julia_part(read_member(match, type->types[0]))) != (*form == TYPE_FORM_NAMED_TUPLE)) return false;
+            stop_tuple_match(match);
+        }
         return match_tuple(match, choices, type->types[0], form, is_value, false);
     }
     TypeParts parts;
@@ -361,9 +374,10 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
 // Whether a type is the type of a value, and not one above it.
 static bool is_exact(TypeMatch *match, const TypeSet *type) {
     if (type->count != 1) return false;
-    const TypeDescription *description = read_type(match->table, type->types[0], match->reads);
-    if (description->kind == DESCRIPTION_TUPLE) stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
-    return description->kind != DESCRIPTION_UNION && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_REPEATED && !has_open_part(description);
+    if (type->types[0] < 0) stop_tuple_match(match);
+    const TypeDescription *description = read_member(match, type->types[0]);
+    return description->kind != DESCRIPTION_UNION && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_REPEATED && description->kind != DESCRIPTION_TUPLE &&
+           !has_open_part(description);
 }
 
 // Gives a type parameter its type when no other place says something about it. Returns whether the type fits each place and the limit. The words of a type parameter in
@@ -400,7 +414,8 @@ static bool fits_method(char **table, const int64_t *method, const int64_t *type
         const int64_t *form = method;
         bool fits = true;
         for (int64_t place = 0; place < count && fits; place++, form = skip_form(form)) {
-            TypeSet type = {.count = 1, .types = {types[place]}};
+            bool is_tuple = read_type(table, types[place], reads)->kind == DESCRIPTION_TUPLE;
+            TypeSet type = {.count = 1, .types = {is_tuple ? -types[place] : types[place]}};
             fits = fit_type(&match, &choices, &type, form, true);
         }
         // The limit of a type parameter names only those before it, and it can give them a type.
