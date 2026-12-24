@@ -84,6 +84,11 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             for text in ("# group motion\n\nconst A = 1", "# group motion\n", "# group motion\n# How a body moves.\n\nconst A = 1"), form in ((), ("--whole",))
                 @test ask("set", "main", form...; input = text) == """{"error": "`motion` is no name of a group, such as `motion.gl` or `model/motion.gl`"}"""
             end
+            # A right line with a space in front of it.
+            text = "# group c.gl\n\nfunction get_count()\n    return 3\nend\n"
+            for spaced in (" " * text, "\t" * text, "\n " * text, "\r\n  " * text, replace(text, r"^(?=.)"m => "    ")), form in ((), ("--whole",))
+                @test ask("set", "main", form...; input = spaced) == """{"error": "the line `# group c.gl` has a space in front of it; write it at the start of the line"}"""
+            end
             # Directly above a definition, the line is a comment.
             ask("set", "main", "b.gl"; input = "# group theory\nconst ORDER = 2")
             ask("set", "main"; input = "# group theory needs it.\nconst ORDER = 3")

@@ -105,6 +105,14 @@ function has_wrong_group_line(text::String, first::Int)
     return place > ncodeunits(text) || find_last_letter(text, place, find_line_end(text, place)) < place
 end
 
+# Refuse a line that is like the line of a group. Its name is wrong, or a space stands in front of it.
+function refuse_group_line!(bound::BoundProgram, name::String)
+    provides(bound.fault != "")
+    if is_exact_group_name(name) || check_group_name!(bound, name)
+        refuse!(bound, combine_texts(["the line `# group ", name, "` has a space in front of it; write it at the start of the line"]))
+    end
+end
+
 function has_code_or_comment(text::String, first::Int, last::Int)
     for place in first:last
         byte = get_byte(text, place)
@@ -151,6 +159,8 @@ end
 
 # Read a text, and find the group of each part. The result is empty when the text has errors.
 function read_text!(bound::BoundProgram, text::String, group_name::String, is_whole::Bool)
+    # A text whose edits are lost has an error, so no agent gets a good answer for it.
+    provides(result -> length(result) > 0 || length(bound.error_lines) > 0 || bound.fault != "")
     edits = TextEdit[]
     parts = split_text(text)
     if parts[1].group_name == "" && group_name == ""
@@ -160,7 +170,7 @@ function read_text!(bound::BoundProgram, text::String, group_name::String, is_wh
         end
         if has_wrong_group_line(text, first)
             line = find_last_letter(text, first, find_line_end(text, first))
-            check_group_name!(bound, get_text_part(text, first + ncodeunits(GROUP_LINE), line))
+            refuse_group_line!(bound, get_text_part(text, first + ncodeunits(GROUP_LINE), line))
             return edits
         end
     end

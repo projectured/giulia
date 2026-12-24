@@ -796,6 +796,18 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a text with a space in front of its first group line is no good answer without the definitions" begin
+        text = "# group motion.gl\n\nfunction double(x::Int)\n    return 2 * x\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for input in (" " * text, "\t" * text, "\n " * text, replace(text, r"^(?=.)"m => "    ")), form in ((), ("--whole",))
+                    @test send("set", "main", form...; input) == (1, """{"error": "the line `# group motion.gl` has a space in front of it; write it at the start of the line"}\n""")
+                end
+                @test first(send("set", "main"; input = "\n" * text)) == 0 && contains(last(send("show", "main")), text)
+            end
+        end
+    end
+
     @testset "a new method in an older program brings its deleted struct back with the names of the fields, as in the server in Julia" begin
         side = "struct Side\n    s::Int\nend\n"
         point = "struct Point\n    x::Int\n    y::Side\nend\n"

@@ -118,6 +118,9 @@ program. The line must read it as a space too, and the kept comments must have n
 A first line `# group motion` with a wrong name is a comment for the server. The refusal of this comment must say that `motion` is no name of a group. Directly above a definition, the
 line stays a comment of this definition, because `# group theory needs this order` is a usual comment.
 
+A right line with a space in front of it, such as in a text that an agent copies from a list, is refused too, and the error names the space. `read_text!` has the condition that a text without edits has an
+error, so no agent gets a good answer for a text that the server did not take.
+
 ## 6. The steps
 
 Each step has a test that fails before the repair, and the documents in the same commit.
@@ -141,3 +144,5 @@ Step 5 is one run for the whole entry, so it waits for the parts of other branch
   check gives this closure no error, and the engine gives it no code. The rule "a function that a method calls and that has no code is an error at the edit" would show it. It is a new rule, so the owner decides it.
 - **An update of a program of `giulia run` beside a `collect`** can get a refusal with a fault, and nobody tries it again until the branch moves.
 - **A wrong `# group` line in the middle of a text** becomes the comment of the definition below it, without an error.
+- **A right `# group` line with a space in front of it, directly above a definition,** becomes its comment too. `show` then prints this comment as the line of a group, so a later `set` of this text moves the
+  definition into that group.
