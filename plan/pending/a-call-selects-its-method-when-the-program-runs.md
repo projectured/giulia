@@ -2392,6 +2392,28 @@ forms of such a call only by the written name. The checker now refuses each such
 - **The helpers of two more comparisons did not know a struct or a code with type parameters:** `binder` did not find the definition of an exact code, and the model of `instances` had no print for a struct with
   type parameters below `AbstractString`.
 
+**The faults of the stops that the tests after the land found,** on 2026-12-24, on the branch `stops-in-exact-codes`. A session that searches for faults found the first three, and two probes with
+many small programs found the others:
+
+- **A stop in a value of a `with` lost the edit.** The pair `DEPTH => value` became the stop, and the check then wrote the slot of the scoped value into the kind of this stop. The values of a pair are now parts of the
+  call around it (`list_strict_parts` of `Stop.gl`), as those of a keyword are.
+- **A stop behind an `end` lost the edit** when the object of the index has no name, as in `[1, 2, 3][end - length(value)]`. The stop took the place of the index, and the code of `end` did not find the object. The stop
+  now keeps the object for the `end`, as the index does. The same fault came when the object itself has no last index, such as a struct or `nothing`. The stop now stands at the `end`, where Julia throws.
+- **`T(1)` with an array type for `T` made an array with one element.** The node of `Vector{Int}(undef, count)` keeps only the count, so both calls looked the same. The call is now a `MethodError`, as in Julia. `T()`
+  and `T([1])` with an array type stop the run with a message about what to write.
+- **`setfield!(slot, :value, value)` with a stop in the last value** was an error of the check, because the name of the field counted as a value.
+- **`T()` with a number, a character, an array or an address for `T`** stopped the compiler. It is a `MethodError` for a number and a character.
+- **A default value that has no method for the type of the call was an error of each exact code of the method,** also for a call that gives the value itself, as `f(:a, 2)` for `f(x::T, y::Int = length(x)) where {T}`. The
+  code that computes the default value has a check of its own, so an exact code does not check it again.
+- **Six stops say now that Julia throws a `MethodError`:** a value of a `with` and an element of `Int[value]` that has no change to the type of the place, a call of a value that is no function in `with` and in
+  `disable_sigint`, and a call of a type of the language with a wrong count of values.
+
+A table of about 110 forms in `test/TypeParameterFormTest.jl` puts a stop into each form of the language and compares with stock Julia. It fails when a new kind of node or a new function of the language has no form
+in it, so each new form gets its test.
+
+**An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
+number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
+
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
 in place of 4.3 %. The new test files cost about 7 %.

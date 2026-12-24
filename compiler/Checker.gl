@@ -614,11 +614,12 @@ function check_function_once!(checker::FunctionChecker)
         check_parameter_limits!(checker)
     end
     # A default value sees the arguments before it, and fits the type of its argument. The keywords are variables after the other arguments, in
-    # the order of the definition, as in the slot of the body.
+    # the order of the definition, as in the slot of the body. An exact code gets a value for each argument, and the code that computes the default
+    # value has a check of its own.
     for argument in tree.children[1].children
         typed = get_argument(argument)
         type = find_type!(checker, typed.children[1].name, argument)
-        if length(typed.children) == 2
+        if length(typed.children) == 2 && !runs_exact_code(checker)
             user = "the argument "
             if argument.kind == NODE_KEYWORD
                 user = "the keyword "
@@ -2487,20 +2488,26 @@ function stands_for_type(program::Program, name::Int)
 end
 
 # Whether an `end` in an expression belongs to the index that the expression is, and not to an index or to an array with a type in it.
-function has_last_index(node::Node)::Bool
-    if node.kind == NODE_LAST_INDEX
-        return true
-    elseif node.kind == NODE_INDEX
-        return has_last_index(node.children[1])
-    elseif node.kind == NODE_TYPED_ARRAY || node.kind == NODE_CLOSURE
-        return false
+function has_last_index(node::Node)
+    return find_last_index(node).kind == NODE_LAST_INDEX
+end
+
+# The first such `end`, or the expression itself when it has none.
+function find_last_index(node::Node)::Node
+    if node.kind == NODE_LAST_INDEX || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_CLOSURE
+        return node
     end
-    for child in node.children
-        if has_last_index(child)
-            return true
+    count = length(node.children)
+    if node.kind == NODE_INDEX
+        count = 1
+    end
+    for index in 1:count
+        found = find_last_index(node.children[index])
+        if found.kind == NODE_LAST_INDEX
+            return found
         end
     end
-    return false
+    return node
 end
 
 # Give each `end` of an index the array or the text that it asks for its last index. In the index of a tuple, it is the number of its parts.
@@ -4078,6 +4085,10 @@ end
 # `Ptr{T}(address)` is the same address with another type. No other value becomes an address, so each address of a program comes from C.
 function find_address_conversion_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
+    if length(node.children) == 0
+        add_check_error!(checker, node, combine_texts(["`", get_text(names, node.name), "` needs 1 value"]))
+        return 0
+    end
     value = node.children[1]
     type = find_value_type!(checker, value)
     if type != 0 && is_open_type(checker.program, type)

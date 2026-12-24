@@ -684,18 +684,78 @@ const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2)
     @test (result.outcome, result.text) == (Giulia.stopped, wait_for("make_items(Any)", "Tuple{Any,Int}"))
 end
 
+# A value that has no method for `String`, and a call that counts how often the code comes to it.
+const STOPPED, NOTED = "helper(values[1] + 1)", "note!(notes)"
+
+# One body for each form of the language that holds a value. `V` is the value that stops, and `N` counts. Where one form can hold the stop at two places, each place has a
+# body.
+const STOP_BODIES = [
+    "text = \"a\$(V)\"", "text = \"a\$(N) \$(V) \$(N)\"", "text = \"a\$(\"b\$(V)\")\"", "items = Any[N, \"c\$(V)\"]", "text = string(N, V)", "items = [V]", "items = Any[N, V, N]",
+    "items = Int[N, V]", "items = Int[N, values[1]]", "pair = (N, V)", "pair = (a = V, b = N)", "one, two = N, V", "count = invoke(helper, Tuple{Int}, V)", "count = helper(N; size = V)",
+    "count = (V)::Int", "count = (item -> item)(V)", "numbers[N] = V", "numbers[V] = N", "for place in N:V\n  count = place\n end", "for item in [N, V]\n  count = item\n end",
+    "test = N == 1 && V == 1", "test = N == 9 && V == 1", "test = N == 2 || V == 1", "while V == 1\n  break\n end", "if N == 2\n  count = 2\n elseif V == 1\n  count = 3\n end",
+    "test = V isa Int", "test = !(V == 1)", "test = V === 1", "count = V |> helper", "print(N, V)", "println(N, V)", "box = Box(helper(V))", "box = Box{Int}(V)", "count = -V", "count = Slot(N, V).items",
+    "try\n  text = \"a\$(V)\"\n finally\n  N\n end", "try\n  throw(ArgumentError(\"a\"))\n catch exception\n  count = V\n end",
+    # The object of an `end` has no name, so the code keeps its value.
+    "count = numbers[end - V]", "count = [N, 2, 3][end - V]", "text = \"abc\"[end - V]", "count = (1, 2, 3)[end - V]", "count = [1, 2][helper(end) + V]", "count = [[1, 2], [N, 2]][end][end - V]",
+    "count = [[1, 2], [N, 2]][end - V][end - 1]", "[1, 2, 3][end - V] = N", "text = \"\$([1, 2, 3][end - V])\"", "step = () -> [1, 2, 3][end - V]\n count = step()",
+    # The values of a `with` stand in pairs, and its function runs after them.
+    "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
+    "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
+    "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
+    # The name of a field in the text is no value.
+    "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
+    "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
+    "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
+    "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
+    "output = IOBuffer()\n test = Base.get(output, :limit, V == 1)", "bytes = Base.take!(IOContext(IOBuffer(), :limit => V == 1))",
+    "test = Base.isempty(V)", "Base._wait2(V, current_task())", "task = @async V", "task = errormonitor(V)", "schedule(V)", "count = fetch(V)", "wait(V)", "sleep(V)", "condition = Base.Condition()\n notify(condition, V)",
+    "count = rand(1:V)", "Random.seed!(V)", "GC.gc(V == 1)", "count = parse(Int, string(V))", "count = tryparse(Int, string(V))", "number = sqrt(V)", "count = round(Int, 1.5 * V)", "number = round(1.5 + V)",
+    "number = reinterpret(UInt64, V)", "number = Float64(V)", "type = typeof(V)", "number = objectid([V])", "count = length([N, V])", "push!(numbers, V)", "count = pop!([V])", "count = popfirst!([N, V])", "items = copy([V])",
+    "items = Vector{Int}(undef, V)", "byte = codeunit(\"abc\", V)", "count = ncodeunits(string(V))", "count = div(N, V)", "count = rem(V, 2)", "count = xor(N, V)", "test = isless(N, V)",
+    "if N == 1\n  error(string(V))\n end", "if N == 1\n  throw(ArgumentError(string(V)))\n end", "if N == 1\n  return V\n end",
+    # The stop comes before the call reads or writes the memory of C.
+    "number = ccall((:labs, LIBRARY), Clong, (Clong,), V)", "byte = unsafe_load(Ptr{UInt8}(C_NULL), V)", "unsafe_store!(Ptr{UInt8}(C_NULL), UInt8(1), V)", "text = unsafe_string(Ptr{UInt8}(C_NULL), V)"]
+
+# The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
+# that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS,
+                            :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
+                            :NODE_TYPED_ARRAY]
+const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS, :NAME_GETINDEX,
+                            :NAME_HASMETHOD, :NAME_NEW, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_RETHROW, :NAME_SCOPED_VALUE, :NAME_SETINDEX, :NAME_SHOWN, :NAME_TEXT,
+                            :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
+
+fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
+
+"The kinds of the nodes in a tree, and the names of its calls."
+function collect_forms!(kinds, called, node)
+    push!(kinds, node.kind)
+    node.kind == CompilerInJulia.NODE_CALL && push!(called, node.name)
+    foreach(child -> collect_forms!(kinds, called, child), node.children)
+end
+
 # The exact code for `String` stops inside each form of the language, after the parts that Julia computes before the value that has no method.
 @testset "a stop inside each form of the language" begin
-    value = "helper(values[1] + 1)"
-    bodies = ["text = \"a\$($value)\"", "text = \"a\$(note!(notes)) \$($value) \$(note!(notes))\"", "text = \"a\$(\"b\$($value)\")\"", "items = Any[note!(notes), \"c\$($value)\"]", "text = string(note!(notes), $value)",
-              "items = [$value]", "items = Any[note!(notes), $value, note!(notes)]", "pair = (note!(notes), $value)", "pair = (a = $value, b = note!(notes))", "one, two = note!(notes), $value",
-              "count = invoke(helper, Tuple{Int}, $value)", "count = helper(note!(notes); size = $value)", "count = $value::Int", "count = (item -> item)($value)", "numbers[note!(notes)] = $value",
-              "numbers[$value] = note!(notes)", "count = numbers[end - $value]", "for place in note!(notes):$value\n  count = place\n end", "test = note!(notes) == 1 && $value == 1",
-              "test = note!(notes) == 9 && $value == 1", "while $value == 1\n  break\n end", "test = $value isa Int", "test = !($value == 1)", "print(note!(notes), $value)",
-              "box = Box(helper($value))", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
-    text = FORM_PROGRAM * "function helper(value::Int; size::Int = 1)::Int\n return value + size\nend\nfunction note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
-    for (index, body) in enumerate(bodies)
-        text *= "function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $body\n return count\nend\n"
+    text = FORM_PROGRAM * """
+        const DEPTH = ScopedValue(0)
+        const OTHER = ScopedValue(0)
+        const LIBRARY = "libc.so.6"
+        function read_depth()::Int
+            return DEPTH[]
+        end
+        function helper(value::Int; size::Int = 1)::Int
+            return value + size
+        end
+        function note!(notes::Vector{Int})::Int
+            push!(notes, 1)
+            return 1
+        end
+        """
+    uses = join("function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $(fill_body(body))\n return count\nend\n"
+                for (index, body) in enumerate(STOP_BODIES))
+    text *= uses
+    for index in eachindex(STOP_BODIES)
         text *= """
             function run_$index(text::String)::String
                 notes = Int[]
@@ -712,7 +772,77 @@ end
             """
     end
     @test find_errors(ask_about(text)) == []
-    @test [(bodies[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(bodies)])] == []
+    @test [(STOP_BODIES[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(STOP_BODIES)])] == []
+
+    kinds, called = Set{Int}(), Set{Int}()
+    foreach(definition -> collect_forms!(kinds, called, definition.tree), CompilerInJulia.read_definitions(uses, CompilerInJulia.make_names()).definitions)
+    list_missing(start, found) = [name for name in names(CompilerInJulia; all = true) if startswith(string(name), start) && getfield(CompilerInJulia, name) ∉ found]
+    @test list_missing("NODE_", kinds) == KINDS_WITHOUT_BODY
+    functions = CompilerInJulia.FIRST_FUNCTION:CompilerInJulia.LAST_FUNCTION
+    # A call of C and an `invoke` are kinds of nodes.
+    @test setdiff(filter(name -> getfield(CompilerInJulia, name) in functions, list_missing("NAME_", called)), [:NAME_CCALL, :NAME_INVOKE]) == NAMES_WITHOUT_BODY
+end
+
+# In Julia the `end` itself throws when the object of the index has no last index, after what stands before it.
+@testset "an `end` in an index of a value without a last index" begin
+    bodies = ["[value][1][end]", "[value][1][note!(notes) + end]", "[value][note!(notes)][end - note!(notes)]", "(value, 1)[1][end]", "value[end]", "value[note!(notes) + end]", "\"\$(value[end])\""]
+    values = ["Label(1)", ":a", "nothing"]
+    text = FORM_PROGRAM * "function note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
+    calls = Pair{String,String}[]
+    for (index, body) in enumerate(bodies)
+        text *= "function use_$index(value::T, notes::Vector{Int})::Any where {T}\n return $body\nend\n"
+        for (place, value) in enumerate(values)
+            push!(calls, "run_$(index)_$place" => "")
+            text *= """
+                function run_$(index)_$place(text::String)::String
+                    notes = Int[]
+                    try
+                        use_$index($value, notes)
+                    catch exception
+                        if exception isa MethodError
+                            return string("no method after ", length(notes))
+                        end
+                    end
+                    return "another"
+                end
+                """
+        end
+    end
+    @test find_differences(text, calls) == []
+end
+
+# The node of `Vector{Int}(undef, 2)` keeps only the count, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
+@testset "a call of a type parameter whose type takes other values" begin
+    calls = ["T(1)", "T(1, 2)", "T(2.5)", "T(\"a\")", "T('a')", "T(nothing)", "T(Label(1))", "T(1, \"a\")", "T()", "T([3, 4])", "T(nothing, 2)"]
+    values = ["[5, 6]", "[\"a\"]", "Int[]", "[Label(1)]"]
+    pairs = [(call, value) for call in calls for value in values]
+    append!(pairs, [(call, value) for call in ("T()", "T(1, 2)") for value in ("1", "2.5", "'a'", "\"a\"", "UInt8(1)")])
+    text = FORM_PROGRAM
+    for (index, call) in enumerate(calls)
+        text *= "function make_$index(value::T)::Any where {T}\n return $call\nend\n"
+    end
+    for (index, (call, value)) in enumerate(pairs)
+        text *= """
+            function run_$index(text::String)::String
+                try
+                    make_$(findfirst(==(call), calls))($value)
+                catch exception
+                    if exception isa MethodError
+                        return "no method"
+                    end
+                    return "another"
+                end
+                return "a value"
+            end
+            """
+    end
+    differences = find_differences(text, ["run_$index" => "" for index in eachindex(pairs)])
+    differing = [pairs[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in differences]
+    # Julia makes an array here. The text says what to write in place of the call.
+    not_yet = [(call, value) for call in ("T()", "T([3, 4])", "T(nothing, 2)") for value in values]
+    @test setdiff(first.(differing), not_yet) == []
+    @test all(((pair, text),) -> occursin("as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy", text) || text == "no method", differing)
+    @test count(((pair, text),) -> text == "no method", differing) == 0
 end
 
 @testset "what the run can not do yet is an error of the check" begin
@@ -874,13 +1004,16 @@ const DEFAULT_PROGRAM = TEXT_FUNCTIONS * """
     function run_scaled(text::String)
         return make_number_text(count_more([1.5], scale = 100))
     end
+    function run_given(text::String)
+        return make_number_text(count_all([1.5], 2) + count_more([1.5], 3, scale = 100))
+    end
     """
 
 @testset "a default value that no method takes for the type of the call" begin
     program = compile_program(DEFAULT_PROGRAM)
-    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc"]
+    runs = ["run_right" => "abc", "run_stop" => "abc", "run_scaled" => "abc", "run_given" => "abc"]
     no_method = "there is no measure(Float64); measure exists as measure(String)"
-    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError")]
+    @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError"), ("403", "")]
     # Stock Julia throws the same exception. Its text does not name the methods that exist.
     @test [(call.first, julia[3]) for (call, julia, _) in find_differences(program, DEFAULT_PROGRAM, runs)] == [("run_stop", "MethodError"), ("run_scaled", "MethodError")]
 end
