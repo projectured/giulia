@@ -328,6 +328,7 @@ questions needed a measurement, which was step 1 of the plan. The owner did not 
 
 1. **How much dies early?** The share of the bytes that die before the call that made them returns, and the part of this share that the compiler can
    show, decide the value of the early release. In the compiler, the proof reaches
-   more than one half of the bytes with a release of each value on its own, and almost none with a release of the whole memory of a call.
+   about one half of the bytes with a release of each value on its own, and almost none with a release of the whole memory of a call. But the
+   facts for this proof cost about 20 times as much as all searches of the run.
 2. **Two kinds of values in one call.** Values that end with the call and values that stay need different pages, or a copy of the values that stay.
    Which way is better? The probe proposes different pages. A copy of the result reaches 33 to 35 % of the bytes.
