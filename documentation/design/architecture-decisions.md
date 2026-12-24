@@ -1932,6 +1932,14 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
   `area(box::Box)`, and a new server finds both results in the store.
 
+**A tuple has the type that the call knows in such a name.** **A decision of the assistant** of 2026-12-24.
+
+- **What the run knows:** a tuple in the place of an open type has only the type `Tuple` or `NamedTuple` in the row, because no type is made for its parts. The type of the call can say more, as
+  `Tuple{Vararg{Int}}` or `Union{Nothing,Tuple{Int,Int}}`.
+- **The name has the tuple types of the call,** such as `selected count_parts(Tuple{Vararg{Int}})`. So its key changes when a new `count_parts(parts::Tuple{Vararg{Int}})` wins.
+- **Why this is enough:** a call selects no method by the types that only the run finds in a tuple. So a method takes each tuple that the type of the call allows, or none of them.
+- **Shown by:** the test "a new method for the type of a tuple runs each test again whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
+
 **A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
 
 - **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws, Shape)` names the type of an exception.
@@ -2045,8 +2053,10 @@ of the plan.
   such a row stops as on a miss. Two methods without a winner stop the run with the message of a call.
 - **The record of a test** gets each new row of `has_method` too, also a row without a method, so a new method runs a test again where it changes
   the answer.
+- **A type that does not exist** has no number, so the block can not have a method with such a type. This method blocks the function that asks, as
+  it blocks a function that calls it, and each other function runs. An error in the body of a method blocks no question.
 - **Why:** the question and the call have one rule and one table. The block of a call needs the result types and the entries of the methods, and
-  the question needs neither, so a method with an error does not stop a question.
+  the question needs neither, so a method with an error in its body does not stop a question.
 - **Rejected:** the block `methods f(T)` for the question. Its code needs the result type of each method, and its entries compile code that the
   question never calls.
 - **Rejected:** `false` for two methods without a winner, which Julia gives. The rule of the language finds no winner for some pairs where Julia
@@ -4396,6 +4406,8 @@ tests that wrote it. The other points are proposals of the assistant. [language.
 
 - **An own `show` or `print` is one more method of a call.** So the facts of a method, an exception, a task and the search for free memory need no rule for it. **Rejected:** a print in C that calls own methods in the middle of its work.
 - **An own method takes two arguments, and only types of the program at the second place.** So no program changes the print of a number or of an array. `Function` is no such type here, in contrast to the methods of an operation: the print of a function is its name.
+- **An error in a method of the language stands at each call that reaches it** ([LanguageError.gl](../../compiler/LanguageError.gl)). No agent can edit this method, and its written result type hides its error from the callers. An example is a print of an `Any` beside an
+  own `show` with type parameters, which the run can not select. `ASK_FUNCTION` finds the error, and a request finds it the same way. **Rejected:** the error in `ASK_BODY`. An own `show` that prints an `Any` would wait for itself.
 - **The answer of `evaluate` and of `explain` keeps the print in C** ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). It shows each field, and no code of the program runs for it.
 - **A run process gets the names of now,** and not the long numbers of the store, because a program can compare and cut a text with a name in it. An `update` gives an instance each name of a type that changed.
 - **The record of a test names each thing whose name is in a text,** as `name Box`, and its key is the name of now. So a new name repeats exactly these tests. The row is in the record of the selections, one time for each type.
@@ -4403,7 +4415,8 @@ tests that wrote it. The other points are proposals of the assistant. [language.
 - **An own type of `IO` gets a text of the language as one `String`,** and in an `IOContext` byte for byte, as in Julia.
 - **A struct below `Integer`, `AbstractString` or `AbstractChar` has the print of a struct.** The print of stock Julia stops there. **Rejected:** an error of the checker, because only the run knows the type of a value in an `Any`.
 - **Cost:** `show` and `repr` are names of the language. The compiler has about 1,000 lines more, and a program that prints a value of an open type has the code of the whole print.
-- **Shown by:** [ShowTest.jl](../../test/ShowTest.jl) with each kind of value and with the names in both servers, and the comparison `prints` with random structs, own methods and values against stock Julia.
+- **Shown by:** [ShowTest.jl](../../test/ShowTest.jl) with each kind of value and with the names in both servers, and the comparison `prints` with random structs, own methods and values against stock Julia. [OwnPrintTest.jl](../../test/OwnPrintTest.jl) adds, changes and
+  deletes own methods beside 18 forms of a print, and compares each kept outcome with a new run. The comparison `again` does this with random edits.
 
 **The texts of the exceptions,** in step 3 of the same design ([LanguagePrint.gl](../../compiler/LanguagePrint.gl), [output.gl](../../library/library/output.gl)). **The owner** approved with the design that `showerror` writes the text of Julia, and that `sprint`
 and `take!` belong to the library. The other points are proposals of the assistant. [language.md](../package/compiler/language.md#the-text-of-an-exception) has the rules.
@@ -4429,6 +4442,7 @@ and `take!` belong to the library. The other points are proposals of the assista
 - **A test compiles nothing more for it,** because the slot has no code of its own, and `giulia` prints the value in C. So a new `showerror` repeats no test that only throws the exception.
 - **The run process calls the function where the value was thrown,** and not after the end of the run, because the value is still in memory there. So a search for free memory in the `showerror` works as in each other call.
 - **When `showerror` throws, the reason has the name of the type,** and the name of the type of the second exception. No second text is tried.
+- **When the text can reach an own `show` that can not run, the file has no function for it,** and the reason has the name of the type. **Rejected:** a build that stops, because the program does not call this `show`.
 - **Cost:** a file that throws a value whose type only the run knows has the texts of all exceptions: 254,808 bytes, against 226,913 for a file that only prints such a value.
 - **Shown by:** [BuildTest.jl](../../test/BuildTest.jl), with ten ends of a run and the sizes of the files, and the comparison `prints`, which holds the print in C and the print in the language equal.
 

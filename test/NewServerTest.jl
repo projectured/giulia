@@ -542,6 +542,20 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a new method for the type of a tuple runs each test again whose selection it changes" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = TUPLE_SELECTION_PROGRAM)
+                @test code == 0 && contains(answer, "\"passed\": $(length(TUPLE_SELECTIONS)), ")
+                for (result, passed) in ((2, 1), (1, length(TUPLE_SELECTIONS)))
+                    code, answer = send("set", "main"; input = make_tuple_methods(result))
+                    @test code == 0 && contains(answer, "\"passed\": $passed, ") && endswith(answer, "\"ran_count\": $(length(CHANGED_TUPLE_TESTS))}}\n")
+                    @test contains(last(send("test", "main", "--again")), "\"changed\": []")
+                end
+            end
+        end
+    end
+
     # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
     @testset "a new method runs again only the tests whose hasmethod it changes" begin
         program = """

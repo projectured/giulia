@@ -243,6 +243,46 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "a type that does not exist in a method blocks only the tests that ask for this method" begin
+        shapes = "struct Square\n    size::Int\nend\nstruct Box{T}\n    value::T\nend\nstruct Broken\n    part::Missing\nend\n"
+        circle = "struct Circle\n    size::Int\nend\n"
+        program = """
+            function has_area(value)
+                return hasmethod(area, Tuple{typeof(value)})
+            end
+            function test_question()
+                return !has_area("a text")
+            end
+            function test_sum()
+                return 1 + 1 == 2
+            end
+            """
+        make_method(types) = "function area($types)\n    return 1\nend\n"
+        # The block of the question needs the number of `Circle` in the first group. It needs no number of a type inside a type with an error, and no code of a method.
+        blocking = ["Circle", "Union{Circle,Square}", "Vector{Circle}", "Box{Circle}", "Box{Int,Int}"]
+        answered = ["Square", "Broken", "Box{Broken}"]
+        with_both_servers() do ask
+            list_blocked(answer) = [String(found[1]) => String(found[2]) for found in eachmatch(r"\{\"test\": \"(\w+)\(\)\", \"error_in\": \"([^\"]*)", answer)]
+            ask("set"; input = shapes * program * make_method("shape::Int"))
+            for type in [blocking; answered]
+                answer = ask("set"; input = make_method("shape::$type"))
+                @test list_blocked(answer) == (type in blocking ? ["test_question" => "area($type)"] : [])
+                answer = ask("test", "--all")
+                @test contains(answer, "\"passed\": $(type in blocking ? 1 : 2), \"problems\": []")
+                ask("delete", "area($type)")
+            end
+            answer = ask("set"; input = "function area(shape::Square)\n    return missing_name\nend\n")
+            @test contains(answer, "there is no variable or constant missing_name") && isempty(list_blocked(answer))
+            # An edit brings the struct, and the next one takes it away. The server then gives the name in the method a number.
+            @test list_blocked(ask("set"; input = make_method("shape::Circle"))) == ["test_question" => "area(Circle)"]
+            @test isempty(list_blocked(ask("set"; input = circle)))
+            @test contains(ask("test", "--all"), "\"passed\": 2, ")
+            blocked = list_blocked(ask("delete", "Circle"))
+            @test length(blocked) == 1 && blocked[1][1] == "test_question" && startswith(blocked[1][2], "area(Circle")
+            @test contains(ask("test", "--all"), "\"passed\": 1, \"problems\": []")
+        end
+    end
+
     @testset "a comparison that reaches an own method through a tree of the language has the error of this call" begin
         start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
         test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"

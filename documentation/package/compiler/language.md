@@ -453,8 +453,9 @@ end
 
 - **An own `show` counts in each place:** in an array, in a tuple, in the field of another struct, in `"$label"` and in a value of the type `Any`. An own `print` counts only where a program prints the value itself, as in Julia.
 - **A method has two arguments,** and the second one takes only structs and abstract types of the program. So a value of the language has one print in each program.
-- **An own `show` can have type parameters,** as in `Base.show(io::IO, box::Box{T}) where {T}`. It takes the values that it takes in Julia when the compiler knows their exact type. For a value of an open type, such as `Any`, a program with
-  such a method gets an error that names the selection of `show`, because the run does not select a method with type parameters for a print yet.
+- **An own `show` can have type parameters,** as in `Base.show(io::IO, box::Box{T}) where {T}`. It takes the values that it takes in Julia when the compiler knows their exact type. For a value of an open type, such as `Any`, the run does
+  not select a method with type parameters yet. So each call that prints such a value gets an error that names this `show`. All other code of the program runs, also a print of a number or of a `Label`.
+- **An error in an own `show` or `print` blocks each function that can reach it,** and no other one. A function that prints a value of an open type can reach the own `show` of each type.
 - **The names in a text are the names of now.** A rename of `Label` changes `repr` of a value without an own `show`. The tests that wrote this name into a text run again, and no other one.
 - **An answer never uses an own `show`.** The value in the answer of `evaluate`, of `explain` and of a broken condition is [the print of the run process](../runtime/runtime.md), which shows each field. An agent then sees what the
   value holds, and no code of the program runs for the answer.

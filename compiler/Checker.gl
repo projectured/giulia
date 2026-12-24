@@ -229,6 +229,12 @@ function compute_function(program::Program, slot::Int)
         end
         return body
     end
+    text = write_language_errors(program, slot, body)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed == 0 && text != ""
+        return text
+    end
     has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_KEEPS, NODE_KEEPS) ||
                     has_node_of_kind(tree_text, NODE_DECLARES)
     function_name = find_function_name(program, slot)
@@ -4261,6 +4267,11 @@ function find_question_type!(checker::FunctionChecker, node::Node)
             return NAME_BOOL
         end
         check_no_written_union!(checker, node, "a hasmethod", "ask for each member of ")
+        obstacle = find_question_obstacle(program, slot)
+        if obstacle != 0
+            set_obstacle!(checker, obstacle, node)
+            return NAME_BOOL
+        end
         node.target = add_slot!(checker, make_selection_slot(program.names, HAS_SLOT_START, slot))
         add_winner_warning!(checker, node, slot, "the question for ")
         if length(types) > checker.question_size
