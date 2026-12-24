@@ -440,7 +440,8 @@ ismutable(NamedTuple)            # Julia: false
 ```
 
 *The proposal:* the type `UnionAll` below `Type`, first only for the value `NamedTuple`. [The plan of the calls](a-call-selects-its-method-when-the-program-runs.md) says already that `Box` as a value has the type `UnionAll`. It needs the
-abstract type `Type`, which the branch `a-type-in-a-field` brings. So it is a small step after the land of that branch. No test of the cells needs it. **Open: the owner decides whether and when this step comes.**
+abstract type `Type`, which the branch `a-type-in-a-field` brings. So it is a small step after the land of that branch. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
+make a new document from the type without its braces. So `Box` as a value comes after `NamedTuple`. **Open: the owner decides whether and when this step comes.**
 
 ## 10. The cost of an edit
 
