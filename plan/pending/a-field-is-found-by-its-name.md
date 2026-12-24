@@ -543,13 +543,20 @@ The points below are decisions of the assistant.
 
 ### How the server finds the open uses
 
-- **The check of a function asks `size(Item)`** for `item.size` with `item::Item`, and the store keeps who asked a question. So the open uses that can mean `Label.size` are the readers of each question `size(T)`
-  where `T` is an open type with `Label` below it. Each such question reads the input with the structs that have a field `size`, so the readers of this input are all these questions. No table is new, and no
-  definition without such a use is read.
-- **`hasfield(T, :size)`, `fieldtype(T, :size)` and `isdefined(x, :size)` must ask this question too.** Their check asks nothing today when only the run knows the type, so they have no reader. But after a new name,
-  `hasfield` gives `false` without an exception, so this use needs the list most. It asks `size(Any)` when the program does not say the type.
-- **A use that has an error now is only in `errors`.** This occurs when no struct that the object can be has a field with the name any more.
-- **Only the shown entries need the text.** For them, the compiler checks the function again and gives the lines of the uses whose object can be the struct. The others are only counted. The order is that of the program.
+- **The store keeps the names of the open uses.** The table `field_users` has a row for each name of a field that a content uses without a number, and `contents` has these names for each content. The names come from the text of the
+  definition, so no answer of the compiler is necessary, and code that never runs is there too.
+- **A check gives the type of each object.** The query checks each definition with the name again, and reads the type of the object of each use after the check. The use can mean `Label.size` when a value of this type can be a `Label`.
+  A method with type parameters has one check for each exact code that a call reaches. When there is none, the limit of the type parameter counts.
+- **`hasfield(T, :size)`, `fieldtype(T, :size)`, `getfield`, `setfield!` and `isdefined` with a symbol** are found in the same way. When only the run knows the type in `hasfield(T, :size)`, the use can mean each struct.
+- **A use without a type of its object** has an error, or its code never runs. `uses` gives it under `unbound`, as it gives a name without a thing.
+- **A use that has an error after the command is only in `errors`,** and not in the lists of `rename`, `set` and `merge`. This occurs when no struct that the object can be has a field with the name any more. In a method with type
+  parameters, a type without the field is no error: it is in `warnings`, because the run of this exact code stops there.
+- **The first design is not built:** the readers of the questions `size(Item)`. Part 1 showed three gaps. An exact code whose type has the field asks no such question. `hasfield` with a type that only the run knows asks none. Code that
+  never runs asks none. More questions in the check would make each edit slower. The table `users` is no place for the names either: an edit of a function with `.size` would then read all other definitions with `.size`.
+- **The cost** is one check for each definition with the name, only in the request that asks. Part 6 measures it.
+- **A store of an older version** gets the new tables at the first start of the new server, without a command. The server throws the computed tables away and makes them again, as after each change of these tables. Measured on 2026-12-24 with
+  2 cores, for a store with the program of the compiler (6,900 contents) and 200 edits: the start takes 0.4 to 0.6 s in place of 0.03 s, and the first `list` of a group 2.6 s in place of 0.3 s. The first `build` compiles all 2,467 functions
+  again, in 14 s in place of 0.2 s. The programs, the branches and the history stay. The results of the tests go, so the first `test` runs each one again.
 
 ### The texts
 
@@ -580,7 +587,8 @@ The points below are decisions of the assistant.
 Their number is fixed. Each part ends with its test files green in both servers, and one commit. The owner agreed on 2026-12-24 that the code starts on the prepared entry with `names-as-values`, before this entry is on `main`.
 So all parts have what they need.
 
-- [ ] **Part 1: the uses.** The compiler finds the open uses that can mean a field of a struct, and `uses` gives them as `open_uses`. The comparison `queries` finds them a second time with a check of each function of the program.
+- [x] **Part 1: the uses.** Done on 2026-12-24. The compiler finds the open uses that can mean a field of a struct, and `uses` gives them as `open_uses`. The comparison `queries` finds them a second time in the questions that the
+  compiler asked about the field. `Label.size` also finds its places when the field has another name now, and `Item.size` with an abstract type asks for each struct below it.
 - [ ] **Part 2: `rename` and `set`.** The names that a struct loses, the lists in the answer, the tests of a `rename`, and the counts.
 - [ ] **Part 3: `merge` and `--from`.**
 - [ ] **Part 4: the names as values.** The symbols beside a type that only the run knows, the mark of a definition, and the texts.

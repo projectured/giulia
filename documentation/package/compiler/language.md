@@ -1113,6 +1113,7 @@ end
 - **The type of the result** is the one that the fields with this name have, in the structs that the object can be. When these fields have two types, it is the
   same type as for a call that selects one of two methods with these results. When no struct that the object can be has the field, the use has an error.
 - **A value without the field** gives a `FieldError`, as in Julia.
+- **A new name of the field does not change the use.** `giulia uses main Label.size` lists the open uses that can mean the field ([command-reference.md](../../guide/command-reference.md#the-queries)).
 - **`item.size = 3`** writes the field, and changes a number into the type of the field, as in each other place. A value without the field gives its `FieldError` before this change, and a value
   that does not fit gives the `MethodError` of `convert`. A struct that can not change ends the run.
 - **A field that only Julia has,** such as `size` of an array, `hash` of a `DataType`, or a variable from outside that a closure uses, ends the run. No `catch` takes these ends.

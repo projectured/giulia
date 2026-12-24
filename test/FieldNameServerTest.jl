@@ -102,6 +102,102 @@ end
     end
 end
 
+const OPEN_USE_PROGRAM = """
+    abstract type Item end
+    abstract type Tool end
+    struct Label <: Item
+        size::Int
+        width::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    struct Saw <: Tool
+        size::Int
+    end
+    function get_size(item::Item)
+        requires(item.size > 0)
+        return item.size
+    end
+    function get_tool_size(tool::Tool)
+        return tool.size
+    end
+    function get_symbol_size(value)
+        return getfield(value, :size)
+    end
+    function has_size(type::DataType, tool::Tool)
+        return hasfield(type, :size) && isdefined(tool, :size)
+    end
+    function get_largest(item::Item, others::Vector{Tool})
+        measure = tool::Tool -> tool.size
+        return max(item.size, measure(others[1]))
+    end
+    function get_label_size(label::Label)
+        return label.size
+    end
+    function get_dead_size(count::Int)
+        if count isa Label
+            return count.size
+        end
+        return count
+    end
+    function get_any_size(value::T) where {T}
+        return value.size
+    end
+    function get_unused_size(value::T) where {T<:Tool}
+        return value.size
+    end
+    function add_sizes(value::T, tool::Tool) where {T}
+        return get_any_size(value) + tool.size
+    end
+    function get_wrong_size()
+        return find_nothing().size
+    end
+    function test_sizes()
+        return add_sizes(Label(1, 2), Saw(3)) == 4
+    end
+    """
+
+"The definitions in a list of the answer to `uses`, each one with its lines."
+function find_listed_uses(answer, list)
+    found = match(Regex("\"$list\": \\[\\{\"\\w+\": \"[^\"]*\", \"definitions\": \\[(.*?)\\]\\}\\]"), answer)
+    found === nothing && return Pair{String,Vector{String}}[]
+    return [String(entry[1]) => [String(line[1]) for line in eachmatch(r"\"([^\"]*)\"", entry[2])] for entry in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"lines\": \[(.*?)\]\}", found[1] * "]}")]
+end
+
+@testset "the uses of a field that only the run finds" begin
+    with_both_servers() do ask
+        ask("set"; input = OPEN_USE_PROGRAM)
+        find_slots(reference, list = "open_uses") = first.(find_listed_uses(ask("uses", reference), list))
+        # Only the definitions whose object can be a `Label`. A method with type parameters counts for the types that a call gives it.
+        label_uses = ["get_size(Item)" => ["requires(item.size > 0)", "return item.size"], "get_symbol_size(Any)" => ["return getfield(value, :size)"],
+                      "has_size(DataType, Tool)" => ["return hasfield(type, :size) && isdefined(tool, :size)"],
+                      "get_largest(Item, Vector{Tool})" => ["return max(item.size, measure(others[1]))"], "get_any_size(Any)" => ["return value.size"]]
+        answer = ask("uses", "Label.size")
+        @test find_listed_uses(answer, "uses") == ["get_label_size(Label)" => ["return label.size"]]
+        @test find_listed_uses(answer, "open_uses") == label_uses
+        # The compiler knows nothing about an object with an error, and about code that never runs.
+        unbound = ["get_dead_size(Int)" => ["return count.size"], "get_wrong_size()" => ["return find_nothing().size"]]
+        @test find_listed_uses(answer, "unbound") == unbound
+        @test find_slots("Icon.size") == ["get_size(Item)", "get_symbol_size(Any)", "has_size(DataType, Tool)", "get_largest(Item, Vector{Tool})"]
+        # Without a call, the limit of the type parameter counts.
+        @test find_slots("Saw.size") == ["get_tool_size(Tool)", "get_symbol_size(Any)", "has_size(DataType, Tool)", "get_largest(Item, Vector{Tool})", "get_unused_size(Tool)", "add_sizes(Any, Tool)"]
+        @test contains(ask("uses", "Saw.size"), "\"measure = (tool::Tool) -> tool.size\"")
+        # An abstract type has no field. Its name asks for each struct below it.
+        @test ask("uses", "Item.size") == replace(ask("uses", "Label.size"), r"\"uses\": \[\{.*?\]\}\]\}\]" => "\"uses\": []", "Label.size" => "Item.size")
+        @test contains(ask("uses", "Label.depth"), "the program has no Label.depth") && contains(ask("uses", "Nobody.size"), "the program has no Nobody.size")
+        # The name from before finds the places that have it still.
+        ask("rename", "Label.size", "height")
+        answer = ask("uses", "Label.size")
+        @test contains(answer, "\"uses\": [], ") && find_listed_uses(answer, "open_uses") == label_uses && find_listed_uses(answer, "unbound") == unbound
+        @test isempty(find_slots("Label.height")) && find_slots("Label.height", "uses") == ["get_label_size(Label)"]
+        # A new content of a definition leaves the list, and `--in` and the limit of an answer hold here too.
+        ask("set"; input = "function get_size(item::Item)\n    return 1\nend")
+        @test find_slots("Icon.size") == ["get_symbol_size(Any)", "has_size(DataType, Tool)", "get_largest(Item, Vector{Tool})"]
+        @test contains(ask("uses", "Icon.size", "--in", "other.gl"), "error")
+    end
+end
+
 const TYPE_PARAMETER_STORE_PROGRAM = """
     mutable struct Slot{T}
         value::T

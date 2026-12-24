@@ -72,9 +72,10 @@ CREATE INDEX changes_by_version ON changes (part, version, thing);
 CREATE INDEX changes_by_program ON changes (program);
 CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
 CREATE TABLE contents (content INTEGER, requires INTEGER, provides INTEGER, declares INTEGER, keeps INTEGER, kind INTEGER NOT NULL, slot INTEGER NOT NULL,
-    owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB, has_open_field INTEGER NOT NULL,
+    owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB, open_fields BLOB,
     PRIMARY KEY (content, requires, provides, declares, keeps)) WITHOUT ROWID;
 CREATE TABLE users (used INTEGER, user INTEGER, PRIMARY KEY (used, user)) WITHOUT ROWID;
+CREATE TABLE field_users (name INTEGER, user INTEGER, PRIMARY KEY (name, user)) WITHOUT ROWID;
 CREATE TABLE places (container INTEGER, key TEXT, thing INTEGER, PRIMARY KEY (container, key, thing)) WITHOUT ROWID;
 CREATE TABLE checks (number INTEGER PRIMARY KEY AUTOINCREMENT, program INTEGER NOT NULL, parent INTEGER NOT NULL, line INTEGER NOT NULL, compiler INTEGER NOT NULL);
 CREATE INDEX checks_by_program ON checks (program, number);
@@ -96,12 +97,11 @@ CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;"
 
 const LIST_GROUPS = 1                        # things that were a group
-const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number
-const LIST_ERRORS = 3                        # questions whose answer had an error, or needed a definition with one
-const LIST_TESTS = 4                         # the slots of functions without arguments, which can be tests
-const LIST_LIBRARIES = 5                     # the names of the files of libraries of C that a check read
-const LIST_COLLECTS = 6                      # one item for each `collect`
-const LIST_WARNINGS = 7                      # questions whose answer had a warning
+const LIST_ERRORS = 2                        # questions whose answer had an error, or needed a definition with one
+const LIST_TESTS = 3                         # the slots of functions without arguments, which can be tests
+const LIST_LIBRARIES = 4                     # the names of the files of libraries of C that a check read
+const LIST_COLLECTS = 5                      # one item for each `collect`
+const LIST_WARNINGS = 6                      # questions whose answer had a warning
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1
@@ -224,7 +224,10 @@ const QUERY_BEHIND = 118
 const QUERY_FORMER_PLACES = 119
 const QUERY_KEEP_SAVED_ORIGINS = 120
 const QUERY_LEFT_CANDIDATES = 121
-const QUERY_COUNT = 121
+const QUERY_FIELD_USERS = 122
+const QUERY_ADD_FIELD_USER = 123
+const QUERY_CHANGED_FIELDS = 124
+const QUERY_COUNT = 124
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

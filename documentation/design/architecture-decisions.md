@@ -4443,6 +4443,22 @@ x86-64 processor.
 - **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
 - **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
 
+## 184. A check says which open uses can mean a field
+
+**Built** in part 1 of step 5 of [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#17-the-design-of-step-5) ([Query.gl](../../compiler/Query.gl), [Thing.gl](../../compiler/Thing.gl)).
+**The owner** decided on 2026-12-24 that `uses main Label.size` gives only the [open uses](#53-an-open-use-of-a-field-keeps-its-name) that can mean `Label`, without an option for all of them. The way to find them is a proposal
+of the assistant in the work on the step.
+
+- **The binder keeps the names,** and not the types: for each name of a field, the things whose content uses it without a number. The name is in the content, so the table `field_users` needs no answer of the compiler.
+- **A query checks these things again.** The check gives the type of the object of each use. The use is in the list when a value of this type can be a `Label`.
+- **A method with type parameters** has a check for each exact code that a call reaches, and these types count. Without such a code, the limit of the type parameter counts.
+- **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
+- **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that
+  never runs asks nothing. The check must then ask more, and each edit pays for it.
+- **Rejected:** the names in the table `users`. Each edit of a function with `.size` then reads all other definitions with `.size`.
+- **Cost:** one check for each definition with the name, only in the request that asks. An edit writes one row for each new name in a definition.
+- **Shown by:** "the uses of a field that only the run finds" in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl), and the comparison `queries`, which finds the types a second time in the questions of the compiler.
+
 ## 185. The signs of `div` and `rem` are other names of these functions
 
 **Built** in step 1 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([FixedNames.gl](../../compiler/FixedNames.gl), [Reader.gl](../../compiler/Reader.gl),

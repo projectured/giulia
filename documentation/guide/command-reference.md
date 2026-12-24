@@ -250,6 +250,16 @@ giulia compare main agent-a
   it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
   select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. An `invoke` uses the method that its types select, as a call does. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
+- **`uses` of a field** also has the list `open_uses`: the definitions where [only the run finds the field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), and where the object can have this type.
+
+  ```
+  giulia uses main Label.size
+  {"program": 2, "uses": [{"thing": "Label.size", "definitions": [{"slot": "get_label_size(Label)", "lines": ["return label.size"]}]}], "open_uses": [{"field": "Label.size", "definitions": [{"slot": "get_size(Item)", "lines": ["return item.size"]}]}]}
+  ```
+
+  `getfield(item, :size)`, `setfield!`, `hasfield`, `fieldtype` and `isdefined` with a symbol count too. A method with type parameters counts for the types that its calls give it. Without a call, the limit of the type parameter
+  counts. Under `unbound` are the uses with an object about which the compiler knows nothing: it has an error, or its code never runs. `Item.size` with an abstract type asks for each struct below it. The name of a
+  field from before a `rename` still finds the places that have it.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
 - **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
   `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed

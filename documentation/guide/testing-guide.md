@@ -331,7 +331,8 @@ Some kinds of tests are special:
 - **The merge:** random edits, merges of three branches, and edits from older programs. A second description of the rules in the test says for each part which version must
   hold and where a conflict is. Each use keeps the thing that it meant in the program of its text.
 - **The queries:** after random edits, `uses` gives what a search in the contents of the whole program gives, and `list` finds each line with a random text. The
-  lines of `compare` make each definition of one program from the one of the other program.
+  lines of `compare` make each definition of one program from the one of the other program. The open uses of a field that `uses` gives for a type have each definition in which the compiler asked for this field in
+  an object that can have the type.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the requests of an agent to the server in the language, the memory of
