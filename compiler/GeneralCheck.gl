@@ -71,15 +71,27 @@ function describe_lost_parameter(names::TextTable, tree::Node, parameter::Int)
     return combine_texts(["a call can leave ", name, " without a type, and this place uses it"])
 end
 
-# The answer about an exact code whose method has an error of its own, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.
+# The answer about an exact code whose method is not valid, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.
+# A method whose obstacle is an exact code blocks nothing: the check of each exact code finds this obstacle itself, or it is the obstacle and has the error. A method
+# with another obstacle and no error of its own blocks only an exact code whose body is valid. Else the body names the error or the obstacle: it can be the reason
+# for the obstacle of the method, as in a circle of `f(x::T)` and `s(1)`, and the method would hide its error.
 function write_blocked_code(program::Program, slot::Int)
     definition = find_code_definition(program, slot)
     if definition == 0
         return ""
     end
     text = ask(program, ASK_BODY, definition)
-    if program.needed != 0 || text == "" || is_function_valid(read_function_answer(program, text))
+    if program.needed != 0 || text == ""
         return ""
+    end
+    answer = read_function_answer(program, text)
+    if is_function_valid(answer) || length(answer.error_nodes) == 0 && answer.obstacle != 0 && is_exact_slot(program.names, answer.obstacle)
+        return ""
+    elseif length(answer.error_nodes) == 0
+        text = ask(program, ASK_BODY, slot)
+        if program.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
+            return ""
+        end
     end
     return write_function_answer(program, FunctionAnswer(0, Int[], String[], definition, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[]))
 end
