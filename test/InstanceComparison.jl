@@ -388,12 +388,6 @@ function make_request_statements(generator, variables; must_continue = false)
     return "0\n"
 end
 
-"The texts of new bodies of some functions of the program."
-function make_new_texts(generator, count)
-    indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
-    return [make_new_text(generator, index) for index in indexes]
-end
-
 """
 Do `count` random requests in an instance, and check the three rules after each one. Return the counts, with `different` 1 when a rule did not
 hold.

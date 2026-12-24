@@ -710,6 +710,12 @@ function make_new_text(generator, index)
     return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")\n$(body)end\n"
 end
 
+"The texts of new bodies of some functions of the program."
+function make_new_texts(generator, count)
+    indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
+    return [make_new_text(generator, index) for index in indexes]
+end
+
 "A function that calls another one and describes its result, and also its arguments, because the call can change them."
 function make_run(generator, name)
     callee = choose(generator, generator.functions)

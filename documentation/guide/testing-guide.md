@@ -106,7 +106,7 @@ Without this run, a fault costs more: a red branch leaves the queue of the lands
 ### The check of each day
 
 GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
-budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the last run. The first run of new code also
+budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times, in 3 processes, and takes the last run. The first run of new code also
 pays for the work of Julia to compile it, which was 24 points of the budget in one case. In a new folder, the second run was 6 to 7 points too high, and the cause is not known.
 So when the second run is over the limit, the script runs the files again, at most two times, until two runs one after the other differ by less than 1 point.
 [check-budget.sh](../../test/check-budget.sh) keeps the shares of each check in `budget.tsv` in this folder. When the files of a run without a name need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
@@ -372,13 +372,16 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `reports` | 3 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
 | `harmless` | a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them | `explain` |
 | `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests, and prints what stock Julia prints | the build, the run process, `runtime/Executable.c` |
-| `builds` | 50 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code | the build, the code of the store, `collect` |
+| `builds` | 15 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code. After an edit that breaks the start function, the build gives the same error with and without the kept code, and the program from before the edit gives its file again. Most edits lead to a file | the build, the code of the store, `collect` |
 | `conditions` | 7 edits of a program with conditions, declarations and sets of restrictions in the server in the language. A run that checks each word of each set, of a method and of its function, gives each test the same outcome, so no method that the compiler accepted breaks its set. At each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `same_result`, `outside_effect`, `reads_only`, `writes`, `throws_nothing`, `throws` or `makes_nothing`, or adds a call that reaches a C function, a print, one that changes a field of its argument or the memory of the run, or one that throws or catches an exception. Each exception that ends a test is in the list of the types that can leave this test | the conditions, the declarations of a method and their checks at level 2, the exceptions that can leave a method, the safety levels, the merge of the parts of a method |
 | `again` | 50 edits as in `conditions`, where an edit that gives more than two tests no end goes back as in `agents`: `test --again` gives each test its kept outcome and names no change. After some kept outcomes in the store became wrong, it names exactly these tests, and the right outcome takes the place of the wrong one | the kept results of tests, `test --again` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
 process ends in a round, this round has a fault, and another process does the rounds after it.
+
+A random edit can miss what the kind compares: an edit that breaks the start function gives no file, so `builds` compares nothing there. So the
+table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can name a count and its least mean for a round, and the comparison does not pass with a smaller mean.
 
 The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
 the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind

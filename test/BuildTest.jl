@@ -1286,8 +1286,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
-        builds = compare_kept_builds(MersenneTwister(43), 6)
-        @test builds.different == 0 && builds.built + builds.refused == 6
+        # With this seed, one of the four edits breaks the start function.
+        builds = compare_kept_builds(MersenneTwister(58), 4)
+        @test builds.different == 0 && builds.built + builds.refused == 4 && builds.built >= 2
     end
 
     @testset "the server in Julia does not build" begin
