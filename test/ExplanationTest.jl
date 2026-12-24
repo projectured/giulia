@@ -362,6 +362,11 @@ const TASK_CASES = [
         # The array has the same elements in another way, so only the function after it gives something else.
         in_another_way = "popfirst!(queue)\n    end\nend\nfunction use" => "for place in 2:length(queue)\n queue[place - 1] = queue[place]\n end\n pop!(queue)\n    end\nend\nfunction use"
         @test explain(in_another_way, "sum = 0" => "sum = 1") == ("sum_items([15, 115, 16, 116, 17, 117, 18, 118, … 24 more])", "result", "2320", "2321")
+        # The array of the old program dropped 7 elements, and that of the new one 3.
+        long_program = replace(DROP_PROGRAM, "[5, 6, 7, 8, 9]" => "[-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]", "drop_items!(queue, 3)" => "drop_items!(queue, 7)", "10320" => "7561")
+        in_two_ways = replace(last(in_another_way), "for place" => "if index <= 3\n popfirst!(queue)\n else\n for place", "pop!(queue)\n    end" => "pop!(queue)\n end\n    end")
+        @test explain_edit("test_queue()", long_program, replace(long_program, first(in_another_way) => in_two_ways, "sum = 0" => "sum = 1")) ==
+              ("sum_items([113, 14, 114, 15, 115, 16, 116, 17, … 27 more])", "result", "2561", "2562")
         @test explain("popfirst!(queue)\n    end\nend" => "pop!(queue)\n    end\nend") == ("drop_items!([5, 6, 7, 8, 9], 3)", "queue[1]", "8", "5")
         @test explain("return copy(queue)" => "queue[1] = 0\n return copy(queue)") == ("use_queue!([8, 9], 30)", "queue[1]", "15", "0")
     end
