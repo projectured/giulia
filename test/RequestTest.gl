@@ -140,7 +140,7 @@ function has_value_slot(program::Program, code::String, type::String)::Bool
         return false
     end
     slot = combine_texts(["type ", type])
-    for number in read_code(program, answer.code).slots
+    for number in read_code_slots(program, answer.code)
         if get_text(program.names, number) == slot
             return true
         end

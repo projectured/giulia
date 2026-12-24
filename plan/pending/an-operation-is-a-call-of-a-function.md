@@ -605,9 +605,23 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - 3,300 random programs of `language` with 19,800 calls use operations with open types: 165 rounds with the seeds 21000 to 21149 and 22000 to 22014. Each call gives the result of stock Julia, or stops with
       the message of P2, as 96 calls do. The round 21086 first found the fault with the keyword above. 149 of the rounds ran before its correction, which changes only programs that had this fault.
     - The rounds of `operations`, `servers`, `instances`, `memory`, `questions`, `reader`, `executables`, `texts` and `programs` show no difference. They ran before this correction too.
-  - *What stays refused with a value of an open type:* a loop over it, a range with it, `end` in its index, a text with it, `x ^ -1`, a wait, and `getindex` and `setindex!` as values.
+  - *What stays refused with a value of an open type:* a loop over it, a range with it, a text with it, `x ^ -1`, a wait, and `getindex` and `setindex!` as values.
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list. The pairs that stop with the message of P2 are operations of arrays, of tuples and of texts that Julia has, such as
     `2 * [1, 2]`, and the numbers that a program defines below `Integer` or `Real`.
+  - *`end` in the index of a value of an open type, a proposal of the assistant* (2026-12-24): it gives the last index of the value that the run has there. The first form of this step wanted to refuse it, but the
+    checker never did. `value[end]` with a variable that holds a vector gave the element of Julia, and programs can use it, so a refusal would break them. The other forms were wrong:
+    - *A value that is no variable,* such as `f(x)[end]`, stopped with "the index 0 is outside". The index is a call there, and its code did not keep the value for the `end`.
+    - *A text or a tuple,* also in a variable, had its first bytes or a type as the last index.
+    - *`f(x)[end] = 1` called `f` two times, without an error.*
+    - *`f(x)[end]` in a default value or in a condition* stopped the compiler, also when `f` gives an exact type.
+
+    One cause was common: the object of such an index went into a variable of the method, and only some places wrote it there. A default value and a `provides` have no such variables. The code now computes
+    the object one time and gives its value to each `end` of the index, without a variable. For a value of an open type, the run process gives the last index with an operation of its own, number 39.
+    A symbol, `nothing` and a struct throw the `MethodError` of `lastindex`, as in Julia, and the facts of a method know this exception. A random program with type parameters found the first fault. The
+    random programs of `language` left out an `end` in the index of an open value, and now they write it. They found the fault of the default values.
+
+    *A known fault that stays:* with an own `getindex` of two indexes, the `end` in `items[own, end]` is the count of the elements of `items`. In Julia it is the last index of the second dimension, which
+    is 1 for a vector. `items[end, own]` is right. The next step is a correct number, or an error of the checker, in a commit of its own.
   - *The cost in bytes:* the run process holds the code of the operations with open types, 35 KB. Each executable has a copy of it, also when its program has no
     such operation, so a small program needs 229,000 bytes in place of 192,000. The build knows which definitions a program reaches, so a later step can leave this code out. A compile of it for size and not for
     speed would save 8 KB. It is not done, because the operations would become slower.

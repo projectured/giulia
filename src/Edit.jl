@@ -131,9 +131,13 @@ get_index(bound::Compiler.BoundProgram, thing::String) = Compiler.get_thing!(bou
 function get_thing_slot(program::Program, thing::String)
     content = get(program.contents, thing, nothing)
     content === nothing || return content.definition === nothing ? thing : get_slot(content.definition)
-    owner = findfirst(content -> content.definition isa StructDefinition && any(field -> field.name == thing, content.definition.fields), program.contents)
+    owner = find_field_owner(program, thing)
     return owner === nothing ? thing : "$owner.$thing"
 end
+
+"The number of the struct that has a field, or `nothing`."
+find_field_owner(program::Program, field::String) =
+    findfirst(content -> content.definition isa StructDefinition && any(other -> other.name == field, content.definition.fields), program.contents)
 
 """
 The things that a text of a request means, such as `wrap`, `wrap(Int)` or `motion.gl`. The result has their numbers.

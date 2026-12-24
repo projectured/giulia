@@ -23,7 +23,7 @@ A share is a part of the processor time, in percent.
 | Field | What it says |
 | --- | --- |
 | `runs` | how many times the function ran. A short function runs again until there are 1,000 samples or the time is over. |
-| `end` | how the first run ended that gave no result, with the fields of a test: `outcome`, `exception`, `reason` and `calls`. It is there only for such a run. The samples count all the same. |
+| `end` | how the first run ended that gave no result, with the fields of a test: `outcome`, `exception`, `reason` and `calls`. It is there only for such a run. The samples count all the same. The last run has only the rest of the time. When it does not end in it, and a run before it came to its end, the answer has no `end`. |
 | `processor_ms`, `waiting_ms` | the processor time of all runs, and the time in which they waited, such as for a file. The profile has no samples of the second one. |
 | `where` | the shares of the code of the program, of the machine, of the search for free memory, and of C functions that the program calls. `unknown` is the share without a list of calls. |
 | `own` | the share in which this method is the innermost one. The work of the machine and of a C function counts for the method that called it. |
@@ -98,4 +98,5 @@ with the calls and the returns that ran. `probe/profile.jl step` does the same w
   a call costs less there than the profile shows.
 - A search for free memory counts for the method that made the value before it. A run with few searches gives their time to a few methods by chance, so more rounds in the function give better shares when `search` is high.
 - A run of a function that changes files changes them in each run.
+- When the first runs of a function come to their end and a later one runs without end, the answer does not say it. Then `runs` is small, and the lists show the loop.
 - The server in Julia does not have the command.

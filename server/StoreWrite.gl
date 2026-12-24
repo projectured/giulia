@@ -401,6 +401,13 @@ function store_record!(program::Program, place::Int, number::Int, answer::Int)
     if !question.is_in_circle && length(reads) > 0
         first_read = reads[1]
         first_answer = reads[2]
+        # The memory of a holder can have the answer from an earlier request, which only read. Another branch can have stored it since then.
+        if stored.records_turn != link.turn
+            record = find_equal_record(link.store, number, reads, answer)
+            if record != 0
+                return record
+            end
+        end
     end
     statement = prepare_query!(link.store, QUERY_ADD_RECORD, "INSERT INTO records (question, first_read, first_answer, answer, reads) VALUES (?, ?, ?, ?, ?)")
     bind_number!(statement, 1, number)

@@ -331,14 +331,21 @@ mutable struct CodeText
     text::String                             # "" when the function is not valid
 end
 
+# The slots whose numbers a code text needs: the functions that it calls, and the types of the values that it makes. Only its head names them, so the
+# rest of the text stays unread.
+function read_code_slots(program::Program, text::String)
+    slots = Int[]
+    if text != ""
+        read_name_fields!(TextReader(text, 1), program, slots)
+    end
+    return slots
+end
+
 function read_code(program::Program, text::String)
     code = CodeText(Int[], "")
     if text != ""
         reader = TextReader(text, 1)
-        count = read_number_field!(reader)
-        for index in 1:count
-            push!(code.slots, read_name_field!(reader, program))
-        end
+        read_name_fields!(reader, program, code.slots)
         code.text = read_field!(reader)
     end
     return code
