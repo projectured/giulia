@@ -1,7 +1,8 @@
 # A loop over an array is as fast as in Julia
 
-> **Status (2026-12-25):** a draft for the owner. Nothing of it is built, and nothing new was measured for it. The owner asked for the plan on 2026-12-25: "Yes, you can write that plan".
-> All decisions in section 2 are proposals of the assistant, unless a line names the owner. The questions for the owner are in [section 11](#11-questions-for-the-owner).
+> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("I approve the plan"), with both parts, the check of the index and the kinds of memory, and with the order of
+> [section 5](#5-the-steps). Nothing of it is built, and nothing new was measured for it. The proposals of section 2 are the assistant's, and the owner approved them with the plan.
+> The start of each step and each land need a word of the owner.
 
 ## 1. The goal
 
@@ -173,7 +174,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: the guard.** A program `measure/ArrayLoops.gl` with four of the ten loops, its rows in the table of the measures, and the limit 1.0 against stock Julia.
   *Done when* a quiet run shows that the limit holds, or the owner accepts the number that it shows. Then this plan moves to `plan/done/`.
 
-**When it starts.** This plan is not on the way to the tests of the cells, so its jobs give way to those steps. Step 1 can start when the general codes are on `main`, because they change the same files. Step 2 changes
+**When it starts** (approved with the plan). This plan is not on the way to the tests of the cells, so its jobs give way to those steps. Step 1 can start when the general codes are on `main`, because they change the same files. Step 2 changes
 nearly each function that writes text for LLVM, so it starts after the shared entry of the repairs, and it lands alone.
 
 ## 6. The loops of the probe
@@ -248,8 +249,9 @@ A count of the instructions is no measure for this plan, because a loop with vec
 | A step at the same time changes the same files. | Step 2 waits for the shared entry of the repairs and lands alone. |
 | Tasks on real threads come later. Another thread can then change the length during a block. | A block reads the length one time. A search for free memory needs a stop of all threads, so the old elements stay in memory until the block ends. A program that does this has a data race, in Julia too. The step of the threads looks at this again. |
 
-## 11. Questions for the owner
+## 11. What the owner decided
 
-1. **Do both parts belong to this plan?** The check of the index is what you asked for. The kinds of memory are the larger work, and they help more programs: each loop with a write, and `Fannkuch` by 14 % in the old probe.
-   Without them, only loops that write nothing get faster. The assistant proposes both, with the kinds first.
-2. **Is the time right?** The assistant proposes the probe after the general codes are on `main`, and the build after the shared entry of the repairs.
+**The owner, 2026-12-25:** "I approve the plan". The question before it named two points, and the approval holds for both:
+
+1. **Both parts belong to this plan.** The kinds of memory are the larger work, and they help more programs: each loop with a write, and `Fannkuch` by 14 % in the old probe. Without them, only loops that write nothing get faster.
+2. **The order:** the probe after the general codes are on `main`, and the build after the shared entry of the repairs.
