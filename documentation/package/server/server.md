@@ -362,7 +362,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
-| [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl) | the keeper; the loop of the server; the holders; the instances |
+| [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl), [InstanceUpdate.gl](../../../server/InstanceUpdate.gl) | the keeper; the loop of the server; the holders; the instances; an update of an instance |
 | [Tools.gl](../../../server/Tools.gl) | the branch `tools`, the merge of an instance, and the answers to the questions of the code of a request |
 | [Usage.gl](../../../server/Usage.gl), [Command.gl](../../../server/Command.gl) | what an agent reads after a wrong command; the answer to each command |
 | [groups](../../../server/groups) | the files of the server in their order. A file uses only the files above it. |

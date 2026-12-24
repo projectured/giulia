@@ -137,11 +137,11 @@ giulia stop work
 - **A copy is also the way back.** An agent makes a copy `before` of `work` before an update. When the result is wrong, `exchange-instances work before` lets the two
   processes change places: `work` has the values from before the update again, and `before` has the newer ones, which the agent can read
   ([instance.md](../package/runtime/instance.md#a-change-of-places)). It also works when the update ended `work`.
-- **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
-  changed, and the answer names the variable and the way to the struct, such as `table.rows[...]`. The agent then moves the data to the new struct with
+- **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a value of a struct that
+  changed lives, and the answer says how many such values each struct has and where the first ones are, such as `table.rows[1]`. The agent then moves the data to the new struct with
   requests of its own. After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it
-  changed. Before the change, the instance runs `GC.gc()`, so no value of a changed struct that no variable holds stays where a later search reads it.
-  An instance refuses the update while C keeps the address of one of its values.
+  changed. The instance looks at its real values, so a field of the type `Any` refuses nothing by its type
+  ([instance.md](../package/runtime/instance.md#an-update)).
 - **The limits are those of each run:** one region of memory with at most 4 GB, and 10 s of processor time for a request, or 1 to 3600 s with
   `evaluate --time`. `forget` removes a variable, and the next search for free memory frees what no other variable reaches
   ([memory.md](../package/runtime/memory.md)).
@@ -209,10 +209,10 @@ end
 | the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |
 | the open uses and the texts that an edit leaves behind | [Query.gl](../../compiler/Query.gl) | [LostField.jl](../../src/LostField.jl) | [LostField.gl](../../server/LostField.gl) |
 | the tests after an edit | | [Server.jl](../../src/Server.jl) | [TestRun.gl](../../server/TestRun.gl) |
-| the instances, and the code that reads and changes the program | [Request.gl](../../compiler/Request.gl) | | [Instance.gl](../../server/Instance.gl), [Tools.gl](../../server/Tools.gl), the tools in [Program.gl](../../tools/Program.gl), the run process in [InstanceRun.c](../../runtime/InstanceRun.c) |
+| the instances, and the code that reads and changes the program | [Request.gl](../../compiler/Request.gl) | | [Instance.gl](../../server/Instance.gl), [InstanceUpdate.gl](../../server/InstanceUpdate.gl), [Tools.gl](../../server/Tools.gl), the tools in [Program.gl](../../tools/Program.gl), the run process in [InstanceRun.c](../../runtime/InstanceRun.c) |
 
 The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl), [WholeTextTest.jl](../../test/WholeTextTest.jl),
-[RequestTest.gl](../../test/RequestTest.gl), [InstanceTest.jl](../../test/InstanceTest.jl),
+[RequestTest.gl](../../test/RequestTest.gl), [InstanceTest.jl](../../test/InstanceTest.jl), [OldValueTest.jl](../../test/OldValueTest.jl),
 [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) and [InstanceComparisonTest.jl](../../test/InstanceComparisonTest.jl). The random comparisons
 `queries`, `texts` and `instances` of [run-comparisons.jl](../../test/run-comparisons.jl) check them with random programs
 ([testing-guide.md](../guide/testing-guide.md#the-random-comparisons)).

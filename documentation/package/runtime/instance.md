@@ -24,7 +24,8 @@ uses it. Only the server in the language has instances.
 | --- | --- |
 | the instance: its variables, its requests, its backup | [InstanceRun.c](../../../runtime/InstanceRun.c) |
 | a request as a function: its reader, its check, its blocks in memory | [Request.gl](../../../compiler/Request.gl) |
-| the commands `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop` and `instances` | [Instance.gl](../../../server/Instance.gl) |
+| the commands `start`, `evaluate`, `copy-instance`, `exchange-instances`, `forget`, `stop` and `instances` | [Instance.gl](../../../server/Instance.gl) |
+| the command `update`: the server compares the types of both programs, and the instance looks at its values | [InstanceUpdate.gl](../../../server/InstanceUpdate.gl), [OldValue.h](../../../runtime/OldValue.h) |
 | the names of the instances, their socket files and their rows, and the change of places | [Holder.gl](../../../server/Holder.gl) |
 | the answers to the questions of the code, and the edits of a request | [Tools.gl](../../../server/Tools.gl) |
 | the tools of an agent, which the code calls | [Program.gl](../../../tools/Program.gl) |
@@ -158,29 +159,53 @@ stack. `forget` removes a variable, and the next search frees the pages that no 
 `giulia update <name>` gives the instance the newest program of its branch. `giulia update <name> --branch <branch>` gives it the newest program of another
 branch, and the instance belongs to this branch from then on. An update changes no value:
 
-1. The copy of the holder asks the instance for its program and for the types of its variables. When the branch has no newer program, the
+1. The copy of the holder asks the instance for its program, for the types of its variables, and for the types in its table. When the branch has no newer program, the
    answer has an empty list `changed`.
-2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
-   an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. A struct that is not
-   below this type in the newer program changed too, so a variable of the type `Shape` refuses an update that takes `Box` away from `Shape`. A struct also changed when
-   an old value can have [an empty field](../compiler/language.md#a-field-without-a-value) that each `new` of the newer program fills, because the new code reads this field without a check. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, `pair[2]` in a tuple or `size.width` in a tuple with names, and the struct.
-   A tuple of the type `NamedTuple` can have each struct and each function as a part. A variable that can hold a function that the newer program
-   does not have also refuses the update. A place can hold a function when its type is that of the function, `Function`, `NamedTuple` or `Any`, and
-   the code of a request reached the type of the function before.
-   **A closure** has only its number in the text of its method, so the update compares the closures of both programs too. A closure is an old value
-   when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
-   it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
-   runs the new code. The walk also goes into the variables of a closure, and names one as a field: `cell.compute.scale`. A method with an
-   error has no closures to compare, so the update is refused with this reason: `the update can not compare closure 1 of make_cells(Scale, Int),
-   because make_cells(Scale, Int) has an error`.
-3. The instance runs a search, so no value of a changed struct stays that no variable holds.
-4. The instance refuses the update while C keeps the address of one of its values.
-5. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
+2. The server compares each of these types in both programs. When no value of a type can stay, or a type holds such a value in its own memory, the request `update` names it with its kind. The request also has
+   the description of the type of each variable, because a value that lies in a variable has no number of its type before it.
+3. The instance runs a search and looks at each value that is left ([OldValue.h](../../../runtime/OldValue.h)). When one can not stay, the update is refused and
+   changes nothing. Without such a type, there is no search.
+4. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
    example because a struct has another supertype. The next request uses the new code. An `isa` reads the supertypes in the description, also when
-   the request does not name the struct of the value.
-6. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
+   the request does not name the struct of the value. A type as a value, such as `type = Point`, names the new struct from then on.
+5. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
    new branch on its control socket, so the next requests go to the holder of this branch.
+
+Steps 3 and 4 are one request, so no other one makes a value between them.
+
+**These values can not stay:**
+
+- a value of a struct that is gone, or whose fields or word `mutable` changed;
+- a value of a struct that can have [an empty field](../compiler/language.md#a-field-without-a-value) that each `new` of the newer program fills, because the new code
+  reads this field without a check;
+- a function that the newer program does not have;
+- **a closure** by this rule. A closure has only its number in the text of its method, so the update compares the closures of both programs. A closure is an old value
+  when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
+  it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
+  runs the new code;
+- a value in a place that can not hold it any more: a `Box` in a field `shape::Shape`, when the edit took `Box` away from `Shape`. The same `Box` in a place of `Any` stays;
+- an array, a tuple or a struct in braces whose type names a type that is gone, also when it holds nothing old: `Row[]` or `Box{Row}(1)`. The same is true for
+  a closure whose method has a type parameter: `() -> T` can give the type `Row` as long as the closure lives. A variable of the type `Union{Nothing,Shape}` can not stay
+  without `Shape`, also when its value is `nothing`;
+- an empty array of a struct that changed, when its elements lie in the array, such as `Point[]`: its memory has the size of the old struct.
+
+An address of C, such as `Ptr{Point}`, always stays. A value that only a `WeakRef` names does not count.
+
+**The answer of a refused update** says for each type how many old values it has, and where the first ones are:
+
+```json
+{"instance": "work", "branch": "main", "update": "refused", "program": 6, "newest": 8, "old_values": [
+  {"struct": "Row", "count": 3, "places": ["table.rows[1]"]}]}
+```
+
+- A place starts at a variable, and each part is a field, an index, or a variable of a closure: `cells[1].compute.scale`. The nearest places come first.
+- A type has at most 10 places. Places that differ only in the index of an array are one place, so `table.rows[2]` is not in the list.
+- `an address that C keeps: Table.row` is a value that no variable reaches ([memory.md](memory.md)). `a word of count: Row` is a dead value that the search keeps, because a
+  number in the variable `count` looks like its address. A search also keeps the dead value that lies right before a value. `forget` of the variable frees it.
+- A place with more than 40 parts has a gap in its middle: ` ⋯ 61 parts ⋯ `.
+
+A method with an error has no closures to compare. So when a value of its closures lives, the update is refused with this reason: `the update can not compare closure 1 of
+make_cells(Scale, Int), because make_cells(Scale, Int) has an error`.
 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
 
@@ -360,6 +385,7 @@ of these files when it starts. So each file has a row at each time, also when th
 | [RequestTest.gl](../../../test/RequestTest.gl) | a request as a function: the variables that it reads and gives, its layout, and its errors |
 | [RequestTest.jl](../../../test/RequestTest.jl) | the machine code of each request, and its types against stock Julia |
 | [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup and the copy at each of the 24 test points, the searches, the update, the questions and the word |
+| [OldValueTest.jl](../../../test/OldValueTest.jl) | the check before an update in the run process alone, for each place where a value can be, also in the middle of a run, and with random graphs |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands through the server in the language |
 | [InstanceComparisonTest.jl](../../../test/InstanceComparisonTest.jl) | a small round of the comparison `instances`: random requests with edits, crashes and kills, against the REPL of Julia |
 
@@ -370,8 +396,8 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 - The code of a request can send only the commands that read or change the program of a branch, and it changes only the branch of its instance.
 - As long as an instance lives, the code file of the store keeps the code that `collect` deleted
   ([decision 213](../../design/architecture-decisions.md#213-collect-keeps-the-code-file-while-an-instance-lives)). Stop an instance that nobody needs.
-- An update looks at the types of the structs, and not at the real values
-  ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
+- A value of a struct that changed refuses an update. The agent saves what it needs in numbers and texts, forgets the variable, and makes the value again.
+  [A plan](../../../plan/pending/a-live-program-takes-a-changed-struct.md) converts such values.
 - The server keeps a row of 344 bytes for each instance that ended while a copy of it lives, or a copy of this copy.
 - An instance has one thread. A task of a request ends with its request, because an instance has no background tasks
   ([decision 60](../../design/architecture-decisions.md#60-an-instance-keeps-its-background-tasks) is planned).
