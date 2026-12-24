@@ -161,7 +161,8 @@ branch, and the instance belongs to this branch from then on. An update changes 
 
 1. The copy of the holder asks the instance for its program, for the types of its variables, and for the types in its table. When the branch has no newer program, the
    answer has an empty list `changed`.
-2. The server compares each of these types in both programs. When no value of a type can stay, or a type holds such a value in its own memory, the request `update` names it with its kind.
+2. The server compares each of these types in both programs. When no value of a type can stay, or a type holds such a value in its own memory, the request `update` names it with its kind. The request also has
+   the description of the type of each variable, because a value that lies in a variable has no number of its type before it.
 3. The instance runs a search and looks at each value that is left ([OldValue.h](../../../runtime/OldValue.h)). When one can not stay, the update is refused and
    changes nothing. Without such a type, there is no search.
 4. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
@@ -181,7 +182,9 @@ Steps 3 and 4 are one request, so no other one makes a value between them.
   it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
   runs the new code;
 - a value in a place that can not hold it any more: a `Box` in a field `shape::Shape`, when the edit took `Box` away from `Shape`. The same `Box` in a place of `Any` stays;
-- an array, a tuple or a box whose type names a type that is gone, also when it is empty. So does an empty array of a struct that changed, such as `Point[]`, because its memory has the size of the old one.
+- an array, a tuple or a struct in braces whose type names a type that is gone, also when it holds nothing old: `Row[]` or `Box{Row}(1)`. A variable of the type `Union{Nothing,Shape}` can not stay
+  without `Shape`, also when its value is `nothing`;
+- an empty array of a struct that changed, when its elements lie in the array, such as `Point[]`: its memory has the size of the old struct.
 
 An address of C, such as `Ptr{Point}`, always stays. A value that only a `WeakRef` names does not count.
 
