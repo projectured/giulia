@@ -1347,6 +1347,8 @@ The record of this test has the functions that ran, and two more names:
 - **The value "only a use of files" of a fact** needs no rule in the sets `condition` and `test`: only a sure effect breaks the set `test`, and each no breaks the set `condition`.
 - **The library** comes from the other side, with the groups `library/path.gl` and `library/file.gl` given by `giulia set` and written by `giulia save`. Their things have new numbers.
 - **The stock Julia of the comparison `files`** has the two methods of `write` as functions of its own module, because a method of `Base.write` for two texts would replace the one of Julia in the whole process.
+- **The last merge** has the shared entry at 83ff6dfb, without a conflict, and a new seed. The first clone and the second clone wrote the same seed: 4,322 functions in
+  4,124,321 bytes, 17 functions and 22,707 bytes more than the seed of the shared entry.
 
 **Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
 
