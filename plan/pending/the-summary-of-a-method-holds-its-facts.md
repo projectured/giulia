@@ -2233,6 +2233,14 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
     and it has the same new words, because a cycle can have both.
   - The way to the reason of an unknown depth goes through a cycle that a depth cuts, to the call outside of the cycle that is the reason.
   - The search for the cycles gives all sets of methods, each after the sets that it calls (`find_call_sets`). So one walk through the sets gives the depths, and no round starts again.
+  - **Random faults in `compiler/Bound.gl` show what the tests find.** Of 49 different faults, QuestionTest found 34. The 15 others:
+    - 36 and 51 had no test: a cycle in which the search comes to a method before the methods that it calls, so it needs a second walk. QuestionTest has such a cycle now, and finds both.
+    - 2, 19, 37, 57 and 60 change nothing, because the numbers of the sets are only compared, a called set always has the smaller number, and a place is never negative.
+    - 32 changes nothing, because the searched step always exists.
+    - 22, 26, 28, 29, 43, 55 and 58 are in the two functions that only the server calls, and a random fault does not reach the process of the server. So NewServerTest ran in a
+      copy of the project with each of them. Without a fault it passes, and it finds six of them. Fault 29 changes nothing: it removes a condition that each caller keeps.
+    - *`test/run-faults.jl listed` can not show this today.* It takes the memory limit of a test file from a run in the project itself, and in a copy the test also builds its server. So each fault goes over the limit
+      and counts as found, also fault 29, with which the test passes.
 - [ ] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows.
 - [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.
 
