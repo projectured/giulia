@@ -40,7 +40,7 @@ Give some files to a new branch of a store, each as a group. The files of the co
 the tests that it reaches, so an edit for each other file keeps each command short. Each edit names the program of the last answer, because nobody else changes
 the branch. `limit` is the most seconds of an edit. Return what is wrong as texts.
 """
-function give_files(send, branch, names; limit = 30)
+function give_files(send, branch, names; limit = 120)
     problems = String[]
     code, answer = send("branch", branch, "main")
     code == 0 || push!(problems, "the store makes no branch $branch")

@@ -1,9 +1,7 @@
 # A part of a program runs without a search
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done, and
-> [section 9](#9-the-results-of-the-probe) has its numbers and a proposal. The owner approved its first point, the correction of one method, on 2026-12-23. Step 2 waits for the
-> word of the owner. The design is in
-> [memory without a search](../../documentation/design/memory-without-a-search.md).
+> **Status (2026-12-24):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done. **The owner dropped step 2, the early release, on 2026-12-24.**
+> A second measurement showed that its facts cost about 20 times as much as all searches of the run ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). Nothing of the other steps is built. The design is in [memory without a search](../../documentation/design/memory-without-a-search.md).
 >
 > **The open arenas** came to this plan on 2026-12-24: P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner approved them on the same day. Nothing of them is built. Step 7 starts with a probe,
 > and it waits for the JSON editor and for the divided check.
@@ -19,7 +17,7 @@ This plan answers one question:
 
 | Goal | What this plan gives | Step |
 |---|---|---|
-| less memory | values become free at the end of a call, without a word in the program | 1, 2 |
+| less memory | ~~values become free at the end of a call, without a word in the program~~ dropped; step 7 now has this goal | ~~1, 2~~ |
 | data that no search stops | an arena: memory of its own, which one task at a time enters | 3 |
 | less memory and fewer searches for a piece of work that reads the rest of the program | an open arena: the memory of one block, whose values can refer to older ones | 7 |
 | values with a known end | `Owned` and `Counted`, with a loan that is visible | 4 |
@@ -77,6 +75,8 @@ steps 2 to 4 here is larger than one of these steps, and step 4 the most.
 
 ## 4. The early release
 
+**Dropped by the owner on 2026-12-24** ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). The section stays, because the results of the probe use its words.
+
 Three forms are possible. Each one frees more than the one before, and needs more work:
 
 | Form | What becomes free at the end of a call | What it needs |
@@ -129,7 +129,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   3. *What a release costs,* in a C program: forms A and C beside a search with limits of 256, 64 and 16 MB.
 
   *Done when* section 9 has the numbers and a proposal of one form, or the proposal to leave step 2 out.
-- [ ] **Step 2: the early release** in the chosen form. Form A needs step 1. The forms B and C also need steps 7 and 8 of [the facts](the-summary-of-a-method-holds-its-facts.md). Three parts:
+- ~~**Step 2: the early release**~~ **Dropped by the owner on 2026-12-24,** for the reasons in [section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24). No other step needs it. It was: the early release in the chosen form. Form A needs step 1. The forms B and C also need steps 7 and 8 of [the facts](the-summary-of-a-method-holds-its-facts.md). Three parts:
   1. *The answer* "leaves no value behind", with its cause in `explain`.
   2. *The release,* in the machine and in the code, and the new limit for a search.
   3. *The old block of an array* that outgrew its room, when it has pages of its own.
@@ -167,7 +167,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 **The proof.** Four things must hold for 10,000 random programs:
 
-1. a program gives the same result with and without the early release, and with a search after each 100 new values;
+1. a program gives the same result as without the new words, also with a search after each 100 new values;
 2. each program gives the result of stock Julia, in which the new words are plain structs, functions and locks;
 3. free memory has a pattern, and no run reads it;
 4. at the end of a run without a search, the live values and the values in use by the machine are the same.
@@ -175,7 +175,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 **For the open arenas,** the first three must hold too, with blocks in each other and with writes that break the rule. The tests also have a check at the end of each block: no value outside refers to
 a page that becomes free. Faults on purpose in the proof of the compiler show that this check finds them.
 
-**The measures.** The limits are proposals of the assistant.
+**The measures.** The limits are proposals of the assistant. Measures 1 to 4 were those of step 2, which is dropped.
 
 | | Measure | Limit |
 |---|---|---|
@@ -204,7 +204,7 @@ a page that becomes free. Faults on purpose in the proof of the compiler show th
 
 ## 8. Risks
 
-- **The gain of step 2 is small.** Many functions give a new value back or change an argument, so form A frees little. This is the reason for the probe and for measure 1.
+- ~~**The gain of step 2 is small.**~~ This occurred, and the step is dropped. Many functions give a new value back or change an argument, so form A frees little. This is the reason for the probe and for measure 1.
 - **The compiler refuses correct programs.** Steps 4 and 5 stand on what it can show. The probe of [the restrictions](a-function-keeps-a-set-of-restrictions.md#14-the-results-of-the-probe) found that it could not
   show for 32 of 50 methods that they end. The same can occur for loans.
 - **An edit reaches more functions.** Whether a method releases depends on all that it calls. Measure 4 counts it.
@@ -217,7 +217,10 @@ a page that becomes free. Faults on purpose in the proof of the compiler show th
 
 ## 9. The results of the probe
 
-**The proposal of the assistant: form C is the only form that is worth its work, but it can wait.** A small change comes first, because it gives more for less:
+**The probe ran two times.** Sections 9.1 to 9.5 are the first run, of 2026-12-22. [Section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24) is the second one, of 2026-12-24, with the real facts of the compiler, and the
+owner dropped step 2 after it.
+
+**The proposal after the first run was: form C is the only form that is worth its work, but it can wait.** A small change comes first, because it gives more for less:
 
 1. Correct the method `is_abstract_type` of the compiler. It alone makes about 40 % of all bytes when the compiler checks itself.
 2. Then build the JSON editor in Giulia, run this probe on it, and decide about step 2 with form C.
@@ -226,7 +229,8 @@ a page that becomes free. Faults on purpose in the proof of the compiler show th
 because the owner asked there on 2026-12-22 for a limit that follows the memory in use ([9.3](#93-what-it-costs-and-what-a-lower-limit-gives-alone)).
 
 The owner approved point 1 on 2026-12-23 ("correct is_abstract_type"). [The plan of the calls](a-call-selects-its-method-when-the-program-runs.md) makes this correction in its part 6.4, for this method
-and for each other place that asks only for the kind of a tree. It is on `main` since 2026-12-23 (`ask_tree_kind`). Point 2 needs the word of the owner. The steps in section 5 stay as they are until then.
+and for each other place that asks only for the kind of a tree. It is on `main` since 2026-12-23 (`ask_tree_kind`). On 2026-12-24 the owner said yes to a new measurement and the
+design of step 2 before the JSON editor.
 
 ### 9.1 What was measured
 
@@ -289,9 +293,9 @@ A limit below 32 MB changes little, because a search starts at the earliest afte
 
 **The correction and the limit of 128 MB together give 37 % less memory and 24 % less time than today.** That meets measures 2 and 3 for this program without step 2.
 
-**But the limit of 128 MB is not the choice.** The plan of the measures builds a limit of 32 times the bytes that live, from 64 MB to 256 MB. On 2026-12-23 it was not on `main`. A small program then
-needs about 67 MB in place of 262 MB, by the numbers of that plan. The compiler has 78 MB alive, so it keeps the limit of 256 MB. With the correction alone it needs 6 % less memory and 29 % less time than today: measure 3
-holds and measure 2 does not. That plan rejects 128 MB for each program, because a build of the compiler then needs about 7 % more instructions. The table shows the same: 0.66 s becomes 0.73 s, and
+**But the limit of 128 MB is not the choice.** The plan of the measures builds a limit of 32 times the bytes that live, from 64 MB to 256 MB. It is on `main` now (`compute_search_size` in [Machine.c](../../runtime/Machine.c)). A small program then
+needs about 67 MB in place of 262 MB, by the numbers of that plan. The compiler had 78 MB alive, so it keeps the limit of 256 MB. In this probe, the correction alone gave 6 % less memory and 29 % less time. This is
+not the state of `main` now, because the compiler grew: [section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24) has its numbers of 2026-12-24. That plan rejects 128 MB for each program, because a build of the compiler then needs about 7 % more instructions. The table shows the same: 0.66 s becomes 0.73 s, and
 0.47 s becomes 0.50 s.
 
 **What form C could add is computed, and not measured:** with 56 % of the bytes free early, a limit of 64 MB gives about 6 searches in place of 15. About 7.5 million calls would release a value,
@@ -325,15 +329,115 @@ correction. An early release would hide such a method, and not repair it.
 ### 9.6 How to run it again
 
 The probe needs a checkout of its own with [early-release.patch](../../probe/early-release.patch), which gives the machine and the code of each function a hook at each start and each end.
-The patch fits the commit 4465401 of 2026-12-22. For a later commit, its hooks must first move to their new places.
+The patch fits the commit 0c4d2133 of 2026-12-24. For a later commit, its hooks must first move to their new places.
+
+```
+julia --project=. probe/early-release.jl <folder> compiler plain:compiler plain:local-facts plain:facts
+sh probe/early-release.sh <folder> 8388608 <seed> compiler          # one time for each of the seeds 1, 2 and 3
+julia --project=. probe/early-release-objects.jl <folder> compiler
+python3 probe/early-release-report.py <folder> 8388608 1,2,3 compiler
+python3 probe/early-release-times.py <folder> 3 - compiler local-facts facts
+python3 probe/early-release-times.py <folder> 3 3000,256,128,64,32 compiler
+```
 
 | File | What it does |
 |---|---|
-| [early-release.jl](../../probe/early-release.jl) | runs a program and writes when each sample dies |
-| [early-release-objects.jl](../../probe/early-release-objects.jl) | the solver with one object for each place |
+| [early-release-programs.jl](../../probe/early-release-programs.jl) | the programs |
+| [early-release.jl](../../probe/early-release.jl) | compiles them into a folder |
+| [early-release.sh](../../probe/early-release.sh) | runs one and writes when each sample dies |
+| [early-release-objects.jl](../../probe/early-release-objects.jl) | writes what the facts of the compiler show, and what three solvers of the probe show |
 | [early-release-report.py](../../probe/early-release-report.py) | joins both and prints the shares |
-| [early-release-times.jl](../../probe/early-release-times.jl) | the times with other limits |
+| [early-release-times.py](../../probe/early-release-times.py) | the instructions, the time and the largest memory, also with other limits |
 | [early-release-costs.c](../../probe/early-release-costs.c) | the cost of a release |
+
+### 9.7 The probe again, on the `main` of 2026-12-24
+
+**The owner dropped step 2 on 2026-12-24,** as the assistant proposed. The facts that form C needs cost about 20 times as much as all searches of the run. The open arenas of step 7 aim at the same memory. In this run, 83 % of the bytes die at the end of their
+question, against 50 % that form C can show, and an arena needs no proof for each value.
+
+The program is the same: the compiler compiles its own source one time. The source grew from 1,332 to 2,635 methods. The commit is 0c4d2133, with the hooks of the probe.
+
+**What becomes free early.** Three runs picked 760 bytes, and the number after ± is the error of the samples for 95 %:
+
+| | first run, corrected | 2026-12-24 |
+|---|---|---|
+| memory that one run takes | 935 MB | 2,027 MB |
+| the most that is alive | 78 MB | 166 MB |
+| form C, possible | 90 ± 2 % | 90 ± 2 % |
+| form C, shown by the facts of the compiler: only in the method that makes the value | | 25 ± 3 % |
+| the same, with results and with blocks of arrays | | 48 ± 4 % |
+| the same, with all other new values that a call leaves | | 50 ± 4 % |
+| form C, shown by a solver of the probe | 56 ± 3 % | 62 ± 3 % |
+
+- **Measure 1 asks for one half, and the facts of today are at this limit.** They have one object for all other new values of a call.
+- **The solver of 2026-12-24 reads the same steps, but it has two such objects:** one for the values that an argument, C or a task holds, and one for those that only the result holds. An object for each set of arguments shows nothing more.
+- **What stays hidden** is mostly in the arrays of a `ModuleWriter` and an `LlvmWriter`, and in the texts that go into the tables of the program. The facts then say that the program can hold the value.
+- **The facts were right.** For 11 of the 760 picked bytes, the run still reached the value at the shown end. All 11 are in small methods that LLVM copies into their callers, such as `make_number_text`, and at the next end of a call
+  nothing reached them.
+
+**What the facts cost.** The code of a method asks for no facts today: only a `keeps` does. Form C needs the summary of each method in each compile (median of 3 rounds; other work ran on the machine, so the instructions count more than the
+time):
+
+| One compile of the compiler | instructions, 10⁹ | processor time, s | largest memory, MB |
+|---|---|---|---|
+| today | 13.1 | 1.20 | 461 |
+| and the local facts of each method | 17.2 | 1.58 | 435 |
+| and the summary of each method | 48.1 | 2.95 | 469 |
+
+**What a search costs,** in the same program without an early release:
+
+| Limit | instructions, 10⁹ | processor time, s | largest memory, MB |
+|---|---|---|---|
+| no search | 11.3 | 1.11 | 1,991 |
+| 256 MB (now) | 13.1 | 1.23 | 461 |
+| 128 MB | 15.0 | 1.59 | 350 |
+| 64 MB | 17.4 | 2.02 | 320 |
+| 32 MB | 18.4 | 2.17 | 313 |
+
+- **Measure 3 fails.** All searches together cost 1.8 · 10⁹ instructions, so no early release can save more. The summaries cost 35.0 · 10⁹, and the local facts alone cost 4.2 · 10⁹. Measure 3 allows 2 %, which is 0.3 · 10⁹.
+- **A quicker solver does not change this.** At the limit of 256 MB, the facts can cost 1.2 · 10⁹ at most, about 30 times less than now, and the largest memory then stays the same.
+- **Measures 2 and 3 do not hold together, also when the facts cost nothing.** This is computed, not measured: the cost of the searches goes down with the bytes that they do not find. Measure 2 asks for at most 323 MB.
+
+| Limit | largest memory | form C with 50 % | form C with 62 % | open arenas with 83 % |
+|---|---|---|---|---|
+| 128 MB | 24 % less | 0 % | 3 % less | 9 % less |
+| 64 MB | 31 % less | 10 % more | 4 % more | 6 % less |
+
+The last three columns are the instructions against today, without the cost of the facts, of the releases, and of the checks and the ends of the arenas.
+
+- **83 ± 3 % of the bytes die at the end of the innermost question that makes them** (`compute_answer!`), 4 % outlive it, and 13 % come from code outside of a question. This is the compile of the whole compiler at one time. The probe of
+  step 7 must still measure a `set`, as [section 10.6](#106-what-the-probe-must-answer) says.
+- **Measure 4 was not measured,** because measure 3 already decides.
+
+**What the other choices are:**
+
+| Choice | Why not |
+|---|---|
+| build form C in each compile | a compile then needs 3.7 times the instructions |
+| form C only when a program is saved as a file | the quick compile stays as it is, but the saved compiler then gets 24 % less memory at the same number of instructions (computed), and measure 2 asks for 30 %. The work is that of the whole step. |
+| wait for the JSON editor and measure it | the cost of the facts belongs to the compiler, so another program does not change it |
+
+**When to look at it again:** when each compile asks for the summaries for another reason, their cost is no longer that of form C. The next section keeps the design for that case.
+
+**What this means for step 7.** P14 uses the same facts to leave out the check of a write. So its proof can not read the summary of each method in each compile, and the probe of step 7 must count this too (question 6 of
+[section 10.6](#106-what-the-probe-must-answer)).
+
+### 9.8 The design of form C, which nobody builds
+
+Step 2 is dropped, so nothing of this is planned. All points were proposals of the assistant.
+
+1. **The question.** `ASK_PLACES` says for each place of a method that makes a value, and for each call, where the new value goes: to this method, to the result, to what an argument holds, or to the heap. The code changes only when this answer
+   changes. The summary gets the second object for the other new values.
+2. **The rooms.** Each task has the heap and a small number of stacks of pages, for example 3. A call with values of its own keeps the place `next` of one stack at its start. At its end it clears what it used, gives whole pages back,
+   and sets `next` back.
+3. **The words of a caller.** Before a call that can make a value, the caller names the stack for the result, the stack for what arguments hold, and the stacks in use. The called method takes a stack that is not among them. With no free stack, all
+   its values go to the heap.
+4. **The rule.** A value lies in memory that lives at most as long as each value that it holds. So the new block of an array lies where the array lies.
+5. **A search, and an exception that a `catch` takes,** make all rooms ordinary memory and add one to a counter. An open call compares the counter at its end, and then releases nothing.
+6. **The heap takes** each value that C or a task can keep. A traced run releases nothing.
+7. **LLVM must see the release** as a write of all memory: a call of a function of the run process, or an empty inline assembler with the clobber `~{memory}`. This also holds for a place `next` that goes back. [The plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) wants to
+   tell LLVM which writes can touch a value, and such notes are wrong without it.
+8. **The end of a loop pass** is a later part. It gives nothing in the compiler, and in `BinaryTree.gl` the bytes that become free within 16 MB go from 46 % to 94 %.
 
 ## 10. The open arenas
 
@@ -413,6 +517,8 @@ become pages of the memory around it. A report of the run names the write.
 1. The machine copies the result into the memory around the block. The copy takes only values of this arena, one time each, also when they refer to each other. It keeps each older value as it is.
 2. It frees all pages of the arena, and keeps one of them for the next block. It clears the part that the block used.
 
+**LLVM must see the end of a block as a write of all memory,** as in point 7 of [section 9.8](#98-the-design-of-form-c-which-nobody-builds): an address of the arena gets a new use there without a search.
+
 **No step reads the stack.** The block is a function that ended, so no variable of it lives. What it could leave behind is its result, an exception, or a write, and each one has its rule. The regions of stock Julia have windows
 without this form, so their end must stop all threads and read all stacks: 27 µs in the median with one thread.
 
@@ -437,8 +543,8 @@ one did, nothing is copied.
 
 **Beside the other parts of this plan:**
 
-- **The early release in form C** needs no word in the program, and a proof for each value: 56 % of the bytes in the probe. An open arena needs one word, and a value without a proof costs a check and not its early end. Both use
-  the same pages and the same growth of an array, so the second one that is built is less work.
+- **The early release in form C** is dropped. It needs no word in the program, but a proof for each value, which reaches 50 % of the bytes in the probe. An open arena needs one word, and a value without a proof costs a check and not
+  its early end.
 - **A closed arena** is for data that moves between tasks and that no search stops. An open arena is for one piece of work of one task.
 - **The divided check** gives each part of the check a process of its own, and the memory of a process goes back at its end. So it has the effect of an open arena for the time of the check. What remains for the open arenas is the
   memory of all processes together.
@@ -450,3 +556,5 @@ one did, nothing is copied.
 3. How many of the writes that run in a block can the summary of today show?
 4. Which questions make too little garbage for a block? In the measurements of the regions, a unit with almost no garbage became slower: 64 ms in place of 28 ms for one program.
 5. What is left of the gain when the divided check runs in 16 processes?
+6. What do the facts for P14 cost? With the summary of each method, a compile of the compiler needs 3.7 times the instructions ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). So the probe must show how many writes get no check from
+   cheaper facts, such as those of one method alone.
