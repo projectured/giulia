@@ -459,10 +459,10 @@ function count_called_values(names::TextTable, slot::Int)
 end
 
 # Whether the row of a slot in the record of a test stands for the name of this slot in a text of the run: that of a type, of a method or of a block `methods f(T)`.
-# Each other row is a selection of a method or a field that the run found.
+# Each other row is a selection of a method or a field that the run found. A call of a value, whose slot is `called f(Any)`, selects a method too.
 function is_shown_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START)
+    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START) && !starts_with(text, CALLED_SLOT_START)
 end
 
 # Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, behind the names of calls, or
@@ -495,7 +495,7 @@ end
 
 # The record of a test names what its run found, beside the functions that ran:
 #   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
-#     `has f(T)` when it ran, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
+#     `has f(T)` when it ran, as `find_selected_type` gives it, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
 #     it wins.
 #   - `found size(Item)` for a name that the run looked for in a type, also when the type does not have the field. Its key is the answer of `ASK_FIELD` for
 #     `size(Item)`. `found (Item)` stands for all names of the fields of the type.
@@ -514,11 +514,16 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
         return make_found_name(names, call, types[1])
     end
     texts = [SELECTED_NAME_START, get_text_part(call, 1, find_slot_byte(call, 40))]
+    call_types = get_slot_types(names, get_inner_slot(names, select))
     for index in 1:length(types)
         if index > 1
             push!(texts, ", ")
         end
-        push!(texts, get_text(names, get_slot_type(names, types[index])))
+        type = get_slot_type(names, types[index])
+        if index <= length(call_types)
+            type = find_selected_type(names, type, call_types[index])
+        end
+        push!(texts, get_text(names, type))
     end
     keywords = find_slot_byte(call, 59)
     if keywords == 0
@@ -527,6 +532,26 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
         push!(texts, get_text_part(call, keywords, ncodeunits(call)))
     end
     return get_number!(names, combine_texts(texts))
+end
+
+# The type of a place in the name of a selection. The type that the run found for a tuple is only `Tuple` or `NamedTuple`, and the type of the call can say which
+# tuples stand there: `Tuple{Vararg{Int}}` for a value of the type `Union{Nothing,Tuple{Vararg{Int}}}`. A method takes each of them or none, because a call selects no
+# method by the types that only the run finds in a tuple.
+function find_selected_type(names::TextTable, found::Int, call_type::Int)
+    if found != NAME_TUPLE && found != NAME_NAMED_TUPLE
+        return found
+    end
+    types = Int[]
+    for member in get_member_types(names, call_type)
+        has_names = member == NAME_NAMED_TUPLE || is_named_tuple_type(names, member)
+        if found == NAME_NAMED_TUPLE && has_names || found == NAME_TUPLE && !has_names && holds_tuples(names, member)
+            push!(types, member)
+        end
+    end
+    if length(types) == 0
+        return found                         # the type of the call is `Any`
+    end
+    return make_union_type(names, types)
 end
 
 # The name of a row whose name was a value of the run, as `size` in `getfield(item, name)`. For `fieldnames` and `fieldcount`, the name is "".
@@ -723,16 +748,30 @@ function describe_form_problem(program::Program, call::Int)
     types = get_slot_types(names, get_positional_slot(names, call))
     for method in find_possible_methods(program, call)
         method = get_positional_slot(names, method)
-        method_types = get_method_types(program, method)
-        has_parameters = length(ask_signature(program, method).parameters) > 0
-        for index in 1:length(types)
-            if !is_exact_type(program, types[index]) && (has_parameters || !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index]))
-                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[index]),
-                    NOT_IN_RUN_YET])
-            end
+        place = find_form_place(program, types, method)
+        if place != 0
+            return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]),
+                NOT_IN_RUN_YET])
         end
     end
     return ""
+end
+
+# The place of the value for which the run process can not select a method, or 0. It is one that the method does not always take, when the call has such a value.
+function find_form_place(program::Program, types::Vector{Int}, method::Int)
+    method_types = get_method_types(program, method)
+    has_parameters = length(ask_signature(program, method).parameters) > 0
+    place = 0
+    for index in 1:length(types)
+        if is_exact_type(program, types[index])
+            continue
+        elseif !is_subtype(program, types[index], method_types[index]) && (has_parameters || needs_type_form(program, method_types[index]))
+            return index
+        elseif has_parameters && place == 0
+            place = index
+        end
+    end
+    return place
 end
 
 # The slot `f(M)` of the first list of types `M` that a call with values of open types can have, where two methods or more fit and none of them

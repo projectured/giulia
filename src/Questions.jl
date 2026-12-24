@@ -211,7 +211,8 @@ function make_selected_name(select::String, type_slots)
     select == Compiler.VALUE_FIELD_SLOT && return make_found_name("", only(type_slots))
     startswith(select, Compiler.FIELD_SLOT_START) && return make_found_name(call, only(type_slots))
     keywords = Compiler.find_slot_byte(call, Int(';'))
-    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
+    types = find_selected_types(call, [chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots])
+    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join(types, ", "),
                   keywords == 0 ? ")" : call[keywords:end])
 end
 
@@ -219,6 +220,17 @@ end
 The name of a row for a field that the run looked for by its name in a type: `found size(Item)`, or `found (Item)` for all names of the fields.
 """
 make_found_name(name::AbstractString, type_slot::String) = string(Compiler.FOUND_NAME_START, name, '(', chopprefix(type_slot, Compiler.TYPE_SLOT_START), ')')
+
+"The types in the name of a selection. For a tuple, the call can know more than the run: `find_selected_type` of the compiler gives the type."
+function find_selected_types(call::String, types)
+    any(in(("Tuple", "NamedTuple")), types) || return types
+    names = CompilerInJulia.make_names()
+    call_types = CompilerInJulia.get_slot_types(names, CompilerInJulia.get_number!(names, call))
+    return map(enumerate(types)) do (index, type)
+        index <= length(call_types) || return type
+        return names.texts[CompilerInJulia.find_selected_type(names, CompilerInJulia.get_number!(names, String(type)), call_types[index])]
+    end
+end
 
 """
 Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, `type Box` for a type whose description the run read, or
