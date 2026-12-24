@@ -838,6 +838,15 @@ Written on 2026-12-24, with parts 1 to 3.
 - **Measure 4** compares the exact runs of `b22aff8c` and of this branch, in one job. The compiler as a file needs 0.22 % more instructions for the source of the commit `2bb1785`, and 0.69 % more for its own source, which this step made longer.
   The rename of a function with 1,000 callers needs 0.90 % more. Four small executables, such as `Quicksort`, have 4,096 bytes more, which is 1.7 %: the run process is longer and needs one more page there. No other exact number is worse by
   more than 0.6 %, and the programs of the measure have the same instructions as before.
+- **The exact run after the last merge,** 2026-12-24, on the commit `c7b76ad9c`, two times with the same result, against the exact run of `9ba410bdb`, the group that lands before. Three rows are more than 2 % worse:
+
+  | Row | Before | After | Change | Cause |
+  |---|---|---|---|---|
+  | CompilerRounds: memory of the work | 470,656 kB | 486,680 kB | 3.4 % | not measured; `main` has 486,708 kB |
+  | the compiler as a file compiles its source, largest memory | 440,824 kB | 466,804 kB | 5.9 % | the place of the last search for free memory. One compiler needs 444,020 to 465,864 kB for six sources whose sizes differ by 5 %, and the smallest source needs the most. `main` has 461,028 kB |
+  | `load` into an empty store, 10000 functions, instructions | 42.63 G | 43.58 G | 2.2 % | a step. `load` needs about 4 million instructions for each function, and 0.7 G more at two places between 9,000 and 10,300 functions. One is now between 9,900 and 10,000. It is probably one more search for free memory |
+
+  The seed has 80 more functions and is 1.6 % larger. `CloneTest` needs 13.1 % of the budget.
 - **The cell of "Done when" is a test** in `EmptyFieldTest`, compared with stock Julia: cells of the types `String`, `Int`, `Vector{Int}` and `Union{Nothing,String}`, with readers, a write that makes them invalid, and a computation that throws.
   It has the type parameter `T` and `new{T}()`, as the editor writes them. The closure of a computation names the type of its argument, because the selection of a method with type parameters for a value of the type `Any` is not in the
   language yet.
