@@ -305,8 +305,11 @@ function compare_merges(random, step_count)
                 counts[:decisions] += 1
                 after = make_checked_program(merged.program, target)
                 hide_form(text) = replace(text, r"[₀-₉]+|\s" => "")
-                shown = Set(hide_form(Giulia.show_text(after, thing)) for thing in keys(merged.program.contents))
-                all(text -> hide_form(text) in shown, texts) || error("the program does not have the texts of the decision: $texts")
+                shown = Dict(thing => hide_form(Giulia.show_text(after, thing)) for thing in keys(merged.program.contents))
+                # A side can have a method in another group than its struct. The text of the struct then does not have the method.
+                bare = copy(shown)
+                foreach(((method, owner),) -> bare[owner] = replace(bare[owner], shown[method] => ""; count = 1), find_inner_methods(merged.program))
+                all(text -> hide_form(text) in values(shown) || hide_form(text) in values(bare), texts) || error("the program does not have the texts of the decision: $texts")
             end
             check_merged_parts(bases, source, target.program, merged.program; is_decided = !isempty(conflicts))
             add_program!(branch, merged, number, source_number)
