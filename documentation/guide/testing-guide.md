@@ -82,9 +82,8 @@ process builds the package, and one build needs 624 G instructions. So when a fi
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
 
-A run of all files, or of a part of them, builds the server one time before the test files, and each file uses this build. The first line of the output has the time and the
-cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the last line. A run of chosen
-files does not build the server first: a file that needs the server builds it.
+When a file of the run needs the server, the run builds it one time before the test files, and each file uses this build. The first line of the output has the time and the
+cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the last line.
 
 A second command can build the server in the same folder during a run, such as a comparison or a run of chosen files, because a build keeps each file of
 `build/seed` whose bytes stay the same. Do not change the source during a run: a build then replaces these files, and the check in
