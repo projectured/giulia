@@ -1136,7 +1136,7 @@ end
 # such element.
 function add_undefined_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
     names = checker.program.names
-    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker.program, get_element_type(names, type))
+    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker, get_element_type(names, type))
         add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
     end
 end
@@ -1375,8 +1375,21 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         for exception in [NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
             add_throw!(facts, checker, exception, node)
         end
-        for field_type in list_open_field_types(checker.program, target.name, target.children[1].type)
+        field_types = list_open_field_types(checker.program, target.name, target.children[1].type)
+        for field_type in field_types
             add_change_make!(facts, checker, type, field_type, node)
+        end
+        add_part_boxes!(facts, checker, type, field_types, node)
+    end
+end
+
+# The run process writes a value of a type into a field that only the run finds, which has one of some types. A part of a tuple gets a box there when its place
+# has an open type.
+function add_part_boxes!(facts::LocalFacts, checker::FunctionChecker, type::Int, field_types::Vector{Int}, node::Node)
+    program = checker.program
+    for field_type in field_types
+        if type != 0 && is_tuple_type(program.names, field_type) && holds_open_type(program, field_type) && can_meet(program, type, field_type)
+            add_make!(facts, checker, field_type, node)
         end
     end
 end
@@ -1404,8 +1417,10 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_make!(facts, checker, NAME_GETFIELD, node)
     elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0 && !is_exact_type(program, node.type)
         for field_type in list_open_field_types(program, node.name, type)
-            if find_boxed_type(checker, field_type, NAME_ANY) != 0
-                add_make_step!(facts, checker, STEP_MAKE_BOX, field_type, node)
+            # A field with the type of an open type parameter, as `value::T` of `box::Box`, can have each type that needs a box.
+            opened = open_filled_type(program.names, field_type)
+            if is_unknown_type(program.names, field_type) || find_boxed_type(checker, opened, NAME_ANY) != 0
+                add_make_step!(facts, checker, STEP_MAKE_BOX, opened, node)
             end
         end
     end
@@ -1615,6 +1630,19 @@ end
 function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     kind = node.kind
+    if kind == NODE_STOP
+        for part in node.children
+            add_value_steps!(facts, checker, part)
+        end
+        if node.target == STOP_METHOD
+            add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+        elseif node.target == STOP_TYPE
+            add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        elseif node.target == STOP_FIELD
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+        end
+        return 0
+    end
     if kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
@@ -1886,7 +1914,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
-    elseif node.target == 0 && node.type != 0 && (name == NAME_NEW || has_layout(program, name))
+    elseif node.target == 0 && node.type != 0 && (is_name_of_new(program.names, name) || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.
         layout = ask_layout(program, node.type)

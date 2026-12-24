@@ -17,6 +17,8 @@
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives; each method that makes no value declares it, and a run ends when the method made one; and in these programs and
 #              in 20 programs of objects, the result and the arguments hold after each call only what the summary of the method says
+#   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
+#              with its types, and the methods that accept the same calls are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
@@ -29,7 +31,7 @@
 #              and at each check of the code, and with the normal start
 #   queues     2,100 series of changes of an array, 100 for each of 21 types of an element, in the settings of `memory`: each array holds what it holds in
 #              stock Julia
-#   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
+#   questions  75 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
 #              rule of a set agrees with the facts, and the code of a method with exact types selects no method and makes no box
 #   binder     1,500 edits: each name keeps its thing
@@ -82,6 +84,7 @@ const COMPARISONS = Dict(
     "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 500, compare = random -> compare_language_programs(random, 20)),
+    "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
@@ -90,7 +93,7 @@ const COMPARISONS = Dict(
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
-    "questions" => (; helper = "QuestionComparison", short = 8, night = 500, compare = random -> compare_questions(random, 150)),
+    "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
     "loads" => (; helper = "LoadComparison", short = 200, night = 8100, compare = random -> compare_loads(random, 200)),
@@ -119,9 +122,10 @@ const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
-# the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, and the memory of the program that a round
-# edits grows with each edit, up to 6.0 GB. With this number, a runner of GitHub, which has 16 GB, has two processes.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5)
+# the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
+# its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
+# does not show here. A process of `harmless` with four rounds needed 6,275 MB. With these numbers, a runner of GitHub, which has 16 GB, has two processes.
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 6.5, "questions" => 6.5)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."

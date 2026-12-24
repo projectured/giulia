@@ -622,20 +622,10 @@ end
 
 # The method in a slot, or 0 for a slot without a definition.
 function find_slot_method(bound::BoundProgram, slot::Int)
-    name = find_function_name(bound.program, slot)
-    if name == 0 || is_made_slot(bound.program.names, slot)
+    if find_function_name(bound.program, slot) == 0 || is_made_slot(bound.program.names, slot)
         return 0
     end
-    owner = find_known_thing!(bound, name)
-    if owner != 0
-        for member in load_members!(bound, owner)
-            thing = load_thing!(bound, member)
-            if thing.kind == NODE_FUNCTION && thing.slot == slot
-                return member
-            end
-        end
-    end
-    return 0
+    return find_slot_thing(bound, slot)
 end
 
 # Bind the uses of fields in some methods whose object has a type with exactly one field of this name. An open use, whose object can be of more

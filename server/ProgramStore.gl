@@ -16,6 +16,7 @@ mutable struct StoredQuestion
     reads::Vector{Int}                       # this record, as in `Question`
     has_readers::Bool
     records_answer::Int                      # the records that start with this answer are in the memory
+    records_turn::Int                        # the turn of the program that read them
 end
 
 # What the store has about a thing in this program: its parts before the edit.
@@ -61,11 +62,12 @@ mutable struct ProgramStore
     unnumbered::Vector{Int}                  # the questions that a write took out of `program.answered`, and that can name an answer whose number is
                                              # above `NEW_ANSWER`
     safety_level::Int                        # the level that a request gave the program, or -1 for the level of the process; only -1 writes states
+    turn::Int                                # how many times the memory took what other requests can have written into the store
 end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0, Int[], -1)
+                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0, Int[], -1, 0)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
@@ -246,9 +248,11 @@ function read_last_text_number(store::Store)
 end
 
 # An answer that the memory has with a number above `NEW_ANSWER` gets the number of its text in the store, when the store got the text after the memory
-# last looked. A new request gives it this number, and compares it with the records of the store. A holder keeps its program while other requests write.
+# last looked. A new request gives it this number, and compares it with the records of the store. A holder keeps its program while other requests write. So a
+# question also reads its records again, because another branch can have stored one.
 function take_new_text_numbers!(program::Program)
     link = program.store
+    link.turn = link.turn + 1
     old_last_text = link.last_text
     numbers = make_number_map()
     count = 0
