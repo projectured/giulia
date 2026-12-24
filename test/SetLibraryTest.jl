@@ -32,6 +32,11 @@ const SERIES_PROGRAM = """
     function Base.:(==)(first::Amount, second::Amount)
         return (first.value - second.value) % 12 == 0
     end
+    # A struct that can not change, with an object that can.
+    struct Owner
+        node::Node
+        name::String
+    end
     mutable struct Dice
         state::Int
     end
@@ -57,7 +62,7 @@ const SERIES_PROGRAM = """
         return Point(number % 9, make_float(number % 11))
     end
     function make_any(number::Int, nodes::Vector{Node})::Any
-        kind = number % 13
+        kind = number % 15
         if kind == 0
             return number
         elseif kind == 1
@@ -75,13 +80,17 @@ const SERIES_PROGRAM = """
         elseif kind == 7
             return Char(number % 300)
         elseif kind == 8
-            return (number % 5, string(number % 3))
+            return (nodes[number % length(nodes) + 1], number % 3)
         elseif kind == 9
             return [number]
         elseif kind == 10
             return Symbol(string("s", number % 40))
         elseif kind == 11
             return Float32(number)
+        elseif kind == 12
+            return Owner(nodes[number % length(nodes) + 1], string(number % 3))
+        elseif kind == 13
+            return () -> nodes[number % 3 + 1]
         end
         return make_thing(number, nodes)
     end

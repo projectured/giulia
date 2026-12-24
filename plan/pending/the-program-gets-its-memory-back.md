@@ -1247,7 +1247,9 @@ place of the loop would need a correction at each move.
 ### `IdSet` comes first
 
 > **Status (2026-12-24):** the owner asked for this design and approved it on the same day. The points are proposals of the assistant, which the owner approved with it. After the second run of the probe,
-> the owner also approved the index without a type parameter in place of a table with one, and its limit of the time. Nothing is built.
+> the owner also approved the index without a type parameter in place of a table with one, and its limit of the time.
+>
+> **Built on 2026-12-25** on the branch `identity-set-library`, as the owner ordered on 2026-12-24, before part 3 of the type parameters was on `main`. [Part 4.1](#the-parts-of-step-4) says what is open.
 
 **The problem.** The next goal is that the tests of the cells of the editor run in Giulia ([the roadmap](../../documentation/requirement/delivery-roadmap.md)). They need `IdSet`, a set that asks "is it the
 same object?" with `===`. The cells use it at one place, when a cell has more than 32 dependencies:
@@ -1469,6 +1471,16 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
     the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most the time of Julia with exact keys, and at most 2.5 times this time with keys of an open type; and a program without a set has the
     same machine code as before. *Needs* part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and the own methods of `in` on `main`. It does not need `Pair`, `hash` or `iterate`.
+    - **Built** as the group [set.gl](../../library/library/set.gl) of the library, with [decision 218](../../documentation/design/architecture-decisions.md#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes).
+      **Open before the land:** the time beside stock Julia on a quiet machine, and the exact measures. What the work decided and found, all proposals of the assistant:
+    - **`count` and `added` are not in the index yet.** No function of this part removes a key, so the count is the length of the array of the keys. Part 4.2 adds both fields with the remove and with the exception of the loop.
+    - **The constructors of both structs take no values,** so no program makes a set whose array and index do not fit together.
+    - **A wrong key gives a `TypeError` from `key::T`,** also when the compiler knows both types. The edit then shows no error.
+    - **The general code of the type parameters has all that the set needs.** Each test passes with keys of an exact type, of an abstract type and of the type `Any`, also when only the run knows the type parameter of the set.
+    - **The size of a program:** an executable with exact types only keeps its size. One that calls `==`, `in`, `push!` and `length` with open values takes 31 functions of the set, about 8.6 KB, although it makes no set. The same holds for each own method of a
+      function of the language. A build that leaves out the methods of a type that the program never makes would repair it for all of them, and it is no part of this plan.
+    - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 8 pairs, and the test has four of them.
+    - **What the editor needs next:** outside of the cells, `IdSet{T}(items)` stands at 7 places of its sources, in three of them with a generator. A search of the session of the converter found this. It is a part of part 4.2.
   - *Part 4.2, and the whole part, are done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
   and all parts of this step in the random programs of the comparisons.
