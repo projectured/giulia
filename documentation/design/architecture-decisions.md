@@ -2791,11 +2791,15 @@ approved with the plan.**
   between two runs of the times.
 - **Why:** both systems do the same work, so the ratio says how far Giulia is from Julia. The difference of two runs needs no clock inside
   the program and no harness that only Julia has.
+- **`Hanoi.gl` also has a version in C,** [Hanoi.c](../../measure/Hanoi.c), with the target of at most the processor time of C. **The owner, 2026-12-24,** after a comparison of
+  the three languages. It guards the print of lines. C has the same buffer of 64 kB as an executable of Giulia
+  ([decision 182](#182-an-executable-keeps-its-output-in-the-buffer-of-the-c-library)), so the ratio shows the code and not the size of the buffer. The lines of a counted run go to
+  `/dev/null`, so the speed of a disk or of a reader does not count, and the measure does not keep 220 MB of text.
 - **Rejected:** only programs of our own design; the projectured editor as a program of the measure, because the measures must not depend on
   it (decision 2 of the plan); the count of instructions as the target, because two programs with equal counts can need different times.
-- **Cost:** a run of the times runs each program 15 times in each system. The 11 programs need about 35 s in an exact run.
-- **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same number in both
-  systems, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
+- **Cost:** a run of the times runs each program 15 times in each system. The programs need about 35 s in an exact run, and `Hanoi.gl` less than 1 s of it.
+- **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same lines in both
+  systems and in C, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
 
 ## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
 

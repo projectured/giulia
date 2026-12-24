@@ -528,8 +528,9 @@ has the program. Their holder loads the program from the store.
 
 `--only <group>` runs one group, such as `cycles`, `git` or `executables`; the help of the command names each group. The group `programs`
 builds each program of [measure/](../../measure/) and gives the cost of a round: that of a run with 2R rounds, less that of a run with R rounds,
-divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems.
-[MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same number in both systems. The group `disk` gives
+divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems. `Hanoi.gl` prints
+lines and also has a version in C, `Hanoi.c`, so it has a ratio against C too.
+[MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same lines in each system. The group `disk` gives
 the bytes of the seed in git, of `giulia`, of the small run process in it, and of a store after a fixed list of edits: the pages of its database
 and its code files, without the log of SQLite. Five groups give only times, so `exact` leaves them out: `server-memory`, the
 memory of the server between two requests; `idle-server`, the processor time of a server in 60 s without a request; `clone`, the first start of a
