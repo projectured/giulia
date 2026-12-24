@@ -73,19 +73,6 @@ end
         end
     end
 
-    @testset "what only a function with an error needs goes, in both servers" begin
-        same(line) = "function is_same(x::Any, y::Any)\n    $(line)return x == y\nend\nfunction test_same()\n    return is_same(\"a\", \"a\")\nend\n"
-        requests = [["set", "main", "--from", "1"] => same(""), ["test", "main"] => "", ["collect"] => "", ["set", "main", "--from", "2"] => same("nothing_here()\n    "),
-                    ["collect"] => "", ["set", "main", "--from", "3"] => same(""), ["test", "main"] => "", ["collect"] => ""]
-        ask_all(ask) = [chomp(ask(arguments, input)) for (arguments, input) in requests]
-        julia_answers = with_server(server -> ask_all((arguments, input) -> ask_server(server, arguments...; input).text))
-        answers = mktempdir(folder -> with_new_server(send -> ask_all((arguments, input) -> last(send(arguments...; input))), folder))
-        # The descriptions of the types stay with the comparison of two values of open types, and go with it. The tests run again after the correction.
-        count_kept_code(answer) = parse(Int, match(r"\"kept\": .*\"code\": (\d+)", answer)[1])
-        @test count_kept_code(answers[3]) > 20 && count_kept_code(answers[5]) <= 1 && contains(answers[7], "\"passed\": 1")
-        @test answers[[3, 5, 8]] == julia_answers[[3, 5, 8]]
-    end
-
     @testset "a store that deletes gives the answers of a store that keeps all" begin
         counts = compare_with_twin(MersenneTwister(63), 120)
         @test counts.different == 0

@@ -1533,8 +1533,9 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 **The random comparisons with the rounds of GitHub,** in the night to 2026-12-24 on 261cd9c1: `executables` 8 rounds, `prints` 24 (4,800 values, 1,920 of them in both prints), `programs` 24, `language` 16, `agents` 16, `proof` 8, `collect` 24, `store` 8 and
 `builds` 24 (259 files) have no difference. `servers` had one, and it is no fault of this step:
 
-- **The server in Julia kept too much code at a `collect`.** A function with an error has no code, and the server in Julia still kept the blocks for the calls in it, such as those of `value < limit` with a value of an open type. The server in the language deletes them. The
-  fault is on `main` too, since the operations have values of open types. The session of the server faults found the same fault at the same time, and its repair 8e089da7 is the one that lands. The branch has it as a copy until then. With this copy, 24 rounds of `servers` from the seed 9800 have no difference, and `CollectTest` passes with 54 checks.
+- **The two servers delete other code at a `collect`.** A function with an error has no code. The server in Julia keeps the blocks for the calls in it, such as those of `value < limit` with a value of an open type, and the server in the language deletes them. The
+  fault is on `main` too, since the operations have values of open types. 31f1cc28 of `exact-types` repairs it: the server in the language keeps this code too, so an edit that repairs the function compiles 2 functions and not 32. This branch had a repair in the
+  other way for some hours, with which 24 rounds of `servers` had no difference. It is out again, because both together make a new difference. Until the merge with `exact-types`, `servers` can find this difference on this branch.
 - **`CloneTest` passes, but it uses 15.7 % of the budget** with the old seed in git, and one file can use 13 %. GitHub does not count this. A new seed comes with the merge.
 
 **For the merge with the type parameters** ([the plan](a-call-selects-its-method-when-the-program-runs.md)): a method that a slot of its own calls, as `f(M)`, gets its code with `find_run_code(program, method)`. A type that only the run makes has a number above
