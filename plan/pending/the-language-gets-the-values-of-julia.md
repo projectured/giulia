@@ -918,7 +918,9 @@ with `where {T}` needs the type parameters.
   Julia also takes a text and a number: `(5..., 3)` is `(5, 3)`.
 - **One function of the run process gives the elements of an open value,** one after the other. `(steps..., step)`, a loop and `a, b = steps` use it, and step 3.4 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md) needs the same function for each value of an open type. The part that comes to `main` first brings it, and the other part uses it.
-  The session of the type parameters offered the function on 2026-12-24; that the first part brings it is a decision of the assistant.
+  This is a decision of the assistant from 2026-12-24. The function is `iterate_value` in `runtime/OpenOperation.h`, commit `491a35df` of the branch `general-codes`, with the helper 121 and the entry 170 of the machine.
+  When 6.2a comes first, it takes this function with its name and its numbers. Only `stop_match`, the stop for a value of another type, needs part 3, so 6.2a writes that stop in another way.
+  `iterate_value` also walks over a text, and it gives a number once. So `(steps..., step)` looks at the kind of the value before it calls the function.
 - **A method `f(steps::Tuple)` selects by the type number,** as `f(options::NamedTuple)` does. A call whose value can fit two tuple types stays refused until 6.2b.
 - **`==` of two such tuples** needs the operations with values of open types, step 5 of [the operations](an-operation-is-a-call-of-a-function.md). Until then it works when all parts have one exact type.
 - **The exceptions** get the fields of Julia: `i` of a `BoundsError` is `(5,)` for an array, and `5` for a tuple or a text. `args` of an `InexactError` is `(Int8, 300)`, and `args` of a `MethodError` has the values of the call.
