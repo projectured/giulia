@@ -666,12 +666,12 @@ function compare_with_twin(random, command_count)
         # What a branch has in the store: its texts, the keys of its machine code, and its tests with a kept result. The answers do not show a lost row, because
         # the server compiles lost code again and has the results of each branch in its memory too.
         function read_stored_parts(branch)
-            (; store, runtime_version) = server
+            (; store) = server
             (; checked) = server.branches[branch]
             texts = Dict(thing => content.text for (thing, content) in get_program(store, branch).contents)
             code = intersect(Set(key for (key,) in run_query!(store.database, "SELECT key FROM code")), values(checked.keys))
             tests = filter(slot -> haskey(checked.keys, slot) && Giulia.is_test(checked.program, slot), keys(checked.program.definitions))
-            return (; texts, code, results = filter(test -> Giulia.find_result(store, checked, runtime_version, test) !== nothing, tests))
+            return (; texts, code, results = filter(test -> Giulia.find_result(server, checked, test) !== nothing, tests))
         end
         function ask(arguments...; input = "")
             seed[] = rand(random, UInt64)
