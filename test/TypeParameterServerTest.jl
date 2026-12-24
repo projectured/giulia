@@ -373,7 +373,7 @@ end
             end
             function fill(value::T, count::Int) where {T}
                 if count > 3
-                    first, second = value
+                    other = T(value)
                     return 0
                 elseif count > 2
                     items = T[]
@@ -409,11 +409,11 @@ end
                 return use_fill("a", 4) == 4
             end
             """)
-        stop = "\"reason\": \"only a tuple or an array gives its parts, value gives Any; test it with `isa` first"
+        stop = "\"reason\": \"the type T in a call that selects its method in the run"
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, \"problems\": [{\"test\": \"test_parts()\", \"outcome\": \"stopped\", $stop")
         # The slot of the code is in no text for the person, and the place of the stop is that of the definition.
         answer = ask("explain", "test_parts()")
-        @test contains(answer, "\"call\": \"fill(\\\"a\\\", 4)\", \"expression\": \"first, second = value\", \"callers\": [{\"call\": \"use_fill(\\\"a\\\", 4)\", \"expression\": \"fill(value, count)\"}")
+        @test contains(answer, "\"call\": \"fill(\\\"a\\\", 4)\", \"expression\": \"T\", \"callers\": [{\"call\": \"use_fill(\\\"a\\\", 4)\", \"expression\": \"fill(value, count)\"}")
         # A run selects among the methods that the program has now.
         answer = ask("set"; input = "function describe(values::Vector{Int})\n    return \"numbers\"\nend")
         @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")

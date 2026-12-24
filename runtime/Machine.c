@@ -2784,6 +2784,7 @@ MAKE_ENTRY(make_struct, "");
 MAKE_ENTRY(make_array, "");
 MAKE_ENTRY(collect_values, "");
 MAKE_ENTRY(holds_value, "");
+MAKE_ENTRY(iterate_value, "");
 MAKE_OPEN_ENTRY(make_task, "");
 MAKE_OPEN_ENTRY(get_current_task, "");
 MAKE_OPEN_ENTRY(schedule_task, "");
@@ -2829,7 +2830,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
-                     .collect_values = enter_collect_values, .holds_value = enter_holds_value,
+                     .collect_values = enter_collect_values, .holds_value = enter_holds_value, .iterate_value = enter_iterate_value,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};

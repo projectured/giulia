@@ -153,7 +153,15 @@ end
 
 # Whether only the run knows the type of an array such as `[a, b]`: a value in a general code can have an open type, where the exact code has the type of the value.
 function is_run_array(checker::FunctionChecker, types::Vector{Int})
-    return is_general_code(checker.program.names, checker.closure_method) && !has_number(types, 0) && has_open_type(checker.program, types)
+    if has_number(types, 0) || !is_general_code(checker.program.names, checker.closure_method)
+        return false
+    end
+    for type in types
+        if !is_exact_type(checker.program, type)
+            return true
+        end
+    end
+    return false
 end
 
 # The type of such an array for the checker: `Vector{<:Item}` for values of the type `Item`.
@@ -246,9 +254,26 @@ function write_run_array!(writer::LlvmWriter, node::Node)
     number = "0"
     if node.kind == NODE_TYPED_ARRAY
         number = write_type_number!(writer, get_vector_type(writer.checker.program.names, node.name))
+    else
+        for value in node.children
+            add_named_types!(writer, value.type)
+        end
     end
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ",
         make_number_text(length(node.children)), ", ptr ", write_language_types!(writer), ")"])
+end
+
+# The run process finds the names of the parts of a tuple in the description of a type with the same names. So the code names the type of each such tuple in a value.
+function add_named_types!(writer::LlvmWriter, type::Int)
+    names = writer.checker.program.names
+    if is_named_tuple_type(names, type)
+        get_type_number!(writer, type)
+    end
+    if is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            add_named_types!(writer, part)
+        end
+    end
 end
 
 # `Box{T}(value)` and `new{T}(value)`.

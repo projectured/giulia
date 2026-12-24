@@ -564,6 +564,9 @@ typedef struct {
     // `holds_value` says whether a value is one of a type.
     const int64_t *selected_types;
     bool (*holds_value)(char **table, int64_t type, const char *value);
+    // A loop over a value of an open type, and `a, b = value`, use this one. It gives the next element of the value, or NULL after the last one. `place` starts with a 0. The run
+    // throws when the value does not have its element `needed`, which is 0 in a loop. `types` is that of the operations.
+    char *(*iterate_value)(char **table, char *value, int64_t *place, int64_t needed, const int64_t *types);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads

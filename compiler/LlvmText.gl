@@ -1914,6 +1914,8 @@ function write_for!(writer::LlvmWriter, node::Node)
         write_text_loop!(writer, node)
     elseif is_tuple_type(writer.checker.program.names, values.type)
         write_tuple_loop!(writer, node)
+    elseif is_open_type(writer.checker.program, values.type) && !is_array_type(writer.checker.program.names, values.type)
+        write_open_loop!(writer, node)
     else
         write_array_loop!(writer, node)
     end

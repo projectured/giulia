@@ -2616,6 +2616,11 @@ What the language has for open values then does the work: a field by its name, a
     one function, `iterate_value`, for an array, a tuple, a tuple with names, a text and a number, as `iterate` of Julia does. This holds in each function, and not only in a general code, because a general code is
     the method with its open types. A value of another type ends the run with "not in the language yet" until the language has `iterate`, as the design of part 6.2 of plan A says.
     *Rejected:* the index operation for each element. A call `value[1]` can select a method `Base.getindex` of the program, and Julia does not call it here.
+    Done on 2026-12-24: 594 calls of 11 bodies, each one in a function with `value::Any` and in a general code, give the results of stock Julia. Only the values without elements stop.
+  - *An argument of a closure that is taken apart needs no type any more:* `((first, second), other) -> first` takes an open value, as `first, second = value` does.
+  - *`[(value, 1)]` in a general code* has the type that the parts of the tuple give it, such as `Vector{Tuple{Int,Int}}`. The run process makes this type and keeps it, as part 6.2b of plan A says for `typeof` of a
+    tuple. An array of tuples whose names only the run knows stays a stop, because the description of such a type needs a type of the program with the same names.
+  - *`Box(value)` with an open value* moves to step 3.5, because it needs the general code of the default constructor, as the methods of a type in braces do.
   - *A tuple as the value of a type parameter stays a stop* where the code uses the type parameter as a type. Decision 11 of plan A says that such a tuple makes no new type, and part 6.2b of that plan gives the
     comparison of its parts at each call. So this row belongs to part 6.2b.
   - *The condition of a struct with type parameters is a method with the type parameters of the struct.* The tree of `maintains(Box, box -> …)` is that of `maintains(box::Box{T}) where {T}`: the

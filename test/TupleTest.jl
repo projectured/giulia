@@ -1241,6 +1241,8 @@ const GOOD_BODIES = [
     "a, _ = get_pair()\nreturn a" => "Int",
     "a, a = 1, 2\nreturn a" => "Int",
     "a, b = [x]\nreturn b" => "Int",
+    "a, b = get_open(x)\nreturn a" => "Any",
+    "f = ((a, b), c::Int) -> a\nreturn f((x, 2), 1)" => "Any",
     "return (get_open(1)::Tuple{Int,Bool})[2]" => "Bool",
     "value = get_open(1)\nif value isa Tuple{Int,Any}\nreturn value\nend\nreturn (1, 2)" => "Tuple{Int,Any}",
     "value = nothing\nif x > 1\nvalue = (1, x)\nend\nreturn value" => "Union{Nothing,Tuple{Int,Int}}",
@@ -1258,7 +1260,6 @@ const WRONG_BODIES = [
     "a, b, c = get_pair()\nreturn a" => ["get_pair() gives Tuple{Int,String}, which has fewer than 3 parts"],
     "a, b = 5\nreturn a" => ["only a tuple or an array gives its parts, the value gives Int"],
     "a, b = \"xy\"\nreturn a" => ["only a tuple or an array gives its parts, the value gives String"],
-    "a, b = get_open(x)\nreturn a" => ["only a tuple or an array gives its parts, get_open(Int) gives Any; test it with `isa` first"],
     "a, b = get_pair()\na, b = b, a\nreturn a" => ["a is Int, b gives String", "b is String, a gives Int"],
     "p = Point(1)\np.x, b = get_pair()\nreturn b" => ["Point is no `mutable struct`, so its fields can not change"],
     "c = Cell(1)\nb, c.value = get_pair()\nreturn b" => ["field value is Int, part 2 of get_pair() gives String"],
@@ -1293,8 +1294,6 @@ const WRONG_BODIES = [
          "calls it, such as `value::Type -> use(value)`"],
     "return typeof((1, get_open(1)))" =>
         ["typeof needs a tuple whose parts have exact types, the value gives Tuple{Int,Any}; the type of such a tuple is not in the language yet"],
-    "f = ((a, b), c::Int) -> a\nreturn 1" =>
-        ["an argument in parentheses needs the type of a tuple or of an array, as in `((a, b)::Tuple{Int,Int}, c) -> a + b`"],
     "f = ((a, b, c)::Tuple{Int,Int}, d::Int) -> a\nreturn 1" => ["argument 1 gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "return (1, 2).x" => ["Tuple{Int,Int} has no field x"],
     "t = (1, 2)\nt[1] = 5\nreturn t" => ["the parts of a tuple can not change; make a new tuple"],

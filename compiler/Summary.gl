@@ -1315,11 +1315,24 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
 end
 
-# An array that is taken apart can have too few elements. The checker knows the count of the parts of a tuple.
+# An array or a value of an open type that is taken apart can have too few elements. The checker knows the count of the parts of a tuple.
 function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
-    if type != 0 && is_vector_type(checker.program.names, type)
+    if type != 0 && (is_vector_type(checker.program.names, type) || gives_open_elements(checker.program, type))
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
         add_undefined_throws!(facts, checker, type, node)
+        add_walk_step!(facts, checker, type, node)
+    end
+end
+
+# The run process gives each element of a value of an open type as a value of an open type, in a box when its type needs one. The value can be an array with an element without a
+# value.
+function add_walk_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if type != 0 && is_open_type(checker.program, type)
+        if !is_array_type(checker.program.names, type)
+            add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
+        end
+        add_open_step!(facts, STEP_OPEN_USE, NAME_GETINDEX, node.number)
+        add_make!(facts, checker, NAME_GETINDEX, node)
     end
 end
 
@@ -1467,11 +1480,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
-        if values.type != 0 && is_open_type(checker.program, values.type)
-            # The run process gives each element as a value of an open type, in a box when its type needs one.
-            add_open_step!(facts, STEP_OPEN_USE, NAME_GETINDEX, node.number)
-            add_make!(facts, checker, NAME_GETINDEX, node)
-        end
+        add_walk_step!(facts, checker, values.type, node)
         add_pass_steps!(facts, checker, array, type, node.target, node)
         add_undefined_throws!(facts, checker, values.type, values)
         if node.name == 0
@@ -1523,6 +1532,8 @@ function get_pass_type(checker::FunctionChecker, values::Node)
         return find_item_type(names, values.type)
     elseif values.type != 0 && is_tuple_type(names, values.type) && length(get_part_types(names, values.type)) > 0
         return find_common_type(get_part_types(names, values.type))
+    elseif gives_open_elements(checker.program, values.type)
+        return find_open_element_type(checker.program, values.type)
     end
     return 0
 end

@@ -344,13 +344,6 @@ const GENERAL_ARRAYS = """
         end
         return text
     end
-    function take_apart(values::Vector{T}) where {T}
-        text = ""
-        for (first, second) in values
-            text = string(text, name(first), name(second))
-        end
-        return text
-    end
     function change(values::Vector{T}) where {T}
         copied = copy(values)
         push!(copied, values[1])
@@ -367,10 +360,92 @@ const ARRAY_CALLS = ["$name(hide($value))" for value in ARRAY_VALUES
 
 @testset "an array and its elements in a general code" begin
     @test find_call_differences(GENERAL_ARRAYS, ARRAY_CALLS) == []
-    # The code does not take an element of an open type into its parts yet.
-    text, runs = make_call_program(GENERAL_ARRAYS, ["take_apart(hide([(1, \"a\")]))"])
-    parts = only(run_calls(compile_program(text), runs))
-    @test (parts.outcome, parts.text) == (Giulia.stopped, "only a tuple or an array gives its parts, each pass of the loop gives Any; test it with `isa` first")
+end
+
+# A value of an open type gives its elements one after the other, in a loop and in `first, second = value`. The same body stands in a function without a type parameter and in a general code.
+const WALK_BODIES = [
+    "take_two" => "first, second = value\n return string(name(first), name(second))",
+    "take_four" => "first, _, third, fourth = value\n return string(name(first), name(third), name(fourth))",
+    "take_places" => "places = Any[0, 0]\n places[2], places[1] = value\n return string(name(places[1]), name(places[2]))",
+    "take_none" => "taken = \"\"\n try\n taken = \"start\"\n first, second, third = value\n taken = name(third)\n catch exception\n taken = string(taken, exception isa BoundsError)\n end\n return taken",
+    "walk" => "text = \"\"\n for part in value\n text = string(text, name(part))\n end\n return text",
+    "walk_pairs" => "text = \"\"\n for (first, second) in value\n text = string(text, name(second), name(first))\n end\n return text",
+    "walk_twice" => "count = 0\n for part in value\n for other in value\n count = count + 1\n end\n if count > 5\n break\n end\n end\n return string(count)",
+    "walk_growing" => "count = 0\n for part in value\n count = count + 1\n if count < 4 && value isa Vector\n push!(value, part)\n continue\n end\n end\n return string(count)",
+    "walk_shrinking" => "count = 0\n for part in value\n count = count + 1\n if value isa Vector\n pop!(value)\n end\n end\n return string(count)",
+    "keep_parts" => "actions = Function[]\n for part in value\n push!(actions, () -> name(part))\n end\n text = \"\"\n for action in actions\n text = string(text, action()::String)\n end\n return text",
+    "take_in_closure" => "taken = ((first, second), other) -> string(name(second), name(first), name(other))\n return taken(value, 1)::String"]
+const WALK_VALUES = ["1", "2.5", "true", "'c'", "UInt8(1)", "\"\"", "\"xy\"", "\"añ€𝔸b\"", "make_broken_text()", "()", "(1, 2)", "(1, \"x\", nothing)", "(a = 1, b = \"x\", c = 'c')", "[1, 2, 3]",
+                     "Int[]", "Any[1, \"x\", nothing, 2.5]", "[[1, 2], [3, 4]]", "[(1, 2), (3, 4)]", "Any[(1, \"x\"), [1, 2], \"yz\", (a = 1, b = 2)]", "[\"ab\", \"cd\"]", "Item[Label(1), Label(2)]",
+                     "Vector{String}(undef, 2)", "[make_cells()]", "nothing", "Label(1)", ":ab", "name"]
+const WALKS = GENERAL_ARRAYS * "function make_broken_text()\n return String(copy(UInt8[195, 40, 224, 128, 128, 128, 255, 195]))\nend\n" *
+              join("function $name(value$type)::String$parameters\n $body\nend\n" for (name, body) in WALK_BODIES for (name, type, parameters) in ((name, "", ""), ("general_$name", "::T", " where {T}")))
+
+@testset "a value of an open type gives its elements one after the other" begin
+    calls = ["$start$name(hide($value))" for (name, _) in WALK_BODIES for start in ("", "general_") for value in WALK_VALUES]
+    differences = withenv(() -> find_call_differences(WALKS, calls), "GIULIA_SEARCH_EACH" => "1")
+    # Julia throws a `MethodError` of `iterate` for a value without elements, and this function is not in the language yet. A `Label` in an array has no parts either.
+    @test all(contains(r"^a walk over the elements of a value of the type .* is not in the language yet$"), last.(differences))
+    @test Set(match(r"\(hide\((.*)\)\)$", first(difference))[1] for difference in differences) == Set(["nothing", "Label(1)", ":ab", "name", "Item[Label(1), Label(2)]"])
+end
+
+# The type of the elements is that of the values: here each value gives an `Int`, or nothing at all.
+@testset "a walk over a value of a union with one type of elements" begin
+    text = """
+        function add(values::Union{Nothing,Vector{Int},Tuple{Int,Int}})::Int
+            total = 0
+            for value in values
+                total = total + value
+            end
+            first, second = values
+            return total + 10 * first + second
+        end
+        function run(argument::String)
+            return string(add([1, 2, 3]), add((4, 5)))
+        end
+        """
+    @test find_differences(text, ["run" => "a"]) == []
+    @test find_errors(ask_about("abstract type Item end\nfunction walk(item::Item)\n for part in item\n end\n return 1\nend")) ==
+          [("walk(Item)", 2, "`for` needs a value of an exact type, item gives Item; test it with `isa` first")]
+end
+
+# The array `[(value, 1)]` in a general code has the type of the tuple that the run makes.
+const TUPLE_ARRAYS = """
+    function hide(value::Any)::Any
+        return value
+    end
+    function name(values::Vector{Tuple{Int,Int}})
+        return "pairs of Ints"
+    end
+    function name(values::Vector{Tuple{T,Int}}) where {T}
+        return "pairs with an Int"
+    end
+    function name(values::Vector{T}) where {T}
+        return "values"
+    end
+    function make_pairs(value::T) where {T}
+        return name([(value, 1)])
+    end
+    function make_inner(value::T) where {T}
+        return name([((value, 1), 2), ((value, 3), 4)])
+    end
+    function make_named(value::T) where {T}
+        values = [(first = value, second = (value, 1))]
+        return string(hide(values) isa Vector{@NamedTuple{first::Int, second::Tuple{Int,Int}}}, hide(values) isa Vector{@NamedTuple{first::T, second::Tuple{T,Int}}}, values[1].second[2])
+    end
+    function walk_pairs(value::T) where {T}
+        text = ""
+        for (part, count) in [(value, 1), (value, 2)]
+            text = string(text, count, part isa T)
+        end
+        return text
+    end
+    """
+
+@testset "an array of tuples whose types only the run knows" begin
+    values = ["1", "2.5", "\"x\"", "nothing", ":a", "[1]", "Any[1]", "name"]
+    calls = ["$name(hide($value))" for name in ("make_pairs", "make_inner", "make_named", "walk_pairs") for value in values]
+    @test withenv(() -> find_call_differences(TUPLE_ARRAYS, calls), "GIULIA_SEARCH_EACH" => "1") == []
 end
 
 # A general code makes values of types that name its type parameters, and tests values for such types. The text of a value has the name of its type.
@@ -601,7 +676,7 @@ const MADE_CALLS = [["$name(hide($value), hide($other))" for (index, name) in en
 
 # `[a, b]` takes values of one type, or numbers, which Julia changes to one type.
 const COLLECTED_NUMBERS = ["1", "2.5", "1.5f0", "true", "UInt8(7)", "Int8(-3)"]
-const COLLECTED_CALLS = [["collect_own(hide($value), hide($value))" for value in MADE_VALUES];
+const COLLECTED_CALLS = [["collect_own(hide($value), hide($value))" for value in [MADE_VALUES; "(1, 2)"]];
                          ["collect_own(hide($value), hide($other))" for value in COLLECTED_NUMBERS for other in COLLECTED_NUMBERS]]
 
 @testset "a general code makes and tests values of types that only the run knows" begin
@@ -609,10 +684,10 @@ const COLLECTED_CALLS = [["collect_own(hide($value), hide($value))" for value in
     differences = find_call_differences(MADE_TYPES, [MADE_CALLS; COLLECTED_CALLS])
     @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of"), differences) == []
     @test length(differences) < 150
-    text, runs = make_call_program(MADE_TYPES, ["collect_own(hide(1), hide(\"x\"))", "collect_own(hide((1, 2)), hide((1, 2)))", "make_empty(hide((1, 2)), 1)"])
+    text, runs = make_call_program(MADE_TYPES, ["collect_own(hide(1), hide(\"x\"))", "collect_own(hide((1, 2)), hide((1, \"x\")))", "make_empty(hide((1, 2)), 1)"])
     different, tuples, type = run_calls(compile_program(text), runs)
     @test (different.outcome, different.text) == (Giulia.stopped, "an array of values with different types, whose types only the run knows, is not in the language yet")
-    @test (tuples.outcome, tuples.text) == (Giulia.stopped, "an array of tuples whose types only the run knows is not in the language yet")
+    @test (tuples.outcome, tuples.text) == (different.outcome, different.text)
     # The selection finds no type for the parts of a tuple.
     @test (type.outcome, type.text) == (Giulia.stopped, "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet")
 end

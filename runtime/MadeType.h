@@ -824,17 +824,49 @@ static Array *make_array(char **table, int64_t type, int64_t count, const char *
     return make_undefined_array(table, type, count, description->size, starts_with_filler ? filler : NULL);
 }
 
+// The part for Julia of a type of the program whose values are tuples with some names. The code that needs one names such a type.
+static const JuliaPart *find_names_part(char **table, const Text *names) {
+    const Machine *run = get_machine(table);
+    for (int64_t slot = 1; slot <= run->name_count; slot++) {
+        if (!is_type_number(table, run->names, slot)) continue;
+        const JuliaPart *part = find_julia_part((const TypeDescription *)table[slot]);
+        if (part->kind == VALUE_NAMED_TUPLE && has_text(get_part_names(part), names->bytes)) return part;
+    }
+    stop_match(table, "an array of tuples whose names only the run knows");
+}
+
+// The type of a value. A tuple in the place of an open type has the types of its parts, so its type is the one with these parts.
+static int64_t find_value_type(char **table, const char *value) {
+    check_stack();
+    int64_t type = get_type(value);
+    if (!is_tuple(table, value)) return type;
+    const Tuple *parts = (const Tuple *)value;
+    bool has_names = is_named_tuple(table, value), is_new;
+    MadeType tuple = {.kind = has_names ? VALUE_NAMED_TUPLE : VALUE_TUPLE, .seed = type};
+    TuplePart part = {.tuple = parts};
+    while (find_next_part(table, &part)) {
+        if (has_names && part.index == 1) {
+            tuple.names = find_names_part(table, *(const Text *const *)part.value);
+            add_form_type(&tuple.above, false, type);
+        } else {
+            bool is_open = part.description->kind == DESCRIPTION_TUPLE;
+            add_form_type(&tuple.fields, false, is_open ? find_value_type(table, *(const char *const *)part.value) : part.type);
+        }
+    }
+    return find_or_add_type(table, &tuple, &is_new);
+}
+
 // The type of the array `[a, b]` with some values: Julia changes numbers to one type, and each other array here has values of one type.
 static int64_t find_collected_type(char **table, char *const *values, int64_t count, const int64_t *types) {
     int64_t type = 0, kind = 0;
     for (int64_t index = 0; index < count; index++) {
         Operand value = read_operand(table, values[index]);
-        if (is_open_tuple_kind(value.kind)) stop_match(table, "an array of tuples whose types only the run knows");
+        int64_t value_type = find_value_type(table, values[index]);
         if (index == 0) {
-            type = value.type;
+            type = value_type;
             kind = value.kind;
         }
-        if (value.type == type) continue;
+        if (value_type == type) continue;
         if (!is_number_kind(kind) || !is_number_kind(value.kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
         kind = find_common_kind(kind, value.kind);
         type = types[number_kinds[kind].type];

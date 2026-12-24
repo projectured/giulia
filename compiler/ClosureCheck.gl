@@ -231,7 +231,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     arguments = node.children[1].children
     names = checker.program.names
     for index in 1:length(arguments)
-        add_argument!(inner, get_argument_name(names, arguments[index], index), find_argument_type!(inner, arguments[index]))
+        add_argument!(inner, get_argument_name(names, arguments[index], index), find_type!(inner, arguments[index].children[1].name, arguments[index]))
     end
     for value in values
         if value.type != 0 && is_shared_type(checker.program.names, value.type)

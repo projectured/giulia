@@ -130,6 +130,8 @@ function find_loop_type!(checker::FunctionChecker, values::Node)
     type = get_checked_type(checker, values, find_value_type!(checker, values))
     if type != 0 && is_array_type(names, type)
         return find_item_type(names, type)
+    elseif gives_open_elements(checker.program, type)
+        return find_open_element_type(checker.program, type)
     elseif type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)
     end
@@ -139,6 +141,34 @@ function find_loop_type!(checker::FunctionChecker, values::Node)
         return 0
     end
     return find_chosen_type(checker, parts)
+end
+
+# Whether only the run knows which elements a value of a type gives one after the other, in a loop or in `a, b = value`.
+function gives_open_elements(program::Program, type::Int)
+    return type != 0 && is_open_type(program, type) && find_open_element_type(program, type) != 0
+end
+
+# The type of the elements of a value of an open type, or 0 when no value of the type gives elements. An array and a tuple give their parts, a text gives its characters, and a
+# number and a character give themselves, as in Julia.
+function find_open_element_type(program::Program, type::Int)
+    names = program.names
+    types = Int[]
+    for member in get_member_types(names, type)
+        if is_array_type(names, member)
+            push!(types, find_item_type(names, member))
+        elseif is_tuple_type(names, member)
+            if length(get_part_types(names, member)) > 0
+                push!(types, find_common_type(get_part_types(names, member)))
+            end
+        elseif member == NAME_STRING
+            push!(types, NAME_CHAR)
+        elseif member == NAME_CHAR || is_real_type(member)
+            push!(types, member)
+        elseif is_open_type(program, member) && !is_own_type(names, member) && member != NAME_FUNCTION_TYPE
+            return NAME_ANY
+        end
+    end
+    return find_widest_type(program, types)
 end
 
 # ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
@@ -159,9 +189,10 @@ function find_taken_types!(checker::FunctionChecker, node::Node, user::String, t
         for index in 1:count
             push!(types, get_element_type(names, type))
         end
-    elseif type != 0 && is_open_type(program, type)
-        add_check_error!(checker, node, combine_texts(["only a tuple or an array gives its parts, ", user, " gives ", get_text(names, type),
-            "; test it with `isa` first"]))
+    elseif gives_open_elements(program, type)
+        for index in 1:count
+            push!(types, find_open_element_type(program, type))
+        end
     elseif type != 0
         add_check_error!(checker, node, combine_texts(["only a tuple or an array gives its parts, ", user, " gives ", get_text(names, type)]))
     end
@@ -276,16 +307,6 @@ end
 function make_part_statement(names::TextTable, argument::Node, place::Int)
     value = make_node(NODE_NAME, get_argument_name(names, argument, place), Node[])
     return make_node(NODE_ASSIGNMENT, 0, [argument.children[3], value])
-end
-
-# The type of an argument of a closure. One whose parts get names has a type with parts.
-function find_argument_type!(checker::FunctionChecker, argument::Node)
-    type = find_type!(checker, argument.children[1].name, argument)
-    if has_part_names(argument) && type != 0 && is_open_type(checker.program, type)
-        add_check_error!(checker, argument, "an argument in parentheses needs the type of a tuple or of an array, as in `((a, b)::Tuple{Int,Int}, c) -> a + b`")
-        return 0
-    end
-    return type
 end
 
 # -------------------------------------------------------------------------------------------------------- the types that only the run knows
