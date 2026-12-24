@@ -807,7 +807,7 @@ end
 # its errors name the definition. The errors of an exact code name its method, because the servers put the types before each one.
 function get_method_text(checker::FunctionChecker)
     names = checker.program.names
-    return get_text(names, get_general_slot(names, get_positional_slot(names, checker.slot)))
+    return get_text(names, get_shown_method(names, get_positional_slot(names, checker.slot)))
 end
 
 # The next method of the program in `program.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle

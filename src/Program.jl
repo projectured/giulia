@@ -222,9 +222,17 @@ end
 "The slot of the type of the function that a slot calls."
 make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compiler.NAMED_FUNCTION_TYPE_START, first(split(slot, '('; limit = 2)), '}')
 
+"""
+The definition whose error stops a function that is not valid. The call with the default values at the end of `default f(Int)` can have an error that no
+definition on the way has. The walk then ends at the method with these default values: the way has no other slot, or it comes back to a slot.
+"""
 function find_error_slot(checks::Dict{String,Check}, slot::String)
-    while isempty(checks[slot].errors)
-        slot = checks[slot].blocked_by::String
+    visited = Set{String}()
+    while isempty(checks[slot].errors) && !(slot in visited)
+        push!(visited, slot)
+        check = checks[slot]
+        check.blocked_by === nothing && return check isa FunctionCheck ? something(check.definition, slot) : slot
+        slot = check.blocked_by
     end
     return slot
 end
