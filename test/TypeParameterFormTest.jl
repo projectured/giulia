@@ -158,7 +158,7 @@ const FORM_PROGRAM = TEXT_FUNCTIONS * """
     function name_of(value::Vector{T}) where {T}
         return "Vector"
     end
-    function name_of(value::Box{T}) where {T}
+    function name_of(value::Box{T})::String where {T}
         return join_texts(["Box", name_of(value.value)], " ")
     end
     """

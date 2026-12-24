@@ -2573,7 +2573,8 @@ What the language has for open values then does the work: a field by its name, a
   - *The random programs* give a method with type parameters only values of exact types until step 3.3, because their bodies use `T` as a type.
   - *A fault of part 2 that this work found:* a stop of an exact code inside a value in a text, such as the text `"$(helper(values[1] + 1))"` with a `String` in the array, stopped the compiler. It is corrected in part 2,
     with a test of a stop inside each form of the language.
-- [ ] **Step 3.3: `T` as a type in a general code,** and the types that only the run makes. *Done when* the layouts of 10,000 random types are equal in the compiler and in the run process.
+- [x] **Step 3.3: `T` as a type in a general code,** and the types that only the run makes. *Done when* the layouts of 10,000 random types are equal in the compiler and in the run process. Done on 2026-12-24:
+  10,530 random types in 36 seeds have equal words and equal names in both, and all 67 local test files pass.
   - *The types of a selection:* the match keeps a list with the type number of each type parameter, or a 0 for one without a type. A row of the table of selections has the address of its list, and a list stays until the
     process ends. `select_method` writes the address into a word of the machine, and the general code reads this word as its first instruction, before a call or a check can change it. So no signature of a function changes.
   - *A form in a general code:* `Vector{T}` is a constant with the form of the type, as in a block of methods. The run process gives the type number of this form for the list of the call. It looks in a table of all types first:
@@ -2596,6 +2597,11 @@ What the language has for open values then does the work: a field by its name, a
   - *An exception of a made type* has the name before its braces in the data of a fault, because the server knows no slot for the type.
   - *The proof of the layouts:* the run process with `-DCHECK_MADE_TYPES` also builds each type of the program that it finds, and compares the words and the name with those of the compiler. The random rounds
     `type-parameters` make types with this process.
+  - *A tuple as the value of a type parameter is a stop* where the code uses the type parameter as a type. The selection only finds `Tuple` for such a value.
+  - *`[a, b]` in a general code* takes its type from the values: they have one type, or they are numbers, which change to one type as in Julia. Other values are a stop.
+  - *The members of a union have one order,* that of the texts of the compiler, with `Nothing` first. So a union that the run makes has the name and the number that the compiler gives it.
+  - *The names of the fields of a made type* come from the slot of its block `forms Box`, so both servers show its values and find a field by its name.
+  - *A circle of calls through a general code* needs a written result type, as one through an exact code. The error stands at the method and names "a call that selects in the run".
 - [ ] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
   It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type.
   - *The first half stands before step 3.3,* because the run process already had these operations for a value of the type `Any`. `length`, an index, `push!`, `pop!`, `copy`, the comparisons and `for` take an array
@@ -2606,6 +2612,18 @@ What the language has for open values then does the work: a field by its name, a
     for `(IO, Any)`. Code that can end a run with a value calls `add_ended_slot!(writer, type)`, and `find_ended_slot` must give `ended Any` for a value of a type parameter. A value in a general code has an open type,
     which `is_open_type` accepts, so a test must show this and no new rule is expected. The branch that merges second also does `find_run_code(program, method)`, and `record_slot_name` for a type above `SLOT_LIMIT`.
   - *`for` over an open array* reads each element with the index operation of the run process. The loop keeps its blocks of passes, and it reads the length before each pass, as a loop over an exact array does.
+  - *An open value gives its elements one after the other.* `for value in values` and `first, second = value` take a value of an open type. The run process gives the next element with
+    one function, `iterate_value`, for an array, a tuple, a tuple with names, a text and a number, as `iterate` of Julia does. This holds in each function, and not only in a general code, because a general code is
+    the method with its open types. A value of another type ends the run with "not in the language yet" until the language has `iterate`, as the design of part 6.2 of plan A says.
+    *Rejected:* the index operation for each element. A call `value[1]` can select a method `Base.getindex` of the program, and Julia does not call it here.
+  - *A tuple as the value of a type parameter stays a stop* where the code uses the type parameter as a type. Decision 11 of plan A says that such a tuple makes no new type, and part 6.2b of that plan gives the
+    comparison of its parts at each call. So this row belongs to part 6.2b.
+  - *The condition of a struct with type parameters is a method with the type parameters of the struct.* The tree of `maintains(Box, box -> …)` is that of `maintains(box::Box{T}) where {T}`: the
+    compiler takes the type parameters from the definition of the struct, at the place where a tree gets the meaning of its type names. So the signature, the exact codes and the general code need no other rule.
+  - *`maintains(Box{Int}, …)` is the condition of one type.* It names a type with each type parameter written. A struct with a condition for all its types and one for `Box{Int}` gets an error, because the
+    language has one condition for a value.
+  - *Agreed with the session of the tuples (2026-12-24):* the branch that comes to `main` first brings the function for the elements of an open value, and the other one uses it. `(values..., x)` of part 6.2a takes a
+    tuple, a tuple with names and an array, but no text and no number, so its caller looks at the kind of the value first. The last part that repeats goes into `FORM_TUPLE` and `FORM_MADE_TUPLE` after part 3 is on `main`.
 - [ ] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
   measures and the documents follow.

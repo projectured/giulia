@@ -3362,7 +3362,12 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     add_call!(checker, node, select)
     if result == ""
         # Also a call that gets an error here can close a circle, and its node is the place of the error of the circle.
-        set_obstacle!(checker, find_select_obstacle(program, call, select), node)
+        obstacle = find_select_obstacle(program, call, select)
+        set_obstacle!(checker, obstacle, node)
+        if is_general_code(program.names, obstacle)
+            # The selection has no code that names the general code, and the servers find the error of this code by its slot.
+            add_slot!(checker, obstacle)
+        end
     end
     if add_form_error!(checker, node, call)
         return 0

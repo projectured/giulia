@@ -372,11 +372,20 @@ end
                 return "other"
             end
             function fill(value::T, count::Int) where {T}
-                if count > 2
+                if count > 3
+                    first, second = value
+                    return 0
+                elseif count > 2
                     items = T[]
                     push!(items, value)
                 end
                 return count
+            end
+            function count_boxes(value)
+                return 0
+            end
+            function count_boxes(boxes::Vector{T}) where {T}
+                return count_boxes(boxes[1]) + 1
             end
             function use(value)
                 return describe(value)
@@ -396,21 +405,29 @@ end
             function test_large()
                 return use_fill("a", 3) == 3
             end
+            function test_parts()
+                return use_fill("a", 4) == 4
+            end
             """)
-        stop = "\"reason\": \"the type T in a call that selects its method in the run is not in the language yet"
-        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 3, \"problems\": [{\"test\": \"test_large()\", \"outcome\": \"stopped\", $stop")
+        stop = "\"reason\": \"only a tuple or an array gives its parts, value gives Any; test it with `isa` first"
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, \"problems\": [{\"test\": \"test_parts()\", \"outcome\": \"stopped\", $stop")
         # The slot of the code is in no text for the person, and the place of the stop is that of the definition.
-        answer = ask("explain", "test_large()")
-        @test contains(answer, "\"call\": \"fill(\\\"a\\\", 3)\", \"expression\": \"T[]\", \"callers\": [{\"call\": \"use_fill(\\\"a\\\", 3)\", \"expression\": \"fill(value, count)\"}")
+        answer = ask("explain", "test_parts()")
+        @test contains(answer, "\"call\": \"fill(\\\"a\\\", 4)\", \"expression\": \"first, second = value\", \"callers\": [{\"call\": \"use_fill(\\\"a\\\", 4)\", \"expression\": \"fill(value, count)\"}")
         # A run selects among the methods that the program has now.
         answer = ask("set"; input = "function describe(values::Vector{Int})\n    return \"numbers\"\nend")
         @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
         answer = ask("delete", "describe(Vector{Int})")
-        @test contains(answer, "\"passed\": 3")
+        @test contains(answer, "\"passed\": 4")
         answer = ask("set"; input = "function describe(values::Vector{T}) where {T}\n    return \"list\"\nend")
         @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
         answer = ask("delete", "describe(Vector)")
         @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"") && contains(answer, "\"used\": [\"describe(Any)\"")
+        # With a value of an open type, the method can call itself, and no call with an exact type does.
+        answer = ask("set"; input = "function use_boxes(value)\n    return count_boxes(value)\nend")
+        @test contains(answer, "for a call that selects in the run: count_boxes(Vector) calls itself and has no written result type")
+        answer = ask("set"; input = "function count_boxes(boxes::Vector{T})::Int where {T}\n    return count_boxes(boxes[1]) + 1\nend\nfunction test_boxes()\n    return use_boxes([[1]]) == 2\nend")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, ")
     end
 end
 

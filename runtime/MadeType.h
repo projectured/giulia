@@ -474,31 +474,61 @@ static bool is_name_letter(char letter) {
     return (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') || letter == '_' || letter < 0;
 }
 
-// The next letter of the text that the compiler has for a type, from the name that Julia prints: the compiler writes `Int` for `Int64`, and no space after a comma.
-static int read_type_letter(const Text *name, int64_t *place) {
-    const char *letter = name->bytes + *place;
-    int64_t left = name->count - *place;
-    if (left >= 2 && *place >= 3 && memcmp(letter - 3, "Int64", 5) == 0 && (*place == 3 || !is_name_letter(letter[-4])) && (left == 2 || !is_name_letter(letter[2]))) {
-        *place += 2;
-        return read_type_letter(name, place);
+static void append_compiler_name(TypeKey *bytes, const char *text, const char *end);
+
+// The text that the compiler has for a tuple with names: `NamedTuple{:a,:b,Tuple{Int,Any}}` for `@NamedTuple{a::Int64, b}`. `place` is the first name. Returns the
+// place after the brace at the end.
+static const char *append_compiler_parts(TypeKey *bytes, const char *place) {
+    TypeKey types = {0};
+    append_name(bytes, "NamedTuple{", 11);
+    while (*place != '}') {
+        const char *name = place, *type = NULL;
+        for (int64_t depth = 0; depth > 0 || (*place != ',' && *place != '}'); place++) {
+            if (depth == 0 && !type && place[0] == ':' && place[1] == ':') type = place + 2;
+            depth += (*place == '{') - (*place == '}');
+        }
+        append_name(bytes, ":", 1);
+        append_name(bytes, name, (type ? type - 2 : place) - name);
+        append_name(bytes, ",", 1);
+        if (types.count > 0) append_name(&types, ",", 1);
+        if (type) append_compiler_name(&types, type, place);
+        else append_name(&types, "Any", 3);
+        if (*place == ',') place += 2;
     }
-    if (left >= 1 && *place >= 1 && letter[0] == ' ' && letter[-1] == ',') {
-        ++*place;
-        return read_type_letter(name, place);
-    }
-    if (left == 0) return -1;
-    ++*place;
-    return (unsigned char)*letter;
+    append_name(bytes, "Tuple{", 6);
+    append_name(bytes, (const char *)types.words, types.count);
+    append_name(bytes, "}}", 2);
+    free(types.words);
+    return place + 1;
 }
 
-// Whether a member stands before another one in a union of the compiler: `Nothing` is the first member, and the others have the order of their names.
+// The text that the compiler has for a type, from the name that Julia prints: the compiler writes `Int` for `Int64`, and no space after a comma.
+static void append_compiler_name(TypeKey *bytes, const char *text, const char *end) {
+    for (const char *place = text; place < end;) {
+        bool is_word = place == text || !is_name_letter(place[-1]);
+        if (end - place >= 12 && memcmp(place, "@NamedTuple{", 12) == 0) {
+            place = append_compiler_parts(bytes, place + 12);
+        } else if (is_word && end - place >= 5 && memcmp(place, "Int64", 5) == 0 && (end - place == 5 || !is_name_letter(place[5]))) {
+            append_name(bytes, "Int", 3);
+            place += 5;
+        } else {
+            if (*place != ' ' || place == text || place[-1] != ',') append_name(bytes, place, 1);
+            place++;
+        }
+    }
+}
+
+// Whether a member stands before another one in a union of the compiler: `Nothing` is the first member, and the others have the order of their texts.
 static bool is_member_before(const Text *name, const Text *other_name) {
     if (has_text(name, "Nothing") || has_text(other_name, "Nothing")) return !has_text(other_name, "Nothing");
-    int64_t place = 0, other_place = 0;
-    while (true) {
-        int letter = read_type_letter(name, &place), other = read_type_letter(other_name, &other_place);
-        if (letter != other || letter < 0) return letter < other;
-    }
+    TypeKey text = {0}, other = {0};
+    append_compiler_name(&text, name->bytes, name->bytes + name->count);
+    append_compiler_name(&other, other_name->bytes, other_name->bytes + other_name->count);
+    int order = memcmp(text.words, other.words, text.count < other.count ? text.count : other.count);
+    bool is_before = order < 0 || (order == 0 && text.count < other.count);
+    free(text.words);
+    free(other.words);
+    return is_before;
 }
 
 static void append_part_names(TypeKey *bytes, Text *const *names, const FormTypes *parts, int64_t count) {
