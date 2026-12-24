@@ -21,7 +21,8 @@
 # The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
 # from the types of the fields, so they are the places that the code uses.
 #
-# The description of `WeakRef` has the type number of `Nothing` at its end: the search for free memory makes the value `nothing` with it.
+# The description of `WeakRef` has the type number of `Nothing` at its end: the search for free memory makes the value `nothing` with it. That of `Tuple` has the type
+# number of `Any` there: it is the type of each part.
 
 const DESCRIPTION_STRUCT = 1                 # a value in memory of its own: a struct that can change, or a box
 const DESCRIPTION_ARRAY = 2                  # the size is that of one element, and the places are those in one element
@@ -111,9 +112,9 @@ function compute_description(program::Program, slot::Int)
     names = program.names
     type = get_slot_type(names, slot)
     if type == NAME_TUPLE
-        return write_code(program, [slot], combine_texts(["; the description of a tuple in the place of an open type\n",
-            "@f\$0 = constant [11 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 0, i64 ", make_number_text(IDENTITY_CONTENTS),
-            ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 0], align 8\n"]))
+        return write_code(program, [slot, get_type_slot(names, NAME_ANY)], combine_texts(["; the description of a tuple in the place of an open type\n",
+            "@f\$0 = constant [12 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 0, i64 ", make_number_text(IDENTITY_CONTENTS),
+            ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 0, i64 \$1], align 8\n"]))
     elseif type == NAME_NAMED_TUPLE
         return write_code(program, [slot], combine_texts(["; the description of a tuple with names in the place of an open type\n",
             "@f\$0 = constant [12 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 1, i64 \$0, i64 ", make_number_text(IDENTITY_CONTENTS),

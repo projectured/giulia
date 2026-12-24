@@ -10,10 +10,11 @@
 // - TYPE_FORM_BRACES: the type number of the name before the braces, or 0 for `Vector`; the number of the forms in the braces; and these forms
 // - TYPE_FORM_UNION: the number of the members, and their forms
 // - TYPE_FORM_TUPLE: the number of the parts, and their forms
+// - TYPE_FORM_REPEATED: a form. It stands only as the last part of a tuple, as `Vararg{T}`, for each part from there on.
 // - TYPE_FORM_NAMED_TUPLE: the number of a type of a tuple with the same names, the number of the parts, and their forms
 // - TYPE_FORM_ADDRESS: nothing more. The description of an address for C does not say the type of its target.
 
-enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, TYPE_FORM_UNION, TYPE_FORM_TUPLE, TYPE_FORM_NAMED_TUPLE, TYPE_FORM_ADDRESS };
+enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, TYPE_FORM_UNION, TYPE_FORM_TUPLE, TYPE_FORM_NAMED_TUPLE, TYPE_FORM_ADDRESS, TYPE_FORM_REPEATED };
 
 // A match keeps its data in one struct, so a copy of it is one assignment. A call that needs more ends the run.
 enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
@@ -85,7 +86,7 @@ static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
         return false;
     }
     int64_t kind = find_julia_part(description)->kind;
-    if (description->kind != DESCRIPTION_TUPLE && (kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE))
+    if (description->kind == DESCRIPTION_REPEATED || (description->kind != DESCRIPTION_TUPLE && (kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE)))
         stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
     return false;
 }
@@ -105,7 +106,7 @@ static bool is_same_set(TypeMatch *match, const TypeSet *set, const TypeSet *oth
 static const int64_t *skip_form(const int64_t *form) {
     switch (*form++) {
     case TYPE_FORM_KNOWN: case TYPE_FORM_PARAMETER: return form + 1;
-    case TYPE_FORM_LIMIT: return skip_form(form);
+    case TYPE_FORM_LIMIT: case TYPE_FORM_REPEATED: return skip_form(form);
     case TYPE_FORM_ADDRESS: return form;
     case TYPE_FORM_BRACES: case TYPE_FORM_NAMED_TUPLE: form++;
     }
@@ -164,17 +165,19 @@ static bool is_address(TypeMatch *match, int64_t type) {
     stop_match(match->table, "a call that selects a method with type parameters by the type of an address");
 }
 
-// The types of the parts of a tuple in braces, when it has the form of the method.
-static const JuliaPart *find_tuple_part(TypeMatch *match, int64_t type, const int64_t *form) {
-    const JuliaPart *part = find_julia_part(read_type(match->table, type, match->reads));
-    if (*form == TYPE_FORM_TUPLE) return part->kind == VALUE_TUPLE && part->count == form[1] ? part : NULL;
-    if (part->kind != VALUE_NAMED_TUPLE || part->count != form[2]) return NULL;
-    const Text *names = get_part_names(part), *form_names = get_part_names(find_julia_part(read_type(match->table, form[1], match->reads)));
-    return names->count == form_names->count && memcmp(names->bytes, form_names->bytes, names->count) == 0 ? part : NULL;
+// Reads the types of the parts of a tuple type. Returns whether it has the names of the form.
+static bool find_tuple_types(TypeMatch *match, int64_t type, const int64_t *form, TupleTypes *found) {
+    const TypeDescription *description = read_type(match->table, type, match->reads);
+    if (*form == TYPE_FORM_TUPLE) return read_tuple_types(description, found);
+    const JuliaPart *part = find_julia_part(description);
+    if (part->kind != VALUE_NAMED_TUPLE || !has_equal_names(part, find_julia_part(read_type(match->table, form[1], match->reads)))) return false;
+    *found = (TupleTypes){part->count, 2, 0, part->fields + 1};
+    return true;
 }
 
 static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form, bool is_value);
 static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form);
+static bool match_tuple(TypeMatch *match, TypeChoices *choices, int64_t type, const int64_t *form, bool is_value, bool is_equal);
 
 // The type of a type parameter is the union of the types that stand below it.
 static void add_lower_type(TypeMatch *match, int64_t place, const TypeSet *type) {
@@ -238,16 +241,10 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     if (*form == TYPE_FORM_ADDRESS) return is_address(match, type->types[0]);
     if (*form == TYPE_FORM_UNION) return fit_member(match, choices, type, form, is_value);
     if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) {
+        // A tuple in the place of an open type has the number of `Tuple`. In braces, this number is the type itself.
         const TypeDescription *description = read_type(match->table, type->types[0], match->reads);
-        if (description->kind == DESCRIPTION_TUPLE) stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
-        const JuliaPart *part = find_tuple_part(match, type->types[0], form);
-        if (!part) return false;
-        form += *form == TYPE_FORM_TUPLE ? 2 : 3;
-        for (int64_t index = 0; index < part->count; index++, form = skip_form(form)) {
-            TypeSet inner = make_type_set(match, part->fields[2 * index + 1]);
-            if (!fit_type(match, choices, &inner, form, is_value)) return false;
-        }
-        return true;
+        if (is_value && description->kind == DESCRIPTION_TUPLE) stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
+        return match_tuple(match, choices, type->types[0], form, is_value, false);
     }
     TypeParts parts;
     int64_t count = form[2];
@@ -260,6 +257,29 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
         } else if (parts.parts[index].is_limit || !equal_type(match, choices, &inner, form)) {
             return false;
         }
+    }
+    return true;
+}
+
+// Whether the parts of a tuple type, or the types in its braces with `is_equal`, are those of the form of a tuple.
+static bool match_tuple(TypeMatch *match, TypeChoices *choices, int64_t type, const int64_t *form, bool is_value, bool is_equal) {
+    TupleTypes parts;
+    if (!find_tuple_types(match, type, form, &parts)) return false;
+    form += *form == TYPE_FORM_TUPLE ? 1 : 2;
+    int64_t count = *form++;
+    const int64_t *last = form;
+    for (int64_t index = 1; index < count; index++) last = skip_form(last);
+    bool has_repeated = count > 0 && *last == TYPE_FORM_REPEATED;
+    count -= has_repeated;
+    if (has_repeated && !is_equal ? parts.count < count : parts.count != count) return false;
+    if (parts.repeated ? !has_repeated : is_equal && has_repeated) return false;
+    // A part that repeats stands for two parts or more, so a type parameter that it gives a type two times takes only one exact type.
+    int64_t compared = parts.count + (!parts.repeated ? 0 : is_equal ? 1 : 2);
+    for (int64_t place = 0; place < compared; place++) {
+        TypeSet inner = make_type_set(match, get_tuple_type(&parts, place));
+        const int64_t *part_form = place < count ? form : last + 1;
+        if (!(is_equal ? equal_type(match, choices, &inner, part_form) : fit_type(match, choices, &inner, part_form, is_value))) return false;
+        if (place < count) form = skip_form(form);
     }
     return true;
 }
@@ -315,16 +335,7 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
     if (*form == TYPE_FORM_UNION) return equal_union(match, choices, type, form);
     if (type->count != 1) return false;
     if (*form == TYPE_FORM_ADDRESS) return is_address(match, type->types[0]);
-    if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) {
-        const JuliaPart *part = find_tuple_part(match, type->types[0], form);
-        if (!part) return false;
-        form += *form == TYPE_FORM_TUPLE ? 2 : 3;
-        for (int64_t index = 0; index < part->count; index++, form = skip_form(form)) {
-            TypeSet inner = make_type_set(match, part->fields[2 * index + 1]);
-            if (!equal_type(match, choices, &inner, form)) return false;
-        }
-        return true;
-    }
+    if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) return match_tuple(match, choices, type->types[0], form, false, true);
     TypeParts parts;
     int64_t count = form[2];
     if (!find_type_parts(match, type->types[0], form[1], false, &parts)) return false;
@@ -352,7 +363,7 @@ static bool is_exact(TypeMatch *match, const TypeSet *type) {
     if (type->count != 1) return false;
     const TypeDescription *description = read_type(match->table, type->types[0], match->reads);
     if (description->kind == DESCRIPTION_TUPLE) stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
-    return description->kind != DESCRIPTION_UNION && description->kind != DESCRIPTION_ABSTRACT && !has_open_part(description);
+    return description->kind != DESCRIPTION_UNION && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_REPEATED && !has_open_part(description);
 }
 
 // Gives a type parameter its type when no other place says something about it. Returns whether the type fits each place and the limit. The words of a type parameter in

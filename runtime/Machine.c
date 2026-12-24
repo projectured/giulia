@@ -2119,6 +2119,62 @@ static const TypeDescription *read_type(char **table, int64_t type, TypeReads *r
 
 static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads);
 
+// The types of the parts of a tuple type without names: `count` types, with `step` words from one to the next, and the type of each part after them, or 0 when the type
+// has no part that repeats. `Tuple` has a part that repeats, with the type `Any`.
+typedef struct {
+    int64_t count, step, repeated;
+    const int64_t *types;
+} TupleTypes;
+
+static bool read_tuple_types(const TypeDescription *description, TupleTypes *found) {
+    const int64_t *types = description->places + description->place_count + 1;
+    const JuliaPart *part = find_julia_part(description);
+    if (description->kind == DESCRIPTION_REPEATED) *found = (TupleTypes){types[-1] - 1, 1, types[types[-1] - 1], types};
+    else if (description->kind == DESCRIPTION_TUPLE && !has_part_names(part)) *found = (TupleTypes){0, 1, part->fields[0], types};
+    else if (part->kind == VALUE_TUPLE) *found = (TupleTypes){part->count, 2, 0, part->fields + 1};
+    else return false;
+    return true;
+}
+
+static int64_t get_tuple_type(const TupleTypes *tuple, int64_t place) { return place < tuple->count ? tuple->types[place * tuple->step] : tuple->repeated; }
+
+// Whether each tuple with the parts `parts` is one with the parts `others`, as `is_tuple_subtype` of `compiler/Tuple.gl` says.
+static bool is_tuple_below(char **table, const TupleTypes *parts, const TupleTypes *others, TypeReads *reads) {
+    if (others->repeated ? parts->count < others->count : parts->repeated || parts->count != others->count) return false;
+    for (int64_t place = 0; place < parts->count + (parts->repeated != 0); place++)
+        if (!is_type_below(table, get_tuple_type(parts, place), get_tuple_type(others, place), reads)) return false;
+    return true;
+}
+
+static bool is_inline_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE; }
+
+// Whether no part of a tuple type leaves its type to the run.
+static bool has_exact_parts(char **table, const JuliaPart *part, TypeReads *reads) {
+    check_stack();
+    for (int64_t index = 0; index < part->count; index++) {
+        const TypeDescription *description = read_type(table, part->fields[2 * index + 1], reads);
+        const JuliaPart *inner = find_julia_part(description);
+        if (inner->kind == VALUE_OPEN || inner->kind == VALUE_OPEN_TUPLE) return false;
+        if (inner->kind == VALUE_NAMED_TUPLE && has_parts_limit(inner)) return false;
+        if (is_inline_tuple_kind(inner->kind) && !has_exact_parts(table, inner, reads)) return false;
+    }
+    return true;
+}
+
+static bool has_equal_names(const JuliaPart *part, const JuliaPart *other) {
+    const Text *names = get_part_names(part), *other_names = get_part_names(other);
+    return names->count == other_names->count && memcmp(names->bytes, other_names->bytes, names->count) == 0;
+}
+
+// The same for two different types of tuples with names, as `is_named_tuple_subtype` of `compiler/NamedTuple.gl` says.
+static bool is_named_tuple_below(char **table, const JuliaPart *part, const JuliaPart *other, TypeReads *reads) {
+    if (part->count != other->count || !has_parts_limit(other) || !has_equal_names(part, other)) return false;
+    if (!has_parts_limit(part) && !has_exact_parts(table, part, reads)) return false;
+    for (int64_t index = 0; index < part->count; index++)
+        if (!is_type_below(table, part->fields[2 * index + 1], other->fields[2 * index + 1], reads)) return false;
+    return true;
+}
+
 // Whether a type in braces fits the type at the same place of another type. As in Julia, `Box{Int}` is not below `Box{Any}`, and it is below `Box{<:Any}`.
 static bool fits_part(char **table, bool is_limit, int64_t type, bool is_other_limit, int64_t other, TypeReads *reads) {
     return is_other_limit ? is_type_below(table, type, other, reads) : !is_limit && type == other;
@@ -2155,12 +2211,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     for (int64_t index = 1; index <= above[0]; index++)
         if (above[index] == other) return true;
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
-    if (part->kind == VALUE_TUPLE && other_part->kind == VALUE_TUPLE) {
-        if (part->count != other_part->count) return false;
-        for (int64_t index = 0; index < part->count; index++)
-            if (!is_type_below(table, part->fields[2 * index + 1], other_part->fields[2 * index + 1], reads)) return false;
-        return true;
-    }
+    TupleTypes parts, others;
+    if (read_tuple_types(description, &parts) && read_tuple_types(other_description, &others)) return is_tuple_below(table, &parts, &others, reads);
+    if (part->kind == VALUE_NAMED_TUPLE && other_part->kind == VALUE_NAMED_TUPLE) return is_named_tuple_below(table, part, other_part, reads);
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;
     if (description->kind == DESCRIPTION_ARRAY)
@@ -2668,7 +2721,6 @@ static char *find_field(char **table, int64_t slot, char *value) { return value 
 static bool holds_address(const JuliaPart *part) { return part->kind == VALUE_OPEN || is_address_kind(part->kind); }
 
 // Whether the parts of a tuple of a kind lie in the value itself, and not behind an address.
-static bool is_inline_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE; }
 
 static char *make_open_value(char **table, int64_t type, const char *place);
 
@@ -2923,9 +2975,9 @@ static const char *write_called_field(char **table, int64_t slot, char *value, c
     return NULL;
 }
 
-// Whether a description is that of a type without values of its own: an abstract type, `Any`, `Tuple` or `NamedTuple`.
+// Whether a description is that of a type without values of its own: an abstract type, `Any`, `Tuple`, `NamedTuple` or `Tuple{Int,Vararg{String}}`.
 static bool is_open_description(const TypeDescription *description) {
-    return description->kind == DESCRIPTION_ABSTRACT || description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_TUPLE;
+    return description->kind == DESCRIPTION_ABSTRACT || description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_TUPLE || description->kind == DESCRIPTION_REPEATED;
 }
 
 // Puts a row for all names of a type into the record of a test, one time.

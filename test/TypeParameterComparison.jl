@@ -135,7 +135,8 @@ end
 const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true", "String" => "\"a\"", "Nothing" => "nothing", "Any" => "2.5", "Item" => "Label(1)", "Label" => "Label(1)",
                           "Image" => "Image(\"b\")", "Tray" => "Tray(Label(2))", "Signed" => "3", "Integer" => "UInt8(7)", "Real" => "2.5", "Number" => "3", "AbstractString" => "\"a\"",
                           "Vector" => "String[]", "Box" => "Box{Int}(3)", "Holder" => "Tray(Label(2))", "NamedHolder" => "Slot{Int,Any}(1, 2)", "Slot" => "Slot{Any,Int}(1, 2)",
-                          "Shelf" => "Shelf{Int}([1])", "ItemBox" => "ItemBox{Item}(Label(1))", "Cell" => "Cell(1)", "Row" => "Cell[]", "Bin" => "Bin{String}(1, \"a\")", "NamedTuple" => "(b = 1,)")
+                          "Shelf" => "Shelf{Int}([1])", "ItemBox" => "ItemBox{Item}(Label(1))", "Cell" => "Cell(1)", "Row" => "Cell[]", "Bin" => "Bin{String}(1, \"a\")", "NamedTuple" => "(b = 1,)",
+                          "Tuple" => "(1, \"a\")", "Tuple{}" => "()")
 
 "The text of a value that fits a place of the type `text`. The value of `Box{<:Item}` is a `Box{Item}`."
 function make_fitting_value(text)
@@ -148,7 +149,9 @@ function make_fitting_value(text)
     place = findfirst('{', text)
     name, parts = text[1:(place - 1)], map(part -> String(chopprefix(part, "<:")), split_parts(text[(place + 1):(end - 1)]))
     name == "Union" && return make_fitting_value(last(parts))
-    name == "Tuple" && return string("(", join(map(make_fitting_value, parts), ", "), ")")
+    # A part that repeats gives two parts.
+    startswith(last(parts), "Vararg{") && (parts = [parts[1:(end - 1)]; fill(last(parts)[8:(end - 1)], 2)])
+    name == "Tuple" && return string("(", (string(make_fitting_value(part), ", ") for part in parts)..., ")")
     name == "Vector" && return string(parts[1], "[]")
     name == "Holder" && return make_fitting_value("Box{$(parts[1])}")
     name == "Bin" && return make_fitting_value("Slot{Int,$(parts[1])}")
@@ -221,7 +224,8 @@ const PLAIN_ARGUMENT_TYPES = ["Any", "Int", "String", "Item", "Label", "Vector{I
 const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:T}", "Box{T}", "Box{<:T}", "Holder{T}", "Holder{Vector{T}}", "Slot{T}", "Slot{T,T}",
                              "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
                              "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}", "@NamedTuple{a::T}", "@NamedTuple{a::T,b::Int}",
-                             "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}"]
+                             "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}", "Tuple{Vararg{T}}", "Tuple{Int,Vararg{T}}", "Vector{Tuple{Int,Vararg{T}}}",
+                             "Vector{<:Tuple{Vararg{T}}}", "Box{Tuple{T,Vararg{T}}}"]
 const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}", "@NamedTuple{a::T,b::S}", "@NamedTuple{b::S,a::T}"]
 
 "The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`."
@@ -264,7 +268,10 @@ function make_fitting_type(random, text, names)
     if startswith(text, "Union{")
         text = String(rand(random, split_parts(text[7:(end - 1)])))
     end
+    # A value of the type `Vector{<:Tuple{Vararg{Int}}}` can be a `Vector{Tuple{Int,Int}}`, and each tuple has a count of parts.
+    startswith(text, "Vector{<:Tuple{") && rand(random, Bool) && return string("Vector{", repeat_last_part(random, text[10:(end - 1)]), "}")
     text = replace(text, "<:" => "")
+    startswith(text, "Tuple{") && return repeat_last_part(random, text)
     startswith(text, "Holder{Vector{") && return rand(random, Bool) ? string("Shelf", text[14:(end - 1)]) : string("Box", text[7:end])
     startswith(text, "Holder{") && return string("Box", text[7:end])
     if startswith(text, "NamedHolder{")
@@ -275,6 +282,13 @@ function make_fitting_type(random, text, names)
     fitting_types = Dict("Any" => "String", "Item" => "Image", "Vector" => "Vector{Any}", "Box" => "Box{Int}", "Holder" => "Tray", "Integer" => "UInt8", "Real" => "Int",
                          "NamedTuple" => "@NamedTuple{b::Int}")
     return get(fitting_types, text, text)
+end
+
+"The type of a tuple with 0 to 3 parts in the place of the part that repeats."
+function repeat_last_part(random, text)
+    parts = split_parts(text[7:(end - 1)])
+    startswith(last(parts), "Vararg{") || return text
+    return string("Tuple{", join([parts[1:(end - 1)]; fill(last(parts)[8:(end - 1)], rand(random, 0:3))], ","), "}")
 end
 
 "The parts of a list in braces."
@@ -602,7 +616,13 @@ function make_random_body_type(random, depth)
     (depth <= 1 || choice <= 2) && return rand(random, ["T", "T", "S", "S", rand(random, PLAIN_TYPES)])
     choice == 3 && return string("Union{Nothing,", make_random_body_type(random, depth - 1), "}")
     choice == 4 && return string("Union{", make_random_body_type(random, depth - 1), ",", make_random_body_type(random, depth - 1), "}")
-    choice <= 6 && return string("Tuple{", join((make_random_body_type(random, depth - 1) for _ in 1:rand(random, 1:3)), ","), "}")
+    choice == 5 && return string("Tuple{", join((make_random_body_type(random, depth - 1) for _ in 1:rand(random, 1:3)), ","), "}")
+    if choice == 6
+        # More than three equal parts at the end have a name of their own in Julia, and a part that repeats has one too.
+        first_parts = [make_random_body_type(random, depth - 1) * "," for _ in 1:rand(random, 0:2)]
+        part = make_random_body_type(random, depth - 1)
+        return string("Tuple{", first_parts..., rand(random, Bool) ? "Vararg{$part}" : join(fill(part, rand(random, 3:5)), ","), "}")
+    end
     choice == 7 && return make_random_named_type(() -> make_random_body_type(random, depth - 1), random)
     choice == 8 && return rand(random, ["ItemBox{T}", "ItemBox{<:T}", "ItemBox{S}"])
     name, count = rand(random, TYPE_COUNTS)

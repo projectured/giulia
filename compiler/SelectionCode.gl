@@ -38,6 +38,7 @@ const TYPE_FORM_UNION = 4
 const TYPE_FORM_TUPLE = 5
 const TYPE_FORM_NAMED_TUPLE = 6
 const TYPE_FORM_ADDRESS = 7
+const TYPE_FORM_REPEATED = 8
 
 function compute_selection_code(program::Program, slot::Int)
     names = program.names
@@ -982,7 +983,7 @@ function add_method_forms!(checker::FunctionChecker, words::Vector{String}, meth
     end
     for place in 1:length(types)
         accepted = signature.types[place]
-        if !names_parameter(match, accepted) && names_tuple(names, accepted) && is_subtype(program, types[place], accepted)
+        if !names_parameter(match, accepted) && can_hold_tuple(names, accepted) && is_subtype(program, types[place], accepted)
             # As in a block without forms, each value of the call fits there.
             accepted = NAME_ANY
         end
@@ -1001,6 +1002,10 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
     elseif index != 0
         push!(words, make_number_text(TYPE_FORM_PARAMETER))
         push!(words, make_number_text(index - 1))
+        return
+    elseif is_repeated_part(names, type)
+        push!(words, make_number_text(TYPE_FORM_REPEATED))
+        add_form!(checker, words, match, get_type_arguments(names, type)[1], is_made)
         return
     elseif is_filled_part(names, type)
         # A type parameter that a type in the braces leaves open.
@@ -1022,10 +1027,10 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         push!(words, make_number_text(TYPE_FORM_NAMED_TUPLE))
         push!(words, add_type_word!(checker, widen_type(match, type)))
         parts = get_part_types(names, type)
-    elseif is_tuple_type(names, type) && is_made
+    elseif holds_tuples(names, type) && is_made
         push!(words, make_number_text(TYPE_FORM_MADE_TUPLE))
         push!(words, add_type_word!(checker, NAME_TUPLE))
-    elseif is_tuple_type(names, type)
+    elseif holds_tuples(names, type)
         push!(words, make_number_text(TYPE_FORM_TUPLE))
     else
         family = get_type_family(names, type)

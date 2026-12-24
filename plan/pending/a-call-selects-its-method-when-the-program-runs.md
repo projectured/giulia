@@ -2708,7 +2708,10 @@ What the language has for open values then does the work: a field by its name, a
     method in the run, so the compiler can not check it, and the condition has an error now. The proposal of the assistant: each exact code keeps the check, and the general code runs the condition without it. The
     alternative: such a condition stops the run.
   - *Agreed with the session of the tuples (2026-12-24):* the branch that comes to `main` first brings the function for the elements of an open value, and the other one uses it. `(values..., x)` of part 6.2a takes a
-    tuple, a tuple with names and an array, but no text and no number, so its caller looks at the kind of the value first. The last part that repeats goes into `TYPE_FORM_TUPLE` and `TYPE_FORM_MADE_TUPLE` after part 3 is on `main`.
+    tuple, a tuple with names and an array, but no text and no number, so its caller looks at the kind of the value first.
+  - *A part of a tuple type that repeats* has a form of its own, `TYPE_FORM_REPEATED`. It stands only as the last part of `TYPE_FORM_TUPLE` and of `TYPE_FORM_MADE_TUPLE`. The match in the run has the rule of the compiler: such a
+    part counts as two parts, so `T` in `Vector{<:Tuple{Vararg{T}}}` takes only one exact type. The run process can make a type such as `Tuple{Int,Vararg{Label}}`, and `Tuple{Vararg{Any}}` is `Tuple`. The description of `Tuple` has
+    the type number of `Any` at its end, because the run compares it with other tuple types. The code is written on 2026-12-24, and no test ran on it yet.
 - [x] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
   Done on 2026-12-24: 945 calls of 15 functions, with 23 kinds of values, give the results of stock Julia. `invoke` stays a stop.
   The decisions below are those of the assistant.

@@ -452,6 +452,62 @@ const TUPLE_ARRAYS = """
     @test withenv(() -> find_call_differences(TUPLE_ARRAYS, calls), "GIULIA_SEARCH_EACH" => "1") == []
 end
 
+# The last part of a tuple type can repeat, in the type of an argument and in a type that the run makes.
+const REPEATED_PARTS = """
+    function hide(value::Any)::Any
+        return value
+    end
+    struct Box{T}
+        value::T
+    end
+    function count_others(values::Vector{Tuple{Int,Vararg{T}}}) where {T}
+        return "an Int and others"
+    end
+    function count_others(values::Vector{Tuple{String,Vararg{T}}}) where {T}
+        return "a text and others"
+    end
+    function count_others(values)
+        return "another value"
+    end
+    function name_equal(values::Vector{<:Tuple{T,Vararg{T}}}) where {T}
+        return "parts of one type"
+    end
+    function name_equal(values::Vector{<:Tuple})
+        return "tuples"
+    end
+    function name_equal(values)
+        return "another value"
+    end
+    function name_box(box::Box{Tuple{T,Vararg{S}}}) where {T,S}
+        return "a part and others"
+    end
+    function name_box(box::Box{T}) where {T}
+        return "a box"
+    end
+    function make_steps(value::T) where {T}
+        steps = Tuple{Vararg{T}}[(), (value,), (value, value)]
+        return string(length(steps), hide(steps) isa Vector{Tuple{Vararg{Int}}}, hide(steps) isa Vector{Tuple{Vararg{T}}}, hide(steps) isa Vector{<:Tuple}, length(steps[3]))
+    end
+    function test_parts(value::T, other) where {T}
+        return string(other isa Tuple{Vararg{T}}, other isa Tuple{T,Vararg{Int}}, other isa Union{Nothing,Tuple{Int,Vararg{T}}}, other isa Tuple{Vararg{Vector{T}}})
+    end
+    function make_held(value::T) where {T}
+        box = Box{Tuple{Int,Vararg{T}}}((1, value, value))
+        return string(name_box(box), length(box.value), box.value[3] isa T)
+    end
+    """
+const REPEATED_VALUES = ["Tuple{Int,Vararg{Int}}[]", "Tuple{Int,Vararg{String}}[(1, \"a\")]", "Tuple{String,Vararg}[]", "Tuple{Vararg{Int}}[()]", "Tuple{Int,Int}[]", "Tuple{Int,String}[]",
+                         "Tuple{Int}[]", "Tuple{}[]", "Tuple[]", "[1]", "Tuple{Int,Int,Int,Vararg{Int}}[]", "Tuple{Any,Vararg{Int}}[]"]
+const REPEATED_CALLS = [["$name(hide($value))" for name in ("count_others", "name_equal") for value in REPEATED_VALUES];
+                        ["name_box(hide(Box{$type}($value)))" for (type, value) in ("Tuple{Int,Vararg{String}}" => "(1, \"a\")", "Tuple{Vararg{Int}}" => "()", "Tuple{Int,Int}" => "(1, 2)", "Tuple" => "()")];
+                        ["$name(hide($value))" for name in ("make_steps", "make_held") for value in ("1", "2.5", "\"x\"", "nothing", "[1]")];
+                        ["test_parts(hide($value), hide($other))" for value in ("1", "\"x\"")
+                         for other in ("()", "(1,)", "(1, 2)", "(\"x\", 1)", "(1, \"x\", \"y\")", "([1], [2])", "([\"x\"],)", "nothing", "(a = 1,)")]]
+
+@testset "a tuple type with a part that repeats in a general code" begin
+    @test find_call_differences(REPEATED_PARTS, REPEATED_CALLS) == []
+end
+
 # A general code makes values of types that name its type parameters, and tests values for such types. The text of a value has the name of its type.
 const NAMED_TYPES = ["Int", "Float64", "String", "Nothing", "Bool", "Char", "Symbol", "UInt8", "Float32", "Int8", "Label", "Tag", "Vector{Int}", "Vector{Float64}", "Vector{Any}", "Vector{Item}",
                      "Vector{Label}", "Box{Int}", "Box{Any}", "Box{Union{Nothing,Int}}", "Cell{Int}", "Tuple{Int,Int}", "Tuple{Int,String}", "@NamedTuple{first::Int,second::String}", "Empty{Int}"]
