@@ -99,7 +99,8 @@ function plan_stop!(plan::StopPlan, number::Int, message::String)
         while place >= 2 && path[place].kind == NODE_KEYWORD
             place = place - 1
         end
-        if place >= 2 && is_code_part(checker, path[place - 1], path[place])
+        # The call in an `invoke` has the method that the `invoke` names, and Julia throws a `TypeError` for a value that this method does not take.
+        if place >= 2 && path[place - 1].kind != NODE_INVOKE && is_code_part(checker, path[place - 1], path[place])
             outer = make_error_stop(checker, path[place], message)
             if outer.target != STOP_NOT_YET
                 node = path[place]
@@ -266,17 +267,19 @@ end
 function has_no_method(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    if node.kind == NODE_RETURN
+    if calls_method(node)
+        return false                         # the error is not about the methods: `true && length(row)` with a method of the program that gives an `Int`
+    elseif node.kind == NODE_RETURN
         return length(node.children) > 0 && checker.tree.children[2].kind != NODE_NONE && has_no_conversion(program, node.children[1].type, checker.result_type)
     elseif node.kind == NODE_ASSIGNMENT
         place = node.children[1]
         return (place.kind == NODE_FIELD || place.kind == NODE_INDEX && !calls_method(place)) && place.type > 0 &&
                has_no_conversion(program, node.children[2].type, place.type)
     elseif node.kind == NODE_INDEX
-        return lacks_methods(names, node.children[1].type)
+        return lacks_methods(program, node.children[1].type)
     elseif node.kind == NODE_FOR
         values = node.children[1]
-        return values.type != 0 && lacks_methods(names, values.type)
+        return values.type != 0 && lacks_methods(program, values.type)
     elseif node.kind == NODE_VALUE_CALL
         # A call of a type makes a value of it, so a type is no value without a method.
         type = node.children[1].type
@@ -290,14 +293,18 @@ function has_no_method(checker::FunctionChecker, node::Node)
         return lacks_operation(checker, node.name, types)
     elseif node.name == NAME_PUSH && length(types) == 2 && is_vector_type(names, types[1])
         return has_no_conversion(program, types[2], get_element_type(names, types[1]))
+    elseif is_number_type(node.name) || node.name == NAME_CHAR
+        return length(types) == 1 && has_no_conversion(program, types[1], node.name)
     elseif takes_methods(node.name)
-        return node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && lacks_methods(names, types[1])
+        # Two symbols have an order in Julia, and `fetch` gives each value that is no task itself.
+        return node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && node.name != NAME_FETCH && lacks_methods(program, types[1]) &&
+               !(node.name == NAME_ISLESS && types[1] == NAME_SYMBOL && length(types) == 2 && types[2] == NAME_SYMBOL)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return false
     elseif has_layout(program, node.name) && length(ask_methods(program, node.name)) == 0
         fields = get_layout!(checker, node.name).field_types
         if length(fields) != length(types)
-            return true
+            return !has_methods_above(program, node.name)
         end
         for index in 1:length(types)
             if has_no_conversion(program, types[index], fields[index])
@@ -308,7 +315,8 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif has_braces(names, node.name) || find_slot_byte(get_text(names, node.name), 40) != 0
         return false
     end
-    return length(list_methods(program, node.name)) > 0 && length(find_possible_methods(program, get_slot!(names, node.name, types))) == 0
+    return length(list_methods(program, node.name)) > 0 && length(find_possible_methods(program, get_slot!(names, node.name, types))) == 0 &&
+           !(has_layout(program, node.name) && has_methods_above(program, node.name))
 end
 
 function has_keyword_argument(node::Node)
@@ -316,9 +324,22 @@ function has_keyword_argument(node::Node)
 end
 
 # Whether the functions of Julia for arrays, numbers and texts have no method for a type: one of the program, `Nothing`, or a symbol.
-function lacks_methods(names::TextTable, type::Int)
+function lacks_methods(program::Program, type::Int)
+    names = program.names
     return type == NAME_NOTHING_TYPE || type == NAME_SYMBOL ||
-           is_own_type(names, type) && !is_union_type(names, type) && !is_tuple_type(names, type) && !is_function_type(names, type)
+           is_own_type(names, type) && !is_union_type(names, type) && !is_tuple_type(names, type) && !is_function_type(names, type) &&
+           !has_methods_above(program, type)
+end
+
+# Whether Julia has methods for each type below a supertype of a type of the program. So `Money(1) + 1` with `Money <: Number` finds the method of Julia for two
+# numbers, which throws another exception, and `length(Money(1))` is 1.
+function has_methods_above(program::Program, type::Int)
+    for supertype in find_supertypes(program, type)
+        if is_language_supertype(supertype) || supertype == NAME_FUNCTION_TYPE || supertype == NAME_IO
+            return true
+        end
+    end
+    return false
 end
 
 # Whether an operator of Julia has no method for some types. `==` takes all values, and the operators for two numbers of two types give a value in Julia.
@@ -327,20 +348,22 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
     names = program.names
     if name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA
         return false
+    elseif needs_program_method(name, length(types))
+        return false                         # `f ∘ g`, `x |> f` and `<(x)` take all values in Julia
     elseif has_open_type(program, types) || has_own_type(names, types) && length(find_possible_methods(program, get_slot!(names, name, types))) > 0
         return false
     elseif name == NAME_NOT
-        return types[1] != NAME_BOOL && !is_function_type(names, types[1])
+        return types[1] != NAME_BOOL && !is_subtype(program, types[1], NAME_FUNCTION_TYPE)
     elseif length(types) == 1 && types[1] == NAME_STRING
         return true
     end
     for type in types
-        if lacks_methods(names, type) && !(type == NAME_SYMBOL && name >= NAME_LESS && name <= NAME_GREATER_EQUAL)
+        if lacks_methods(program, type) && !(type == NAME_SYMBOL && name >= NAME_LESS && name <= NAME_GREATER_EQUAL)
             return true
         end
     end
-    if length(types) != 2 || name == NAME_TIMES || name == NAME_POWER
-        return false                         # `*` and `^` of two texts give a text
+    if length(types) != 2 || name == NAME_TIMES || name == NAME_POWER || has_own_type(names, types)
+        return false                         # `*` and `^` of two texts give a text, and Julia has methods for the other types of the program
     end
     has_text = types[1] == NAME_STRING || types[2] == NAME_STRING
     return has_text && (types[1] != types[2] || name < NAME_LESS || name > NAME_GREATER_EQUAL)
@@ -349,18 +372,18 @@ end
 # Whether Julia can not change a value of a type to the type of its place. It says no for each pair for which this is not sure.
 function has_no_conversion(program::Program, type::Int, place_type::Int)::Bool
     names = program.names
-    if type == 0 || place_type == 0 || is_open_type(program, type) || is_subtype(program, type, place_type)
-        return false
+    if type == 0 || place_type == 0 || is_open_type(program, type) || is_subtype(program, type, place_type) || place_type == NAME_NOTHING_TYPE
+        return false                         # Julia throws an `ErrorException` for a change to `Nothing`
     elseif is_union_type(names, place_type)
         for member in get_member_types(names, place_type)
-            if !has_no_conversion(program, type, member)
+            if member != NAME_NOTHING_TYPE && !has_no_conversion(program, type, member)
                 return false
             end
         end
         return true
     end
-    return get_conversion_group(names, type) != 0 && get_conversion_group(names, place_type) != 0 &&
-           (get_conversion_group(names, type) != get_conversion_group(names, place_type) || get_conversion_group(names, type) == OWN_GROUP)
+    return get_conversion_group(program, type) != 0 && get_conversion_group(program, place_type) != 0 &&
+           (get_conversion_group(program, type) != get_conversion_group(program, place_type) || get_conversion_group(program, type) == OWN_GROUP)
 end
 
 const NUMBER_GROUP = 1
@@ -368,15 +391,16 @@ const ARRAY_GROUP = 2
 const TEXT_GROUP = 3
 const OWN_GROUP = 4
 
-# The types that Julia can change into each other have one group. Two types of the program have the same group and no change. The group 0 says that nothing is sure.
-function get_conversion_group(names::TextTable, type::Int)
-    if is_number_type(type) || type == NAME_BOOL || type == NAME_CHAR
+# The types that Julia can change into each other have one group, such as `Int` and a type of the program below `Number`. The other types of the program have a group
+# too, and no change between them. The group 0 says that nothing is sure.
+function get_conversion_group(program::Program, type::Int)
+    if is_subtype(program, type, NAME_NUMBER) || is_subtype(program, type, NAME_ABSTRACT_CHAR)
         return NUMBER_GROUP
-    elseif is_vector_type(names, type)
+    elseif is_vector_type(program.names, type)
         return ARRAY_GROUP
-    elseif type == NAME_STRING
+    elseif is_subtype(program, type, NAME_ABSTRACT_STRING)
         return TEXT_GROUP
-    elseif lacks_methods(names, type)
+    elseif lacks_methods(program, type)
         return OWN_GROUP
     end
     return 0
