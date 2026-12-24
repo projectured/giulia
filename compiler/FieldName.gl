@@ -435,7 +435,7 @@ function write_getfield!(writer::LlvmWriter, node::Node)
         gives_address, ")"])
     if is_exact
         # All fields that the run can find have this type.
-        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field])
+        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field, FIELD_KIND])
     end
     return write_converted!(writer, field, NAME_ANY, node.type)
 end
@@ -460,7 +460,7 @@ function write_setfield!(writer::LlvmWriter, node::Node)
         end
         write_field_touch!(writer, use, object, 0)
         placed = write_converted!(writer, value, new_type, use.type)
-        add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address])
+        add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address, FIELD_KIND])
         note_write!(writer, struct_type, object, make_number_text(use.target))
         return value
     end
