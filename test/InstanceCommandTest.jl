@@ -908,8 +908,8 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
                                "Row(values)" => "Row(values, 1)")
             newest = set_program!(send, weighted)
             answer = ask_json(send, "update", "work")
-            @test (answer["code"], answer["program"], answer["newest"], answer["old_values"]) ==
-                  (1, fixed, newest, [Dict("struct" => "Row", "count" => 3, "places" => ["table.rows[1]"])])
+            @test (answer["code"], answer["update"], answer["program"], answer["newest"], answer["old_values"]) ==
+                  (1, "refused", fixed, newest, [Dict("struct" => "Row", "count" => 3, "places" => ["table.rows[1]"])])
             @test ask_json(send, "evaluate", "work", "saved = get_cells(table)")["value"] == "[2, 1, 10, 2, 2, 20, 2, 3, 30]"
             @test ask_json(send, "forget", "work", "table")["forgotten"] == ["table"]
             answer = ask_json(send, "update", "work")
@@ -1355,6 +1355,33 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "triple(count)")["value"] == "12"
+        end
+    end
+
+    @testset "a struct in braces that is gone refuses an update as long as a value has it in its type" begin
+        text = """
+            struct Card
+                size::Int
+            end
+            struct Box{T}
+                count::Int
+            end
+            struct Holder{T}
+                value::T
+            end
+            function hold(value::Any)
+                return value
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "box = Box{Card}(1)\nhidden = hold(Box{Card}(2))\nholder = hold(Holder{Card}(Card(3)))\nother = Box{Int}(4)")["code"] == 0
+            @test ask_json(send, "delete", "main", "Card")["code"] == 0
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Box{Card}", 2, ["box", "hidden"]), ("Card", 1, ["holder.value"]), ("Holder{Card}", 1, ["holder"])]
+            ask_json(send, "forget", "a", "box", "hidden", "holder")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "hold(other).count")["value"] == "4"
         end
     end
 

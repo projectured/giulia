@@ -435,13 +435,18 @@ static void follow_variable(OldSearch *search, int64_t index) {
     if (is_empty_holder(search, variable, walk.is_found)) add_way(search, NULL, variable->type);
 }
 
+// The value that a search finds by the word at a place of a variable, or NULL. The word can be an address in the value or, with a `shift` of 1, the end of the value.
+static const char *find_variable_value(const OldSearch *search, const HeldVariable *variable, int64_t place, int64_t shift) {
+    return find_value(search->table, (const char *)((uintptr_t)read_pointer(variable->bytes + place) - shift));
+}
+
 // A variable without a description, and a number in a variable that a search takes for an address.
 static void follow_variable_words(OldSearch *search, int64_t index) {
     const HeldVariable *variable = &search->old->variables[index];
     add_root(search, START_WORD, index);
     for (int64_t place = 0; place + 8 <= variable->size; place += 8)
         for (int64_t shift = 0; shift < 2; shift++) {
-            const char *value = find_value(search->table, (const char *)((uintptr_t)read_pointer(variable->bytes + place) - shift));
+            const char *value = find_variable_value(search, variable, place, shift);
             if (value && !has_bit(search->seen, get_mark_bit(value))) follow_value(search, NULL, 0, value, NULL);
         }
 }
@@ -462,7 +467,8 @@ static void follow_waiting_task(OldSearch *search, const Task *task) {
 static bool is_in_variable(const OldSearch *search, const char *value) {
     for (int64_t index = 0; index < search->old->variable_count; index++)
         for (int64_t place = 0; place + 8 <= search->old->variables[index].size; place += 8)
-            if (read_pointer(search->old->variables[index].bytes + place) == value) return true;
+            for (int64_t shift = 0; shift < 2; shift++)
+                if (find_variable_value(search, &search->old->variables[index], place, shift) == value) return true;
     return false;
 }
 
@@ -549,7 +555,6 @@ void correct_type_values(char **table, const OldTypes *types) {
 // No value of the last run of an instance lives by the words of the machine: the variables hold what the next run can reach.
 void forget_last_run(Program *program) {
     program->table[0] = (char *)&machine;
-    machine.handler = NULL;
     machine.exception = NULL;
     leave_scopes(machine.scoped_values, NULL);
     start_tasks(&machine, &(CallStack){.end = NULL});

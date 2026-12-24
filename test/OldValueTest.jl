@@ -20,6 +20,15 @@ const OLD_VALUE_PROGRAM = """
     struct Box <: Shape
         side::Int
     end
+    struct Dot <: Shape
+        side::Int
+    end
+    # Places that hold a tuple with its types.
+    mutable struct Frame
+        one::Union{Nothing,Tuple{Shape}}
+        many::Tuple{Vararg{Shape}}
+        either::Union{Tuple{Shape,Any},Tuple{Any,Shape}}
+    end
     mutable struct Holder
         item::Any
         shape::Union{Nothing,Shape}
@@ -41,6 +50,9 @@ const OLD_VALUE_PROGRAM = """
     end
     function make_holder(item::Any)
         return Holder(item, nothing, Point(0), double)
+    end
+    function make_frame()
+        return Frame(nothing, (), (1, Dot(1)))
     end
     function make_reader(label::Label)
         return () -> label.text
@@ -146,6 +158,41 @@ const OLD_VALUE_PROGRAM = """
     @noinline function check_with(label::Label)
         return with(send_old_values, CURRENT => label)
     end
+    # Three `with`s that give a constant: in the function that runs, in the function that waits for a task, and in a task that waits.
+    function check_mark()
+        return with(send_old_values, CURRENT => Mark())
+    end
+    function check_mark_beside_task()
+        return with(() -> fetch(@async with(send_old_values, CURRENT => 1)), CURRENT => Mark())
+    end
+    function check_mark_in_task()
+        condition = Base.Condition()
+        task = @async with(() -> wait(condition), CURRENT => Mark())
+        yield()
+        size = send_old_values()
+        notify(condition)
+        wait(task)
+        return size
+    end
+    @noinline function wait_beside_label(condition::Base.Condition, label::Label)
+        wait(condition)
+        return label.text
+    end
+    function check_waiting_task()
+        condition = Base.Condition()
+        label = Label("in a function")
+        task = @async wait_beside_label(condition, label)
+        yield()
+        size = send_old_values()
+        notify(condition)
+        wait(task)
+        return size
+    end
+    # The address of the elements, which a variable keeps without the array.
+    const LIBC = "libc.so.6"
+    function get_address(points::Vector{Point})
+        return ccall((:memmove, LIBC), Ptr{Point}, (Ptr{Point}, Ptr{Point}, Int), points, points, 0)
+    end
     @noinline function check_label(label::Label)
         return send_old_values() + ncodeunits(label.text)
     end
@@ -187,6 +234,11 @@ const OLD_VALUE_PROGRAM = """
         @test find_old_values("weak = make_weak()"; old = ["Label"]) == []
         @test find_old_values("size = length(make_labels(1000))"; old = ["Label"]) == []
         @test find_old_values("labels = make_labels(9)\nfor index in 1:8\n    pop!(labels)\nend"; old = ["Label"]) == [("Label", 1, ["labels[1]"])]
+        # A `with` that a fault ended gives its value to nobody.
+        instance = start_instance(compiled; has_backup = false)
+        @test evaluate!(instance, "with(() -> error(\"a\"), CURRENT => Label(\"a\"))").outcome != Giulia.passed
+        @test send_update!(instance, 2; old = ["Label"])[[1, 4]] == (0, [])
+        stop_instance(instance)
         # The machine keeps the last exception until the next run, and no variable has it.
         @test find_old_values("try\n    throw(ErrorException(\"a\"))\ncatch\nend"; old = ["ErrorException"]) == []
     end
@@ -201,7 +253,16 @@ const OLD_VALUE_PROGRAM = """
         @test find_points("holder = make_holder(1)") == [("Point", 1, ["holder.point"])]
         # An array without an element has memory in the size of the old struct.
         @test find_points("points = Point[]\nvalues = Any[]\npush!(values, points)") == [("Vector{Point}", 1, ["points", "values[1]"])]
+        # The type of the variable names a type that is gone, and its value holds nothing old.
+        @test find_old_values("pair = Pair2(Point(1), Point(2))"; holders = ["Pair2"]) == [("Pair2", 1, ["pair"])]
         @test find_points("points = [Point(1)]\nempty = Point[]") == [("Point", 1, ["points[1]"]), ("Vector{Point}", 1, ["empty"])]
+    end
+
+    @testset "a value that lives without a variable of its type" begin
+        # C keeps the address.
+        @test find_old_values("fix_address!(make_holder(Label(\"a\")))\nnothing"; old = ["Label"]) == [("Label", 1, ["C: Holder.item"])]
+        # The number in the variable is the address of the elements, so they live without their array.
+        @test find_old_values("address = get_address([Point(1), Point(2)])\nnothing"; old = ["Point"], holders = ["Vector{Point}"]) == [("Vector{Point}", 1, ["word of address"])]
     end
 
     @testset "a constant of the code has no mark" begin
@@ -218,6 +279,11 @@ const OLD_VALUE_PROGRAM = """
         find_boxes(code) = find_old_values(code; pairs)
         @test find_boxes("box = Box(1)\nholder = make_holder(box)\nboxes = [box]") == []
         @test find_boxes("holder = make_holder(1)\nholder.shape = Box(1)\nshapes = Shape[]\npush!(shapes, Box(2))\npush!(shapes, Box(3))") == [("Box", 3, ["holder.shape", "shapes[1]"])]
+        # A tuple fits a place when each of its parts does, and a place of a union when it fits one member.
+        @test find_boxes("frame = make_frame()\nframe.one = (Box(1),)") == [("Box", 1, ["frame.one"])]
+        @test find_boxes("frame = make_frame()\nframe.many = (Dot(1), Box(2))") == [("Box", 1, ["frame.many"])]
+        @test find_boxes("frame = make_frame()\nframe.one = (Dot(1),)\nframe.many = (Dot(1), Dot(2))\nframe.either = (Box(1), Dot(2))") == []
+        @test find_boxes("frame = make_frame()\nframe.either = (Box(1), Box(2))") == [("Box", 1, ["frame.either"])]
     end
 
     @testset "the ways through random graphs lead to the values, and the count is that of the program" begin
@@ -260,8 +326,8 @@ const OLD_VALUE_PROGRAM = """
     end
 
     @testset "in a run, the stack of a task and the value of a `with` count" begin
-        slot = compiled.slot_numbers["type Label"]
-        function send_from_run(code)
+        function send_from_run(code; type = "Label")
+            slot = compiled.slot_numbers["type $type"]
             sent = Ref{Any}(nothing)
             instance = withenv(() -> start_instance(compiled; has_backup = false, runtime = get_test_point_runtime()), "GIULIA_OLD_TYPES" => slot)
             answer = evaluate!(instance, code; answer_question = text -> begin
@@ -281,5 +347,11 @@ const OLD_VALUE_PROGRAM = """
         @test "task $new_task" in only(starts(send_from_run("check_new_task()")))[3]
         @test "scoped value" in only(starts(send_from_run("check_with(Label(\"a\"))")))[3]
         @test starts(send_from_run("check_label(Label(\"a\"))")) == [("Label", 1, Set(["stack 0"]))]
+        waiting_task = find_type("Closure {1, check_waiting_task")
+        @test "task $waiting_task" in only(starts(send_from_run("check_waiting_task()")))[3]
+        # A new task has its own copy of the values that the `with`s around it give.
+        for (code, count) in ("check_mark()" => 1, "check_mark_beside_task()" => 2, "check_mark_in_task()" => 1)
+            @test starts(send_from_run(code; type = "Mark")) == [("Mark", count, Set(["scoped value"]))]
+        end
     end
 end

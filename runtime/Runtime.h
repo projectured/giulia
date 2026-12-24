@@ -871,7 +871,7 @@ __attribute__((visibility("hidden"))) FindCFunction find_c_function;
 void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count),
                          void *(*move)(void *target, const void *source, size_t count));
 
-// What an update asks an instance about its values. `OldValue.h` describes the check, and `server/Instance.gl` gives each type its kind.
+// What an update asks an instance about its values. `OldValue.h` describes the check, and `server/InstanceUpdate.gl` gives each type its kind.
 enum OldKind {
     KEPT_TYPE,
     OLD_TYPE,                           // no value of it can stay: a struct with other fields, a function that is gone, or a closure with other variables

@@ -803,14 +803,20 @@ full stack. Full memory ends the process. A throw has the list of the calls that
 
 ## 51. An update looks at the real values
 
-**Planned** in the same plan. **The owner.** An update of a running program looks at the values that the program can reach. The search of decision 47 counts
-the values of old structs, and the answer names the way to the first few. **The owner, 2026-12-22:** the update converts them. The system copies each field that
+**Built** in step 5 of the same plan ([OldValue.h](../../runtime/OldValue.h), [InstanceUpdate.gl](../../server/InstanceUpdate.gl), [instance.md](../package/runtime/instance.md#an-update)).
+**The owner.** An update of a running program looks at the values that the program can reach. The search of decision 47 counts
+the values of old structs, and the answer names the places of the first few. **Planned: the owner, 2026-12-22:** the update converts them. The system copies each field that
 stayed, and the agent writes an expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md)). Until this plan is built, such an update is refused.
 
+- **The server knows the programs, and the instance knows the values.** The server compares each type of the instance in both programs and sends its kind. The check and the change are one request, so
+  nothing runs between them.
+- **The hot loop of the search does not change.** The check reads the marks after the search, so a program without an update pays nothing.
 - **Why:** a field can hold a value of any type. A check of the types alone would then refuse each update of a struct.
 - **Rejected:** a conversion by the system alone. No general rule says what the new data must be. So the agent asks for each update, and an update that needs an
   expression gives a list first and changes nothing.
-- **Cost:** one full search for each update that changes a struct.
+- **Cost:** one full search for each update that changes a struct that the instance has.
+- **Shown by:** [OldValueTest.jl](../../test/OldValueTest.jl), with each place where a value can be and with random graphs, whose ways the test runs as code, and
+  [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
 ## 52. A dictionary gives its entries in the order of the program
 
