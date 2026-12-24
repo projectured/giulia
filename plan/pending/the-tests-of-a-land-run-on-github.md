@@ -294,11 +294,17 @@ processes, and the other three have three. The 20 rounds of `builds` do not divi
 again, at most two times, until two runs differ by less than 1 point. It has 3 processes in place of 4: with 4 of them, the system ended processes because the 8 GB were full, and
 `FaultsTest` did not pass.
 
-**One proposal waits for the word of the owner,** and nothing of it is built:
+**An entry that contains the commit of a red entry does not enter again by itself.** The owner decided this on 2026-12-24. Some branches merge the branch in front of them, to solve a conflict
+before the land. When the entry in front is red, `land.sh` enters the ones behind it again without it, but such a branch brings the red code along. The tests of its own entry can miss
+the fault, because it can name fewer comparisons. On this day, `hanoi-measure` was behind the red entry of the tuples and had its commits, and it named two comparisons. Its session stopped the command in time.
 
-- **An entry that contains the commit of a red entry must not enter again by itself.** Some branches merge the branch in front of them, to solve a conflict before the land. When the
-  entry in front is red, `land.sh` enters the ones behind it again without it, but such a branch brings the red code along. The tests of its own entry can miss
-  the fault, because it can name fewer comparisons. Until then, a session with such a branch enters only when the other branch is on `main`.
+- **`land.sh` looks at each entry that was before the branch and is not on `main`.** When the branch has a commit of an entry that is not green, the command ends with the exit code 2, and names the
+  entry and up to five of the commits.
+- **An entry without a result counts as not green too.** When the first of three entries is red, the second one leaves the queue without a fault of its own and enters again. If the third one has its commits
+  and enters first, these commits land with the comparisons of the third one only. So the third one enters again only behind the second one, or its command stops.
+- **The start of the command by hand does not look at this,** because a branch with the repair still has the red commit in its history.
+- **The tests in LandTest** give one command no answer of GitHub, so that the two branches enter in a known order. A first form of the test stopped the command with a signal. It hung in 3 of 10 runs under load,
+  because the program `flock` of the stopped command still got the lock.
 
 ## 17. What the second night of 2026-12-24 changed
 

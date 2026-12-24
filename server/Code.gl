@@ -60,6 +60,7 @@ end
 # The machine code that a run needs: the number of each slot in the program table, the place of its block, and the place of the code that calls a function of
 # each signature from outside. `compiled` has the slots, as names in the memory, whose code this request made. `keys` has the key of the block of each slot,
 # `caller_keys` that of the code for each signature, and `file` is the number of the code file, which this process holds a lock of, or 0 when a newer state of the store must give the code.
+# `fault` says why some code could not be made, or "". Then `failed` has the slots without code, with 0 for the code of a signature, and the use has no places.
 struct CodeUse
     numbers::Vector{Int}
     places::Vector{Int}
@@ -68,6 +69,7 @@ struct CodeUse
     keys::Vector{Int}
     caller_keys::Vector{Int}
     fault::String
+    failed::Vector{Int}
     file::Int
 end
 
@@ -289,10 +291,27 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     end_writing!(store)
     if length(works) > 0
         made = make_blocks(program, works, target.processor)
-        if made.fault != ""
-            return CodeUse(numbers, Int[], Int[], compiled, keys, caller_keys, made.fault, 0)
-        end
+        # The good blocks stay in the store also when others are missing, so the next request does not make them again.
         add_blocks!(store, works, made.blocks, target.machine)
+        if made.fault != ""
+            failed_keys = make_number_map()
+            for index in 1:length(works)
+                if length(made.blocks[index]) == 0
+                    set_value!(failed_keys, works[index].key, 1)
+                end
+            end
+            failed = list_failed_slots(failed_keys, keys, slots)
+            if length(list_failed_slots(failed_keys, caller_keys, caller_keys)) > 0
+                push!(failed, 0)
+            end
+            made_slots = Int[]
+            for slot in compiled
+                if !has_number(failed, slot)
+                    push!(made_slots, slot)
+                end
+            end
+            return CodeUse(numbers, Int[], Int[], made_slots, keys, caller_keys, made.fault, failed, 0)
+        end
     end
     file = read_code_file_number(store)
     places = find_code_places(store, keys, target.machine)
@@ -300,7 +319,18 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     if has_no_place(places) || has_no_place(callers) || !open_code_file!(store, file)
         file = 0
     end
-    return CodeUse(numbers, places, callers, compiled, keys, caller_keys, "", file)
+    return CodeUse(numbers, places, callers, compiled, keys, caller_keys, "", Int[], file)
+end
+
+# The slots whose key is one of those without a block.
+function list_failed_slots(failed_keys::NumberMap, keys::Vector{Int}, slots::Vector{Int})
+    failed = Int[]
+    for index in 1:length(slots)
+        if find_value(failed_keys, keys[index]) != 0
+            push!(failed, slots[index])
+        end
+    end
+    return failed
 end
 
 # The place of the block of the code of a request of an instance, for the processor of this machine. The key of the block is the number of its text for LLVM
@@ -348,6 +378,7 @@ function has_code_work(works::Vector{CodeWork}, key::Int)
     return false
 end
 
+# Put the blocks of some works into the store. A work without a block has an empty one.
 function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vector{UInt8}}, machine::Int)
     start_writing!(store)
     # Only `collect` makes a new code file, and it writes too. So the file of this state is the newest one until the end of the transaction.
@@ -355,7 +386,7 @@ function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vecto
     statement = prepare_query!(store, QUERY_CODE_END, "SELECT MAX(place + size) FROM code")
     last = take_number!(statement)
     for index in 1:length(works)
-        if find_code_place(store, works[index].key, machine) < 0
+        if length(blocks[index]) > 0 && find_code_place(store, works[index].key, machine) < 0
             place = compute_next_place(last)
             write_at(file, place - BLOCK_START_SIZE, blocks[index])
             statement = prepare_query!(store, QUERY_ADD_CODE, "INSERT INTO code VALUES (?, ?, ?, ?, ?)")
@@ -429,88 +460,126 @@ function close_other_code_files!(store::Store, number::Int)
     store.code_files = files
 end
 
-# The blocks of some works, or the reason why one of them could not be made.
+# The blocks of some works. A work whose block could not be made has an empty one, and `fault` says why the first of them has none.
 struct MadeBlocks
     blocks::Vector{Vector{UInt8}}
     fault::String
 end
 
-# Make the blocks of some works for a processor. Copies of this process do it, one for each processor of this machine, and each copy writes its blocks into
-# a file in memory. A copy that ends with a fault gives the reason, with the name of its first function.
+# A copy of this process that makes the blocks of the works `first`, `first + step`, … It writes them into the file in memory `output`, and the text of a fault into
+# `fault`.
+struct BlockMaker
+    process::Int
+    first::Int
+    output::Int
+    fault::Int
+end
+
+const MAKER_READY = 1                        # the first word of an output, which comes when the library of LLVM can make blocks
+
+# Make the blocks of some works for a processor. Copies of this process do it, one for each processor of this machine. A copy writes each block when it is ready. So
+# after a copy that ended with a fault, the first work without a block is the one that has the fault, and a new copy makes the blocks of the works after it.
 function make_blocks(program::Program, works::Vector{CodeWork}, processor::Processor)
-    count = count_processors()
-    if length(works) < count
-        count = length(works)
+    step = count_processors()
+    if length(works) < step
+        step = length(works)
     end
-    processes = Int[]
-    outputs = Int[]
-    faults = Int[]
-    for share in 1:count
-        output = make_memory_file()
-        fault = make_memory_file()
-        process = copy_process()
-        if process == 0
-            replace_file(2, fault)
-            write_blocks(output, works, share, count, processor)
-            end_process(0)
-        end
-        push!(processes, process)
-        push!(outputs, output)
-        push!(faults, fault)
+    makers = BlockMaker[]
+    for first in 1:step
+        push!(makers, start_block_maker(works, first, step, processor))
     end
     blocks = Vector{UInt8}[]
     for work in works
         push!(blocks, UInt8[])
     end
+    failed = 0
     reason = ""
-    for share in 1:count
-        code = wait_for_process(processes[share])
-        if code != 0 && reason == ""
-            message = read_memory_file(faults[share])
-            if message == ""
-                message = combine_texts(["the process ended with ", describe_process_end(code)])
+    index = 1
+    while index <= length(makers)
+        maker = makers[index]
+        code = wait_for_process(maker.process)
+        output = read_at(maker.output, 0, get_file_size(maker.output))
+        place = read_blocks!(blocks, output, maker.first, step)
+        if code != 0 && place <= length(works)
+            if failed == 0
+                failed = place
+                reason = read_memory_file(maker.fault)
+                reason = get_text_part(reason, 1, find_last_letter(reason, 1, ncodeunits(reason)))
+                if reason == ""
+                    reason = combine_texts(["the process ended with ", describe_process_end(code)])
+                end
             end
-            name = "the code that calls a test"
-            if works[share].slot != 0
-                name = get_text(program.names, works[share].slot)
+            # Without the first word, the fault is about no work, and a new copy would have it too.
+            if length(output) > 0 && place + step <= length(works)
+                push!(makers, start_block_maker(works, place + step, step, processor))
             end
-            reason = combine_texts(["the machine code of ", name, " or of a function after it: ", message])
-        elseif code == 0
-            read_blocks!(blocks, outputs[share], share, count)
         end
-        close_file(outputs[share])
-        close_file(faults[share])
+        close_file(maker.output)
+        close_file(maker.fault)
+        index = index + 1
     end
-    return MadeBlocks(blocks, reason)
+    if failed == 0
+        return MadeBlocks(blocks, "")
+    end
+    name = "the code that calls a test"
+    if works[failed].slot != 0
+        name = get_text(program.names, get_shown_slot(program.names, works[failed].slot))
+    end
+    others = 0 - 1
+    for block in blocks
+        if length(block) == 0
+            others = others + 1
+        end
+    end
+    texts = ["the machine code of ", name, ": ", reason]
+    if others > 0
+        push!(texts, combine_texts(["; the machine code of ", make_number_text(others), " more could not be made"]))
+    end
+    return MadeBlocks(blocks, combine_texts(texts))
 end
 
-# Compile the works `share`, `share + count`, … Each block is its size and then its bytes.
-function write_blocks(output::Int, works::Vector{CodeWork}, share::Int, count::Int, processor::Processor)
+function start_block_maker(works::Vector{CodeWork}, first::Int, step::Int, processor::Processor)
+    output = make_memory_file()
+    fault = make_memory_file()
+    process = copy_process()
+    if process == 0
+        replace_file(2, fault)
+        write_blocks(output, works, first, step, processor)
+        end_process(0)
+    end
+    return BlockMaker(process, first, output, fault)
+end
+
+# Compile the works `first`, `first + step`, … Each block is its size and then its bytes.
+function write_blocks(output::Int, works::Vector{CodeWork}, first::Int, step::Int, processor::Processor)
     machine = make_code_machine(processor)
-    bytes = UInt8[]
-    index = share
+    ready = UInt8[]
+    append_word!(ready, MAKER_READY)
+    write_bytes(output, ready)
+    index = first
     while index <= length(works)
         block = compile_block(works[index].text, machine)
+        bytes = UInt8[]
         append_word!(bytes, length(block))
         append_bytes!(bytes, block)
-        index = index + count
+        write_bytes(output, bytes)
+        index = index + step
     end
-    write_bytes(output, bytes)
 end
 
-function read_blocks!(blocks::Vector{Vector{UInt8}}, output::Int, share::Int, count::Int)
-    size = get_file_size(output)
-    bytes = read_at(output, 0, size)
-    place = 0
-    index = share
-    while place < length(bytes)
-        block_size = read_number(bytes, place, 8)
+# Read the blocks of the works `first`, `first + step`, … that are whole. Return the place of the first work after them.
+function read_blocks!(blocks::Vector{Vector{UInt8}}, output::Vector{UInt8}, first::Int, step::Int)
+    place = 8                                # after the first word
+    index = first
+    while place + 8 <= length(output) && place + 8 + read_number(output, place, 8) <= length(output)
+        block_size = read_number(output, place, 8)
         block = UInt8[]
         for offset in 1:block_size
-            push!(block, bytes[place + 8 + offset])
+            push!(block, output[place + 8 + offset])
         end
         blocks[index] = block
         place = place + 8 + block_size
-        index = index + count
+        index = index + step
     end
+    return index
 end

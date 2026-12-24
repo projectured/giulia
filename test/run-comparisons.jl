@@ -33,7 +33,7 @@
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
 #   files      20 series of 40 calls that make, change, read and ask for files and folders with random paths: Giulia, stock Julia with the code of the library, and
-#              the functions of stock Julia give the same results, the same exceptions and the same files
+#              the functions of stock Julia give the same results, the same exceptions and the same files. And 20 series of 60 actions on files that stay open
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   queues     2,100 series of changes of an array, 100 for each of 21 types of an element, in the settings of `memory`: each array holds what it holds in
@@ -105,7 +105,7 @@ const COMPARISONS = Dict(
     "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
     "repeats" => (; helper = "RepeatComparison", short = 8, night = 300, compare = random -> compare_repeated_runs(random, 10)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
-    "files" => (; helper = "FileComparison", short = 24, night = 1000, compare = random -> compare_files(random, 20, 40)),
+    "files" => (; helper = "StreamComparison", short = 24, night = 1000, compare = random -> map(+, compare_files(random, 20, 40), compare_streams(random, 20, 60))),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),

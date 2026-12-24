@@ -129,6 +129,10 @@ this program, and reads from the store only what the holder does not have.
 - **The machine code.** A request that needs machine code makes a copy of itself for each processor, and each copy compiles a share of the
   functions. The blocks go into the code file behind the last one ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl)).
+- **A function without machine code.** When LLVM refuses the code of a function, or the process of a copy ends in it, the copy ends. It wrote each block when it was ready, so the first
+  function without a block is the one with the fault. A new copy compiles the functions after it. The good blocks stay in the store. A test that reaches the function is in `blocked`, the
+  other tests run, and the first field of the answer about the tests is `error` with the name of the function. Each other request that needs the function ends with this fault
+  ([decision 210](../../design/architecture-decisions.md#210-one-function-without-machine-code-takes-the-result-only-from-the-tests-that-reach-it)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
   says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
@@ -168,6 +172,8 @@ $ giulia merge agent-a main
 | --- | --- |
 | `no-worse` | each test that does not pass, and each definition with an error, is one that did not pass or had an error in the program before |
 | `all-pass` | each test passes, and no definition has an error |
+
+A test that has no result because the server could not make some machine code breaks both settings, because nobody knows its outcome.
 
 | Step | What the request does |
 | --- | --- |

@@ -279,6 +279,19 @@ end
     end
 end
 
+@testset "the errors of a union do not depend on the order of its types" begin
+    find_errors(text) = Dict(slot => ([error.message for error in check.errors], check.blocked_by) for (slot, check) in check_program(make_program(text)))
+    program = "struct Holder\n shape::Union{Box,Ring}\nend\nfunction hold(shape::Union{Box,Ring})\n return 1\nend\n"
+    # In a program from a text, the names give the order of the types in the union. In a store, it comes from the random numbers of the structs.
+    for (lost, broken) in (("Box", "Ring"), ("Ring", "Box"))
+        checks = find_errors("struct $broken\n inner::$lost\nend\n" * program)
+        @test checks["hold(Union{Box,Ring})"] == (["there is no type $lost"], broken)
+        @test first(checks["Holder"]) == ["there is no type $lost"]
+    end
+    checks = find_errors(program)
+    @test all(slot -> first(checks[slot]) == ["there is no type Box", "there is no type Ring"], ["hold(Union{Box,Ring})", "Holder"])
+end
+
 @testset "a long chain of calls" begin
     text = join("function f$i()\n return f$(i + 1)()\nend\n" for i in 1:10_000) * "function f10001()\n return 1\nend\n"
     program = make_program(text)

@@ -2791,11 +2791,15 @@ approved with the plan.**
   between two runs of the times.
 - **Why:** both systems do the same work, so the ratio says how far Giulia is from Julia. The difference of two runs needs no clock inside
   the program and no harness that only Julia has.
+- **`Hanoi.gl` also has a version in C,** [Hanoi.c](../../measure/Hanoi.c), with the target of at most the processor time of C. **The owner, 2026-12-24,** after a comparison of
+  the three languages. It guards the print of lines. C has the same buffer of 64 kB as an executable of Giulia
+  ([decision 182](#182-an-executable-keeps-its-output-in-the-buffer-of-the-c-library)), so the ratio shows the code and not the size of the buffer. The lines of a counted run go to
+  `/dev/null`, so the speed of a disk or of a reader does not count, and the measure does not keep 220 MB of text.
 - **Rejected:** only programs of our own design; the projectured editor as a program of the measure, because the measures must not depend on
   it (decision 2 of the plan); the count of instructions as the target, because two programs with equal counts can need different times.
-- **Cost:** a run of the times runs each program 15 times in each system. The 11 programs need about 35 s in an exact run.
-- **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same number in both
-  systems, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
+- **Cost:** a run of the times runs each program 15 times in each system. The programs need about 35 s in an exact run, and `Hanoi.gl` less than 1 s of it.
+- **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same lines in both
+  systems and in C, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
 
 ## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
 
@@ -4208,6 +4212,9 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
 - **The definition has a check of its own, with unknown types.** So an agent reads an error at the edit of the method, also when nothing calls it. The check says only what holds for each type.
 - **A place where the types of an exact code do not fit is a stop, and no error.** Julia compiles such a code too, and throws at the place. An error would refuse a program that Julia runs. Each
   definition that leads to the stop gets a warning, which says each step of the way.
+- **The errors and the warnings of an exact code do not wait for the repair of another definition.** After the first call of a definition with an error, the check of a function asks for no result type,
+  and such a function has no code. So nothing would ask for the exact codes that only such a function calls. The answer about a function names each slot that it calls, and the server asks for the answers of
+  those that the compiler makes a tree for (`answer_made_slots!` in [StoreWrite.gl](../../server/StoreWrite.gl)).
 - **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it.
 - **The called type of `Box{Int}(3)` is one more value of the call.** So the match and the comparison of two methods need no other rule for a method of a type in braces, and the default constructor is one of the
   methods.
@@ -4804,6 +4811,51 @@ end
 - **What `explain` can not say yet:** when only a file changed, no program of the history passes with the file of now. The report then says that no version passed, and it does not name the file.
 - **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers; and the random comparison `repeats`, in which each run of a test gives the same values in the same
   order.
+
+## 202. A request that gives a program to an instance gives it a row first
+
+**Built** in step 1 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Instance.gl](../../server/Instance.gl), [Collect.gl](../../server/Collect.gl)). **The owner** asked on 2026-12-24
+for the repair. **The form is a proposal.**
+
+An instance is a process, and only this process knows its program. `collect` asks each instance and then deletes the other programs. A request can start an instance, give it another program, or copy it between
+the question and the deletion. Without a rule, `collect` deletes the program that the instance runs, and its variables are lost.
+
+- **A row in `kept` comes before the program reaches the instance,** in the transaction that finds or stores this program. So no state of the store has the program without its row.
+- **The rows go away when no such request runs.** The shared lock of the folder `instances/` says it, and the system frees the lock at the end of a process. So a request that dies needs no repair.
+- **`collect` never waits for the lock alone.** Requests about instances can follow each other without a gap. `collect` then keeps some programs more until a later one.
+- **A `collect` that sees a new row begins again,** because it did not look which code and which results this program needs.
+- **Rejected: a row with the number of the process of the instance.** The backup takes the place of an instance after a request that failed, and it has another number.
+- **Rejected: `collect` holds one lock against all requests about instances.** An instance can run code for minutes, and `collect` would wait for it, or the requests would wait for `collect`.
+- **Rejected: `collect` asks the instances again in its transaction.** An instance can wait for the store then, and each of the two waits for the other one.
+- **What it costs:** one short transaction for a `copy-instance`, an `exchange-instances`, and a `start` whose program the store has.
+- **Shown by:** "an instance keeps its program when it gets it beside a collect" and "the row of a request about an instance goes away with the first collect that no such request is beside" in
+  [CollectTest.jl](../../test/CollectTest.jl).
+
+## 210. One function without machine code takes the result only from the tests that reach it
+
+**Built** in step 3 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
+answer on 2026-12-24: it names the function, only the tests that reach it have no result, and the good machine code stays.
+
+- **A copy writes each block when it is ready.** So the number of its blocks names the function with the fault, also when LLVM ends the process without a word. **Rejected:** a message before each function. It
+  would say the same with more writes.
+- **A new copy goes on after the function.** A copy that ends before LLVM is ready gives no function a block, and no new copy starts, because it would end in the same way.
+- **The tests are in `blocked`,** as the tests behind an error of the program, so an agent finds the function in the same place. The field `error` in front of the results says that the fault is one of the server.
+- **Such a test breaks the setting `tests` of a branch,** because nobody knows its outcome.
+- **The store keeps nothing about the fault.** The next request tries again.
+- **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), and "a process of the server that
+  gets SIGKILL stops only its own work".
+
+## 212. A write to an open file goes to the file at once
+
+**Built** in step 3 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([stream.gl](../../library/library/stream.gl)). **A proposal of the assistant.** `write` and `print` into an `IOStream` call the
+system each time, and `flush` does nothing. Julia collects up to 32,768 bytes and writes them at a `flush`, at a `close`, when the array is full, or at the end of the program.
+
+- **Why:** a file that nobody closes loses nothing. Giulia runs no code of the program at the end of a run, so bytes that wait in a value of the program would be gone.
+- **What a program sees:** another read of the file finds the bytes before a `flush`. Each other result is that of Julia.
+- **The cost:** 300,000 calls of `println` with 21 bytes each need 53 ms, and 16 ms in Julia. A program that writes many short parts can write them into an `IOBuffer` first.
+- **Rejected: a buffer in the `IOStream`,** as long as nothing writes it at the end of the run, and when the run stops at an exception or at Ctrl-C.
+- **Possible later: a buffer in the run process,** which knows each end of a run. It needs a new call of the system and no change of a program.
+- **Shown by:** [StreamTest.jl](../../test/StreamTest.jl), and the random comparison `files`.
 
 ## Open decisions
 
