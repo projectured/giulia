@@ -10,7 +10,7 @@ const STOP_NOT_YET = 3                       # Julia does something here that th
 const STOP_CALL = 4                          # the last child is a call that never comes back, so nothing is left to do after it. `name` is that of an index whose
                                              # object is the first child, when an `end` in another child asks for it (`write_indexed!`).
 const STOP_FIELD = 5                         # the value of the only child has no field with the name `type`: a `FieldError`
-const STOP_SWAPPED_METHOD = 6                # as `STOP_METHOD` for `a > b` and `a >= b`, where Julia calls `isless(b, a)`
+const STOP_SWAPPED_METHOD = 6                # as `STOP_METHOD`, but the call has the second value first: Julia calls `isless(b, a)` for `a > b`, and `setindex!(a, b, 1)` for `a[1] = b`
 const STOP_CONVERSION = 7                    # Julia can not change the value of the first child into `type`, the type of its place: a `MethodError` of `convert`. The
                                              # number after it means the value of the second child, and so on.
 
@@ -98,9 +98,10 @@ function plan_stop!(plan::StopPlan, number::Int, message::String)
     if is_condition(path, length(path)) && node.type != 0 && node.type != NAME_BOOL && is_exact_type(checker.program, node.type)
         make_type_stop!(stop, node, NAME_BOOL)
     elseif stop.target == STOP_NOT_YET
-        # The error of a value can be that of the call around it: no method takes a value of its type.
+        # The error of a value can be that of the call around it: no method takes a value of its type. The index before a `=` is no call, but a part of the assignment.
         place = length(path) - 1
-        while place >= 2 && (path[place].kind == NODE_KEYWORD || is_pair(path[place]) && path[place - 1].name == NAME_WITH)
+        while place >= 2 && (path[place].kind == NODE_KEYWORD || is_pair(path[place]) && path[place - 1].name == NAME_WITH ||
+                             path[place].kind == NODE_INDEX && path[place - 1].kind == NODE_ASSIGNMENT && path[place - 1].children[1] === path[place])
             place = place - 1
         end
         # The call in an `invoke` has the method that the `invoke` names, and Julia throws a `TypeError` for a value that this method does not take.
@@ -214,6 +215,11 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         if target.kind == NODE_FIELD
             push!(parts, target.children[1])
             push!(parts, node.children[2])
+        elseif target.kind == NODE_INDEX && target.name != 0
+            # An `end` in the index asks for the object, which is no variable, so the object comes before the new element.
+            push!(parts, target.children[1])
+            push!(parts, node.children[2])
+            add_arguments!(parts, target, 2)
         else
             push!(parts, node.children[2])
             if target.kind == NODE_INDEX
@@ -233,7 +239,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         add_arguments!(parts, node, 4)
     elseif kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_ISA)
         push!(parts, node.children[1])
-    elseif kind == NODE_CALL && (node.name == NAME_REINTERPRET || node.name == NAME_ROUND && length(node.children) == 2)
+    elseif kind == NODE_CALL && (node.name == NAME_REINTERPRET || node.name == NAME_ROUND && length(node.children) == 2 && node.children[1].type == NAME_DATA_TYPE)
         push!(parts, node.children[2])
     elseif kind == NODE_CALL && calls_first_value(node.name)
         # The check makes the first child the call of the function, which runs after all the values.
@@ -297,8 +303,8 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
         parts = list_strict_parts(checker, call)
     end
     for part in join_nodes(called, parts)
-        if part.type == 0 || part.kind == NODE_STOP
-            return stop                      # the part has an error of its own
+        if part.type == 0 || part.type == NAME_NOTHING || part.kind == NODE_STOP
+            return stop                      # the part has an error of its own, or it is a call without a value
         end
     end
     if node.kind == NODE_FIELD && node.name != 0 && lacks_field(program, parts[1].type, node.name)
@@ -354,11 +360,19 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
         return 0
     elseif node.kind == NODE_ASSIGNMENT
         place = node.children[1]
-        if place.type <= 0 || !has_no_conversion(program, node.children[2].type, place.type)
+        if place.kind == NODE_INDEX && !calls_method(place) && has_no_element_change(program, list_changed_types(node))
+            if place.name != 0
+                return STOP_METHOD
+            end
+            return STOP_SWAPPED_METHOD       # the code computes the new element before the object
+        elseif place.type <= 0 || !has_no_conversion(program, node.children[2].type, place.type)
             return 0
         elseif place.kind == NODE_FIELD
             return STOP_CONVERSION + 1       # the code computes the object before the value
         elseif place.kind == NODE_INDEX && !calls_method(place)
+            if place.name != 0
+                return STOP_CONVERSION + 1
+            end
             return STOP_CONVERSION
         end
         return 0
@@ -414,7 +428,9 @@ function make_refused_slot!(program::Program, node::Node, target::Int)
     names = program.names
     name = node.name
     values = node.children
-    if node.kind == NODE_FOR
+    if node.kind == NODE_ASSIGNMENT
+        return make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_SETINDEX, list_changed_types(node)))
+    elseif node.kind == NODE_FOR
         name = NAME_ITERATE
         values = [get_loop_values(node)]
     elseif node.kind == NODE_INDEX
@@ -423,10 +439,11 @@ function make_refused_slot!(program::Program, node::Node, target::Int)
         name = get_number!(names, "lastindex")
     elseif node.kind == NODE_VALUE_CALL
         name = NAME_DECLARE
+    elseif node.name >= NAME_LESS && node.name <= NAME_GREATER_EQUAL
+        name = NAME_ISLESS                   # Julia compares two values with this function
     end
     types = list_value_types(values)
     if target == STOP_SWAPPED_METHOD
-        name = NAME_ISLESS
         types = [types[2], types[1]]
     end
     return make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, name, types))
@@ -525,6 +542,30 @@ function has_no_method(checker::FunctionChecker, node::Node)
            !(has_layout(program, node.name) && has_methods_above(program, node.name))
 end
 
+# The types of the values of the call `setindex!(object, value, index)` for an assignment to an element: the object, the new element, and the parts of the index.
+function list_changed_types(node::Node)
+    types = list_value_types(node.children[1].children)
+    changed = [types[1], node.children[2].type]
+    for index in 2:length(types)
+        push!(changed, types[index])
+    end
+    return changed
+end
+
+# Whether Julia has no method for the change of an element, which is so for each value that is no array and for which the program has no method.
+function has_no_element_change(program::Program, types::Vector{Int})
+    names = program.names
+    owner = types[1]
+    for type in types
+        if type == 0
+            return false
+        end
+    end
+    return owner != NAME_DATA_TYPE && !is_open_type(program, owner) && !is_vector_type(names, owner) &&
+           !(is_own_type(names, owner) && !is_union_type(names, owner) && !is_function_type(names, owner) && has_methods_above(program, owner)) &&
+           length(find_possible_methods(program, get_slot!(names, NAME_SETINDEX, types))) == 0
+end
+
 # Whether Julia has no method for a call of an array type, such as `T(1)`. It makes an empty array of no value, a copy of an array, and an array with `nothing` in each
 # place of `nothing` and a count.
 function lacks_array_method(program::Program, types::Vector{Int})
@@ -539,9 +580,13 @@ function has_keyword_argument(node::Node)
     return length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
 end
 
-# Whether the functions of Julia for arrays, numbers and texts have no method for a type: one of the program, `Nothing`, or a symbol.
+# Whether the functions of Julia for arrays, numbers and texts have no method for a type: one of the program, `Nothing`, or a symbol. A value with an error of its own
+# has the type 0.
 function lacks_methods(program::Program, type::Int)
     names = program.names
+    if type == 0
+        return false
+    end
     return type == NAME_NOTHING_TYPE || type == NAME_SYMBOL ||
            is_own_type(names, type) && !is_union_type(names, type) && !is_tuple_type(names, type) && !is_function_type(names, type) &&
            !has_methods_above(program, type)
@@ -634,7 +679,13 @@ end
 # the text of the method still has a result.
 function place_node_stop!(plan::StopPlan, node::Node)::Node
     writes_field = node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_FIELD
-    place_inner_stops!(plan, node)
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_INDEX && node.children[1].name != 0
+        # The code computes the new element between the object and the index.
+        place_inner_stops!(plan, node.children[1])
+        node.children[2] = place_node_stop!(plan, node.children[2])
+    else
+        place_inner_stops!(plan, node)
+    end
     if node.kind == NODE_STOP || node.kind == NODE_LIST
         return node
     end
@@ -672,6 +723,8 @@ function make_call_stop(node::Node, parts::Vector{Node})
     stop = make_node(NODE_STOP, 0, parts)
     if node.kind == NODE_INDEX
         stop.name = node.name
+    elseif node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_INDEX
+        stop.name = node.children[1].name
     end
     stop.number = node.number
     stop.target = STOP_CALL
@@ -750,6 +803,10 @@ function write_stop!(writer::LlvmWriter, node::Node)
         end
         type = part.type
         push!(values, value)
+        if index == 1 && node.target != STOP_CALL && find_indexed_name(node) != 0
+            push!(writer.indexed_names, find_indexed_name(node))
+            push!(writer.indexed_values, value)
+        end
     end
     note_node!(writer, node)
     if is_method_stop(node.target)
@@ -779,12 +836,27 @@ function write_stop!(writer::LlvmWriter, node::Node)
     add_line!(writer, ["unreachable"])
 end
 
+# The name of the index with an `end` that asks for the first part of a stop, or 0. A stop for `[1, 2][end] = "a"` has the object, the new element and the index as its parts.
+# The name of an index is its number, so that of an index around the stop is below the number of the stop.
+function find_indexed_name(stop::Node)
+    for index in 2:length(stop.children)
+        last = find_last_index(stop.children[index])
+        if last.kind == NODE_LAST_INDEX && last.children[1].kind == NODE_NONE && last.children[1].name > stop.number
+            return last.children[1].name
+        end
+    end
+    return 0
+end
+
 # Throw the `MethodError` of a stop, whose children have the values `values`.
 function write_method_stop!(writer::LlvmWriter, node::Node, values::Vector{String})
     kind = REFUSED_TEXT
     places = Int[]
     if node.target == STOP_SWAPPED_METHOD
         places = [2, 1]
+        for place in 3:length(values)
+            push!(places, place)
+        end
     elseif node.target >= STOP_CONVERSION
         kind = REFUSED_CONVERSION
         places = [node.target - STOP_CONVERSION + 1]
