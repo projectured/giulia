@@ -1,7 +1,7 @@
 # A program opens a window
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. The design of step 4 is written. Its code waits for part 2
-> of the type parameters on `main`, which is in step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). Part 1 is there.
+> **Status (2026-12-24):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. The design of step 4 is written, and
+> the owner decided how the compiler knows a `Ref`. Its code waits for part 2 of the type parameters on `main`, which is in step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). Part 1 is there.
 
 ## 1. The goal
 
@@ -186,8 +186,8 @@ At the safety level 2, the code of `unsafe_store!` reads the word of the active 
 
 ### 5.5 `Ref`
 
-The design of 2026-12-23. All points are proposals of the assistant. The two probes behind them ran on the branch `exact-types` 3375a3d5, which has part 2 of the type
-parameters, and in stock Julia 1.14.
+The design of 2026-12-23, checked on 2026-12-24 against the code of `exact-types` 53ad2688. The owner decided on 2026-12-24 that the compiler knows a `Ref` by its name and its
+form. All other points are proposals of the assistant. The two probes behind them ran on `exact-types` 3375a3d5, which has part 2 of the type parameters, and in stock Julia 1.14.
 
 **What works on that branch without a change of the compiler.** A program wrote `Ref` as a struct with two methods, and 16 tests of it passed. They cover numbers, plain structs,
 addresses, `Ref{Any}(nothing)`, a field and an argument with a default value of the type `Ref{...}`, a closure that changes a `Ref`, `isa`, `===`, and the `InexactError` of
@@ -228,13 +228,17 @@ for an array, which goes to a `Ptr` of each type, and it is what Julia does:
 | a `Vector{Int32}` for a `Ptr{Int64}` | C writes into it |
 | another struct that can change, for a `Ptr{Cvoid}` | a `MethodError` |
 
-- **The compiler knows a `Ref` by its name and its form:** a struct that can change, with the name `Ref`, one type parameter, and one field of the type of this parameter. The name is the one that a person
-  sees, as for `LIBC_strlen_is_pure`. So a rename of `Ref` gives an error at each call of C that takes one, and no wrong code.
+- **The compiler knows a `Ref` by its name and its form** (the owner, 2026-12-24): a struct that can change, with the name `Ref`, one type parameter, and one field of the
+  type of this parameter. The name is the one that a person sees, as for `LIBC_strlen_is_pure`. So a rename of `Ref` gives an error at each call of C that takes one, and no wrong code.
   **Rejected:** each struct that can change goes to C. Stock Julia refuses such a call, so the same program would run only in Giulia.
   **Rejected:** `Ref` as a type of the compiler, as proposal 6 says.
 - **The value does not move** while C can have its address. The run process already has the sign for this in each struct that can change, so it does not change.
-- **The facts** are those of an array: C can change the `Ref` and keep its address, so the call changes the object that the variable holds. A pure C function does neither.
-- **A traced run** notes the write into the field, so `explain` shows what C changed.
+- **The facts:** C can change the `Ref` and keep its address, so the call changes the object that the variable holds. A pure C function does neither. The step of the write names
+  the field, as `Ref{Int32}.x`, which is the text of an assignment `reference.x = value`. So `writes(reference.x)` covers a call of C. A step without a field is a write
+  of an array, and then this declaration would not cover it.
+- **A condition of a struct** needs no rule here. It can not read what a `Ref` holds, because a `Ref` is another object, and a struct with type parameters has no condition yet.
+- **A traced run** notes the write of field 1, so `explain` shows what C changed. For an array it notes each element.
+- **`fix_address!` and `free_address!`** take a `Ref` already, because they take each struct that can change.
 - **A `Ref{Float64}`,** and one of a struct with a float, counts as a float that C gets or gives.
 
 **Messages:**
@@ -243,6 +247,21 @@ for an array, which goes to a `Ptr` of each type, and it is what Julia does:
 |---|---|
 | a `Ref{Cint}` for a `Ptr{UInt8}` | C needs `Ptr{UInt8}`, and a `Ref{Int32}` goes only to a `Ptr{Int32}` or a `Ptr{Cvoid}` |
 | a `Ref{Any}`, a `Ref{Bool}` or a `Ref{String}` for a `Ptr{Cvoid}` | the types that C can have. Julia accepts these, and C then sees the memory of Julia. |
+| a `Ref` whose type parameter only the run knows, for each `Ptr` | the same message, because the compiler does not know what C writes |
+| a call of C that changes what the `writes` of its method does not have | "this call of C changes ...". The text says "this assignment" now, for an array too. |
+
+**Where the rule goes.** One new function says whether a type is a `Ref` that C can have, and gives the type of its value. It looks for the braces first, which most types do not have.
+
+| Place | Change |
+|---|---|
+| `gives_address` in `CFunction.gl` | a `Ref{S}` goes to a `Ptr{S}` and to a `Ptr{Cvoid}`, when `is_memory_type` accepts `S` |
+| `check_c_argument!` | the messages of the table above |
+| `write_c_call!` | after the call, the note of the write of field 1. The sign that the value does not move is there for each argument that is no address. |
+| `write_c_address!` | the address of the object is that of the field, so there is no load, as there is for an array |
+| the steps of a call of C in `Summary.gl` | the write with its field |
+| `describe_write` in `Summary.gl`, `describe_break` in `Cause.gl` | the words for a call of C and for a `Ref` |
+
+`reaches_float` needs no change, because it already goes through the fields of a struct that can change. The step needs no new entry of the machine, helper, kind of node, or fault.
 
 ## 6. The test of the window
 
@@ -317,7 +336,8 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
   The work, in this order. The design and its probes are done since 2026-12-23. The code starts when part 2 is on `main`, because its base still changes until then.
   - [ ] the file `reference.gl` of the library, with its calls in the comparison of the library
-  - [ ] the rule for a call of C: the check, the code, the facts, the trace, the floats, and the messages, each with a test that fails without it
+  - [ ] the rule for a call of C at the places of the table in section 5.5: the check, the code, the facts with the field, the trace, and the messages, each with a test that
+    fails without it; and a test that a `Ref{Float64}` counts as a float
   - [ ] a run in which C keeps the address of a `Ref` while a search for free memory moves the other values
   - [ ] the program of the window with `Ref`, and measures 1, 2 and 4 again
   - [ ] a new seed, the records, the documents and the decision 179
