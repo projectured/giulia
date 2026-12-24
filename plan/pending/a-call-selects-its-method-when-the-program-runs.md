@@ -2908,7 +2908,8 @@ What the language has for open values then does the work: a field by its name, a
   - *A question for a method with type parameters* also waits for the limit of each type parameter when a type in it does not exist (`list_block_types`). The block of such a method has all its limits, also behind a value that
     always fits.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
-  measures and the documents follow.
+  measures and the documents follow. State on 2026-12-24: the random programs, the measures and the documents are done. *Open, for after the land:* the exact code in place of the general code. It changes the cost of a call and
+  no value.
   - *The random programs of `language` call general codes:* a call of a function with type parameters gets a value of an open type at some places, so the run selects the method, and the run tests the type of the
     result. The program without these values is the one with exact codes. A function with a tuple as an argument gets no such call, because a call selects no method by the types in a tuple yet.
   - *A call such as `P1{T}(value)` in a general code* is one of the default constructor when no method of the program takes this count of values, also when the struct has a method for another count.
