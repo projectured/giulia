@@ -459,7 +459,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 3. **Done on 2026-12-22 ([section 14](#part-3-the-checker)).** `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
 4. **Done on 2026-12-22 ([section 14](#part-4-the-questions-and-the-binder)).** `QuestionTest`, `BinderTest` and `CodeTest`.
 5. **Done on 2026-12-23 ([section 14](#part-5-the-language)).** `LanguageTest`, with the expected results of its 24 places that ask Julia.
-6. **`comparison/`** for the reader, the language, the names and the compiler: the places of parts 1 to 5 that asked Julia, and the comparisons of
+6. **Built on 2026-12-24 ([section 14](#part-6-the-folder-comparison-the-design)). `comparison/`** for the reader, the language, the names and the compiler: the places of parts 1 to 5 that asked Julia, and the comparisons of
    these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
 7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
    with each helper that only they use. This large run is a job of the evening or of GitHub, as the order of the sessions says.
@@ -751,7 +751,14 @@ So the land adds 9.9 points to the budget. Most of `TestProgramTest` is one step
 compiler takes 8 s of it. An edit that ran 112 tests again without new code of the compiler took 1.6 s, so all 644 tests need less than 10 s. About 33 s are left for the machine code of the compiler, or
 about 6 points. The build of the server for the tests makes machine code of the same functions. The tests in Giulia do not use it yet.
 
-**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. On 2026-12-24 the owner approved the land again, with a limit of 135 % for the branches that wait for their land at that time. Before the land it takes the newest `main`, and the tests run again.
+A second measure on 2026-12-24, with 742 tests, gave the parts of `TestProgramTest` as shares of the budget: the edit of the compiler with its check 2.2 %, all tests again without new code 1.6 %, the start of
+the server 0.4 %, and about 8 % for the machine code of 3,778 functions. `RequestTest.gl` alone needs 1,719 of them. Two ways to make it cheaper were tried and not taken:
+
+- **The memory settings of an agent for the program `tests`** in place of the strict ones: 10.5 % in place of 12.4 %. With 24 random faults in the compiler (seeds 4200 to 4223), both settings found the same 15
+  faults and missed the same 9. This says nothing about a fault in the search for free memory, because each random fault is in `compiler/` and this search is in `runtime/`.
+- **A store that starts from the seed in git.** The start needs 10.6 %, and the tests then find no code in it: the seed has code for each x86-64 processor, and a test gets code for this one.
+
+**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. On 2026-12-24 the owner approved the land again, with a limit of 135 % for the branches that wait for their land at that time. Before the land it takes the newest `main`, and the tests run again. It landed on 2026-12-24 as bb4b1725.
 
 **The merges before the land (2026-12-23).** This branch lands directly after `exact-types`, because the branches before it still change the shortened Julia files. So only this branch writes their new
 checks in Giulia, one time. Each merge has its own commit:
@@ -797,3 +804,92 @@ checks in Giulia, one time. Each merge has its own commit:
 5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
 6. Give each new piece of text of `LanguageText.jl` also to `LanguageText.gl`. `PrinterTest` fails without it.
 7. Run `julia --project test/runtests.jl TestProgramTest ReaderProgramTest LanguageProgramTest` and the Julia files that you changed.
+
+### Part 6: the folder `comparison/`, the design
+
+A probe ran on 2026-12-24 with only the commands of `giulia` and stock Julia, without `src/`. Each choice below is a proposal of the assistant inside of section 4.
+
+**How a comparison asks the compiler.** An answer of `evaluate` has at most 10,000 bytes of a value or of an output, so it can not give the trees of many texts. An executable has no such limit. So
+`comparison/` makes a store with `giulia start`, which begins with the seed of the repository. It makes a branch from the branch `server`, which holds the compiler, puts a small driver in Giulia into it, and
+builds the driver as an executable. The driver reads a file with many questions and prints the answers. Stock Julia writes the questions and compares the answers.
+
+| Comparison | Commands of `giulia` | What the driver does | State |
+|---|---|---|---|
+| the reader and the printer | `start`, `branch`, `set`, `build` | reads each text, and prints its trees, its notes, its printed text or its errors | **built on 2026-12-24** |
+| the names | the same | prints the names that no function can have, and the rank of each operator | **built on 2026-12-24** |
+| the types | the same | makes a program of a text, and prints the errors of each definition and the type of each result | **built on 2026-12-24** |
+| the compiler | the same | prints the text for LLVM of each function and the layout of each type | **built on 2026-12-24** |
+| the language, its library and the code | `start`, `branch`, `set`, `build`, `evaluate` | answers questions about the facts of the methods; the random program itself is the program of a second branch, with a start function | **built on 2026-12-24** |
+
+**The measures of the reader,** on 2 cores with a peak of 0.8 GB:
+
+| Step | Time |
+|---|---|
+| compile the program `giulia` | 3.2 s |
+| the first start from the seed | 26 s |
+| the branch and the edit with the driver | 0.4 s |
+| the first build, with 575 functions | 2.6 s |
+| a build without an edit | 0.05 s |
+| 500 random texts with 357,495 bytes in the executable | 25 ms |
+| the same texts in stock Julia, after its first run | 184 ms |
+
+So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and the fixed costs come one time for each run.
+
+- **The driver has names of its own.** The first driver of the probe had a function `append_tree!`, as the compiler has. The edit then changed the compiler, and the build gave an error. So the program that starts
+  the comparison reads the answer of `set`, and stops when the edit changed something that was there.
+- **No file moves in this part.** The files of `test/` load the package of `src/`, so `comparison/` takes only the definitions that need nothing of it, by their names (`Definition.jl`). The rest of
+  part 7 moves them. So this part gives no conflict to a branch that changes `test/`, and there is one copy of each helper.
+- **The comparisons of today stay in `test/`** until the rest of part 7. A comparison in `comparison/` must find each fault that the old one finds, on the same random seeds, before the old one goes away.
+- **`add_condition_checks` of `src/`** gives a program in stock Julia the checks of its conditions. The comparison of the language and the one of the compiler need it. Its file `src/ConditionChecks.jl` uses nothing else of
+  the package, so `comparison/` includes it from there, and there is one copy. Step 5 moves it.
+- **The reader and the names, checked on 2026-12-24.** For the seeds 1000 to 1002, the new comparison gives exactly the counts of the old one: 1026, 1067 and 1073 texts that both accept, and no difference. With a fault
+  in the rank of the shifts in a copy of the compiler, the comparison of the names fails. The chosen texts of `ReaderComparisonTest.jl` and the 1,500 slots pass too. The names, the reader and 3 rounds need 52 s with 2 cores and 0.9 GB.
+- **The definitions of `test/` call the compiler as the module `Compiler`.** `comparison/Compiler.jl` is a module with this name, whose answers come from the executable. So the old and the new comparison have one copy of each rule.
+- **What stays of `NamesTest.jl`:** the check of the numbers of `runtime/Runtime.h` against those of the compiler asks nothing of stock Julia. It needs another place in the rest of part 7.
+- **The language, measured on 2026-12-24** with 10 random programs and 60 calls on 2 cores. Both ways gave a value for the same calls. Times for one program:
+
+  | Step | `build` | `evaluate` |
+  |---|---|---|
+  | `set` of the program | 193 ms | 193 ms |
+  | make it ready | 428 ms for the build | 39 ms for the start of the instance |
+  | 6 calls | 6.5 ms, one process for each call | 332 ms, with the code of each request |
+
+  So each way runs about 100 programs in a minute.
+- **A random program runs in one of two ways, as the draw of the old comparison says:** in an executable, whose code calls the methods for a value of an open type itself, or in an instance, whose run process selects the
+  method. The old comparison has the same two ways. The argument and the result of a call go through files, because an answer of `evaluate` has at most 10,000 bytes.
+- **The process of the compiler stays open** and answers one question after another, because the comparison of the language has about 200 questions for each program.
+- **The settings of the memory:** the server, its instances, the process of the compiler and each executable search for free memory after each 100 values, as the run processes of the tests do. This makes a run 18 % longer.
+- **The tests of the language in Giulia** run in stock Julia too: 216 of 217 pass. `test_language_fail_deep_calls` is left out, because stock Julia has another rule for a full stack.
+- **The compiler in stock Julia** gives the same 22.5 MB of text for LLVM as its machine code, for the 3,624 definitions of its source.
+- **The new comparisons against the old ones, on the same seeds,** each with 2 cores:
+
+  | Kind | Seeds | Counts, equal in both |
+  |---|---|---|
+  | the language | 1000 to 1002 | 360 calls, 12,567 checked facts, 392 selections, 0 different |
+  | the printer | 1000 and 1001 | 767 texts, 0 different |
+  | the library | 1000 and 1001 | 135,000 calls, 7,650 exceptions, 1,191 results `NaN` with other bits, 0 different |
+  | the types, against `MutationTest.jl` | 2 | 186 accepted programs of 4,000, 0 different |
+
+- **Faults in a copy of the compiler, one round each.** Each kind found its fault, except the first one of the types:
+
+  | Kind | The fault | What the comparison says |
+  |---|---|---|
+  | the language | the `-` of floats adds them; a selection compares only the methods before it; the fact of a `push!` without its element | 2 results, an error of a round, and 5 facts are different |
+  | the printer | a comparison in a comparison has no parentheses | 58 texts are different |
+  | the library | `cld` of two numbers without a rest gives one more | 120 calls are different |
+  | the types | the sum of a `Bool` and a number is a `Bool` | not found: none of the 196 accepted programs has such a sum, and the old test has the same programs |
+  | the types | the shift of a `UInt8` is an `Int` | a chosen program has another type |
+  | the code | a product with the constant 100 is a sum | 1 of 20 random programs is different |
+  | the compiler | only the executable has another function `choose_instruction` | 18 of 20 random programs, and 1 chosen one, have another text for LLVM |
+
+- **A fault of `main` that the comparison found on 2026-12-24,** with the seed 1005 of `library`: `evaluate` answers `a fault in the server: … the machine code has no function`. Three things
+  together make it. A program has a value of the type `P1{S1}`. An edit then takes `S1` away and keeps `P1`. A request then reads a field of a value of an open type, as in `value.x1`. For such a request
+  `list_struct_slots!` (`server/Instance.gl`) lists each struct type that the store ever had. It asks only `has_layout`, and `P1{S1}` still has a layout, with an error. But the description of the type asks `has_type`, and its
+  code is empty. The old type stays in the store, so each later request with such a field fails too. The rounds of the kinds `library` and `language` met this fault one time in 60 to 100 programs. So the
+  correction is a commit of this branch: `list_struct_slots!` asks `has_type` too. A test in `FieldNameServerTest.jl` repeats the fault with a program of 9 lines.
+- **After the merge with the tuples of each length of `main` on 2026-12-24,** the comparison has the new checks of the old one: the depth of the calls, the bytes that a method makes, and the exact type of a thrown tuple.
+  Three questions to the compiler are new for them. All kinds pass: 338 checks in 7 min with 2 cores and 2.9 GB, of which 1.5 min are the new checks of the language.
+  On the seeds 1000 and 1001, the reader, the printer, the library and the language give the counts of the old comparison again: 2,076 and 807 accepted texts, 170,000 calls of the library and 270 calls of programs, 0 different.
+  Only `checked` and `results` of the language are larger, by 12 and 4. These are the second calls in stock Julia that give the text of `showerror` for an executable.
+- **All kinds** with their few rounds need 5 to 7 min with 2 cores and 3 GB. A job of the night runs them for 40 minutes; this job is a proposal of the assistant.
+- **For the rest of part 7:** the definitions that `comparison/` takes from `CheckerTest.jl`, `CodeTest.jl`, `LanguageTest.jl` and `NamesTest.jl` move into `comparison/` when these files go away.
