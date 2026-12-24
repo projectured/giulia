@@ -18,9 +18,10 @@ function add_name_functions!(julia_module)
 end
 
 """
-Define a program in a new module of Julia. A definition comes after the types that it names. Julia can not define a field whose type comes later, as in two
-structs that name each other, or whose type has no definition, so such a field takes each value. To interpret saves the time of the compiler. Each function
-calls `start_call` with its slot when it starts. `get_shown_name` gives the name of a struct that a text of the program shows.
+Define a program in a new module of Julia. A definition comes after the types that it names, and a constructor after its struct, because Julia drops the
+methods of a function when a struct takes its name. Julia can not define a field whose type comes later, as in two structs that name each other, or whose type
+has no definition, so such a field takes each value. To interpret saves the time of the compiler. Each function calls `start_call` with its slot when it starts.
+`get_shown_name` gives the name of a struct that a text of the program shows.
 """
 function load_in_julia(program; is_interpreted = false, start_call = nothing, get_shown_name = identity)
     julia_module = add_language_functions!(Module(:Program))
@@ -41,7 +42,8 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing, ge
         get_slot(definition) in loaded && return
         push!(loaded, get_slot(definition))
         methods = definition isa StructDefinition ? filter(other -> is_inner_method(other) && other.name == definition.name, collect(values(program.definitions))) : []
-        for part in [definition; methods], type in find_types(part), name in find_type_names(type)
+        type_names = [name for part in [definition; methods] for type in find_types(part) for name in find_type_names(type)]
+        for name in [definition.name; type_names]
             type_definition = get(program.definitions, name, nothing)
             type_definition === nothing || load(type_definition)
         end

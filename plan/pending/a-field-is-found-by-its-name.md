@@ -847,6 +847,10 @@ Written on 2026-12-24, with parts 1 to 3.
   | `load` into an empty store, 10000 functions, instructions | 42.63 G | 43.58 G | 2.2 % | a step. `load` needs about 4 million instructions for each function, and 0.7 G more at two places between 9,000 and 10,300 functions. One is now between 9,900 and 10,000. It is probably one more search for free memory |
 
   The seed has 80 more functions and is 1.6 % larger. `CloneTest` needs 13.1 % of the budget.
+- **The times,** measured in turns against `9ba410bdb` on 2026-12-24, five turns with four processors, and each side ran only the group `executables`: the first build of the compiler needs 1.5 % more time, and the whole run 1.5 % more cycles and 1.0 % more
+  instructions. A build after an edit needs 2.6 % more time. The seed is 1.6 % larger. A run of three groups at the same time showed 16 to 23 % for the first build, because this branch has one more part, the renames of a field, on the same four processors.
+- **Each test file ran after the last change of the source.** Two failed, and both faults were in the tests. The helper that gives a program to stock Julia could define a constructor before its struct, and Julia then drops the methods of the function, so the
+  random edits of `LanguageServerTest` found a difference that is not in the language. The seed of `ProofTest` did not reach a start of the server again, so it has another one.
 - **The cell of "Done when" is a test** in `EmptyFieldTest`, compared with stock Julia: cells of the types `String`, `Int`, `Vector{Int}` and `Union{Nothing,String}`, with readers, a write that makes them invalid, and a computation that throws.
   It has the type parameter `T` and `new{T}()`, as the editor writes them. The closure of a computation names the type of its argument, because the selection of a method with type parameters for a value of the type `Any` is not in the
   language yet.
