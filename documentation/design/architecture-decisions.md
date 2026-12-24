@@ -4321,6 +4321,22 @@ runs the tests, and only then moves the branch ([server.md](../package/server/se
 - **Shown by:** [BranchRuleTest.jl](../../test/BranchRuleTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl), whose model knows for each move whether the
   setting holds.
 
+## 179. The compiler knows a `Ref` by its name and its form
+
+**Built** in step 4 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([reference.gl](../../library/library/reference.gl), [CFunction.gl](../../compiler/CFunction.gl)).
+**The owner** decided on 2026-12-24 that the compiler knows a `Ref` by its name and its form. The other points are choices of the assistant.
+
+- **`Ref` is a struct of the library,** with one field and three methods, and no type of the compiler. The type parameters give all that it needs, so a program without the library pays nothing.
+  **Rejected: a type of the compiler,** which proposal 6 of the plan was. It needs a rule in the reader, the checker, the machine code and the printer for what 15 lines of the language do.
+- **The call of C is one rule:** a `Ref{S}` goes where C needs a `Ptr{S}` or a `Ptr{Cvoid}`, when C can have an `S` in its memory. This is what Julia takes, without the types whose values are addresses
+  of the memory of Julia, such as `Ref{Any}` and `Ref{String}`.
+- **How the compiler knows it:** a `mutable struct` with the shown name `Ref`, one type parameter, and one field of the type of this parameter. So the address of the object is that of the value,
+  and a rename gives an error and never wrong code. **Rejected: each struct that can change goes to C.** Stock Julia refuses it, so a program would run only in Giulia.
+- **C can keep the address, and it can write.** So the value gets the bit of [decision 96](#96-a-value-whose-address-c-saw-does-not-move), and the call changes the object, as for an array. The step of the change
+  names the field, as an assignment does. So `declares(writes, Ref{Int32}.x)` covers it. A traced run notes this field, and `explain` shows what C wrote.
+- **Shown by:** "a `Ref` gives what that of Julia gives, also in a call of C" in [LibraryFunctionTest.jl](../../test/LibraryFunctionTest.jl), "a value that C wrote into a `Ref`" in
+  [ExplanationTest.jl](../../test/ExplanationTest.jl), the messages in [CheckerTest.gl](../../test/CheckerTest.gl), and the program of [WindowTest.jl](../../test/WindowTest.jl).
+
 ## 180. A test has a clock of its own
 
 > **Status:** built; the owner approved the design on 2026-12-23 · **Read more:** [language.md](../package/compiler/language.md#the-clock), [tasks.md](../package/runtime/tasks.md#the-line)

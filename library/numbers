@@ -1,7 +1,9 @@
 fetch(103) woa90krb73
+getindex(5797) jt07z4c1no
 notify(69) eso602gt2p
 notify(69, Any) yoe4sg8v9c
 notify(71) tbxm12a09v
+setindex!(5797, Any) i66k8ccpvn
 wait(103) wjk98pl2jw
 wait(69) a136r3y0pw
 wait(71) r9cyxkmntw
@@ -253,3 +255,7 @@ wait(73) srten8cebd
 5794(Function, Any, Any) dbnksok9ut
 5795 wqcalkmz68
 5795(IOBuffer, Union{Nothing,IO}) uynjfmobve
+5796 zxqoxki24j library/reference.gl
+5797 gaokg26i8a
+5797{#1}() zm187nohin
+5798 cykpemubyf

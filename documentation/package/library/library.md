@@ -25,6 +25,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
+| [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
@@ -48,6 +49,23 @@ constants of `library/character.gl`, which are texts of 18 KB together. [make-ch
 - **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
+
+## `Ref`
+
+A `Ref{T}` holds one value of the type `T`, which can change. A program uses it for a value that a closure or another method changes, and for a value that C reads or writes:
+
+```julia
+width = Ref{Cint}(0)
+height = Ref{Cint}(0)
+ccall((:SDL_GetWindowSize, SDL), Cvoid, (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cint}), window, width, height)
+width[] + height[]                           # what C wrote
+```
+
+- **It is ordinary code:** a struct with one field and three methods. Only the call of C is a rule of the compiler ([language.md](../compiler/language.md)), and it knows the struct by its name and its form.
+  So a rename of `Ref` gives an error at each call of C that takes one.
+- **`Ref{T}()` starts with zeros** when `T` is a type of numbers, an address, or a struct with only such fields. In Julia its bytes can be of any value. For another type, such as `String`,
+  the call throws an `UndefRefError`. Julia throws it at the first read.
+- **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
 
 ## The tasks
 
@@ -121,7 +139,7 @@ Each kind of call of a text or of a number gets the same random arguments in thr
 - **The short comparison** before a land gives each kind of call 20,000 random arguments ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 [LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) makes 100 calls of each kind in the three ways, without the random programs. It compares each character with Julia. It also loads the folder into a new store, writes it
-again and compares the files, and merges the library into a program that has a `max` of its own.
+again and compares the files, and merges the library into a program that has a `max` of its own. A program with each use of a `Ref`, also in calls of C, gives what it gives with the `Ref` of Julia.
 
 [TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.

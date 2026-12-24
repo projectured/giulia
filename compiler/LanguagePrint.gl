@@ -160,7 +160,7 @@ const PRINT_FUNCTIONS = """
         show_summary(io, exception.a)
         write(io, " at index [")
         index = exception.i
-        if index isa Tuple || index isa Vector || index isa NamedTuple
+        if index isa Tuple || index isa NamedTuple || ask(1, index, 0) == 5
             for place in 1:length(index)
                 if place > 1
                     write(io, ", ")

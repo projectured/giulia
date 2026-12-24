@@ -1481,6 +1481,13 @@ function describe_field(checker::FunctionChecker, node::Node)
     return combine_texts([get_text(names, type), ".", get_text(names, name)])
 end
 
+# The one field of a `Ref`, as `Ref{Int32}.x`.
+function describe_reference_field(checker::FunctionChecker, type::Int)
+    names = checker.program.names
+    layout = get_layout!(checker, type)
+    return combine_texts([get_text(names, type), ".", get_text(names, layout.field_names[1])])
+end
+
 # The steps of a function that finds the fields of a struct by their names. A `getfield` with a symbol in the text is the use of a field.
 function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     requires(finds_fields(node.name))
@@ -1906,20 +1913,26 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_SPLAT_TUPLE
         return add_splat_tuple_steps!(facts, checker, node)
     elseif kind == NODE_C_CALL
-        arrays = Int[]
+        written = Int[]                      # the arrays and the `Ref`s, and the field of each `Ref`
+        fields = String[]
         kept = Int[]
         for index in 4:length(node.children)
-            value = add_value_steps!(facts, checker, node.children[index])
+            argument = node.children[index]
+            value = add_value_steps!(facts, checker, argument)
             if value != 0
                 push!(kept, value)
             end
-            if value != 0 && is_vector_type(program.names, node.children[index].type)
-                push!(arrays, value)
+            if value != 0 && is_vector_type(program.names, argument.type)
+                push!(written, value)
+                push!(fields, "")
+            elseif value != 0 && is_reference_type(program, argument.type)
+                push!(written, value)
+                push!(fields, describe_reference_field(checker, argument.type))
             end
         end
         # The system can have no such library or function.
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
-        # A C function that the program declares pure changes nothing. Each other one can change each array that it gets.
+        # A C function that the program declares pure changes nothing. Each other one can change each array and each `Ref` that it gets.
         if node.target == 0
             add_step!(facts, STEP_EFFECT, 0, NAME_CCALL, node)
         elseif !is_c_function_pure(program, checker.called_slots[node.target])
@@ -1927,8 +1940,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         else
             return 0
         end
-        for array in arrays
-            add_step!(facts, STEP_STORE, array, 0, node)
+        for index in 1:length(written)
+            add_step!(facts, STEP_STORE, written[index], 0, node)
+            facts.fields[length(facts.fields)] = fields[index]
         end
         for value in kept
             add_step!(facts, STEP_KEEP, KEEPER_C, value, node)
@@ -3878,6 +3892,8 @@ end
 function describe_write(checker::FunctionChecker, node::Node)
     if node.kind == NODE_CALL
         return combine_texts(["`", get_text(checker.program.names, node.name), "`"])
+    elseif node.kind == NODE_C_CALL
+        return "this call of C"
     end
     return "this assignment"
 end

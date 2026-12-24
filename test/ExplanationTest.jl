@@ -156,6 +156,24 @@ const LETTER_PROGRAM = """
     end
     """
 
+# C writes the exponent of the number into the `Ref`.
+const SPLIT_PROGRAM = """
+    const LIBM = "libm.so.6"
+    mutable struct Ref{T}
+        x::T
+    end
+    function split_number!(exponent::Ref{Cint}, number::Float64)
+        ccall((:frexp, LIBM), Cdouble, (Cdouble, Ptr{Cint}), number, exponent)
+        return nothing
+    end
+    function test_exponent()
+        declares(outside_effect)
+        exponent = Ref{Cint}(0)
+        split_number!(exponent, 40.0)
+        return exponent.x == Cint(6)
+    end
+    """
+
 const STEP_PROGRAM = """
     mutable struct Log
         steps::Vector{Int}
@@ -320,6 +338,11 @@ const TASK_CASES = [
         @test explain("table.last = name" => "table.last = \"x\"") == (nothing, nothing, nothing, nothing)       # the test still passes
         @test explain_edit("test_place()", TABLE_PROGRAM, replace(TABLE_PROGRAM, "table.last = name" => "table.last = \"x\""))[2:4] ==
               ("table.last", "\\\"a\\\"", "\\\"x\\\"")
+    end
+
+    @testset "a value that C wrote into a `Ref`" begin
+        edit = replace(SPLIT_PROGRAM, "number, exponent)" => "number * 2.0, exponent)")
+        @test explain_edit("test_exponent()", SPLIT_PROGRAM, edit) == ("split_number!(Ref{Int32}(Int32(0)), 40.0)", "exponent.x", "Int32(6)", "Int32(7)")
     end
 
     @testset "a text, a list of bytes, and an object with two names" begin

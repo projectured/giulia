@@ -146,17 +146,23 @@ function find_c_call_type!(checker::FunctionChecker, node::Node)
     return node.children[2].name
 end
 
-# The address of C can have another type, as in Julia. A text, and an array of values that C can have, go to C as the address of their first byte.
+# The address of C can have another type, as in Julia. A text, an array of values that C can have, and a `Ref` of such a value go to C as the address of
+# their first byte.
 function check_c_argument!(checker::FunctionChecker, node::Node, type::Int)
+    program = checker.program
     found = find_value_type!(checker, node)
-    if found == 0 || found == type || is_address_type(checker.program.names, type) && gives_address(checker.program, found, type)
+    if found == 0 || found == type || is_address_type(program.names, type) && gives_address(program, found, type)
         return
     end
-    add_check_error!(checker, node, combine_texts(["C needs ", get_text(checker.program.names, type), ", ", describe_value(checker, node), " gives ",
-        get_text(checker.program.names, found)]))
+    message = combine_texts(["C needs ", get_text(program.names, type), ", ", describe_value(checker, node), " gives ", get_text(program.names, found)])
+    if is_address_type(program.names, type) && is_reference_type(program, found)
+        message = combine_texts([message, describe_reference_rule(program, found)])
+    end
+    add_check_error!(checker, node, message)
 end
 
-# Whether a value of the type `type` goes to C where C needs an address of the type `address_type`. A text is an address of bytes only.
+# Whether a value of the type `type` goes to C where C needs an address of the type `address_type`. A text is an address of bytes only, and a `Ref` is one
+# of its own value only, as in Julia.
 function gives_address(program::Program, type::Int, address_type::Int)
     names = program.names
     if type == NAME_STRING
@@ -164,8 +170,46 @@ function gives_address(program::Program, type::Int, address_type::Int)
         return target == NAME_UINT8 || target == NAME_INT8
     elseif is_vector_type(names, type)
         return is_memory_type(program, get_element_type(names, type), Int[])
+    elseif is_address_type(names, type)
+        return true
+    elseif !is_reference_type(program, type)
+        return false
     end
-    return is_address_type(names, type)
+    target = get_address_target(names, address_type)
+    value_type = get_reference_target(names, type)
+    return (target == value_type || target == NAME_NOTHING_TYPE) && is_memory_type(program, value_type, Int[])
+end
+
+# Whether a type is a `Ref{T}` of the library: a struct that can change, with this name, one type parameter, and one field of the type of this parameter.
+# So the address of the struct is that of its value.
+function is_reference_type(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type) || ask_shown_name(program, get_type_family(names, type)) != "Ref"
+        return false
+    end
+    tree = ask_tree(program, get_type_family(names, type))
+    if tree.kind != NODE_MUTABLE_STRUCT
+        return false
+    end
+    parameters = get_type_parameters(tree)
+    fields = get_fields(tree)
+    return length(parameters) == 1 && length(fields) == 1 && fields[1].children[1].name == parameters[1].name
+end
+
+# The type between the braces of `Ref{Int32}`.
+function get_reference_target(names::TextTable, type::Int)
+    arguments = get_type_arguments(names, type)
+    return arguments[1]
+end
+
+# The end of the message about a `Ref` that C can not have at a place.
+function describe_reference_rule(program::Program, type::Int)
+    value_type = get_reference_target(program.names, type)
+    if !is_memory_type(program, value_type, Int[])
+        return "; a `Ref{T}` goes to C when `T` is a type of numbers, an address, or a struct that can not change and has only fields of these types"
+    end
+    text = get_text(program.names, value_type)
+    return combine_texts(["; a `Ref{", text, "}` goes only to a `Ptr{", text, "}` or a `Ptr{Cvoid}`"])
 end
 
 # The line of a code text before a call that gives C a float or takes one from it. A C library selects the code of a function such as `exp` by the
@@ -213,17 +257,17 @@ function write_c_call!(writer::LlvmWriter, node::Node)
     if has_c_float(writer.checker.program, node)
         add_line!(writer, [C_FLOAT_LINE])
     end
-    arrays = String[]                        # that C can change, and the types of these arrays
-    array_types = Int[]
+    objects = String[]                       # the arrays and the `Ref`s that C can change, and their types
+    object_types = Int[]
     call = UInt8[]
     append_text!(call, combine_texts([" @f\$", make_number_text(node.target), "(ptr %table"]))
     for index in 1:length(types)
         argument = node.children[index + 3]
         value = write_value!(writer, argument)
         if is_address_type(names, types[index].name)
-            if is_vector_type(names, argument.type)
-                push!(arrays, value)
-                push!(array_types, argument.type)
+            if argument.type != NAME_STRING && !is_address_type(names, argument.type)
+                push!(objects, value)
+                push!(object_types, argument.type)
             end
             # C can keep the address, as in Julia, so the value does not move any more.
             if !is_address_type(names, argument.type)
@@ -236,20 +280,24 @@ function write_c_call!(writer::LlvmWriter, node::Node)
     append_text!(call, ")")
     note_node!(writer, node)
     result = add_call_line!(writer, node, make_text(call))
-    for index in 1:length(arrays)
-        note_write!(writer, array_types[index], arrays[index], "-1")
+    for index in 1:length(objects)
+        place = "1"                          # the one field of a `Ref`
+        if is_vector_type(names, object_types[index])
+            place = "-1"
+        end
+        note_write!(writer, object_types[index], objects[index], place)
     end
     return result
 end
 
-# The address that C gets for a text or an array: that of the first byte.
+# The address that C gets for a text, an array or a `Ref`: that of the first byte of its value. The address of a `Ref` is the one of its field.
 function write_c_address!(writer::LlvmWriter, node::Node, value::String)
     if node.type == NAME_STRING
         return add_value!(writer, ["getelementptr i8, ptr ", value, ", i64 8"])
-    elseif is_address_type(writer.checker.program.names, node.type)
-        return value
+    elseif is_vector_type(writer.checker.program.names, node.type)
+        return add_value!(writer, ["load ptr, ptr ", value])
     end
-    return add_value!(writer, ["load ptr, ptr ", value])
+    return value
 end
 
 # The type of an argument of a C function.
