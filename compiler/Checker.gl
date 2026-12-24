@@ -119,10 +119,13 @@ end
 
 # The type that the function in a slot gives, from the tree of its definition. The condition of a struct always gives a `Bool`, so a method that makes a value
 # of the struct has its type before the check of the condition, which can call this method.
+# A method with an argument that has no layout gives no type, because no code can call it.
 function compute_method_result_type(program::Program, slot::Int, tree::Node)
     written = tree.children[2]
     if is_maintained_condition(tree)
         return get_text(program.names, NAME_BOOL)
+    elseif has_unchecked_argument(program, tree)
+        return ""
     elseif written.kind == NODE_NONE && !has_result(tree.children[3])
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
@@ -145,6 +148,16 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
         return get_text(program.names, written.name)
     end
     return ""
+end
+
+# Whether the checker refuses the type of an argument of a method, because it has no layout yet.
+function has_unchecked_argument(program::Program, tree::Node)
+    for argument in tree.children[1].children
+        if describe_unchecked_type(program.names, get_argument(argument).children[1].name) != ""
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a type exists.
@@ -913,12 +926,14 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         end
         return type
     elseif is_union_type(names, type)
+        # The numbers of the things give the order of the members, so each member is checked: an error of one does not hide behind the obstacle of another one.
+        found = type
         for member in get_member_types(names, type)
             if find_type!(checker, member, node) == 0
-                return 0
+                found = 0
             end
         end
-        return type
+        return found
     elseif holds_tuples(names, type)
         is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
         for part in list_tuple_types(names, type)
