@@ -461,7 +461,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         circle = "struct Circle\n    size::Int\nend\n"
         program = """
             function has_area(value)
-                return hasmethod(area, Tuple{typeof(value)})
+                return hasmethod(area, Tuple{typeof(value)}) || hasmethod(area, Tuple{typeof(value),Int})
             end
             function test_question()
                 return !has_area("a text")
@@ -483,6 +483,14 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 answer = ask("test", "--all")
                 @test contains(answer, "\"passed\": $(type in blocking ? 1 : 2), \"problems\": []")
                 ask("delete", "area($type)")
+            end
+            # The block of a method with type parameters also needs the number of each limit, here behind a value that always fits.
+            for (head, slot, is_blocking) in (("shape::T) where {T<:Circle}", "area(Circle)", true), ("shape::Box{T}) where {T<:Circle}", "area(Box{<:Circle})", true),
+                                              ("shape::Vector{T}) where {T}", "area(Vector)", false), ("shape::Int, count::T) where {T<:Union{Int,Circle}}", "area(Int, Union{Circle,Int})", true),
+                                              ("shape::Vector{T}, count::S) where {T,S<:Union{Int,Vector{T}}}", "area(Vector{#1}, Union{Int,Vector{#1}})", false))
+                @test list_blocked(ask("set"; input = "function area($head\n    return 1\nend\n")) == (is_blocking ? ["test_question" => slot] : [])
+                @test contains(ask("test", "--all"), "\"passed\": $(is_blocking ? 1 : 2), \"problems\": []")
+                @test contains(ask("delete", slot), "\"blocked_count\": 0")
             end
             answer = ask("set"; input = "function area(shape::Square)\n    return missing_name\nend\n")
             @test contains(answer, "there is no variable or constant missing_name") && isempty(list_blocked(answer))
@@ -562,13 +570,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             end
             function test_question()
                 value = open_value(1)
-                has_winner = false
-                try
-                    has_winner = hasmethod(add_part, Tuple{typeof(value),typeof(value)})
-                catch
-                    has_winner = false
-                end
-                return !has_winner
+                return !hasmethod(add_part, Tuple{typeof(value),typeof(value)})
             end
             """
         first_methods = "function add_part(first::Int, second)\n    return 1\nend\nfunction add_part(first, second::Int)\n    return 2\nend\n"

@@ -158,7 +158,7 @@ const FORM_PROGRAM = TEXT_FUNCTIONS * """
     function name_of(value::Vector{T}) where {T}
         return "Vector"
     end
-    function name_of(value::Box{T}) where {T}
+    function name_of(value::Box{T})::String where {T}
         return join_texts(["Box", name_of(value.value)], " ")
     end
     """
@@ -336,15 +336,11 @@ const VALUE_CALLS = ["use_shape(2, 3)", "use_shape(\"x\", 3)", "use_shape(2, \"y
                      "call_with([1], measure)", "call_with(\"a\", measure_single)", "call_with(\"a\", measure)", "call_known(1, (value::Int) -> measure(value))",
                      "call_open(measure_plain)", "call_open(value -> \"closure\")", "call_open(value -> measure(1))", "call_open(Label(1))", "read_field(Box{Int}(1))", "read_field(3)",
                      "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((other = 3,))",
-                     "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "copy_box(1)", "copy_box(\"x\")"]
+                     "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "get_at([1], 1)", "copy_box(1)", "copy_box(\"x\")",
+                     "call_open(measure)", "call_open(measure_single)", "call_open(Shape{Int}(2))", "run_job(1)", "run_job(\"x\")"]
 
 # What Julia does and the language does not have yet.
-const STOPPED_CALLS = ["call_open(measure)" => "the selection of measure(Vector) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "call_open(measure_single)" => "the selection of measure_single(Any) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "call_open(Shape{Int}(2))" => "the selection of ::(Shape, Int) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "call_open(copy)" => "the selection of copy(Box) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "run_job(1)" => "the selection of ::(Job) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "get_at([1], 1)" => "the selection of getindex(Vector, Label) for a value of the type Any$NOT_IN_RUN",
+const STOPPED_CALLS = ["call_open(copy)" => "Giulia has no `copy` of `Int64` yet, and Julia has one",
                        "read_field((1, 2))" => "a value of Tuple{Int64, Int64} has no field other", "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
                        "count_array(Tuple{Any,Int}[(1, 2)], Tuple{Any,Int}[(3, 4)])" =>
                            "a part with the type Tuple{Any,Int} in the type of a tuple with names is not in the language yet; write `Any`"]
@@ -611,12 +607,99 @@ const CONSTRUCTOR_FORMS = """
 const CONSTRUCTOR_CALLS = ["use_int(3)", "use_int(3.0)", "use_int(3.5)", "use_int(\"x\")", "use_float(3, 2)", "use_float(2.5, UInt8(7))", "use_float(\"x\", 2)", "use_method(3)",
                            "use_method(\"x\")"]
 
+# The run process compares the types in the braces of a value with a type that leaves one open: in a test, in a change of a value, in a new value for a field and in
+# the selection of a method.
+const LIMIT_FORMS = """
+    abstract type Holder{T} end
+    struct Pair{T,S<:Vector{T}} <: Holder{S}
+        first::T
+        second::S
+    end
+    function make_value(number::Int)::Any
+        if number == 1
+            return [1, 2]
+        elseif number == 2
+            return [Label(1)]
+        elseif number == 3
+            return Box{Any}(Label(1))
+        elseif number == 4
+            return Box{Label}(Label(1))
+        elseif number == 5
+            return Pair{Int,Vector{Int}}(1, [2])
+        elseif number == 6
+            return (Box(1), [Label(1)])
+        elseif number == 7
+            return (a = Box(1), b = 2)
+        end
+        return Box{Vector{<:Item}}([Label(1)])
+    end
+    function test_value(number)::String
+        value = make_value(number)
+        if value isa Vector{<:Item}
+            return "Vector{<:Item}"
+        elseif value isa Vector
+            return "Vector"
+        elseif value isa Box{<:Item}
+            return "Box{<:Item}"
+        elseif value isa Holder{<:Vector{<:Integer}}
+            return "Holder{<:Vector{<:Integer}}"
+        elseif value isa Tuple{Box,Vector{<:Item}}
+            return "Tuple{Box,Vector{<:Item}}"
+        elseif value isa @NamedTuple{a::Box{<:Integer}, b::Int}
+            return "names"
+        elseif value isa Union{Nothing,Box{<:Vector}}
+            return "Union{Nothing,Box{<:Vector}}"
+        end
+        return "Box"
+    end
+    function select_value(value::Vector{<:Item})
+        return "Vector{<:Item}"
+    end
+    function select_value(value::Vector)
+        return "Vector"
+    end
+    function select_value(value::Box{<:Vector})
+        return "Box{<:Vector}"
+    end
+    function select_value(value::Union{Box,Holder})
+        return "Union{Box,Holder}"
+    end
+    function select_value(value)
+        return "other"
+    end
+    function return_value(value)::Vector{<:Item}
+        return value
+    end
+    function push_value(value)::String
+        items = Vector{<:Item}[]
+        push!(items, value)
+        return select_value(items[1])
+    end
+    function set_value(slot::Slot, value)::String
+        slot.items = value
+        return select_value(slot.items)
+    end
+    function set_open_value(slot, value)::String
+        slot.items = value
+        return set_value(slot, slot.items)
+    end
+    function make_slot(value)::String
+        slot = Slot{Int}(1, value)
+        return select_value(slot.items)
+    end
+    """
+const LIMIT_CALLS = [["test_value($number)" for number in 1:8]; ["select_value(make_value($number))" for number in 1:8];
+                     ["$name(make_value($number))" for number in (1, 2, 4) for name in ("push_value", "make_slot")];
+                     ["select_value(return_value(make_value($number)))" for number in (1, 2, 4)];
+                     ["$name(Slot{$type}(1, [2]), make_value($number))" for number in (1, 2, 4) for name in ("set_value", "set_open_value") for type in ("Int", "Any")]]
+
 @testset "$name" for (name, definitions, calls) in (("type parameters in the types of tuples with names", NAMED_FORMS, NAMED_CALLS),
                                                     ("the call of a value and the read of a field in an exact code", VALUE_FORMS, VALUE_CALLS),
                                                     ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
                                                     ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
                                                     ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
-                                                    ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS))
+                                                    ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS),
+                                                    ("values of open types and a type with a limit in its braces", LIMIT_FORMS, LIMIT_CALLS))
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
@@ -685,6 +768,111 @@ const KNOWN_CALLS = [["take_$index($value, hide($(isodd(index + place) ? "1" : "
     @test [(KNOWN_CALLS[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
 end
 
+"The texts of the values of a call: the parts of a text between the commas that stand in no bracket."
+function split_values(text)
+    depth, parts = 0, [""]
+    for letter in text
+        depth += (letter in "([{") - (letter in ")]}")
+        letter == ',' && depth == 0 ? push!(parts, "") : (parts[end] *= letter)
+    end
+    return strip.(parts)
+end
+
+# A call can leave a type parameter without a type: no value of the call is in the member of the union that names it, or in the part that repeats. Each line has the head of a method
+# and the values of its calls.
+const LOST_HEADS = [
+    "(value::Union{Nothing,T}) where {T}" => ["nothing", "1", "[nothing]"],
+    "(value::Union{Int,Vector{T}}) where {T}" => ["1", "[1]"],
+    "(value::Union{Int,Vector{<:T}}) where {T}" => ["1", "[1]"],
+    "(value::Union{Int,Box{T}}) where {T}" => ["1", "Box{Int}(1)"],
+    "(value::Union{Int,Box{T}}) where {T<:Real}" => ["1", "Box{Int}(1)"],
+    "(value::Union{Nothing,T,Vector{S}}) where {T,S}" => ["nothing", "1"],
+    "(value::Union{Nothing,Vector{T},Box{S}}) where {T,S}" => ["nothing", "[1]", "Box{Int}(1)"],
+    "(value::Tuple{Vararg{T}}) where {T}" => ["()", "(1, 2)"],
+    "(value::Tuple{Int,Vararg{T}}) where {T}" => ["(1,)", "(1, \"a\")"],
+    "(value::Union{Int,Tuple{Vararg{T}}}) where {T}" => ["1", "()", "(1,)"],
+    "(value::Tuple{Union{Nothing,T},Int}) where {T}" => ["(nothing, 1)", "(2, 1)"],
+    "(value::@NamedTuple{a::Union{Nothing,T}}) where {T}" => ["(a = nothing,)"],
+    "(value::Vector{Union{Nothing,T}}) where {T}" => ["[nothing]", "Nothing[]", "Union{Nothing,Int}[1]"],
+    "(value::Vector{<:Union{Nothing,Vector{T}}}) where {T}" => ["[nothing]", "[[1]]"],
+    "(value::Box{Union{Nothing,T}}) where {T}" => ["Box{Nothing}(nothing)", "Box{Union{Nothing,Int}}(1)"],
+    "(value::S) where {T,S<:Union{Int,Vector{T}}}" => ["1", "[1]"],
+    "(value::Union{Nothing,T}, other::Union{Nothing,T}) where {T}" => ["nothing, nothing", "nothing, 1", "1, nothing", "1, 2"],
+    "(value::Union{Nothing,T}, count::Int = 3) where {T}" => ["nothing", "nothing, 4", "1", "1, 4"],
+    "(value::Union{Nothing,T}; count::Int = 3) where {T}" => ["nothing", "nothing; count = 4", "1"]]
+const LOST_CALLS = [(index, values) for (index, (_, calls)) in enumerate(LOST_HEADS) for values in calls]
+
+@testset "a call that leaves a type parameter without a type runs the method" begin
+    definitions = join("function use_$index$head\n    if value === nothing\n        return \"none\"\n    end\n    return repr(value)\nend\n" for (index, (head, _)) in enumerate(LOST_HEADS))
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    calls = ["use_$index($values)" for (index, values) in LOST_CALLS]
+    # The language has no selection by the types in a tuple yet, so no open value stands in the place of an argument with a tuple type.
+    open_calls = ["use_$index($(join(("hide($value)" for value in split_values(values)), ", ")))" for (index, values) in LOST_CALLS
+                  if !contains(first(LOST_HEADS[index]), "Tuple") && !contains(values, ';')]
+    append!(calls, open_calls)
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
+# Two methods that take the values of a call. The limit of a struct is a part of `Amount`, and the limit of a type parameter has one exact type for each value. Each line has the heads
+# of the methods, and the values of the calls.
+const ORDER_HEADS = [
+    ["(value::Amount{<:Number})", "(value::Amount)"] => ["Amount(1)", "Amount(2.5)"],
+    ["(value::Amount{T}) where {T<:Number}", "(value::Amount)"] => ["Amount(1)"],
+    ["(value::Amount{<:Integer})", "(value::Amount)"] => ["Amount(1)", "Amount(2.5)"],
+    ["(value::Vector{<:Amount{<:Number}})", "(value::Vector{<:Amount})"] => ["[Amount(1)]"],
+    ["(value::Union{Nothing,Amount{<:Number}})", "(value::Union{Nothing,Amount})"] => ["Amount(1)", "nothing"],
+    ["(value::T, count::Int) where {T<:Vector}", "(value::Vector{S}, count::Integer) where {S}"] => ["[1], 2", "[1], true"],
+    ["(value::T, count::Int) where {T<:Amount}", "(value::Amount{S}, count::Integer) where {S<:Real}"] => ["Amount(1), 2", "Amount(1), true"],
+    ["(value::T, count::Int) where {T<:Union{Vector,Amount}}", "(value::Union{Vector{S},Amount{R}}, count::Integer) where {S,R}"] => ["[1], 2", "Amount(1), 2", "[1], true"],
+    ["(value::T, values::Vector{T}) where {T<:Vector}", "(value::Vector{S}, values) where {S}"] => ["[1], [[2]]", "[1], 3"],
+    ["(a::T, b::T) where {T}", "(a::Amount{S}, b::Amount{S}) where {S}"] => ["Amount(1), Amount(2)", "1, 2"],
+    ["(a::T, b::T) where {T<:Amount}", "(a::Amount{S}, b::Amount{S}) where {S<:Integer}"] => ["Amount(1), Amount(2)", "Amount(2.5), Amount(1.5)"],
+    ["(a::T, b::T, count) where {T<:Amount}", "(a::Amount{S}, b::Amount{S}, count::S) where {S<:Integer}"] => ["Amount(1), Amount(2), 3", "Amount(1), Amount(2), \"a\""]]
+
+@testset "the limits of a struct and of a type parameter give two methods their order" begin
+    # The answer must not depend on the order of the two definitions.
+    functions = [("order_$(index)_$place", orders, calls) for (index, (heads, calls)) in enumerate(ORDER_HEADS) for (place, orders) in enumerate((heads, reverse(heads)))]
+    definitions = string("struct Amount{T<:Real}\n    value::T\nend\n", join("function $name$head\n    return \"$(findfirst(==(head), sort(heads)))\"\nend\n" for (name, heads, _) in functions for head in heads))
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    calls = ["$name($values)" for (name, _, lists) in functions for values in lists]
+    append!(calls, ["$name($(join(("hide($value)" for value in split_values(values)), ", ")))" for (name, _, lists) in functions for values in lists])
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
+# A type parameter with two places has one exact type, and stock Julia does not see `Amount{S}` as one. So the two methods have no order by their types. Stock Julia prefers the first
+# one of `add_same`, and has no winner for `add_other`.
+@testset "a type parameter with two places beside a type that a type parameter stands in" begin
+    program = """
+        struct Amount{T<:Real}
+            value::T
+        end
+        function hide(value)::Any
+            return value
+        end
+        function add_same(a::T, b::T) where {T<:Amount}
+            return "the values"
+        end
+        function add_same(a::Amount{S}, b::Amount{S}) where {S}
+            return "the amounts"
+        end
+        function add_other(a::T, b::T) where {T<:Union{Amount,Int}}
+            return "the values"
+        end
+        function add_other(a::Amount{S}, b::Amount{S}) where {S}
+            return "the amounts"
+        end
+        """
+    calls = ["$name(hide(Amount($value)), hide(Amount(2)))" for name in ("add_same", "add_other") for value in ("1", "2.5")]
+    text, runs = make_form_program(program, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(result.outcome, endswith(result.text, "Julia can prefer one of them, and the language does not know which one")) for (_, _, result) in find_differences(text, runs[[1, 3]])] == [(Giulia.stopped, true), (Giulia.stopped, true)]
+    @test find_differences(text, runs[[2, 4]]) == []
+end
+
 # A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.
 const REPEATED_HEADS = [
     "(a::Vector{<:Tuple{T,T}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]", "Tuple{Any,Int}[]", "Tuple{Vector,Vector}[]", "Tuple{Vector{Any},Vector{Any}}[]", "Tuple{Tuple{Any},Tuple{Any}}[]",
@@ -729,7 +917,12 @@ const REPEATED_CALLS = [(index, values) for (index, (_, calls)) in enumerate(REP
         end
         """ for (index, (head, _)) in enumerate(REPEATED_HEADS))
     definitions = "struct Couple{K,V}\n    key::K\n    value::V\nend\n" * definitions
-    calls = ["select_$index($values)" for (index, values) in REPEATED_CALLS]
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    known_calls = ["select_$index($values)" for (index, values) in REPEATED_CALLS]
+    # The language has no selection by the types in a tuple yet, so no open value stands in the place of an argument with a tuple type. `S` and `U` are such types here.
+    open_calls = ["select_$index($(join(("hide($value)" for value in split_values(values)), ", ")))"
+                  for (index, values) in REPEATED_CALLS if !contains(first(REPEATED_HEADS[index]), r"\b[ab]::(S|U|Tuple)\b")]
+    calls = [known_calls; open_calls]
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
@@ -1007,20 +1200,6 @@ end
     for (definitions, message) in (
             select_part * "function use(value)\n return use_part((a = value,))\nend" =>
                 "the selection of use_part(NamedTuple{:a,Tuple{#1}}) for a value of the type NamedTuple{:a,<:Tuple{Any}}$NOT_IN_RUN",
-            "function use(shape::Shape, value)\n return shape(value, value)\nend" => "the selection of ::(Shape{#1}, #1, #1) for a value of the type Shape$NOT_IN_RUN",
-            "function use(slot::Slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Slot$NOT_IN_RUN",
-            "function use(slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Any$NOT_IN_RUN",
-            "function use(value)::Vector\n return value\nend" => "the change of a value of the type Any into the type Vector$NOT_IN_RUN",
-            "function use(items::Vector{Vector{<:Item}}, value)\n push!(items, value)\n return 1\nend" =>
-                "the change of a value of the type Any into the type Vector{<:Item}$NOT_IN_RUN",
-            "function Base.:(+)(box::Box{T}, other::T) where {T}\n return 1\nend\nfunction use(value)\n return value + 1\nend" =>
-                "the selection of +(Box{#1}, #1) for a value of the type Any$NOT_IN_RUN",
-            "function Base.:(==)(box::Box{T}, other::Box{T}) where {T}\n return true\nend\nfunction use(value, other)\n return value == other\nend" =>
-                "the selection of ==(Box{#1}, Box{#1}) for a value of the type Any$NOT_IN_RUN",
-            "function Base.:(<)(value::T) where {T}\n return x -> x\nend\nfunction use(value)\n test = <(value)\n return 1\nend" =>
-                "the selection of <(Any) for a value of the type Any$NOT_IN_RUN",
-            "function Base.:!(test::F) where {F<:Function}\n return 1\nend\nfunction use(test::Function)\n return !test\nend" =>
-                "the selection of !(Function) for a value of the type Function$NOT_IN_RUN",
             "function Base.push!(items::T, label::Label) where {T}\n return 1\nend\nfunction use(items::Vector{Label})\n return push!(items, Label(1))\nend" =>
                 "the call push!(Vector{Label}, Label) fits push!(Any, Label) and push!(Vector{Label}, Label), and none of them accepts fewer types; " *
                 "write a method for push!(Vector{Label}, Label), or make one of them narrower",
@@ -1037,7 +1216,8 @@ end
     end
 end
 
-# The definitions of `==`, `isequal` and `hash` for a struct, each one with a type parameter, and the types and some values of two arguments.
+# The definitions of `==`, `isequal` and `hash` for a struct, each one with a type parameter, and the types and some values of two arguments. Each definition calls the same function for a
+# value whose type only the run can know, so it needs a written result type.
 const KEY_TYPES = """
     abstract type Shown end
     struct Name <: Shown
@@ -1050,44 +1230,38 @@ const KEY_TYPES = """
         size::Int
     end
     """
-const KEY_METHODS = Dict("==" => "function Base.:(==)(a::Mark{T}, b::Mark{T}) where {T}\n return a.value == b.value\nend\n",
-                         "isequal" => "function Base.isequal(a::Mark{T}, b::Mark{T}) where {T}\n return isequal(a.value, b.value)\nend\n",
-                         "hash" => "function Base.hash(a::Mark{T}, seed::UInt64) where {T}\n return hash(a.value, seed)\nend\n")
-# The kind of the types: with `:open`, only the run knows each type. With `:half`, `a == b` can select no method with a type parameter, but the tree of `a != b` and the questions
-# of `hash` can. With `:known`, the compiler knows a type with braces, and with `:free` only the exact code does. No own method takes the values of `:language`.
-const KEY_ARGUMENTS = [("a, b", :open, ["1, 2.0"]), ("a::Shown, b::Shown", :open, ["Name(1), Name(1)"]), ("a::Shown, b", :open, ["Name(1), 2"]),
-                       ("a::Vector{Any}, b::Vector{Any}", :open, ["Any[1], Any[1.0]"]), ("a::Vector{Shown}, b::Vector{Shown}", :open, ["Shown[], Shown[]"]),
-                       ("a::Tuple{Any,Int}, b::Tuple{Any,Int}", :open, ["(1, 2), (1, 2)"]), ("a::Tuple, b::Tuple", :open, ["(1, 2), (1, 2)"]),
-                       ("a::Plain, b", :half, ["Plain(1), Plain(1)", "Plain(1), 1", "Plain(1), Mark(1)", "Plain(1), Plain(2)"]),
-                       ("a::Union{Int,Mark{Int}}, b::Int", :half, ["1, 1", "Mark(1), 1", "2, 1"]), ("a::Union{Int,String}, b::Int", :language, ["1, 1", "\"a\", 1"]),
-                       ("a::Mark{Int}, b::Mark{Int}", :known, ["Mark(1), Mark(1)", "Mark(1), Mark(2)"]),
-                       ("a::Mark{Float64}, b::Mark{Float64}", :known, ["Mark(NaN), Mark(NaN)", "Mark(0.0), Mark(-0.0)"]),
-                       ("a::Vector{Mark{Int}}, b::Vector{Mark{Int}}", :known, ["[Mark(1)], [Mark(1)]", "[Mark(1)], [Mark(2)]"]),
-                       ("a::Mark{T}, b::Mark{T}", :free, ["Mark(1), Mark(1)", "Mark(\"a\"), Mark(\"b\")"]),
-                       ("a::T, b::S", :free, ["Mark(1), Mark(1)", "Mark(1), Mark(\"b\")", "Plain(1), Mark(1)", "1, 1.0"])]
+const KEY_METHODS = Dict("==" => "function Base.:(==)(a::Mark{T}, b::Mark{T})::Bool where {T}\n return a.value == b.value\nend\n",
+                         "isequal" => "function Base.isequal(a::Mark{T}, b::Mark{T})::Bool where {T}\n return isequal(a.value, b.value)\nend\n",
+                         "hash" => "function Base.hash(a::Mark{T}, seed::UInt64)::UInt64 where {T}\n return hash(a.value, seed)\nend\n")
+# Whether the compiler knows a type with braces, so that a missing `hash` is an error of the check. In each other call, the run selects the method or finds that there is none.
+const KEY_ARGUMENTS = [("a, b", false, ["1, 2.0"]), ("a::Shown, b::Shown", false, ["Name(1), Name(1)"]), ("a::Shown, b", false, ["Name(1), 2"]),
+                       ("a::Vector{Any}, b::Vector{Any}", false, ["Any[1], Any[1.0]"]), ("a::Vector{Shown}, b::Vector{Shown}", false, ["Shown[], Shown[]"]),
+                       ("a::Tuple{Any,Int}, b::Tuple{Any,Int}", false, ["(1, 2), (1, 2)"]), ("a::Tuple, b::Tuple", false, ["(1, 2), (1, 2)"]),
+                       ("a::Plain, b", false, ["Plain(1), Plain(1)", "Plain(1), 1", "Plain(1), Mark(1)", "Plain(1), Plain(2)"]),
+                       ("a::Union{Int,Mark{Int}}, b::Int", false, ["1, 1", "Mark(1), 1", "2, 1"]), ("a::Union{Int,String}, b::Int", false, ["1, 1", "\"a\", 1"]),
+                       ("a::Mark{Int}, b::Mark{Int}", true, ["Mark(1), Mark(1)", "Mark(1), Mark(2)"]),
+                       ("a::Mark{Float64}, b::Mark{Float64}", true, ["Mark(NaN), Mark(NaN)", "Mark(0.0), Mark(-0.0)"]),
+                       ("a::Vector{Mark{Int}}, b::Vector{Mark{Int}}", true, ["[Mark(1)], [Mark(1)]", "[Mark(1)], [Mark(2)]"]),
+                       ("a::Mark{T}, b::Mark{T}", false, ["Mark(1), Mark(1)", "Mark(\"a\"), Mark(\"b\")"]),
+                       ("a::T, b::S", false, ["Mark(1), Mark(1)", "Mark(1), Mark(\"b\")", "Plain(1), Mark(1)", "1, 1.0"])]
 const KEY_QUESTIONS = ["a == b", "a != b", "isequal(a, b)", "hash(a) == hash(b)", "hash(a, UInt64(1)) == hash(b, UInt64(1))"]
 
-# A call with a value of an open type can not select a method with a type parameter yet. `isequal` calls `==`, and `hash` asks whether one of the two has a method, so they have
-# the error of this method too. Each call without an error gives the result of Julia.
+# `isequal` calls `==`, and `hash` asks whether one of the two has a method. Each call without an error gives the result of Julia.
 @testset "`==`, `isequal` and `hash` beside own methods with a type parameter" begin
     for names in (["=="], ["isequal"], ["hash"], ["==", "hash"], ["isequal", "hash"], ["==", "isequal", "hash"])
         start, has_hash = KEY_TYPES * join(KEY_METHODS[name] for name in names), "hash" in names
         accepted, calls = "", Tuple{String,String}[]
-        for (place, (arguments, kind, values)) in enumerate(KEY_ARGUMENTS), (index, question) in enumerate(KEY_QUESTIONS)
+        for (place, (arguments, is_known, values)) in enumerate(KEY_ARGUMENTS), (index, question) in enumerate(KEY_QUESTIONS)
             name, is_hash = "use_$(place)_$index", startswith(question, "hash")
             parameters = [parameter for parameter in ("T", "S") if occursin(Regex("\\b$parameter\\b"), arguments)]
             text = "function $name($arguments)::Bool$(isempty(parameters) ? "" : " where {$(join(parameters, ", "))}")\n return $question\nend\n"
             messages = unique(message for (_, _, message) in find_errors(ask_about(start * text)))
-            asked = is_hash ? ["==", "isequal", "hash"] : startswith(question, "isequal") ? ["==", "isequal"] : ["=="]
-            is_open = kind == :open || kind == :half && (is_hash || question == "a != b")
-            if is_open && !isdisjoint(asked, names)
-                @test !isempty(messages) && all(message -> startswith(message, "the selection of ") && endswith(message, NOT_IN_RUN), messages)
-            elseif kind == :known && is_hash && !has_hash
+            if is_known && is_hash && !has_hash
                 @test startswith(only(messages), "there is no method hash(Mark{")
             else
                 @test (arguments, question, messages) == (arguments, question, [])
                 accepted *= text
-                # Without an own `hash`, the exact code stops for a struct with its own equality, where Julia gives the hash of `objectid`.
+                # Without an own `hash`, the run stops for a struct with its own equality, where Julia gives the hash of `objectid`.
                 append!(calls, [(name, value) for value in values if has_hash || !is_hash || !occursin("Mark", value)])
             end
         end

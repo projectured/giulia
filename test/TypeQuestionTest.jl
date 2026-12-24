@@ -43,8 +43,7 @@ const COMPARED_TYPES = ["Any", "Item", "Shape", "Holder{Int}", "Holder{Vector{In
 const OTHER_SUPERTYPES = ["Vector{Int}", "Vector{Item}", "Vector{Box{Int}}", "Ptr{UInt8}", "Ptr{Nothing}", "DataType"]
 # On the right side of `<:`, a type in the text can also be one that is no value.
 const COMPARED_LIMITS = ["Union{Int,String}", "Union{Nothing,Item}", "Union{Nothing,Tuple{Int,Any}}", "Union{Shape,Holder{Int},Real}"]
-const COMPARED_FAMILIES = ["Box", "Holder", "Union{Box,Nothing}"]
-const COMPARED_FORMS = ["Vector", "Holder{<:Vector}", "Box{<:Integer}"]     # only for a type that the compiler knows
+const COMPARED_FAMILIES = ["Box", "Holder", "Union{Box,Nothing}", "Vector", "Holder{<:Vector}", "Box{<:Integer}"]
 
 "The lines of a function that joins the texts of some values, a few in each statement."
 join_values(values) = join(("shown = string(shown, $(join(part, ", ")))\n" for part in Iterators.partition(values, 40)))
@@ -116,7 +115,7 @@ const COMPARED_QUESTIONS = """
     end
     function run_limits(text::String)
         shown = ""
-        $(join_values(["$type <: $other" for other in [COMPARED_LIMITS; COMPARED_FAMILIES; COMPARED_FORMS] for type in types]))
+        $(join_values(["$type <: $other" for other in [COMPARED_LIMITS; COMPARED_FAMILIES] for type in types]))
         for type in list_types()
             shown = string(shown, " ", $(join(("type <: $other" for other in [COMPARED_LIMITS; COMPARED_FAMILIES]), ", ")))
         end
@@ -217,11 +216,37 @@ const TYPE_PARAMETER_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     function run_branches(text::String)
         return string(add_one(1), add_one(1.5), add_one(text), add_one(nothing), get_kind(Sheet(5)), get_kind(Label(7)), get_kind(text))
     end
+    # The general code runs for a value whose type only the run knows. The run makes the types that no text of the program names, such as `Box{Slot{Slot{Int}}}`.
+    @noinline function list_answers(x::T) where {T}
+        test = type::DataType -> string(type <: T, T <: type)
+        return string(test(Int), test(Item), test(Label))
+    end
+    @noinline function count_subtypes(box::Box{T})::Int where {T}
+        return length(subtypes(T))
+    end
+    function run_open_types(text::String)
+        shown = ""
+        for value in Any[1, 1.5, text, Label(1), Sheet(1), Held(2), Box(text), nothing, 'a', Slot(Slot(1)), Box{Any}(1), Box(Sheet(1))]
+            shown = string(shown, show_type(value), list_answers(value), " ")
+            for other in Any[1, text, [1], Label(1), Box{Any}(1)]
+                shown = string(shown, are_below(value, other))
+            end
+        end
+        return string(shown, count_subtypes(get_open(Box{Item}(Label(1)))))
+    end
+    function run_open_branches(text::String)
+        shown = ""
+        for value in Any[1, 1.5, text, nothing]
+            shown = string(shown, add_one(value), " ")
+        end
+        return string(shown, get_kind(get_open(Sheet(5))), get_kind(get_open(Label(7))), get_kind(get_open(text)))
+    end
     """
 
-@testset "each exact code of a method with type parameters has the answers for its types" begin
+@testset "each exact code and the general code of a method with type parameters has the answers for its types" begin
     program = compile_program(TYPE_PARAMETER_QUESTION_PROGRAM)
-    @test find_differences(program, TYPE_PARAMETER_QUESTION_PROGRAM, ["run_types" => "ab", "run_below" => "", "run_branches" => "abc"]) == []
+    calls = ["run_types" => "ab", "run_below" => "", "run_branches" => "abc", "run_open_types" => "ab", "run_open_branches" => "abc"]
+    @test find_differences(program, TYPE_PARAMETER_QUESTION_PROGRAM, calls) == []
     @test only(run_calls(program, ["run_branches" => "abc"])).text == "22.53057-1"
 end
 
@@ -290,6 +315,8 @@ const GOOD_BODIES = [
     "return type <: other" => "Bool",
     "return type <: Union{Label,Sheet}" => "Bool",
     "return Label <: Vector" => "Bool",
+    "return type <: Vector" => "Bool",
+    "return type <: Box{<:Integer}" => "Bool",
     "return type <: Item && !(other <: Item) || Box <: type" => "Bool",
     "return isabstracttype(Item)" => "Bool",
     "return isconcretetype(type)" => "Bool",
@@ -317,9 +344,7 @@ const WRONG_BODIES = [
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
     "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa DataType` first"],
     "return type <: 5" => ["`<:` needs a type, the value gives Int"],
-    "return type <: Vector" => ["the test of a type that only the run knows against Vector" * Compiler.NOT_IN_RUN_YET],
     "try\nwidth(label)\ncatch\nreturn nameof(typeof(catch_backtrace()))\nend\nreturn :a" => ["`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia"],
-    "return type <: Box{<:Integer}" => ["the test of a type that only the run knows against Box{<:Integer}" * Compiler.NOT_IN_RUN_YET],
     "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"],
     "return subtypes(label)" => ["`subtypes` needs a type, label gives Label"],
     "return subtypes(Label)" => ["$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first"],

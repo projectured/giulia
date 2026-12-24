@@ -163,7 +163,8 @@ find_type_names(program::Compiler.Program, slots) =
 
 """
 The names that a run process needs to find a field by its name, each with its number in the request: the name of now of the field of each slot
-`field X`, and with the number `-n` the names of the fields of the type with the slot number `n`. A run without a slot `field X` needs none. The
+`field X`, and with the number `-n` the names of the fields of the type with the slot number `n`, or of the types that the run makes with the block `forms Box` of this
+number. A run without a slot `field X` needs none. The
 caller holds the lock of the compiler.
 """
 function find_field_names(program::Compiler.Program, slot_numbers::Dict{String,Int})
@@ -172,7 +173,8 @@ function find_field_names(program::Compiler.Program, slot_numbers::Dict{String,I
     get_name(text) = Compiler.get_number!(program.names, String(text))
     fields = [slot_numbers[slot] => Compiler.find_slot_field_name(program, get_name(slot)) for slot in field_slots]
     types = [-number => Compiler.make_field_names(program, get_name(chopprefix(slot, Compiler.TYPE_SLOT_START))) for (slot, number) in slot_numbers if is_type_slot(slot)]
-    return Pair{Int,String}[fields; types]
+    blocks = [-number => Compiler.make_made_field_names(program, get_name(slot)) for (slot, number) in slot_numbers if startswith(slot, Compiler.FORMS_SLOT_START)]
+    return Pair{Int,String}[fields; types; blocks]
 end
 
 """
@@ -199,7 +201,8 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.ENDED_SLOT_START)) || is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START)) ||
+    is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
 
 "Whether the entry of a slot is a list of types that only the run process reads, such as `below Item`."
 is_type_list_slot(slot::AbstractString) = startswith(slot, Compiler.BELOW_SLOT_START) || startswith(slot, Compiler.ARGUMENTS_SLOT_START)
@@ -227,12 +230,17 @@ The name of a row for a field that the run looked for by its name in a type: `fo
 """
 make_found_name(name::AbstractString, type_slot::String) = string(Compiler.FOUND_NAME_START, name, '(', chopprefix(type_slot, Compiler.TYPE_SLOT_START), ')')
 
-"The types in the name of a selection. For a tuple, the call can know more than the run: `find_selected_type` of the compiler gives the type."
+"""
+The types in the name of a selection. For a tuple, the call can know more than the run: `find_selected_type` of the compiler gives the type. The type in braces that a call names can
+stand behind the types of the values, and it is no part of the name.
+"""
 function find_selected_types(call::String, types)
-    any(in(("Tuple", "NamedTuple")), types) || return types
+    has_braces = call[prevind(call, Compiler.find_slot_byte(call, Int('(')))] == '}'
+    has_braces || any(in(("Tuple", "NamedTuple")), types) || return types
     names = CompilerInJulia.make_names()
-    call_types = CompilerInJulia.get_slot_types(names, CompilerInJulia.get_number!(names, call))
-    return map(enumerate(types)) do (index, type)
+    call_types = CompilerInJulia.get_selecting_types(names, CompilerInJulia.get_number!(names, call))
+    count = has_braces ? length(call_types) : length(types)
+    return map(enumerate(types[1:count])) do (index, type)
         index <= length(call_types) || return type
         return names.texts[CompilerInJulia.find_selected_type(names, CompilerInJulia.get_number!(names, String(type)), call_types[index])]
     end
@@ -258,8 +266,11 @@ type parameters, the code of a closure, or the first value of a scoped value. A 
 has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
     startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
-"Whether a slot is that of an exact code, such as `f(Vector) where {Int}`. The text of a type can also end with a brace, but it has no parenthesis outside its braces."
-is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slot, Int(')')) != 0
+"""
+Whether a slot is that of an exact code, such as `f(Vector) where {Int}`, or of a general code, `f(Vector) where {*}`. The text of a type can also end with a brace, but it has no
+parenthesis outside its braces. The entry `boxed f(Vector) where {*}` of a code is no such slot.
+"""
+is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slot, Int(')')) != 0 && !is_selection_slot(slot)
 
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)

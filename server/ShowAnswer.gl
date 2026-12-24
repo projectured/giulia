@@ -267,11 +267,12 @@ function is_selecting(program::Program, answer::Int, slot::Int, value_slots::Vec
     return false
 end
 
-# Whether a call with values of open types can call the function in a slot: a method that can fit it, the tree of the language for a comparison or a `hash`, or what these call.
+# Whether a call with values of open types can call the function in a slot: a method that can fit it, the general code of one, the tree of the language for a comparison or a `hash`, or what
+# these call.
 # `isequal(a, b)` calls `a == b`. The tree of `==`, `isequal` and `hash` calls the same function for the elements of an array or of a tuple. No question asks for the body of the
 # tree of `==`, so the calls are named here.
 function can_select(program::Program, call::Int, slot::Int)::Bool
-    if has_number(find_possible_methods(program, call), slot)
+    if has_number(find_possible_methods(program, call), slot) || has_number(find_possible_codes(program, call), slot)
         return true
     end
     names = program.names

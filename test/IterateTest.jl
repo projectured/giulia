@@ -252,7 +252,8 @@ end
     @test find_messages(first_method("(\"a\", 2)") * next_method("nothing") * loop("items", "count = count + item")) == ["`+` needs two numbers, it gets Int and String"]
     # Only a value whose type is of the program calls `iterate`. Julia has methods for each number, so a type below `Number` must be exact.
     exact(type) = ["`for` needs a value of an exact type, the value gives $type; test it with `isa` first"]
-    for (arguments, type) in ("items" => "Any", "items::Union{Box,Nothing}" => "Union{Nothing,Box}", "items::Size" => "Size")
+    @test find_messages(first_method("nothing") * loop("items"; arguments = "items")) == []
+    for (arguments, type) in ("items::Union{Box,Nothing}" => "Union{Nothing,Box}", "items::Size" => "Size")
         @test find_messages(first_method("nothing") * loop("items"; arguments)) == [replace(only(exact(type)), "the value" => "items")]
     end
     @test find_messages(loop("5")) == ["`for` needs an array or a text, the value gives Int"]

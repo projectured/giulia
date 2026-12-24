@@ -12,7 +12,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     structs = Int[]                          # the structs with a condition
     for index in find_things(bound, reference)
         thing = load_thing!(bound, index)
-        if is_struct_thing(thing) && find_slot_thing(bound, get_condition_slot(bound.program.names, thing.slot)) != 0
+        if is_struct_thing(thing) && length(list_struct_conditions(bound, thing.slot)) > 0
             push!(structs, index)
         end
         if thing.kind == NODE_FUNCTION
@@ -40,7 +40,9 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
         write_key!(writer, "conditions")
         open_list!(writer)
         for index in structs
-            write_struct_condition!(writer, bound, index)
+            for condition in list_struct_conditions(bound, load_thing!(bound, index).slot)
+                write_struct_condition!(writer, bound, index, condition)
+            end
         end
         close_list!(writer)
     end
@@ -128,19 +130,34 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::Ca
     close_object!(writer)
 end
 
-# Write the condition of a struct, and each step of a method that can break it.
-function write_struct_condition!(writer::JsonWriter, bound::BoundProgram, index::Int)
+# The methods with a condition of a struct: `maintains(List)`, or for a struct with type parameters `maintains(Box)`, or one for each type that has its own, as
+# `maintains(Box{Int})`.
+function list_struct_conditions(bound::BoundProgram, name::Int)
+    names = bound.program.names
+    found = Int[]
+    for method in list_methods(bound.program, NAME_MAINTAINS)
+        type = get_slot_types(names, method)[1]
+        if type == name || has_braces(names, type) && get_type_family(names, type) == name
+            push!(found, method)
+        end
+    end
+    return found
+end
+
+# Write a condition of a struct, and each step of a method that can break it. A method with type parameters has these steps in each exact code.
+function write_struct_condition!(writer::JsonWriter, bound::BoundProgram, index::Int, condition::Int)
     program = bound.program
-    condition = get_condition_slot(program.names, load_thing!(bound, index).slot)
     start_value!(writer)
     open_object!(writer)
     write_text_field!(writer, "condition", get_text(program.names, condition))
     write_key!(writer, "can_break")
     open_list!(writer)
     for method in list_struct_users(bound, index)
-        for part in find_break_parts!(program, load_thing!(bound, method).slot)
-            if part.method == condition
-                write_part!(writer, bound, "method", CausePart(load_thing!(bound, method).slot, part.step, part.text, part.is_about_method))
+        for code in list_fact_slots(bound, load_thing!(bound, method).slot)
+            for part in find_break_parts!(program, code)
+                if get_general_slot(program.names, part.method) == condition
+                    write_part!(writer, bound, "method", CausePart(code, part.step, part.text, part.is_about_method))
+                end
             end
         end
     end

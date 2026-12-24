@@ -1531,8 +1531,8 @@ function test_reader_refuses_a_maintains_of_a_type_of_the_language()
     return are_rejected(texts, 1, "a `maintains` names a struct of the program")
 end
 
-function test_reader_refuses_a_maintains_of_a_type_in_braces()
-    return is_rejected("maintains(Box{Int}, value -> true)", 1, "a `maintains` of a struct with type parameters is not in the language yet")
+function test_reader_reads_a_maintains_of_a_type_in_braces()
+    return is_read("maintains(Box{Int}, box -> box.size > 0)\nmaintains(Box, box -> box.size > 0)")
 end
 
 function test_reader_refuses_two_conditions_of_a_struct()

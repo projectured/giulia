@@ -325,7 +325,10 @@ function write_isa!(writer::LlvmWriter, node::Node)
     program = writer.checker.program
     value_node = node.children[1]
     value = write_value!(writer, value_node)
-    if !is_open_type(program, value_node.type)
+    if is_run_type(writer.checker, node.children[2].name)
+        note_node!(writer, node)
+        return write_run_type_test!(writer, value, value_node.type, node.children[2].name)
+    elseif !is_open_type(program, value_node.type)
         return write_known_type_test!(writer, value, value_node.type, node.children[2].name)
     end
     return write_type_test!(writer, value, node.children[2].name)
@@ -362,6 +365,8 @@ function write_number_test!(writer::LlvmWriter, number::String, test::Int)
     program = writer.checker.program
     if test == NAME_ANY
         return "true"
+    elseif needs_type_form(program, test)
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SUBTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     elseif test != NAME_TUPLE && is_abstract_type(program, test)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_SUPERTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     end
@@ -805,8 +810,12 @@ function write_question!(writer::LlvmWriter, node::Node)::String
         elseif member.kind == NODE_CALL
             push!(types, get_type_number!(writer, member.children[1].type))
         else
-            push!(types, get_type_number!(writer, member.name))
+            push!(types, write_type_number!(writer, member.name))
         end
+    end
+    call = get_inner_slot(program.names, writer.checker.called_slots[node.target])
+    if has_type_key(program, call)
+        push!(types, get_type_number!(writer, get_vector_type(program.names, find_function_name(program, call))))
     end
     for index in 1:length(types)
         place = add_value!(writer, ["getelementptr i64, ptr %question, i64 ", make_number_text(index - 1)])

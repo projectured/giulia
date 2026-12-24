@@ -1458,7 +1458,34 @@ const WAITING_STEPS = [
     @test find_differences(WAITING_TEXT, calls; is_interpreted = true, safety_level = 1) == []
 end
 
-# A struct with type parameters has no condition. A use of an open value checks the condition of each other struct that has the field.
+"""
+`STRUCT_TEXT` with a type parameter in three of its structs. Each use of one of them has the type in braces, as `List{Int}`, and `get_condition_type` says what the
+`maintains` of a struct names.
+"""
+function make_typed_text(get_condition_type)
+    lines = split(STRUCT_TEXT, '\n')
+    for name in ("List", "Stack", "Queue"), index in eachindex(lines)
+        line = lines[index]
+        if endswith(line, "struct $name")
+            lines[index], lines[index+1] = "$line{T}", replace(lines[index+1], "Vector{Int}" => "Vector{T}")
+        elseif startswith(strip(line), "maintains($name,")
+            lines[index] = replace(line, "maintains($name," => "maintains($(get_condition_type(name)),")
+        elseif !startswith(strip(line), '#')
+            lines[index] = replace(line, Regex("\\b$name\\b(?!\\{)") => "$name{Int}")
+        end
+    end
+    return join(lines, '\n')
+end
+
+@testset "the condition of a struct with type parameters gives what that of a struct without them gives" begin
+    program = compile_program(make_typed_text(name -> "$name{Int}"))
+    results = run_calls(program, ["run_step" => name for (name, _) in SMALL_STEPS])
+    # The reasons name the types with their braces.
+    remove_braces(text) = replace(text, r"\b(List|Stack|Queue)\{Int(64)?\}" => s"\1")
+    @test [name => result.text for ((name, text), result) in zip(SMALL_STEPS, results) if remove_braces(result.text) != text] == []
+end
+
+# A use of an open value checks the condition of each struct that has one and the field. `Pile{Int}` has a condition, and the other types of `Pile` have none.
 const TYPED_TEXT = TEXT_FUNCTIONS * """
     mutable struct List
         items::Vector{Int}
@@ -1469,6 +1496,7 @@ const TYPED_TEXT = TEXT_FUNCTIONS * """
         count::Int
     end
     maintains(List, list -> list.count <= length(list.items))
+    maintains(Pile{Int}, pile -> pile.count < 9)
     function change!(object, count::Int)
         object.count = count
         return count
@@ -1484,12 +1512,22 @@ const TYPED_TEXT = TEXT_FUNCTIONS * """
             return make_number_text(change!(List([1, 2], 0), 3))
         elseif name == "pile"
             return make_number_text(change!(Pile([1, 2], 0), 3))
+        elseif name == "pile_wrong"
+            return make_number_text(change!(Pile([1, 2], 0), 9))
+        elseif name == "pile_changed"
+            return make_number_text(change_pile!(Pile([1, 2], 0), 9))
+        elseif name == "pile_made"
+            return make_number_text(Pile([1, 2], 9).count)
+        elseif name == "pile_any"
+            return make_number_text(change!(Pile(["a"], 0), 9))
         end
-        return make_number_text(change_pile!(Pile(["a"], 0), 4))
+        return make_number_text(change_pile!(Pile(["a"], 9), 10))
     end
     """
+broken_pile(method) = "`$method` broke `pile.count < 9` of `Pile{Int}`, with pile = Pile{Int64}([1, 2], 9)"
 const TYPED_STEPS = [
-    "list" => "2", "list_wrong" => "`change!(Any, Int)` broke `list.count <= length(list.items)` of `List`, with list = List([1, 2], 3)", "pile" => "3", "pile_texts" => "4"]
+    "list" => "2", "list_wrong" => "`change!(Any, Int)` broke `list.count <= length(list.items)` of `List`, with list = List([1, 2], 3)", "pile" => "3",
+    "pile_wrong" => broken_pile("change!(Any, Int)"), "pile_changed" => broken_pile("change_pile!(Pile{T}, Int) with T = Int"), "pile_made" => broken_pile("run_step(String)"), "pile_any" => "9", "pile_texts" => "10"]
 
 @testset "a condition beside a struct with type parameters" begin
     for copy_limit in (100, 0)

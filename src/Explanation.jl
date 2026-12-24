@@ -226,9 +226,10 @@ end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, a block `methods f(T)` or `has f(T)`, the name of a field, or the names of calls."
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)` or `forms Box`, the name of a field, or the names of calls."
 is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) ||
-                              startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.ENDED_SLOT_START) || is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
+                              startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.FORMS_SLOT_START) || startswith(slot, Compiler.ENDED_SLOT_START) ||
+                              is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
 
 "The slot `methods f(T)` of the block that the slot `select f(T)` reads."
 get_methods_slot(slot::String) = Compiler.METHODS_SLOT_START * chopprefix(slot, Compiler.SELECT_SLOT_START)

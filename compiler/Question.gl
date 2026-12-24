@@ -1128,6 +1128,7 @@ function compute_tree(program::Program, slot::Int)
     if source != ""
         tree = read_source(program, source)
         put_type_meanings!(program, tree)
+        add_condition_parameters!(program, tree)
         append_tree!(bytes, program.names, tree)
     end
     return make_text(bytes)

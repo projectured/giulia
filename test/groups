@@ -47,6 +47,7 @@ compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
+compiler/MadeType.gl
 compiler/CodeText.gl
 compiler/Request.gl
 compiler/Place.gl

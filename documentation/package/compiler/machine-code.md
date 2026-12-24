@@ -45,6 +45,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
   fields of a struct or the type of the elements of an array, with the slots of their types. It holds no name, so the code is the same in each
   store. `Base.Condition` and `IOContext` can change only in this language, so they have 1 in the place of the number for `objectid`, and `ismutable` reads it. The print of a value, `ismutable`, `isbits` and `objectid` of a value of an open type read this part ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
+  the type number of the name, and for each place in the braces a type number and whether it is a limit. `Box` has the limit of each of its type parameters there. The run process compares these
+  types to say whether a value is of such a type ([runtime.md](../runtime/runtime.md#a-test-with-a-type-that-leaves-a-part-open)).
 - **Boxes.** A value in a place of an open type is an address with the number of its type before it
   ([decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A number, a `Bool`, an address for C, a type and a struct that can not change get a box there: a value of its own in
   a page, as a struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the
@@ -158,6 +160,46 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
 
 Texts and other constants lie in the block, after the code.
+
+## The exact codes and the general code of a method
+
+A method with type parameters has more than one code. The slot of each code is that of the method with a list behind it:
+
+- **An exact code** holds for one list of types: `describe(Vector) where {Int}` for `describe([1, 2])`. The compiler checks and writes it as a method without type parameters.
+- **The general code** has the slot `describe(Vector) where {*}`, with one `*` for each type parameter. A call that selects its method when the program runs reaches this code, for each list of types. Each place of the method has its
+  open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
+  each value of an open type.
+
+The body of a general code can use a type parameter as a type. The code holds the form of the type, and the run process gives the number of the type for the types that the selection found
+([MadeType.gl](../../../compiler/MadeType.gl), [the types that only the run makes](../runtime/runtime.md#the-types-that-only-the-run-makes)):
+
+| In the body | What the run process does |
+| --- | --- |
+| `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
+| `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field |
+| `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
+| `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
+| `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
+| `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
+| `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values |
+| `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
+| a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
+
+For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
+
+The general code reads the list of its types from a word of the machine in its first instructions, because the next selection writes this word again. Two other codes get the list too:
+
+- **The body of a method with keywords.** The code that computes the default values and tests the keywords writes the list into the word again, directly before it calls the body.
+- **A closure that names a type parameter in its body.** Its value has one more field behind its variables, with the address of the list, because the closure can run after the method.
+
+A general code runs its conditions, its measures and its declarations as an exact code does. The rule that a condition only reads and ends has a check in each exact code. A general code has no error at a
+step whose method only the run finds, such as `length(values) > 0` with `values::Vector`, and nothing is known about what this step changes. A step that breaks the rule for each type is an error there too. A
+`maintains(Box, …)` has a general code of its own, `maintains(Box) where {*}`. A general code calls it for each value that it makes or changes, and for `Pile{T}(items)` it asks the type of the
+new value when the program has a `maintains(Pile{Int}, …)`.
+
+A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `T(value)`, at a closure that names one in its arguments or in its result, at
+`invoke`, and at a form that needs a value of an exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
+result.
 
 ## The machine
 
@@ -855,5 +897,6 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
+| [MadeType.gl](../../../compiler/MadeType.gl) | the types that a general code asks the run process for: the block `forms Box`, the form of a type, and the code that makes and tests a value of such a type |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
 | [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

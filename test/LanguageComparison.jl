@@ -246,7 +246,7 @@ function compare_language_programs(random, count)
         isempty(depths.faults) || println("The calls go deeper than the compiler says: ", join(depths.faults, '\n'), "\nin the program:\n$text\n")
         calls += length(program_calls)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
-        limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
+        limits = filter(((_, _, result),) -> is_no_winner(result), differences)
         no_winner += length(limits)
         missing_operations = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
         limited += length(missing_operations)
@@ -266,40 +266,12 @@ function compare_language_programs(random, count)
 end
 
 """
-Whether a call stops for two methods without a winner where stock Julia can select a method: a list of exact types fits the types of the call
-and both methods, and `which` of Julia finds a winner for it, which can be a third method. This is the limit of section 4 of the plan of the
-selection: for some pairs of methods, only Julia finds a winner. Julia then continues its run, so its outcome tells nothing. Where Julia finds no
-winner for each such list, it stops at the same call, and the outcomes must be the same.
+Whether a call stops for two methods without a winner where the run process is not sure that stock Julia has none too. Julia can then continue its run, so its outcome tells
+nothing. A `MethodError` is no such stop: Julia must throw one too.
 """
-is_no_winner(program_module, result::CallResult) = result.outcome == Giulia.stopped && is_no_winner(program_module, result.text)
+is_no_winner(result::CallResult) = result.outcome == Giulia.stopped && is_no_winner(result.text)
 
-function is_no_winner(program_module, reason::AbstractString)
-    found = match(r"^the call (\w+)\((.*)\) fits (.+?\)) and (.+\)) with the types of its values, and none of them accepts fewer types$", reason)
-    found === nothing && return false
-    return Base.invokelatest() do
-        function_value = getglobal(program_module, Symbol(found[1]))
-        named = Set(normalize_signature.(found.captures[3:4]))
-        pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
-        length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
-        call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(first(split(found[2], ';')))]
-        # The list lacks some exact types, such as those of named tuples. A type of the call stands for them: what both methods accept has one winner.
-        choices = [[filter(type -> type <: call_type, list_exact_types(program_module)); call_type] for call_type in call_types]
-        # Only the methods that have a keyword take part in a call with keywords.
-        find_winner(types) = contains(found[2], ';') ? which(Core.kwcall, Tuple{NamedTuple,typeof(function_value),types...}) : which(function_value, Tuple{types...})
-        for types in Iterators.product(choices...)
-            signature = Tuple{typeof(function_value),types...}
-            all(method -> signature <: method.sig, pair) || continue
-            winner = try
-                find_winner(types)
-            catch exception
-                exception isa ErrorException || rethrow()
-                nothing
-            end
-            winner === nothing || return true
-        end
-        return false
-    end
-end
+is_no_winner(reason::AbstractString) = endswith(reason, "none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one")
 
 """
 Whether a call stops because the language does not have an operation of Julia for the types of its values, and stock Julia has a method for these types, as the
@@ -326,17 +298,6 @@ function is_missing_operation(program_module, reason::AbstractString)
     # The text names only the first one of more than two values.
     found[4] === nothing || return any(method -> length(fieldtypes(method.sig)) > 2 || method.isva, methods(function_value))
     return has_method(function_value, (get_type(type) for type in found.captures[2:3] if type !== nothing)...)
-end
-
-"The exact types of the values of a program of the generator: those with a description, its structs, and the types of the language that a value of an open type can have."
-function list_exact_types(program_module)
-    types = Any[Nothing, Int, String, Bool, Float64, Symbol, Vector{Int}, Vector{String}, Tuple{}, @NamedTuple{}]
-    isdefined(program_module, :describe) && append!(types, filter(isconcretetype, [fieldtype(method.sig, 2) for method in methods(program_module.describe)]))
-    for name in names(program_module; all = true)
-        value = getglobal(program_module, name)
-        value isa DataType && isconcretetype(value) && !(value <: Function) && parentmodule(value) === program_module && push!(types, value)
-    end
-    return unique(types)
 end
 
 """
@@ -469,7 +430,7 @@ function compare_memory_settings(random, count)
             end
             expected = run_in_julia(program_module, call...)
             is_equal = all(result -> (result.outcome, result.text) == (results_of_call[1].outcome, results_of_call[1].text), results_of_call)
-            is_equal && (is_same(expected, results_of_call[1]) || is_no_winner(program_module, results_of_call[1]) || is_missing_operation(program_module, results_of_call[1])) && continue
+            is_equal && (is_same(expected, results_of_call[1]) || is_no_winner(results_of_call[1]) || is_missing_operation(program_module, results_of_call[1])) && continue
             different += 1
             given = join(("$name: $(result.outcome) $(repr(result.text))" for ((name, _), result) in zip(MEMORY_SETTINGS, results_of_call)), ", ")
             println("The call $call gives $given, and stock Julia $expected, in the program:\n$text\n")

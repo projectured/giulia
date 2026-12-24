@@ -83,14 +83,7 @@ end
 function plan_stop!(plan::StopPlan, number::Int, message::String)
     checker = plan.checker
     path = Node[]
-    if !find_path!(checker.tree.children[3], number, path)
-        return
-    end
-    # The last node of the path can be a type or a name. Then the part of the code around it stops.
-    while length(path) >= 2 && !is_code_part(checker, path[length(path) - 1], path[length(path)])
-        pop!(path)
-    end
-    if length(path) < 2 || has_side_statement(path)
+    if !find_path!(checker.tree.children[3], number, path) || !cut_to_code!(checker, path)
         return
     end
     node = find_stopped_end(checker, path[length(path)])
@@ -118,6 +111,14 @@ function plan_stop!(plan::StopPlan, number::Int, message::String)
         push!(plan.nodes, node)
         push!(plan.stops, stop)
     end
+end
+
+# Shorten a path until it ends with a part of the code, because its last node can be a type or a name. Return whether the code can stop there.
+function cut_to_code!(checker::FunctionChecker, path::Vector{Node})
+    while length(path) >= 2 && !is_code_part(checker, path[length(path) - 1], path[length(path)])
+        pop!(path)
+    end
+    return length(path) >= 2 && !has_side_statement(path)
 end
 
 # The first `end` of an index or of an assignment to one, when Julia has no last index for the object: the code stops there. For each other node, the node itself.
@@ -272,6 +273,180 @@ function add_arguments!(parts::Vector{Node}, node::Node, first::Int)
     end
 end
 
+# ------------------------------------------------------------------------------------------------------------------ the stops of a general code
+
+# Only the selection in the run finds the types of the type parameters of a general code. The code asks the run process for the type at each place where `names_run_type` says
+# so, and this function puts a stop at each other place that names a type parameter. A closure with such a place stops as a whole, and so does the code of a method whose
+# `declares` names one. When the written type of the result names one, the value of each `return` changes into it.
+function place_parameter_stops!(checker::FunctionChecker)
+    program = checker.program
+    names = program.names
+    method = ask_tree(program, get_general_slot(names, get_positional_slot(names, checker.slot)))
+    if has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
+        method = ask_tree(program, find_default_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
+    end
+    if method.kind != NODE_FUNCTION
+        return
+    end
+    parameters = get_type_parameters(method)
+    block = checker.tree.children[3]
+    for argument in checker.tree.children[1].children
+        typed = get_argument(argument)
+        if length(typed.children) == 2 && find_unknown_use(names, typed.children[2]) != 0
+            pop!(typed.children)
+        end
+    end
+    plan = StopPlan(checker, Node[], Node[], 0)
+    result = 0
+    if method.children[2].kind != NODE_NONE
+        result = replace_parameters(names, method.children[2].name, parameters, list_unknown_types(names, parameters))
+        if !names_unknown_type(names, result)
+            result = 0
+        end
+    end
+    if !plan_parameter_stops!(plan, [block], result)
+        block.children = [make_parameter_stop(names, block, parameters[1].name, " in a declaration")]
+        return
+    end
+    place_inner_stops!(plan, block)
+end
+
+# Plan the stops inside the last node of a path. `result` is the written type of the result when it names a type parameter, or 0. Return whether each use of a type
+# parameter has its code or a stop.
+function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int)::Bool
+    names = plan.checker.program.names
+    node = path[length(path)]
+    used = 0
+    if node.kind == NODE_CLOSURE
+        used = find_use_without_code(names, node)
+    elseif node.kind == NODE_INVOKE
+        used = find_unknown_use(names, node.children[2])
+    elseif names_type_in_tree(node) && !(length(path) > 1 && names_run_type(names, path[length(path) - 1], node))
+        used = find_unknown_part(names, node.name)
+    end
+    if used != 0
+        kept = copy(path)
+        if !cut_to_code!(plan.checker, kept)
+            return false
+        end
+        push!(plan.nodes, kept[length(kept)])
+        push!(plan.stops, make_parameter_stop(names, kept[length(kept)], used, ""))
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return true
+    end
+    for child in node.children
+        push!(path, child)
+        if !plan_parameter_stops!(plan, path, result)
+            return false
+        end
+        pop!(path)
+    end
+    # The `return` of a made function has the name `nothing`, and the method that it calls changes the value.
+    if node.kind == NODE_RETURN && length(node.children) > 0 && result != 0 && node.name != NAME_NOTHING
+        changed = make_node(NODE_TYPED_VALUE, 1, [node.children[1], make_node(NODE_NAME, result, Node[])])
+        changed.number = node.number
+        node.children[1] = changed
+    end
+    return true
+end
+
+# The first unknown type at a place in a closure where the code can not ask the run process for it, or 0. The slot of a closure has the types of its arguments, so these types and
+# the written type of its result are such places.
+function find_use_without_code(names::TextTable, node::Node)::Int
+    for child in node.children
+        used = 0
+        if node.kind == NODE_CLOSURE && child.kind != NODE_BLOCK || node.kind == NODE_INVOKE && child.kind == NODE_PARAMETERS
+            used = find_unknown_use(names, child)
+        elseif names_type_in_tree(child) && !names_run_type(names, node, child)
+            used = find_unknown_part(names, child.name)
+        end
+        if used == 0
+            used = find_use_without_code(names, child)
+        end
+        if used != 0
+            return used
+        end
+    end
+    return 0
+end
+
+# Whether the code asks the run process for the type that a node names. `parent` is the node around it.
+function names_run_type(names::TextTable, parent::Node, node::Node)
+    if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_INDEX)
+        return parent.children[1] === node
+    elseif node.kind == NODE_NAME && (parent.kind == NODE_TYPED_VALUE || parent.kind == NODE_CALL && parent.name == NAME_ISA)
+        return parent.children[2] === node
+    elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
+        return parent.children[2] === node
+    elseif node.kind == NODE_NAME && parent.kind == NODE_PARAMETERS
+        return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
+    elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
+        # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
+        return parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
+               parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
+    elseif node.kind == NODE_NAME
+        return parent.kind == NODE_RETURN
+    end
+    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name))
+end
+
+# Whether a type in braces can be that of a struct.
+function is_struct_name(names::TextTable, type::Int)
+    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && get_type_family(names, type) != NAME_VECTOR &&
+           describe_unchecked_type(names, type) == ""
+end
+
+function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place::String)
+    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the type ", show_unknown_types(get_text(names, parameter)), place, " in a call that selects its method in the run",
+        NOT_IN_RUN_YET])), Node[])
+    stop.number = node.number
+    stop.target = STOP_NOT_YET
+    return stop
+end
+
+# The stop of a general code for the default value of a keyword that does not have the declared type.
+function make_default_stop(names::TextTable, keyword::Node)
+    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the keyword ", get_text(names, keyword.name), " needs ",
+        show_unknown_types(get_text(names, keyword.children[1].name)), ", and its default value has another type"])), Node[])
+    stop.target = STOP_NOT_YET
+    return stop
+end
+
+# The first unknown type that a node or a node in it names, or 0.
+function find_unknown_use(names::TextTable, node::Node)::Int
+    if names_type_in_tree(node)
+        used = find_unknown_part(names, node.name)
+        if used != 0
+            return used
+        end
+    end
+    for child in node.children
+        used = find_unknown_use(names, child)
+        if used != 0
+            return used
+        end
+    end
+    return 0
+end
+
+# The first unknown type in a type, or 0.
+function find_unknown_part(names::TextTable, type::Int)::Int
+    if is_limit(names, type)
+        return find_unknown_part(names, get_limit_type(names, type))
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            used = find_unknown_part(names, part)
+            if used != 0
+                return used
+            end
+        end
+    elseif is_unknown_type(names, type)
+        return type
+    end
+    return 0
+end
+
 # Whether a child of a pair is a value that the code computes. A name before the `=>` is that of a scoped value or of a variable.
 function is_pair_part(pair::Node, child::Node)
     return child === pair.children[2] || child.kind != NODE_NAME
@@ -288,7 +463,7 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
     stop.number = node.number
     stop.target = STOP_NOT_YET
     if node.kind == NODE_TYPED_VALUE
-        if node.children[1].type != 0 && !can_meet(program, node.children[1].type, node.children[2].name)
+        if node.children[1].type != 0 && !can_meet(program, node.children[1].type, open_code_type(checker, node.children[2].name))
             make_type_stop!(stop, node.children[1], node.children[2].name)
         end
         return stop
@@ -858,7 +1033,7 @@ function write_stop!(writer::LlvmWriter, node::Node)
     if node.target == STOP_TYPE
         fault = FAULT_TYPE
         first = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, value, type, NAME_ANY), " to i64"])
-        second = get_type_number!(writer, node.type)
+        second = write_type_number!(writer, node.type)
     elseif node.target != STOP_CALL
         first = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, get_text(writer.checker.program.names, node.name)), " to i64"])
     end

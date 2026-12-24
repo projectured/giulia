@@ -30,7 +30,7 @@ function find_type_question_type!(checker::FunctionChecker, node::Node)
     elseif !check_type_value!(checker, node, node.children[1], type)
         return 0
     end
-    fault = describe_question_fault(program, node.name, get_checked_question_type(checker, node.children[1]))
+    fault = describe_question_fault(program, node.name, get_question_type(program, node.children[1]))
     if fault != ""
         add_check_error!(checker, node, fault)
         return 0
@@ -48,16 +48,6 @@ function find_subtype_test_type!(checker::FunctionChecker, node::Node)
     right = node.children[2]
     is_good = check_subtype_side!(checker, node, left)
     is_good = check_subtype_side!(checker, node, right) && is_good
-    if is_good && (get_question_type(checker.program, left) == 0 || get_question_type(checker.program, right) == 0)
-        # As for `isa`, no description names each type such as `Box{<:Item}`.
-        for side in node.children
-            type = get_question_type(checker.program, side)
-            if type != 0 && needs_type_form(checker.program, type)
-                add_check_error!(checker, side, combine_texts(["the test of a type that only the run knows against ", get_text(checker.program.names, type), NOT_IN_RUN_YET]))
-                return 0
-            end
-        end
-    end
     if !is_good
         return 0
     end
@@ -72,15 +62,6 @@ function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
         return find_type!(checker, side.name, side) != 0
     end
     return check_type_value!(checker, node, side, find_value_type!(checker, side))
-end
-
-# The type that a question asks about, as `get_question_type` gives it. In the own check of a method with type parameters, it is 0 for a type that each exact code knows.
-function get_checked_question_type(checker::FunctionChecker, asked::Node)
-    type = get_question_type(checker.program, asked)
-    if type != 0 && names_unknown_type(checker.program.names, type)
-        return 0
-    end
-    return type
 end
 
 # Why the language has no answer to a question about a type where Julia has one, or "". The type is 0 when only the run knows it.
@@ -132,7 +113,7 @@ function find_type_list_type!(checker::FunctionChecker, node::Node)
     elseif !check_subtype_side!(checker, node, asked)
         return 0
     end
-    type = get_checked_question_type(checker, asked)
+    type = get_question_type(program, asked)
     if type != 0 && !is_own_abstract_type(program, type)
         reason = " is no abstract type; test it with `isabstracttype` first"
         if type == NAME_ANY || is_language_supertype(type)
@@ -165,9 +146,10 @@ end
 
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
 
-# The type that a question asks about: that in the text, or that of the value in a `typeof`. It is 0 when only the run knows it.
+# The type that a question asks about: that in the text, or that of the value in a `typeof`. It is 0 when only the run knows it, and for a type with a type parameter: in the own
+# check of a method each exact code knows the type, and in a general code only the run does.
 function get_question_type(program::Program, asked::Node)
-    if asked.kind == NODE_NAME && asked.target == 0 && asked.type == NAME_DATA_TYPE
+    if asked.kind == NODE_NAME && asked.target == 0 && asked.type == NAME_DATA_TYPE && !names_unknown_type(program.names, asked.name)
         return asked.name
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1 && asked.children[1].type != 0 &&
            is_exact_type(program, asked.children[1].type)
@@ -203,13 +185,11 @@ end
 function find_type_answer(program::Program, node::Node)
     requires(node.name == NAME_SUBTYPE || tests_kind_of_type(node.name))
     type = get_question_type(program, node.children[1])
-    if type != 0 && names_unknown_type(program.names, type)
-        return ANSWER_OF_RUN
-    elseif node.name == NAME_SUBTYPE
+    if node.name == NAME_SUBTYPE
         other = get_question_type(program, node.children[2])
         if other == NAME_ANY
             return ANSWER_YES
-        elseif type == 0 || other == 0 || names_unknown_type(program.names, other)
+        elseif type == 0 || other == 0
             return ANSWER_OF_RUN
         end
         return make_type_answer(is_subtype(program, type, other))

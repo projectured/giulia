@@ -161,7 +161,8 @@ end
 
 function is_data_slot(names::TextTable, slot::Int)
     return is_type_slot(names, slot) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START) ||
-        has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, ENDED_SLOT_START) || is_type_list_slot(names, slot) ||
+        has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, ENDED_SLOT_START) ||
+        is_type_list_slot(names, slot) ||
         get_text(names, slot) == CALL_NAMES_SLOT
 end
 
@@ -1035,6 +1036,9 @@ function list_new_names(passed::PassedProgram, bound::BoundProgram)
     return found
 end
 
+# The start of the reason with which `runtime/TracedRun.c` stops at a type that only the run makes.
+const MADE_TYPE_REFUSAL = "a type that no text of the program names, in a run for an explanation"
+
 # `new_names` are those of `list_new_names`.
 function write_difference!(writer::JsonWriter, program::TracedProgram, report::RunReport, new_names::Vector{String})
     bound = program.bound
@@ -1059,6 +1063,9 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
     note = "the test gave the same in both programs when it ran again"
     if report.state != 0
         note = "the two runs differ, and no changed function did it"
+    end
+    if starts_with(report.fault.text, MADE_TYPE_REFUSAL)
+        note = "the run for the explanation stopped before the end of the test, because the test makes a type that no text of the program names"
     end
     if length(new_names) > 0
         note = combine_texts([note, "; a name in a text of the run changed: ", join_texts(new_names, ", ")])
