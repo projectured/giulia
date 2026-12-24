@@ -294,9 +294,9 @@ function list_faults(bound::BoundProgram)
             if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_fault(program, question)
                 has_errors = count_errors(bound, slot, is_function) > 0
                 # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
-                # definition that it makes the slot from.
+                # definition that it makes the slot from, when they are not its own.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
-                    is_own = find_made_definition(program, slot) == 0 || is_exact_slot(program.names, slot)
+                    is_own = find_made_definition(program, slot) == 0 || has_own_errors(program, slot)
                     push!(faults, Fault(slot, is_function, has_errors && is_own))
                 end
             end
@@ -322,8 +322,8 @@ end
 
 # The errors of the definition in a slot. The lines are those of the text that an agent reads.
 function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
-    if is_exact_slot(bound.program.names, slot)
-        return show_exact_messages(bound, list_exact_errors(bound, slot))
+    if is_function && has_own_errors(bound.program, slot)
+        return show_exact_messages(bound, list_made_errors(bound, slot))
     end
     nodes = Int[]
     messages = String[]
@@ -348,7 +348,7 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     return errors
 end
 
-# The messages about an exact code of a method with type parameters, which stand at definitions.
+# The messages about a code without a text, which stand at definitions.
 function show_exact_messages(bound::BoundProgram, messages::Vector{ExactMessage})
     shown = ShownError[]
     for message in messages
@@ -429,12 +429,12 @@ function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
     return obstacles
 end
 
-# Add the errors of the exact codes of a method, each one in the order of `make_error_key`. The own check of the method does not find them.
-function add_exact_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
+# Add the errors of the slots that the compiler makes from a method, each one in the order of `make_error_key`. The own check of the method does not find them.
+function add_made_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
     found = ShownError[]
     keys = String[]
     for fault in list_faults(bound)
-        if fault.has_errors && is_exact_slot(bound.program.names, fault.slot) && find_message_definition(bound.program, fault.slot) == method
+        if fault.has_errors && fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
             for error in list_errors(bound, fault.slot, true)
                 push!(found, error)
                 push!(keys, make_error_key(error))
@@ -669,8 +669,11 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     open_list!(writer)
     if is_function || has_layout_answer
         errors = list_errors(bound, thing.slot, is_function)
-        if is_function && has_type_parameters(ask_tree(bound.program, thing.slot))
-            add_exact_errors!(errors, bound, thing.slot)
+        if is_function
+            tree = ask_tree(bound.program, thing.slot)
+            if has_type_parameters(tree) || has_default_values(tree)
+                add_made_errors!(errors, bound, thing.slot)
+            end
         end
         for error in errors
             start_value!(writer)

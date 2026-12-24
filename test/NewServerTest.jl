@@ -1913,18 +1913,22 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         types = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\n"
         label = "function label(shape::Box)\n    return measure(shape)\nend\n"
         two = "function measure(shape::Box, scale::Any = 1)\n    return shape\nend\nfunction measure(shape::Shape, scale::Int)::Any\n    return shape\nend\n"
+        # The order of the two methods is that of their long numbers, which each store draws.
+        message = "\"line\": 1, \"message\": \"without scale: the call measure(Box, Int) fits measure("
         function check_answers(methods, blocked_count, method)
             mktempdir() do folder
                 with_new_server(folder) do send
                     for text in (types * methods * label, "function other()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, "\"errors\": [], \"blocked_count\": $blocked_count, ")
+                        @test code == 0 && contains(answer, "\"errors\": [{\"slot\": \"$method\", $message")
+                        @test contains(answer, "\"}], \"blocked_count\": $blocked_count, ")
                     end
                     @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": \"$method\"}\n")
+                    @test contains(last(send("show", "main", method)), "\"errors\": [{$message")
                 end
             end
         end
-        # The call with the default value fits two methods. The method with the default value has no error of its own, and it blocks each caller.
+        # The call with the default value fits two methods. The error stands at the method with the default value, and this method blocks each caller.
         check_answers(two, 1, "measure(Box, Any)")
         # The method calls itself without the default value, so the way to the error comes back to it.
         check_answers(replace(two, "return shape" => "return measure(shape)"; count = 1), 2, "measure(Box, Any)")
