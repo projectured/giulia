@@ -1,7 +1,7 @@
 # The random comparisons of the executables: a file gives the result of the code of the tests, it prints what stock Julia prints, and a build with kept code
 # gives the bytes of a build that compiles all again.
 
-load_helpers("LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
 
 # The start function of each random program: it calls `run_<k>` with a text and writes the result.
 const START_RUN = """
@@ -79,6 +79,45 @@ end
 # An end of a call, with the two methods of each selection that stops and the types of each union in the order of their texts. The code of the tests and the file order them by other names.
 sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(sort_unions(found[3])))
 
+const TWO_METHODS = r"the call ([^\n]+?) fits ([^\n]+?\)) and ([^\n]+?\)) with the types of its values, and none of them accepts fewer types"
+
+"""
+The methods of the call that ends a call of stock Julia because no method of it wins: those that fit the values, without each one for which another method that fits
+accepts fewer types. The set is empty for each other end, and for a call with keywords.
+"""
+function find_methods_without_winner(julia_module, name, argument)
+    exception = try
+        Base.invokelatest(Base.invokelatest(getglobal, julia_module, Symbol(name)), argument)
+        return Set{String}()
+    catch exception
+        exception
+    end
+    while exception isa TaskFailedException
+        exception = exception.task.exception
+    end
+    exception isa MethodError && exception.f isa Function && exception.f !== Core.kwcall || return Set{String}()
+    types = Tuple{typeof(exception.f),typeof.(exception.args)...}
+    fitting = [method for method in Base.invokelatest(methods, exception.f) if types <: method.sig]
+    # Stock Julia prefers more methods, such as one with `Union{Nothing,Circle}` to one with a type above `Circle`. The language says "accepts fewer types".
+    is_beaten(method) = any(other -> other.sig <: method.sig && !(method.sig <: other.sig), fitting)
+    return Set(write_julia_signature(nameof(exception.f), method) for method in fitting if !is_beaten(method))
+end
+
+"""
+Whether a file ended a call as expected. When three methods or more fit the values and none of them wins, the code of the tests and the file can name two different ones,
+because they have the methods in another order. The rest of the two texts must be the same then, and each name must be that of such a method.
+"""
+function is_same_end(found, expected, julia_module, name, argument)
+    found, expected = sort_end_methods(found), sort_end_methods(expected)
+    (found == expected || expected === nothing) && return found == expected
+    pairs = [match(TWO_METHODS, text) for text in (found[3], expected[3])]
+    hide_pair(text) = replace(text, TWO_METHODS => s"the call \1 fits two methods")
+    any(isnothing, pairs) && return false
+    (found[1:2]..., hide_pair(found[3])) == (expected[1:2]..., hide_pair(expected[3])) || return false
+    fitting = find_methods_without_winner(julia_module, name, argument)
+    return length(fitting) >= 3 && all(pair -> pair[2] != pair[3] && issubset(normalize_signature.((pair[2], pair[3])), fitting), pairs)
+end
+
 """
 What stock Julia prints in a call that gave `result` with the code of the tests. When the two results differ, it is what the file printed: the comparison
 `language` compares the results, and a full stack has another depth in Julia.
@@ -136,7 +175,7 @@ function compare_executables(random, count)
                     printing += !isempty(printed)
                     reason = result.outcome == Giulia.stopped ? find_file_reason(julia_module, name, argument, result) : ""
                     expected = find_expected_end(result, reason, printed, name_of_file, program, branch)
-                    if sort_end_methods(found) != sort_end_methods(expected)
+                    if !is_same_end(found, expected, julia_module, name, argument)
                         different += 1
                         println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file must give: $(repr(expected))\nthe file: $(repr(found))\nin the program:\n$text\n")
                     elseif !isempty(folder_of_files)
