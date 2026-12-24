@@ -355,6 +355,9 @@ of a value that is no number, character, text or symbol is that of [its own `pri
 | `"a\"b"` | the text itself | `"a\"b"` |
 | `:size`, `Symbol("a b")` | `size`, `a b` | `:size`, `Symbol("a b")` |
 
+- **All values come first, and then the text of each one,** as in Julia. So a text shows what a later value changed: with a `counter` that prints its total, `string(counter, " ", add!(counter))` gives
+  the total after the call of `add!`. An own `show` runs only when no value of the text throws. A text in the text, such as `string("$counter", add!(counter))`, is one value, so it shows the total before the
+  call. The same holds for `print`, `println` and `repr`.
 - **After `$` stands a name or `(`.** `$name` is the value of a variable or of a constant. `$(…)` holds one value, also one with a text in it, such as
   `"$(ncodeunits("$name") + 1)"`. So `"$a.b"` is the value of `a` and then the text `.b`.
 - **A `!` belongs to the name,** as in Julia: `"$name!"` reads the variable `name!`. `"$(name)!"` is the value of `name` and then a `!`.
@@ -371,7 +374,7 @@ of a value that is no number, character, text or symbol is that of [its own `pri
 `println("count: ", count)` writes the text of its values and a new line, and `print` writes no new line. The values are those of [a text](#a-text-from-values), and so are their
 texts. `println()` writes only the new line. A call gives no value, so it is a statement, and it takes no keyword. Each call gives its whole text in one piece. Only an executable has a
 [buffer](../runtime/executable.md#the-output), when no terminal reads its output.
-`println("count: $count")` does the same work as the call above: it makes no `String`, also with many lines. For a value that needs [its own print](#the-print-of-a-value), the call makes the text of this value first.
+`println("count: $count")` does the same work as the call above: it makes no `String`, also with many lines. For a value that needs [its own print](#the-print-of-a-value), the call makes the text of this value first, and all texts go out together.
 
 | Where the program runs | Where the text goes |
 | --- | --- |
@@ -1853,6 +1856,8 @@ Each of them has a plan:
 - `string` takes no keyword, such as `base`, and a program can write no method of it, of `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
 - `parse` and `tryparse` take no `base` and no `Bool`, and their type is written, not a variable.
 - `x = println(a)` is refused, where Julia gives `nothing`.
+- `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
+  whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
 - `IOBuffer` takes no value, no `read` and no `seek`.
 - `:key => value` stands only in the brackets of an `IOContext`. So `context = :limit => true` of `repr` and `sprint` is refused, and a program writes `context = IOContext(IOBuffer(), :limit => true)`.
 - `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. `println` is no value.

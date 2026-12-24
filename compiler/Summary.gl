@@ -1893,10 +1893,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for child in node.children
             push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
         end
-        slot = checker.called_slots[node.target]
-        add_select_step!(facts, checker, slot, node)
-        place_arguments!(facts, checker, slot, arguments, node.children)
-        return add_call_step!(facts, checker, node, slot, arguments)
+        return add_method_steps!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
@@ -2071,13 +2068,18 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     return value
 end
 
+# The steps of the call of a method behind those of its arguments.
+function add_method_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, arguments::Vector{Int})::Int
+    slot = checker.called_slots[node.target]
+    add_select_step!(facts, checker, slot, node)
+    place_arguments!(facts, checker, slot, arguments, node.children)
+    return add_call_step!(facts, checker, node, slot, arguments)
+end
+
 # `"$a: $b"` and `string(a, b)` make a text, as in `write_joined_text!`. The text of one text is this text.
 function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     parts = list_joined_parts(checker.program.names, node)
-    value = 0
-    for part in parts
-        value = add_value_steps!(facts, checker, part)
-    end
+    value = add_text_steps!(facts, checker, node.children)
     if length(parts) == 0
         return get_constant_value!(facts, node)
     elseif length(parts) == 1 && is_whole_text(parts[1])
@@ -2085,6 +2087,28 @@ function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     add_make!(facts, checker, NAME_STRING, node)
     return add_new_value!(facts, 0, node)
+end
+
+# The steps of the values of a joined text or of a print, in the order of `add_part_words!`: the texts of the values come after all values. Return the value of the
+# last part.
+function add_text_steps!(facts::LocalFacts, checker::FunctionChecker, values::Vector{Node})::Int
+    texts = Node[]
+    objects = Int[]
+    last = 0
+    for value in values
+        if is_joined_text(value)
+            last = add_text_steps!(facts, checker, value.children)
+        elseif is_made_text(value) && !is_block_slot(checker.program.names, checker.called_slots[value.target])
+            push!(texts, value)
+            push!(objects, add_value_steps!(facts, checker, value.children[1]))
+        elseif !is_empty_text(checker.program.names, value)
+            last = add_value_steps!(facts, checker, value)
+        end
+    end
+    for index in 1:length(texts)
+        last = add_method_steps!(facts, checker, texts[index], [objects[index]])
+    end
+    return last
 end
 
 # What a print asks about a value of an open type. `%part(x, index)` gives an object that the value holds, and a field with a number gets a box. The steps have
@@ -2356,8 +2380,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     end
     values = node.children
     if is_print_name(name)
-        # A print makes no text of its values, and none of a joined text among them, as in `write_print!`.
-        values = list_joined_parts(program.names, node)
+        # A print makes no text of its plain values, and none of a joined text among them, as in `write_print!`.
+        add_text_steps!(facts, checker, values)
+        values = Node[]
     end
     for child in values
         value = add_value_steps!(facts, checker, child)

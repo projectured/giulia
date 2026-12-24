@@ -671,8 +671,27 @@ end
 
 function place_inner_stops!(plan::StopPlan, node::Node)
     for index in 1:length(node.children)
-        node.children[index] = place_node_stop!(plan, node.children[index])
+        child = node.children[index]
+        if is_made_text(child) && is_listed(plan.checker.never_calls, child) && has_other_values(node, child)
+            # The other values and texts come before the end of this call, so it is no stop.
+            place_inner_stops!(plan, child)
+            if child.children[1].kind == NODE_STOP
+                node.children[index] = child.children[1]
+            end
+        else
+            node.children[index] = place_node_stop!(plan, child)
+        end
     end
+end
+
+# Whether a joined text or a print has a value beside one of its parts.
+function has_other_values(node::Node, part::Node)
+    for child in node.children
+        if child !== part && child.kind != NODE_TEXT
+            return true
+        end
+    end
+    return false
 end
 
 # The node with the stops in it, or the stop that takes its place. The statements after a stop never run, and the next check finds this. A `return` keeps its place, so
@@ -699,7 +718,7 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
     end
     for index in 1:length(parts)
         if parts[index].kind == NODE_STOP && node.kind != NODE_RETURN
-            return make_call_stop(node, copy_nodes(parts, 1, index))
+            return make_call_stop(node, list_values_before(parts, index))
         elseif parts[index].kind == NODE_STOP
             return node
         end
@@ -713,6 +732,19 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
         return make_call_stop(node, [node])
     end
     return node
+end
+
+# The parts of a node up to a stop. The text of a value comes after all values of a joined text or of a print, so the code before the stop has only the value.
+function list_values_before(parts::Vector{Node}, last::Int)
+    values = Node[]
+    for index in 1:last
+        if is_made_text(parts[index])
+            push!(values, parts[index].children[1])
+        else
+            push!(values, parts[index])
+        end
+    end
+    return values
 end
 
 # The stop for a node whose last part never gives a value.

@@ -799,6 +799,9 @@ const STOP_BODIES = [
     "text = \"a\$(V)\"", "text = \"a\$(N) \$(V) \$(N)\"", "text = \"a\$(\"b\$(V)\")\"", "items = Any[N, \"c\$(V)\"]", "text = string(N, V)", "items = [V]", "items = Any[N, V, N]",
     "items = Int[N, V]", "items = Int[N, values[1]]", "items = Any[N, values[1].missing, N]", "items = Any[N, values[1]::Int, N]", "pair = ([N, 2]..., V)", "pair = ([V]..., N)", "pair = (N, V)", "pair = (a = V, b = N)", "one, two = N, V", "count = invoke(helper, Tuple{Int}, V)", "count = helper(N; size = V)",
     "count = (V)::Int", "count = (item -> item)(V)", "numbers[N] = V", "numbers[V] = N", "for place in N:V\n  count = place\n end", "for item in [N, V]\n  count = item\n end",
+    # The text of a value comes after all values, so an own `show` runs only when no later value stops. A text in the text is whole before the next value.
+    "text = string(Loud(notes), V)", "text = string(Loud(notes), N, V, Loud(notes))", "text = \"\$(Loud(notes)) \$(V)\"", "text = string(\"\$(Loud(notes))\", V)", "text = string(\"a\$(Loud(notes))\", Loud(notes), V)",
+    "text = string(N, Loud(notes), Label(V))", "print(Loud(notes), V)", "println(N, Loud(notes), V)", "output = IOBuffer()\n print(output, Loud(notes), V)",
     "for place in eachindex([N, V])\n  count = place\n end", "test = V in Label(1)", "test = N in Label(V)", "test = ismutable(V)", "test = isbits(V)",
     "test = N == 1 && V == 1", "test = N == 9 && V == 1", "test = N == 2 || V == 1", "while V == 1\n  break\n end", "if N == 2\n  count = 2\n elseif V == 1\n  count = 3\n end",
     "test = V isa Int", "test = !(V == 1)", "test = V === 1", "count = V |> helper", "print(N, V)", "println(N, V)", "box = Box(helper(V))", "box = Box{Int}(V)", "count = -V", "count = Slot(N, V).items",
@@ -877,6 +880,13 @@ end
         end
         function Base.in(count::Int, label::Label)::Bool
             return count == label.size
+        end
+        struct Loud
+            notes::Vector{Int}
+        end
+        function Base.show(io::IO, loud::Loud)
+            note!(loud.notes)
+            return print(io, "loud")
         end
         """
     uses = join("function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $(fill_body(body))\n return count\nend\n"
