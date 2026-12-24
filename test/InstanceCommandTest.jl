@@ -972,6 +972,52 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a task that did not start keeps a value with an empty field, and an update finds it there" begin
+        program = """
+            mutable struct Cell
+                size::Int
+                text::String
+            end
+
+            function Cell(size::Int)
+                return new(size)
+            end
+
+            function read_text(cell::Cell)
+                if isdefined(cell, :text)
+                    return cell.text
+                end
+                return "empty"
+            end
+
+            function make_step(cell::Cell, values::Vector{String})
+                return Task(() -> push!(values, read_text(cell)))
+            end
+
+            function run_task(task::Task)
+                schedule(task)
+                wait(task)
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "cell = Cell(1)\nvalues = String[]\ntask = make_step(cell, values)\nlate = make_step(cell, values)\nnothing")["code"] == 0
+            newest = set_program!(send, replace(program, "\"empty\"" => "\"no text\""))
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "run_task(task)\ncell.text = \"b\"\nrun_task(late)\n(values, cell)")["value"] == "([\"no text\", \"b\"], Cell(1, \"b\"))"
+            # The code of the newer program reads the field without a check, and only the function of the task has the value.
+            @test ask_json(send, "evaluate", "a", "third = make_step(Cell(2), values)\nnothing")["code"] == 0
+            ask_json(send, "forget", "a", "cell", "task", "late")
+            newest = set_program!(send, replace(program, "new(size)" => "new(size, \"a\")"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Cell", 1, ["third.code.cell"])]
+            ask_json(send, "forget", "a", "third")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+        end
+    end
+
     @testset "an address of a struct that changed does not stop the update, and its print has the name that the struct has now" begin
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
