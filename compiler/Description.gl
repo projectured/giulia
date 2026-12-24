@@ -24,7 +24,7 @@ const DESCRIPTION_TEXT = 3
 const DESCRIPTION_ABSTRACT = 4               # an abstract type: no value has it
 const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the place of an open type; the size is that of the count of its parts
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
-const DESCRIPTION_UNION = 7                  # a union or `Any`: no value has it
+const DESCRIPTION_UNION = 7                  # a union, `Any` or `Type`: no value has it
 const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
 const DESCRIPTION_REPEATED = 10              # `Tuple{Int,Vararg{String}}`: no value has it; the types of the parts are in the place of the types above it
 
@@ -138,7 +138,7 @@ function compute_description(program::Program, slot::Int)
                 add_places!(program, places, element_type, llvm_type, "i32 0")
             end
         end
-    elseif type == NAME_ANY || is_union_type(names, type)
+    elseif type == NAME_ANY || type == NAME_TYPE_TYPE || is_union_type(names, type)
         kind = DESCRIPTION_UNION
         llvm_type = "{}"
     elseif is_open_tuple_type(names, type)
@@ -176,6 +176,8 @@ function compute_description(program::Program, slot::Int)
     end
     if type == NAME_ANY
         push!(supertypes, "i64 0")
+    elseif type == NAME_TYPE_TYPE
+        push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, NAME_DATA_TYPE)]))
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, member)]))

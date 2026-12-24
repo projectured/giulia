@@ -391,7 +391,7 @@ end
 function test_checker_refuses_the_type_of_a_type_and_of_a_value()
     return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "f(Type{Box})", true),
                           find_wrong_refused_type("Val{:a}", "Val{:a}", "f(Val{:a})", true),
-                          find_wrong_refused_type("Union{Nothing,Type}", "Type", "f(Union{Nothing,Type})", false)]) == ""
+                          find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "f(Union{Nothing,Type{Box}})", false)]) == ""
 end
 
 function test_checker_refuses_a_refused_type_in_an_array_and_in_a_tuple()

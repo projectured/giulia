@@ -159,6 +159,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
+| `Type` | the abstract type above `DataType`: each type as a value ([below](#a-type-as-a-value)) |
 | `Number`, `Real`, `Integer`, `Signed`, `Unsigned`, `AbstractFloat`, `AbstractString`, `AbstractChar` | the abstract types of Julia above the numbers, the texts and the characters: `Int <: Signed <: Integer <: Real <: Number`, `UInt8 <: Unsigned <: Integer`, `Bool <: Integer`, `Float64 <: AbstractFloat <: Real`, `String <: AbstractString` and `Char <: AbstractChar`. A program can put its own struct or abstract type below them, such as `struct Money <: Number`. |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
@@ -176,7 +177,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `Vector{T}` | an array, where `T` is a type of the rows above or an array. An array of one type is no array of another one, as in Julia. |
 | `Box{Int}` | a struct or an abstract type of the program with types for its [type parameters](#type-parameters) |
 | `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}` | each value of a type with this name whose types in braces are below the limits |
-| `Type{T}`, `Val{:name}` | types with braces that the checker refuses until part 4 of its step ([above](#type-parameters)) |
+| `Type{T}`, `Val{:name}` | types with braces that the checker refuses until part 4 of its step ([above](#type-parameters)). `Type` without braces is a type of the language. |
 | `Cvoid` | the result type of a `ccall` without a result, and the target of an address without a type. `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia, and the program shows it so. |
 | `Cint`, `Cuint`, `Cshort`, `Cushort`, `Clong`, `Culong`, `Clonglong`, `Culonglong`, `Cchar`, `Cuchar`, `Csize_t`, `Cssize_t`, `Cfloat`, `Cdouble` | other names of the types of numbers, as Julia gives them on Linux with an x86-64 processor. The program holds the type itself, so it shows `Int32` for `Cint`. |
 
@@ -199,6 +200,28 @@ A variable that gets values of two types has the wider of the two types, or a un
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box
 ([machine-code.md](machine-code.md#what-belongs-to-the-code), [decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
+
+### A type as a value
+
+A field, an argument, a result, a variable and an element of an array can hold a type. The place has the type `DataType` or `Type`:
+
+```julia
+struct ForeignWrite <: Exception
+    name::Symbol
+    cell_type::Type
+end
+
+function test_foreign_write()
+    write = ForeignWrite(:first, typeof(Cell(1)))
+    return write.cell_type === Cell && string(write.cell_type) == "Cell"
+end
+```
+
+- **Both types hold the same values,** because each type that is a value of the language is a `DataType`. In Julia, `Type` also has the unions and the types with open type parameters, such as `Vector`.
+- **A value of the type `Type` is a value of an open type:** the write into the place makes a box. A field with the type `DataType` needs none.
+- **What a program can do with it:** `===`, `==`, `isa`, the print, a call that selects its method, and [the functions that find the fields](#the-functions-that-find-a-field-by-its-name).
+- **`Type` itself is no value,** and neither is `Vector` or `Box` without braces. In Julia, `Type isa DataType` is `false`, so the language would give a wrong answer.
+- **Nothing of a program stands below `Type`,** and no own method of `show` takes it.
 
 ## The statements
 
@@ -1428,7 +1451,7 @@ end
 | `fieldtype(T, name)` | the type of the field, or a `FieldError` |
 | `fieldnames(T)`, `fieldcount(T)` | a tuple with the names of the fields in their order, and how many fields the type has, or an `ArgumentError` for an abstract type |
 
-- **`T` is each value of the type `DataType`:** the name of a type, `typeof(value)`, or a variable.
+- **`T` is each value of the type `DataType` or `Type`:** the name of a type, `typeof(value)`, a variable, or a field such as `write.cell_type`.
 - **What the compiler knows is an error before the run,** and no exception: `getfield(label, :depth)`, `fieldtype(Label, :depth)`, and `fieldnames(Item)` with the abstract type `Item`.
 - **A symbol in the text beside its struct is a use of the field.** `getfield(label, :size)` with `label::Label` is `label.size`, and `hasfield(Label, :size)` is `true` already when the function compiles. A new name of the field is
   the new name in such a symbol, and `uses` finds it. When the struct loses the field, each such use has an error, also in `hasfield` and `isdefined`.
@@ -1444,7 +1467,7 @@ end
 - **`getfield(value, name)` of a field without a value** throws an `UndefRefError`, as `value.size` does.
 - **No number is a name.** `getfield(value, 1)` is refused.
 - **A `Task`, a `Base.Condition`, an `IOBuffer` and an `IOContext` are refused,** because Julia has other fields there: `task.state` calls a method, and `hasfield(Task, :state)` is `false`.
-- **`fieldtype` gives no union,** because a union is no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
+- **`fieldtype` gives no union and no `Type`,** because both are no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
 - **The condition of a struct** takes `list.count` and `isdefined(list, :count)`, and no `getfield(list, :count)`.
 
 ## The exceptions of the faults
@@ -1655,7 +1678,7 @@ reach the method.
 | ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps` `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
-| ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Type` and `Val`, and of a type with braces as a value. The definition is right, and the checker does not know it yet. |
+| ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Type{T}` and `Val`, and of `Type`, `Vector`, or a type of the program with type parameters as a value. The definition is right, and the checker does not know it yet. |
 | ``the selection of f(Vector{#1}) for a value of the type Any is not in the language yet: part 3 of …``, and the same for an `invoke`, for a test of a value and for the change of a value | a value of an open type in a call or an operation that can reach a method with type parameters, `x isa Box{<:Item}` for such a value, and such a value in a place of the type `Vector` or `Vector{<:Item}` |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` `` | other braces behind the name of a method, such as `function Box{}(value)` |
 | ``Box takes 1 type in its braces, and not 2`` | `Box{Int,Int}` for `struct Box{T}` |

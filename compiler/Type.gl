@@ -53,13 +53,15 @@ function get_language_supertype(type::Int)
         return NAME_ABSTRACT_STRING
     elseif type == NAME_CHAR
         return NAME_ABSTRACT_CHAR
+    elseif type == NAME_DATA_TYPE
+        return NAME_TYPE_TYPE
     end
     return NAME_ANY
 end
 
-# Whether a type is one of the abstract types above the types of the language, such as `Integer`.
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`.
 function is_language_supertype(type::Int)
-    return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR
+    return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR || type == NAME_TYPE_TYPE
 end
 
 # The type of a function as a value, which is below `Function`. A closure has the type `Closure {1, f(Int)}`: its number in the text of its method,
