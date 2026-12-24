@@ -181,11 +181,11 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
     return end_merge!(holder, branch, known, bound, number, fields, room)
 end
 
-# Bring a merge to its end after the transaction that wrote the program `number`. `changes` has the fields of `start_change_answer`. When the branch has the setting
+# Bring a merge to its end after the transaction that wrote the program `number`. `changes` comes from `start_change_answer`. When the branch has the setting
 # `tests` and it does not hold, the branch keeps the program `known`.
-function end_merge!(holder::Holder, branch::String, known::Int, bound::BoundProgram, number::Int, changes::JsonWriter, room::Int)
+function end_merge!(holder::Holder, branch::String, known::Int, bound::BoundProgram, number::Int, changes::ChangeAnswer, room::Int)
     store = bound.program.store.store
-    if !try_candidate!(store, branch, known, bound, number, room)
+    if !try_candidate!(store, branch, known, bound, number, changes.lost_uses, room)
         end_move_lock!(store)
         return end_change_answer(changes, bound, known, true, room)
     end

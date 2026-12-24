@@ -1168,7 +1168,7 @@ reaches, and put their results into the answer.
 
 - **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
 - **Why these four:** they can change the code of a test. `rename` and `move` can not, so they stay as fast as they are. A new name of a field can change what an open use finds
-  ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)), and `giulia test` then runs the tests with this use again.
+  ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)), so a `rename` runs the tests when the program has such a use of the old or the new name ([decision 184](#184-a-check-says-which-open-uses-can-mean-a-field)).
 - **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
 - **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
 - **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
@@ -4315,7 +4315,7 @@ runs the tests, and only then moves the branch ([server.md](../package/server/se
   it would then refuse a good edit beside other work.
 - **A test is the same one when its function is the same thing,** so a rename makes no new test. A new test must pass. A test that goes away stops nothing, but the answer and the text of the commit
   name it, because it is the way to come around the setting.
-- **Each command that moves the branch runs the tests,** also `rename` and `move`, whose answers have no results without the setting. A rename can make a function a test.
+- **Each command that moves the branch runs the tests,** also `move` and each `rename`, whose answers have no results or seldom have them without the setting. A rename can make a function a test.
 - **A fault in the process of the tests refuses the move,** because nobody knows then whether the setting holds.
 - **Cost:** a request that is refused leaves its program in the store until the next `collect`. A branch without the setting pays nothing.
 - **Shown by:** [BranchRuleTest.jl](../../test/BranchRuleTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl), whose model knows for each move whether the
@@ -4445,14 +4445,18 @@ x86-64 processor.
 
 ## 184. A check says which open uses can mean a field
 
-**Built** in part 1 of step 5 of [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#17-the-design-of-step-5) ([Query.gl](../../compiler/Query.gl), [Thing.gl](../../compiler/Thing.gl)).
-**The owner** decided on 2026-12-24 that `uses main Label.size` gives only the [open uses](#53-an-open-use-of-a-field-keeps-its-name) that can mean `Label`, without an option for all of them. The way to find them is a proposal
-of the assistant in the work on the step.
+**Built** in parts 1 and 2 of step 5 of [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#17-the-design-of-step-5) ([Query.gl](../../compiler/Query.gl), [Thing.gl](../../compiler/Thing.gl),
+[LostField.gl](../../server/LostField.gl)). **The owner** decided on 2026-12-24 that `uses main Label.size` gives only the [open uses](#53-an-open-use-of-a-field-keeps-its-name) that can mean `Label`, without an option for all of them,
+and that a `rename` runs the tests when the program finds fields by their names. The other points are proposals of the assistant in the work on the step.
 
 - **The binder keeps the names,** and not the types: for each name of a field, the things whose content uses it without a number. The name is in the content, so the table `field_users` needs no answer of the compiler.
 - **A query checks these things again.** The check gives the type of the object of each use. The use is in the list when a value of this type can be a `Label`.
 - **A method with type parameters** has a check for each exact code that a call reaches, and these types count. Without such a code, the limit of the type parameter counts.
 - **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
+- **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
+- **A `rename` runs tests only when an open use has the old or the new name.** Each other new name changes the result of no test. The changes of a `rename` have half of the room in each case, because only the stored program says
+  whether the tests run.
+- **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
 - **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that
   never runs asks nothing. The check must then ask more, and each edit pays for it.
 - **Rejected:** the names in the table `users`. Each edit of a function with `.size` then reads all other definitions with `.size`.

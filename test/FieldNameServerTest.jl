@@ -198,6 +198,80 @@ end
     end
 end
 
+const LOST_USE_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    struct Box
+        width::Int
+    end
+    function print_size(item::Item)
+        return string(item.size)
+    end
+    function get_size(item::Item)
+        return item.size
+    end
+    function get_width(box::Box)
+        return box.width
+    end
+    function test_label()
+        return get_size(Label(1)) == 1
+    end
+    function test_both()
+        return get_size(Icon(1)) + get_size(Label(2)) == 3
+    end
+    function test_icon()
+        return get_size(Icon(1)) == 1
+    end
+    """
+
+"The definitions in the list `open_uses` of the answer to a change, each one with the number of its tests."
+find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"lines\": \[[^\]]*\], \"tests\": (\d+)\}", answer)]
+
+@testset "an answer lists the uses that only the run finds when a struct loses the name of a field" begin
+    # A test ran `get_size` with a `Label`, so it is the first one.
+    lost = ["get_size(Item)" => 2, "print_size(Item)" => 0]
+    with_both_servers() do ask
+        ask("set"; input = LOST_USE_PROGRAM)
+        answer = ask("rename", "Label.size", "height")
+        @test find_lost_uses(answer) == lost
+        @test contains(answer, "\"open_uses\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"get_size(Item)\", \"lines\": [\"return item.size\"], \"tests\": 2}, ")
+        @test contains(answer, "\"tests\": {\"passed\": 1, ") && contains(answer, "\"ran_count\": 2}")
+        # The old name comes back. No use has the name that goes away, and the results of the tests are there.
+        answer = ask("rename", "Label.height", "size")
+        @test !contains(answer, "open_uses") && contains(answer, "\"tests\": {\"passed\": 3, ") && contains(answer, "\"ran_count\": 0}")
+        # A new name that no use looks for runs no test.
+        foreach(((thing, name),) -> @test(!contains(ask("rename", thing, name), r"open_uses|passed")), ("Box.width" => "depth", "Label" => "Tag", "Tag" => "Label", "get_width" => "get_depth"))
+        # A text without the field takes the name too. With `delete`, no value has the struct any more.
+        answer = ask("set"; input = "struct Label <: Item\n    height::Int\nend")
+        @test find_lost_uses(answer) == lost
+        ask("rename", "Label.height", "size")
+        @test !contains(ask("delete", "Label"), "open_uses")
+        # A use that no struct answers any more is an error, and it is not in the list.
+        ask("set"; input = "struct Label <: Item\n    size::Int\nend")
+        ask("rename", "Label.size", "height")
+        answer = ask("rename", "Icon.size", "height")
+        @test !contains(answer, "open_uses") && contains(answer, "\"slot\": \"get_size(Item)\", \"line\": 2")
+        # The list has the limit of the answer, and the definitions with a test stay in it.
+        ask("set", "--whole"; input = "# group main.gl\n\n$LOST_USE_PROGRAM")
+        ask("set"; input = join("function get_size_$index(item::Item)\n    return item.size + $index\nend\n" for index in 1:300) * "function test_last()\n    return get_size_300(Label(1)) == 301\nend")
+        answer = ask("rename", "Label.size", "height")
+        shown = find_lost_uses(answer)
+        @test shown[1:3] == ["get_size(Item)" => 2, "get_size_300(Item)" => 1, "print_size(Item)" => 0]
+        @test contains(answer, "\"left_out\": {\"open_uses\": $(302 - length(shown))}") && 20 < length(shown) < 200 && length(answer) < 11_000
+    end
+    # A branch with the setting `tests` runs them before it has the program, and the list has their numbers too.
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = LOST_USE_PROGRAM), send("branch-settings", "main", "tests=no-worse")
+        code, answer = send("rename", "main", "Label.size", "height")
+        @test code != 0 && contains(answer, "\"refused\"") && find_lost_uses(answer) == lost
+    end
+end
+
 @testset "an answer lists the fields of a struct that got one name" begin
     program = "struct Point\n    left::Int\n    top::Int\n    depth::Int\nend\nfunction get_top(point)\n    return point.top\nend\n"
     has_pair(answer, name) = contains(answer, Regex("\"same_names\": \\[\\[\"Point\\.$name[₀-₉]+\", \"Point\\.$name[₀-₉]+\"\\]\\]"))

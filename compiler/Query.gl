@@ -395,32 +395,60 @@ const OBJECT_OTHER = 0                       # no value of the object has the ty
 const OBJECT_FITS = 1
 const OBJECT_UNKNOWN = 2
 
+const REPORTED_USE = -1                      # in place of the type of an object: the check reports the use itself, as an error or as a place where the run stops
+
 function find_open_field_uses(bound::BoundProgram, field::FieldReference, groups::Vector{Int}, size_limit::Int)
     type = load_thing!(bound, field.type).number
     open = make_found_texts(size_limit)
     unbound = make_found_texts(size_limit)
     for user in sort_by_groups(bound, load_field_users!(bound, field.name), groups)
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
-        objects = find_object_types(bound, load_thing!(bound, user).slot)
-        add_fitting_nodes!(open, bound, user, nodes, objects, type, OBJECT_FITS)
-        add_fitting_nodes!(unbound, bound, user, nodes, objects, type, OBJECT_UNKNOWN)
+        objects = find_object_types(bound, load_thing!(bound, user).slot, false)
+        add_fitting_nodes!(open, bound, user, list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_FITS))
+        add_fitting_nodes!(unbound, bound, user, list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_UNKNOWN))
     end
     return FieldUses(open.texts, unbound.texts)
 end
 
-# Add a definition with those of its nodes whose object fits a type as `fit` says.
-function add_fitting_nodes!(found::FoundTexts, bound::BoundProgram, index::Int, nodes::Vector{Int}, objects::Vector{Vector{Int}}, type::Int, fit::Int)
+function add_fitting_nodes!(found::FoundTexts, bound::BoundProgram, index::Int, nodes::Vector{Int})
+    if length(nodes) > 0 && is_full(found)
+        add_found_text!(found, index, String[])
+    elseif length(nodes) > 0
+        add_found_text!(found, index, find_node_lines(bound, index, nodes))
+    end
+end
+
+# The nodes whose object fits a type as `fit` says.
+function list_fitting_nodes(program::Program, nodes::Vector{Int}, objects::Vector{Vector{Int}}, type::Int, fit::Int)
     fitting = Int[]
     for node in nodes
-        if compute_object_fit(bound.program, objects, node, type) == fit
+        if compute_object_fit(program, objects, node, type) == fit
             push!(fitting, node)
         end
     end
-    if length(fitting) > 0 && is_full(found)
-        add_found_text!(found, index, String[])
-    elseif length(fitting) > 0
-        add_found_text!(found, index, find_node_lines(bound, index, fitting))
+    return fitting
+end
+
+# A definition and its open uses of a field.
+struct DefinitionUses
+    thing::Int
+    nodes::Vector{Int}
+end
+
+# The open uses that can mean a field which its struct does not have any more, in the order of the program. A use that the check reports is not there, because the errors
+# and the warnings of the program have it.
+function find_lost_field_uses(bound::BoundProgram, field::FieldReference)
+    type = load_thing!(bound, field.type).number
+    uses = DefinitionUses[]
+    for user in sort_by_groups(bound, load_field_users!(bound, field.name), Int[])
+        nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
+        objects = find_object_types(bound, load_thing!(bound, user).slot, true)
+        fitting = list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_FITS)
+        if length(fitting) > 0
+            push!(uses, DefinitionUses(user, fitting))
+        end
     end
+    return uses
 end
 
 # Whether the object of a node can have a type. A method with type parameters has another type of the object in each of its exact codes. When no call gives it one, the
@@ -431,7 +459,12 @@ function compute_object_fit(program::Program, objects::Vector{Vector{Int}}, node
     is_known = false
     for types in objects
         object = types[node]
-        if object != 0 && !(is_known && names_unknown_type(names, object))
+        if object == REPORTED_USE
+            is_known = true
+            if fit == OBJECT_UNKNOWN
+                fit = OBJECT_OTHER
+            end
+        elseif object != 0 && !(is_known && names_unknown_type(names, object))
             if !is_known && !names_unknown_type(names, object)
                 is_known = true
                 fit = OBJECT_OTHER
@@ -450,44 +483,52 @@ function compute_object_fit(program::Program, objects::Vector{Vector{Int}}, node
 end
 
 # The type of the object of each use of a field in the text of a definition, at the number of the node: one list for each exact code that a call reaches, and one for the
-# check of the definition itself. The type is 0 when the check does not know it.
-function find_object_types(bound::BoundProgram, slot::Int)
+# check of the definition itself. The type is 0 when the check does not know it. With `marks_reported`, a use that the check reports has the mark `REPORTED_USE`.
+function find_object_types(bound::BoundProgram, slot::Int, marks_reported::Bool)
     lists = Vector{Int}[]
     for code in list_reached_codes(bound, slot)
-        push!(lists, list_object_types(bound.program, code))
+        push!(lists, list_object_types(bound.program, code, marks_reported))
     end
-    push!(lists, list_object_types(bound.program, slot))
+    push!(lists, list_object_types(bound.program, slot, marks_reported))
     return lists
 end
 
-function list_object_types(program::Program, slot::Int)
+function list_object_types(program::Program, slot::Int, marks_reported::Bool)
     tree = ask_tree(program, slot)
     types = make_zeros(count_nodes(tree))
     uses = ObjectUse[]
     add_object_uses!(uses, tree)
-    check_definition(program, slot, tree)
+    checker = check_definition(program, slot, tree)
     for use in uses
         types[use.number] = use.object.type
         if use.is_type
             types[use.number] = find_named_type(use.object)
         end
+        if marks_reported && (is_reported(checker, use.number) || is_reported(checker, use.call))
+            types[use.number] = REPORTED_USE
+        end
     end
     return types
+end
+
+function is_reported(checker::FunctionChecker, node::Int)
+    return has_number(checker.error_nodes, node) || has_number(checker.warning_nodes, node)
 end
 
 # The object of a use of a field. The check takes code out of the tree: that which never runs, and a use where the run stops. So the search for the objects is before
 # the check, and an object without a type after it is in code that never runs.
 struct ObjectUse
     number::Int                              # of the node with the name of the field
+    call::Int                                # of the call around the name, or the same number for `item.size`
     object::Node
     is_type::Bool                            # the object is the type itself, as in `hasfield(T, :size)`
 end
 
 function add_object_uses!(uses::Vector{ObjectUse}, node::Node)
     if node.kind == NODE_FIELD
-        push!(uses, ObjectUse(node.number, node.children[1], false))
+        push!(uses, ObjectUse(node.number, node.number, node.children[1], false))
     elseif node.kind == NODE_CALL && takes_field_name(node.name) && node.children[2].kind == NODE_FIELD_NAME
-        push!(uses, ObjectUse(node.children[2].number, node.children[1], node.name == NAME_HASFIELD || node.name == NAME_FIELDTYPE))
+        push!(uses, ObjectUse(node.children[2].number, node.number, node.children[1], node.name == NAME_HASFIELD || node.name == NAME_FIELDTYPE))
     end
     for child in node.children
         add_object_uses!(uses, child)

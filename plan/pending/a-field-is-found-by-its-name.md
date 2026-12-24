@@ -567,9 +567,11 @@ The points below are decisions of the assistant.
 
 ### The tests of an answer
 
-- **`rename` of a field answers with `tests`, as `set` does,** when the program has a definition with an open use or with the mark of the texts. Each other `rename` stays as it is and runs nothing.
+- **`rename` of a field answers with `tests`, as `set` does,** when the program has a definition with an open use of the old or the new name, or with the mark of the texts. Each other `rename` stays as it is and runs nothing.
+  The new name counts too: a test that found no `width` in the struct before can find it now.
+- **The entries of each `rename` have half of the room,** also when it runs no test. The room is shared before the program is in the store, and only the stored program says whether the tests run.
 - **`tests` of an entry** is the number of the tests that this command ran, that used the function, and that looked for the old name in the struct. Entries with such tests come first. A test ends at the first
-  `FieldError`, so a use behind this place counts no test.
+  `FieldError`, so a use behind this place counts no test. The process that runs the tests counts them, because it has the record of each test in memory. It sends one number for each entry.
 - **The lists stand before `tests` in the answer.** The server finds their entries before it ends the transaction, so a fault there changes nothing. It writes them after the tests, with the counts.
 
 ### A merge
@@ -589,11 +591,13 @@ So all parts have what they need.
 
 - [x] **Part 1: the uses.** Done on 2026-12-24. The compiler finds the open uses that can mean a field of a struct, and `uses` gives them as `open_uses`. The comparison `queries` finds them a second time in the questions that the
   compiler asked about the field. `Label.size` also finds its places when the field has another name now, and `Item.size` with an abstract type asks for each struct below it.
-- [ ] **Part 2: `rename` and `set`.** The names that a struct loses, the lists in the answer, the tests of a `rename`, and the counts.
+- [x] **Part 2: `rename` and `set`.** Done on 2026-12-24. The names that a struct loses, the list `open_uses` in the answer, the tests of a `rename`, and the counts. A `merge` has the list too, for the names that its branch had.
+  Both servers find the uses with one function of the compiler, and the comparison `servers` compares the lists and counts them.
 - [ ] **Part 3: `merge` and `--from`.**
 - [ ] **Part 4: the names as values.** The symbols beside a type that only the run knows, the mark of a definition, and the texts.
 - [ ] **Part 5: the proof of the step.** 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
-  is put in on purpose, such as a list without `hasfield`. The documents are up to date.
+  is put in on purpose, such as a list without `hasfield`. The documents are up to date. The random edits of `servers`, `store` and `forms` are no proof: 13 rounds with 3,900 commands had only 18 entries in `open_uses`, because few random programs have an open use and lose
+  the name of a field.
 - [ ] **Part 6: the cost.** A new row in the group `renames`: a new name of a field in a program with 10,000 functions, 1,000 of them with an open use of the name. Measure 5 of section 11 gives its limit of 50 ms, without the tests. An edit
   that takes no name from a struct must need the same instructions as before.
 

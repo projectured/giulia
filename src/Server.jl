@@ -86,7 +86,7 @@ function put_branch_state!(server::Server, branch::String, known::BranchState, o
             foreach(run -> run.branch == branch && notify(run.news), server.runs)
             state = keep_branch_state!(server, branch, known, number, checked)
         end
-        return (; state, answer = (; program = number, answer...))
+        return (; state, answer)
     end
 end
 

@@ -206,7 +206,7 @@ function compare_answers(arguments, input, answer, expected)
     return false
 end
 
-"Count the results of the tests in an answer, so that a round shows what the tests reached."
+"Count the results of the tests and the open uses in an answer, so that a round shows what it reached."
 function count_outcomes!(counts, text)
     for (name, pattern) in (:passed => r"\"passed\": (\d+)", :ran => r"\"ran_count\": (\d+)", :compiled => r"\"compiled_count\": (\d+)")
         for found in eachmatch(pattern, text)
@@ -218,6 +218,8 @@ function count_outcomes!(counts, text)
     end
     counts[:blocked_tests] = get(counts, :blocked_tests, 0) + count("\"error_in\":", text)
     counts[:conflicts] = get(counts, :conflicts, 0) + contains(text, "\"conflicts\": ")
+    # The entries of an edit that took the name of a field away have a number of tests. Those of `uses` have none.
+    counts[:open_uses] = get(counts, :open_uses, 0) + count(r"\"lines\": \[[^\]]*\], \"tests\": \d", text)
 end
 
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."

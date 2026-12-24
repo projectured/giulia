@@ -215,7 +215,7 @@ entries are not in the answer:
 - **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`.
 - **An edit, a merge and `test`,** also with `--only` and `--again`, have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
 
-In the answer of an edit that runs tests, the changes, the errors, the warnings and the equal names have one half of the room, and the results of the tests
+In the answer of an edit that can run tests, the changes, the errors, the warnings, the equal names and the open uses have one half of the room, and the results of the tests
 have the other half. The lists of a merge with `--only` or `--known`, such as `missing`, share the first half too. A list that needs less than an equal part of its
 half is complete, and the others share the rest. A list that is not complete has numbers in place of long lists of names:
 
@@ -281,9 +281,22 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 ```
 
 The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
-things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no code.
-A new name of a field can change the result of a test that finds the field by its name
-([language.md](../package/compiler/language.md#a-field-of-a-value-of-an-open-type)). `giulia test` runs these tests again, and no other one. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `move` runs no test, because it changes no code. A
+`rename` runs tests only when [the run finds a field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type) by the old or the new name. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and
+`giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+
+When a struct loses the name of a field, the uses that the compiler knows get the new name, or have an error. A use such as `item.size` with a value of an open type keeps the old name, and the
+run looks for it. So the answer to `rename`, `set` and `merge` lists these uses under `open_uses`, when the value can have the struct:
+
+```
+giulia rename main --from 2 Label.size height
+{"program": 3, "changes": [{"slot": "Label", "change": "changed", "caller_count": 2}], "errors": [], "blocked_count": 0,
+ "open_uses": [{"field": "Label.size", "definitions": [{"slot": "get_size(Item)", "lines": ["return item.size"], "tests": 2}, {"slot": "print_size(Item)", "lines": ["return string(item.size)"], "tests": 0}]}],
+ "tests": {"passed": 1, "problems": […], "blocked": [], "compiled_count": 0, "ran_count": 2}}
+```
+
+`tests` in an entry is the number of the tests that this command ran, that used the definition, and that looked for the name in the struct. The definitions with such a test come first. `0` says that no test of this command
+shows what the use does now. A use that `errors` or `warnings` has is not in the list. `delete` of a struct has no such list, because no value has the struct any more.
 
 `errors` holds each error of the program, and `blocked_count` is the number of the other functions that can not run because of them. `load` gives both too. When a
 call with values of open types can fit two methods without a winner, the answer has the field `warnings` after `blocked_count`, in the form of `errors`. A warning

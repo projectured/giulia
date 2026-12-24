@@ -1,0 +1,189 @@
+# The open uses that a command leaves behind when it takes the name of a field from a struct. A new name of `Label.size` changes each use that the compiler knows, and an
+# open use such as `item.size` keeps the old name. So the answer to the command lists the open uses that can mean the field, with the number of the tests that ran them.
+
+# A definition with open uses of a field that its struct does not have any more.
+mutable struct LostUse
+    field::String                            # as the answer names it, such as `Label.size`
+    thing::Int                               # the definition
+    nodes::Vector{Int}                       # its uses
+    slot::String                             # of the definition. Its text holds in the process of the tests too.
+    found::String                            # the start of the name for this field and struct in the record of a test, such as `found size(Label`
+    test_count::Int                          # the tests that this command ran, that used the definition, and that looked for the name in the struct
+end
+
+# The fields whose name the struct had before a command and does not have now, in the order of their names. `delete` of a struct loses none, because no value has it any more.
+function list_lost_fields(bound::BoundProgram, changed::ChangedThings)
+    fields = FieldReference[]
+    names = String[]
+    for before in changed.befores
+        if before.kind == KIND_NONE && before.owner != 0 && before.name != 0
+            field = FieldReference(before.owner, before.name)
+            if is_struct_thing(load_thing!(bound, field.type)) && !has_field(bound, field)
+                name = show_field_reference(bound, field)
+                if !has_text(names, name)
+                    push!(names, name)
+                    push!(fields, field)
+                end
+            end
+        end
+    end
+    sorted = FieldReference[]
+    for place in compute_text_order(names)
+        push!(sorted, fields[place])
+    end
+    return sorted
+end
+
+function has_field(bound::BoundProgram, field::FieldReference)
+    for index in load_members!(bound, field.type)
+        member = load_thing!(bound, index)
+        if is_field(member) && member.name == field.name
+            return true
+        end
+    end
+    return false
+end
+
+# The open uses that can mean the lost fields. The uses of one field are together, in the order of the program.
+function list_lost_uses(bound::BoundProgram, changed::ChangedThings)
+    names = bound.program.names
+    uses = LostUse[]
+    for field in list_lost_fields(bound, changed)
+        shown = show_field_reference(bound, field)
+        type = get_text(names, load_thing!(bound, field.type).number)
+        found = combine_texts([FOUND_NAME_START, get_text(names, field.name), "(", type])
+        for use in find_lost_field_uses(bound, field)
+            push!(uses, LostUse(shown, use.thing, use.nodes, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
+        end
+    end
+    return uses
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the tests
+
+# Count for each use the tests of a report that ran now, that used the definition, and that looked for the name in the struct.
+function count_use_tests(program::Program, report::TestReport, uses::Vector{LostUse})
+    counts = make_zeros(length(uses))
+    is_run = make_number_map()
+    for test in report.ran
+        set_value!(is_run, test, 1)
+    end
+    for result in report.results
+        if find_value(is_run, result.test) != 0
+            looked = list_looked_uses(program.names, result.selections, uses)
+            if length(looked) > 0
+                definitions = find_used_definitions(program, result.used)
+                for place in looked
+                    counts[place] = counts[place] + find_value(definitions, get_number!(program.names, uses[place].slot))
+                end
+            end
+        end
+    end
+    return counts
+end
+
+# The places of the uses whose field a test looked for in their struct.
+function list_looked_uses(names::TextTable, selections::Vector{Int}, uses::Vector{LostUse})
+    looked = Int[]
+    for place in 1:length(uses)
+        if place > 1 && uses[place].found == uses[place - 1].found
+            if length(looked) > 0 && looked[length(looked)] == place - 1
+                push!(looked, place)
+            end
+        elseif has_looked(names, selections, uses[place].found)
+            push!(looked, place)
+        end
+    end
+    return looked
+end
+
+# Whether the record of a test has a name with this start. A struct with type parameters has its braces behind its number.
+function has_looked(names::TextTable, selections::Vector{Int}, found::String)
+    for selection in selections
+        text = get_text(names, selection)
+        if starts_with(text, found)
+            byte = peek_byte(text, ncodeunits(found) + 1)
+            if byte == 41 || byte == 123
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The definitions with the code of some slots, each one with the value 1.
+function find_used_definitions(program::Program, slots::Vector{Int})
+    definitions = make_number_map()
+    for slot in slots
+        definition = find_code_definition(program, slot)
+        if definition != 0
+            set_value!(definitions, definition, 1)
+        end
+    end
+    return definitions
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the answer
+
+# The list for the answer. It has the entries until one does not fit into the room.
+function list_open_uses(bound::BoundProgram, uses::Vector{LostUse}, room::Int)
+    list = make_answer_list("open_uses", length(uses))
+    for use in uses
+        if list.size <= room
+            entry = make_json_writer()
+            open_object!(entry)
+            write_text_field!(entry, "slot", show_slot(bound, use.thing))
+            write_texts_field!(entry, "lines", find_node_lines(bound, use.thing, use.nodes))
+            write_number_field!(entry, "tests", use.test_count)
+            close_object!(entry)
+            add_long_entry!(list, entry)
+        end
+    end
+    return list
+end
+
+# The uses with those that a test ran first, for each field. A stable order, so both servers give the same answer.
+function sort_lost_uses(uses::Vector{LostUse})
+    sorted = LostUse[]
+    first = 1
+    while first <= length(uses)
+        after = first
+        while after <= length(uses) && uses[after].field == uses[first].field
+            after = after + 1
+        end
+        for is_tested in [true, false]
+            for place in first:(after - 1)
+                if (uses[place].test_count > 0) == is_tested
+                    push!(sorted, uses[place])
+                end
+            end
+        end
+        first = after
+    end
+    return sorted
+end
+
+# Write the entries that the answer shows, together for each field. `uses` has the uses in the order of the entries.
+function write_open_uses!(writer::JsonWriter, uses::Vector{LostUse}, shown::ShownList)
+    if length(shown.entries) == 0 && shown.left_out_count == 0
+        return
+    end
+    write_key!(writer, "open_uses")
+    open_list!(writer)
+    for place in 1:length(shown.entries)
+        if place == 1 || uses[place].field != uses[place - 1].field
+            start_value!(writer)
+            open_object!(writer)
+            write_text_field!(writer, "field", uses[place].field)
+            write_key!(writer, "definitions")
+            open_list!(writer)
+        end
+        start_value!(writer)
+        write_made_value!(writer, shown.entries[place])
+        if place == length(shown.entries) || uses[place + 1].field != uses[place].field
+            close_list!(writer)
+            close_object!(writer)
+        end
+    end
+    close_list!(writer)
+end

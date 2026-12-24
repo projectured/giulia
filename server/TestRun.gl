@@ -113,7 +113,7 @@ end
 # What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
 # safety level, or `PROCESS_LEVEL` for that of the process. With `is_again`, a test runs also when it has a kept result. `tests` has the slots of the tests
 # that the request names, or no slot for all tests of the program. The entries of the answer have at most `limit` characters together. `candidate` says what the
-# tests must show when the branch does not have the program yet.
+# tests must show when the branch does not have the program yet. `lost_uses` has the uses for which the run counts the tests.
 struct TestRequest
     program::Int                             # the number of the program in the store
     has_lists::Bool
@@ -122,10 +122,11 @@ struct TestRequest
     tests::Vector{Int}
     limit::Int
     candidate::Candidate
+    lost_uses::Vector{LostUse}
 end
 
 function make_test_request(program::Int, has_lists::Bool, level::Int, limit::Int)
-    return TestRequest(program, has_lists, level, false, Int[], limit, make_no_candidate())
+    return TestRequest(program, has_lists, level, false, Int[], limit, make_no_candidate(), LostUse[])
 end
 
 # A test whose new run gave another outcome than its kept result, although the code that ran is the same.
@@ -553,7 +554,7 @@ function answer_tests_again(store::Store, holder::Holder, branch::String, refere
             push!(tests, test)
         end
     end
-    answer = find_test_answer(bound, TestRequest(number, true, level, true, tests, limit, make_no_candidate()))
+    answer = find_test_answer(bound, TestRequest(number, true, level, true, tests, limit, make_no_candidate(), LostUse[]))
     return make_answer(answer.is_good, answer.value)
 end
 
@@ -590,7 +591,7 @@ end
 const COMPARED_LIST_COUNT = 5                # the lists that `compare_candidate` gives
 
 # The results of the tests that a request asks for. A copy of this process runs them, so a fault in the run ends only the copy, and the answer says why. The
-# program is in the store already.
+# program is in the store already. The uses of the request get the count of their tests.
 function find_test_answer(bound::BoundProgram, request::TestRequest)
     output = make_memory_file()
     fault = make_memory_file()
@@ -612,6 +613,10 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         else
             append_byte!(bytes, 0)
         end
+        for count in count_use_tests(bound.program, report, request.lost_uses)
+            append_text!(bytes, make_number_text(count))
+            append_byte!(bytes, 10)
+        end
         if request.candidate.rule != ""
             append_name_lists!(bytes, compare_candidate(bound, request.candidate, report))
         end
@@ -629,6 +634,14 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         bytes = read_at(output, 0, get_file_size(output))
         is_good = bytes[1] == UInt8(1)
         place = 2
+        for use in request.lost_uses
+            use.test_count = 0
+            while bytes[place] != UInt8(10)
+                use.test_count = 10 * use.test_count + Int(bytes[place]) - 48
+                place = place + 1
+            end
+            place = place + 1
+        end
         if request.candidate.rule != ""
             place = read_name_lists!(lists, bytes, place)
         end
