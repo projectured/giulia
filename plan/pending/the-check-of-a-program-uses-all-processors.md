@@ -1,6 +1,6 @@
 # The check of a program uses all processors
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is in work on the branch `later-search`. Section 2 says which decisions are the owner's, and which
+> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. Section 2 says which decisions are the owner's, and which
 > are proposals of the assistant that the owner approved with the plan.
 
 ## 1. The goal
@@ -169,7 +169,7 @@ The probe measures all three, and step 3 builds the best one.
 
 Each step lands alone, after its own word of the owner.
 
-- [ ] **Step 1: the later search.** *Built on 2026-12-23 on the branch `later-search`. Measures 1 to 3 hold. The land is open.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
+- [x] **Step 1: the later search.** *Built on 2026-12-23. Measures 1 to 3 hold. The owner approved the land on 2026-12-24.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
   check with 36,800 functions, which is more than the simulation IDE has without the library. *Done when* measures 1 to 3 hold, and the plan has the number of the memory. When the check needs more than 4 GB, the plan
   stops for a decision of the owner about the region.
 - [ ] **Step 2: the probe of the divided check.** A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
