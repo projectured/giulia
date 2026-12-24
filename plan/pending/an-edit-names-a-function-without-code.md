@@ -40,14 +40,18 @@ Commit 939d7550 repairs the cause of this example, on the branch `fields-without
 
 ### 1.2 A blocked test without a reason
 
-A test is blocked when it reaches a definition with an error. In two faults of the week of 2026-12-24, a test was blocked, and no command named an error:
+A test is blocked when it reaches a definition with an error. In fault 53, a test was blocked, and no command named an error. In `walk(value::T) where {T}`, the body calls `walk(value)` and
+`step(1)`, and `step(value::Int)` calls `walk(Box(1))`. The exact code of `walk` named the method as its obstacle, the method named `step(Int)`, and `step(Int)` named the exact code. So the error
+"walk(Any) calls itself and has no written result type" was hidden. Commit d90a2c49 repairs it on the branch `equal-and-hash`, with the program as a test in `test/TypeParameterServerTest.jl`.
 
-| Fault | The program | What the agent saw |
-|---|---|---|
-| 53, a circle of exact codes, repaired by d90a2c49 on the branch `equal-and-hash` | `walk(value::T) where {T}` calls `walk(value)` and `step(1)`, and `step(value::Int)` calls `walk(Box(1))` | The exact code of `walk` named the method as its obstacle, the method named `step(Int)`, and `step(Int)` named the exact code. So the error "walk(Any) calls itself and has no written result type" was hidden. |
-| 56, a wrong default value of a keyword, in the branch `equal-and-hash` at bead666e and not on `main` | `scale(x::T; factor::Int = x) where {T}` and the call `scale(Box(1))` | The edit has no error and `"blocked_count": 0`. `test_scale()` is blocked by `scale(Any) where {Box}`, which has no message. `main` names the error. |
+### 1.3 What the rule does not cover: code that LLVM refuses
 
-The tests of both programs are in `test/TypeParameterServerTest.jl` of d90a2c49 and in `test/adversarial/WrongDefaultOfKeyword.jl` of the branch `adversarial-faults-tuples`.
+In fault 56, the compiler made code for `scale(x::T; factor::Int = x) where {T}` and the call `scale(Box(1))`, but the code had a value of a wrong type, and LLVM refused it. The program is in
+`test/adversarial/WrongDefaultOfKeyword.jl` of the branch `adversarial-faults-tuples`. Only LLVM finds such a fault, so an edit sees it only for a function that a test reaches. Then the field `error` in the
+results of the tests names the function and the reason of LLVM ([decision 210](../../documentation/design/architecture-decisions.md#210-one-function-without-machine-code-takes-the-result-only-from-the-tests-that-reach-it)).
+This was so for the program of fault 56 at bead666e. The list `errors` of the edit stays empty.
+
+`giulia explain` has a gap there: it gives the same text with the number of the function, such as `~htcn6knrxz(Any)`, and not with its name `scale(Any)`.
 
 ## 2. What the code does today
 
@@ -74,7 +78,7 @@ this rule: in 1.1 nothing has an error or an obstacle, and in 1.2 the obstacles 
 | Rejected | Why |
 |---|---|
 | The edit makes the machine code of each changed function. | LLVM needs much more time than the check, and most functions of an edit are reached by a test anyway. |
-| Each part of the compiler that names an obstacle checks that the obstacle has an error. | The obstacles of a circle wait for each other, so such a check has no answer at that time. Fault 53 came from the exact codes, and fault 56 from the default values of keywords, so each new part can bring the next one. |
+| Each part of the compiler that names an obstacle checks that the obstacle has an error. | The obstacles of a circle wait for each other, so such a check has no answer at that time. Each new part that names an obstacle can also bring the next such fault. |
 | The edit is refused. | The agent would lose its text because of a fault of Giulia. |
 | Only the random comparisons look for such slots. | They would find the fault, but an agent that meets a new one would still see it late. |
 
@@ -83,7 +87,7 @@ this rule: in 1.1 nothing has an error or an obstacle, and in 1.2 the obstacles 
 1. **A probe,** with nothing for `main`: the answers of the compiler for the closure of the example, on a commit before 939d7550, and the number of the slots that the rule asks for in an edit of
    the compiler as a program. The probe also gives the instructions of an edit with the rule.
    When a measure of an edit gets more than 2 % worse, the owner decides.
-2. The rule in the compiler and in both servers. The test uses a compiler with the old faults, because no program shows one of them after their repairs. Before the design of this step, look at the check that
-   the repair of fault 56 brings, on the branch `default-of-a-keyword`: there must be one rule and not two.
+2. The rule in the compiler and in both servers. The test uses a compiler with the two old faults, because no program shows one of them after their repairs. The repair of fault 56 on
+   the branch `default-of-a-keyword` brings no general check, so this rule is the only one. This step also gives the text of `explain` the names of the functions.
 3. The random comparison `language` counts an error of this rule as a difference, and also a blocked test without a reason that the agent can see.
 4. The documents: a decision, `program.md`, `server.md`, and the message in the debugging guide.
