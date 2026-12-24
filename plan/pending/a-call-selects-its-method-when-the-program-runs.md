@@ -1907,7 +1907,26 @@ and [42](../../documentation/design/architecture-decisions.md#42-a-type-that-the
 
 All other points are proposals of the assistant, which the owner approved with the design on the same day.
 
-**One rule follows from both: an exact code changes only the speed.** It never changes a result, and never which program is accepted.
+**A third decision of the owner, 2026-12-24:** `new` also takes type parameters that the run computes from its values. The words of the owner: "Giulia gets new{typeof(a), typeof(b)}(a, b) with step 4 of its plan for
+types." The macro of the documents of the editor writes this form in each constructor:
+
+```julia
+struct Pair2{A,B}
+    first::A
+    second::B
+    Pair2(a, b) = new{typeof(a), typeof(b)}(a, b)
+end
+```
+
+The session of the converter counted on 2026-12-24 that 691 structs of the documents of the editor wait only for this form and for `getfield`. The cells do not need it. On that day, the reader refuses the form,
+because only a written type stands in braces. These points are proposals of the assistant:
+
+- *The part:* part 4, where a type is a value. Part 3 gives it the types that only the run makes, and its steps do not change.
+- *What stands in the braces:* a written type, the name of a type parameter, or `typeof` of a value. Each other computed type stays an error.
+
+No code of this form starts before the word of the owner.
+
+**One rule follows from the first two decisions: an exact code changes only the speed.** It never changes a result, and never which program is accepted.
 
 ### What the editor uses in its text
 
@@ -2066,7 +2085,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   and a warning compiles no caller. *Needs* part 2 of the closures on `main`, because both change the checker and the selection.
 - [ ] **Part 3: the general code,** with the types that only the run makes. *Done when* each test of part 2 gives the same result with only general codes, or stops with the message of an operation that
   Giulia does not have yet, and the layouts of 10,000 random types are equal in the compiler and in the run process.
-- [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia.
+- [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia. By the proposal above, also `new{typeof(a), typeof(b)}(a, b)`: it is done when
+  a struct with this constructor gives the same value and the same type as stock Julia, with exact values and with values of an open type.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
   layout of a `Box{Old}` that a variable can hold is refused.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general
