@@ -269,8 +269,8 @@ The most frequent reasons in the sample of the 27 files:
 
 | Form | State | Where |
 |---|---|---|
-| `let` | in a plan | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 3, written on 2026-12-24 and not approved |
-| a short function `f(x) = x` | in a plan, and a rule against it | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 1. [The guide of the agent](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`. No decision of the owner about it is written down. |
+| `let` | in a plan | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 3, approved on 2026-12-24 |
+| a short function `f(x) = x` | in a plan, and a rule against it | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 1. [The guide of the agent](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`. The owner decided on 2026-12-24 that this rule goes away. |
 | code at the top level | a decision against it | The owner, 2026-12-16, in [the smallest language](../done/the-smallest-language-runs-the-whole-cycle.md): the top level holds only definitions. |
 | a default value of a field | in a plan | Section 10 of [the macros](the-macros-are-a-program-of-their-own.md) names it. |
 | an `@atomic` field | in a plan | Step 5 of [the tasks](a-program-has-tasks-files-and-processes.md) |

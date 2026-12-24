@@ -1,7 +1,6 @@
 # A program keeps the simple forms of Julia
 
-> **Status (2026-12-24):** written after a word of the owner, and not approved. Nothing is built. Section 2 says which decision is the owner's. All others are proposals of the assistant. Each step
-> needs a word of the owner.
+> **Status (2026-12-24):** approved by the owner, with the decisions 206 to 209. Nothing is built. Each step needs a word of the owner, and the session "Giulia coordinator" says when it can start.
 
 ## 1. The goal
 
@@ -34,13 +33,18 @@ text that its author wrote, and a program without them pays nothing?**
 
 ## 2. What is decided
 
-**The owner,** 2026-12-24: the simple cases get a plan. All that follows is a proposal of the assistant.
+**The owner,** 2026-12-24:
+
+- The simple cases get a plan.
+- A program of Giulia can have the short function `f(x) = x`, which the guide of the agent forbids today (P3).
+
+All other rows are proposals of the assistant, which the owner approved with the plan.
 
 | | Proposal | Rejected |
 |---|---|---|
 | P1 | **The store keeps the form that the author wrote.** The tree is that of the long form, and a note beside it names the written one, as for `1_000` and `"""…"""` today ([decision 39](../../documentation/design/architecture-decisions.md#39-a-comment-stands-beside-the-tree)). So `area(box) = …` and its long form have one key, and a change of the form alone compiles nothing and repeats no test. | **Only the long form.** `show` then gives another text than the author wrote, and half of the functions of the editor get longer. **Also rejected:** a tree for each form. Each part of the compiler then needs a second rule. |
 | P2 | **`show` and the files in git have the written form,** with the spaces and the line ends of the printer. | The printer chooses the form, as it does for a closure. Then the text of each function with one `return` changes, in each program. |
-| P3 | **Both forms are right, and the guide of the agent prefers none.** Today [the guide](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`. I found no decision of the owner behind this rule. | The rule stays, and only code of Julia uses the forms. An agent then writes one style and reads two. |
+| P3 | **Both forms are right, and the guide of the agent prefers none.** Today [the guide](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`. This rule goes away with step 1. | The rule stays, and only code of Julia uses the forms. An agent then writes one style and reads two. |
 | P4 | **The last value is the result of a function, as in Julia,** also when it is a call, and also at the end of a loop, which gives `nothing`. This removes one exception of [decision 1](../../documentation/design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result). | Only a value that is no call. `double(box) = area(box)` then works, and its long form `function double(box)` … `area(box)` … `end` does not. |
 | P5 | **A result without a written `return` never makes a definition wrong.** When its paths have types that do not join, the function gives no value, as today, and only a use of the result is an error. A call of itself in the last place adds no type. | An error at the definition. Then `flag && push!(items, 1)` at the end of a function, which gives `false` or an array, stops a program that works today. |
 | P6 | **One rule for `?`, `if`, `begin`, `let` and `try` as a value, and for an assignment:** its paths write their last value into a variable without a name ([section 4.3](#43-a-block-with-a-value)). | **A closure for each block.** It costs an object, and a `return` in the block then leaves only the closure. **Also rejected:** lines in front of the statement, as the converter writes them. The values before the block then need variables too. |
