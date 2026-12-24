@@ -286,6 +286,15 @@ const OLD_VALUE_PROGRAM = """
         @test find_boxes("frame = make_frame()\nframe.either = (Box(1), Box(2))") == [("Box", 1, ["frame.either"])]
     end
 
+    @testset "an element without a value has the address 0" begin
+        elements = "values = Vector{Any}(undef, 3)\nlabels = Vector{Label}(undef, 2)\ntuples = Vector{Tuple{Any,Int}}(undef, 2)\nshapes = Vector{Shape}(undef, 2)\n"
+        pairs = ["Shape" => "Box"]
+        @test find_old_values(elements * "nothing"; old = ["Label"], pairs) == []
+        @test find_old_values(elements * "values[2] = Label(\"a\")\nlabels[2] = Label(\"b\")\ntuples[2] = (Label(\"c\"), 1)\nnothing"; old = ["Label"], pairs) ==
+              [("Label", 3, ["values[2]", "labels[2]", "tuples[2][1]"])]
+        @test find_old_values(elements * "shapes[2] = Box(1)\nnothing"; old = ["Label"], pairs) == [("Box", 1, ["shapes[2]"])]
+    end
+
     @testset "the ways through random graphs lead to the values, and the count is that of the program" begin
         for seed in 1:12
             instance = start_instance(compiled; has_backup = false)
@@ -302,7 +311,7 @@ const OLD_VALUE_PROGRAM = """
 
     @testset "a value of `DataType` names the new description of its type" begin
         instance = start_instance(compiled; has_backup = false)
-        evaluate!(instance, "type = Point\nvalues = Any[]\npush!(values, Point)\npair = (1, Point)\ntypes = [Point, Int]\npoint = Point(1)")
+        evaluate!(instance, "type = Point\nvalues = Any[]\npush!(values, Point)\npair = (1, Point)\ntypes = [Point, Int]\nempty = (Vector{Any}(undef, 2), Vector{DataType}(undef, 2))\npoint = Point(1)")
         check() = evaluate!(instance, "(type === Point, values[1] === Point, pair[2] === Point, types[1] === Point, typeof(point) === Point, types[2] === Int)").text
         @test check() == "(true, true, true, true, true, true)"
         # The same description at another place of the code file.
