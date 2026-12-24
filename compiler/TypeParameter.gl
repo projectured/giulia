@@ -31,6 +31,7 @@ function check_type_parameters!(reading::Reading, node::Node)
             end
             limit = parameter.children[1]
             check_type!(reading, limit)
+            check_limit!(reading, limit)
             named = Int[]
             collect_named_types!(named, names, limit.name)
             for place in index:length(parameters)
@@ -48,6 +49,23 @@ function check_type_parameters!(reading::Reading, node::Node)
     end
     if length(parameters) > 0
         node.children[find_type_parameters(node)].children = right_parameters
+    end
+end
+
+# Refuse a limit such as `Union{Nothing,T}`. For a type that leaves its braces open, Julia then finds no method in some places and one in others: `Vector{Vector}` does not fit
+# `Vector{S}` with this limit of `S`, and fits it when a place before it says that `T` is `Any`.
+function check_limit!(reading::Reading, limit::Node)
+    names = reading.names
+    if !is_union_type(names, limit.name)
+        return
+    end
+    for member in get_member_types(names, limit.name)
+        if has_number(reading.type_parameters, member)
+            name = get_text(names, member)
+            add_code_error!(reading, limit, combine_texts(["a union with the type parameter ", name, " can not be a limit, because Julia finds no method for some types below it; ",
+                "write the union as the type itself, as in `Vector{Union{Nothing,", name, "}}`, or a limit without ", name]))
+            return
+        end
     end
 end
 
@@ -107,6 +125,7 @@ function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
         return NAME_TRUE
     elseif is_limit_node(node)
         check_type!(reading, node.children[1])
+        check_limit!(reading, node.children[1])
         return make_limit(names, node.children[1].name)
     end
     check_type!(reading, node)
@@ -169,7 +188,18 @@ const NOT_CHECKED_YET = " is not in the language yet: step 4 of plan/pending/a-c
 
 const NOT_IN_RUN_YET = " is not in the language yet: part 3 of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-# Why the compiler has no layout and no code for a type, because it or a part of it is `Type` or `Val`, or "".
+# Whether a type has two lists in braces, as `Slot{<:Item}{Int}`, which a name for the type `Slot{<:Item}` makes of `Low{Int}`.
+function has_two_lists(names::TextTable, type::Int)
+    text = get_text(names, type)
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) == 125 && has_text_at(text, index, "}{")
+            return true
+        end
+    end
+    return false
+end
+
+# Why the compiler has no layout and no code for a type, because it or a part of it is `Type` or `Val`, or has two lists in braces, or "".
 function describe_unchecked_type(names::TextTable, type::Int)::String
     if is_plain_type(type)
         return ""
@@ -177,7 +207,9 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
         return describe_unchecked_type(names, get_parts_tuple(names, type))
     elseif has_braces(names, type)
         family = get_type_family(names, type)
-        if family != NAME_TYPE_TYPE && family != NAME_VAL
+        if has_two_lists(names, type)
+            return combine_texts([get_text(names, type), " gives types to a type that has a limit in its braces; write all types of ", get_text(names, family), " here"])
+        elseif family != NAME_TYPE_TYPE && family != NAME_VAL
             for part in get_type_arguments(names, type)
                 message = describe_unchecked_type(names, get_part_type(names, part))
                 if message != ""

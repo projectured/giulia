@@ -194,7 +194,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         end
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FOR || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
-    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_ARRAY
+    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_ARRAY || kind == NODE_JOINED_TEXT
         add_arguments!(parts, node, 1)
     elseif kind == NODE_VALUE_CALL
         add_arguments!(parts, node, 1)
@@ -304,7 +304,7 @@ function has_no_method(checker::FunctionChecker, node::Node)
             end
         end
         return false
-    elseif has_braces(names, node.name) || find_byte(get_text(names, node.name), 40) != 0
+    elseif has_braces(names, node.name) || find_slot_byte(get_text(names, node.name), 40) != 0
         return false
     end
     return length(list_methods(program, node.name)) > 0 && length(find_possible_methods(program, get_slot!(names, node.name, types))) == 0

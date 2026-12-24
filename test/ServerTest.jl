@@ -122,8 +122,11 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
     end
 
     # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
-    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
-            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome, first_difference) in
+            (("isa", "return value isa Shape", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped", "\"first_difference\": {\"call\": \"leave(Box(2))\""),
+             ("a selection", "return is_known(value)", "failed", "\"first_difference\": {\"call\": \"is_known(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("hasmethod", "return hasmethod(name_shape, Tuple{typeof(value)})", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""))
         program = """
             abstract type Shape <: Exception end
             struct Box <: Shape
@@ -138,6 +141,15 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             function leave(value::Exception)
                 declares(throws, Shape)
                 throw_value(value)
+            end
+            function is_known(value::Exception)
+                return false
+            end
+            function is_known(shape::Shape)
+                return true
+            end
+            function name_shape(shape::Shape)
+                return "a shape"
             end
             function read_shape(value::Exception)
                 $reads
@@ -159,6 +171,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                 exit_code, answer = send("test", "main")
                 @test exit_code == 1 && read_list(answer, "ran") == Set(["test_box()"])
                 @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                @test contains(last(send("explain", "main", "test_box()")), first_difference)
                 @test set_without_tests(server, "main", make_box("Shape"))
             end
             # A new server finds the types of the kept results in the store.
@@ -304,10 +317,14 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
         end
     end
 
+    # Without the method for a `Symbol`, `make_box` changes the value in its own code, so the first method of the program changes that code.
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """
             struct Box
                 size::Int
+            end
+            function Box(name::Symbol)
+                return Box(0)
             end
             function make_box(value)
                 return Box(value)
@@ -376,8 +393,8 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `function` and `const`"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `function` and `const`"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
@@ -418,7 +435,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
     @testset "a test that uses the memory of C runs each time" begin
         with_server() do server
             set_without_tests(server, "main", C_MEMORY_PROGRAM)
-            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"outside_count\": 1, \"problems\": [], ")
             @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end

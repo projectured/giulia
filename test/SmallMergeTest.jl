@@ -65,6 +65,8 @@ function get_first(items::Vector{T}) where {T}
     return items[1]
 end
 
+maintains(Color, color -> color.red > 0)
+
 # group shape.gl
 
 function side(x::Int)
@@ -90,6 +92,7 @@ const EDITS = [
     ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
     ("Row{#1}(Int)", value -> "function Row{T}(size::Int) where {T}\n    return Row{T}(T[], size + $value)\nend", "Row{#1}(Int)"),
     ("get_first", value -> "function get_first(items::Vector{T}) where {T}\n    return items[$value]\nend", "get_first(Vector)"),
+    ("maintains", value -> "maintains(Color, color -> color.red > $value)", "maintains(Color)"),
     ("shape.gl", value -> make_function("side", "x + $value") * "\n" * make_function("corner$value", "x"), "side(Int)"),
 ]
 
@@ -258,6 +261,144 @@ end
                 ask("set", "ivy"; input = make_sizes(200))
                 @test is_good(ask("merge", "ivy", "jon")) && show("jon") == show("ivy")
             end
+        end
+    end
+
+    @testset "the set of a function comes with the function, and the answer names it also when it goes away" begin
+        with_commands() do ask, show, _
+            method, other_method = make_function("area", "x"), "function area(x::Bool)\n    return 1\nend"
+            ask("set", "main"; input = "keeps(area, ends)\n\n$method"), foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol", "dan"))
+            ask("set", "alice"; input = "keeps(area, ends, reads_only)\n\n$other_method")
+            # A method alone brings no set.
+            @test is_good(ask("merge", "alice", "bob", "--only", "area(Bool)")) && contains(show("bob"), "keeps(area, ends)\n") && contains(show("bob"), "x::Bool")
+            answer = ask("merge", "alice", "bob", "--only", "area")
+            @test is_good(answer) && contains(answer, "{\"definition\": \"area\", \"result\": \"from alice\"}") && contains(show("bob"), "keeps(area, ends, reads_only)\n")
+            ask("set", "carol"; input = "function area end")
+            answer = ask("merge", "carol", "dan", "--only", "area")
+            @test is_good(answer) && contains(answer, "{\"definition\": \"area\", \"result\": \"from carol\"}") && !contains(show("dan"), "keeps")
+            # Both sides changed the set, and the text decides.
+            @test find_conflicts(ask("merge", "alice", "carol", "--only", "area")) == ["area"]
+            @test is_good(ask("merge", "alice", "carol", "--only", "area", "-"; input = "keeps(area, reads_only)")) && contains(show("carol"), "keeps(area, reads_only)\n")
+        end
+    end
+
+    @testset "a method that one side deleted and wrote again" begin
+        with_commands() do ask, show, _
+            write_again(branch, value) = (ask("delete", branch, "f(Int)"); ask("set", branch; input = make_function("f", value)))
+            merge_method(source, target, words...; input = "") = ask("merge", source, target, "--only", "f(Int)", words...; input)
+            find_result(answer) = match(r"^\{\"program\": \d+, \"only\": \[\{\"definition\": \"f\(Int\)\", \"result\": \"([^\"]*)\"\}\], ", answer)[1]
+            ask("set", "main"; input = make_function("f", "x") * "\n" * make_function("use", "f(x)"))
+            foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol", "dan", "eve", "fred"))
+            # The method of the source comes, and the old one with the same types goes away. A later full merge has nothing more to say.
+            write_again("alice", "x"), write_again("bob", "x + 1")
+            for source in ("alice", "bob")
+                ask("branch", "to-$source", "main")
+                @test find_result(merge_method(source, "to-$source")) == "from $source"
+                @test is_good(ask("merge", source, "to-$source")) && show("to-$source") == show(source)
+            end
+            # The target changed the old method. This is a question, and the later merge does not ask it again. With `--replace`, there is no question.
+            ask("set", "carol"; input = make_function("f", "x + 2")), ask("branch", "carol-2", "carol")
+            @test find_conflicts(merge_method("bob", "carol")) == ["f(Int)"]
+            @test find_result(merge_method("bob", "carol", "-"; input = make_function("f", "x + 2"))) == "from the text"
+            @test is_good(ask("merge", "bob", "carol")) && contains(show("carol"), "x + 2") && count("function f(", show("carol")) == 1
+            @test find_result(merge_method("bob", "carol-2", "--replace")) == "from bob" && show("carol-2") == show("bob")
+            # Both sides wrote the method again with one text.
+            write_again("dan", "x + 1")
+            @test find_result(merge_method("bob", "dan")) == "the same in both"
+            @test is_good(ask("merge", "bob", "dan")) && show("dan") == show("bob")
+            # The target has the method that the source uses, with another text and under another number. So it is not missing.
+            ask("set", "bob"; input = make_function("use", "f(x) + 1"))
+            @test read_report(ask("merge", "bob", "eve", "--only", "use")) == make_report(; only = ["use(Int)" => "from bob"], differ = ["f(Int)" => ["use(Int)"]], still_open = 2)
+            # Only after the struct came, the two methods have the same types. The later merge compares both.
+            ask("set", "fred"; input = "function h(x::Box)\n    return 1\nend"), ask("branch", "gwen-2", "fred"), ask("delete", "fred", "h(Box)")
+            ask("set", "fred"; input = "struct Box\n    size::Int\nend\nfunction h(x::Box)\n    return 1\nend")
+            @test is_good(ask("merge", "fred", "gwen-2", "--only", "h(Box)", "Box")) && is_good(ask("merge", "fred", "gwen-2")) && show("gwen-2") == show("fred")
+            # The same with another text in the target. The agent decides, and the later merge does not ask again.
+            write_size(value) = "function f(x::Box)\n    return $value\nend"
+            ask("set", "fred"; input = write_size(1)), ask("set", "eve"; input = write_size(2))
+            @test find_conflicts(ask("merge", "fred", "eve", "--only", "f(Box)", "Box")) == ["f(Box)"]
+            @test is_good(ask("merge", "fred", "eve", "--only", "f(Box)", "Box", "-"; input = write_size(3)))
+            @test is_good(ask("merge", "fred", "eve")) && contains(show("eve"), write_size(3))
+            # A `bind` gives the method of the source other types, and the decision writes a new method with them.
+            ask("set", "fred"; input = "struct Tray\nend"), ask("branch", "hal", "fred"), ask("bind", "fred", "Box", "Tray"), ask("set", "hal"; input = write_size(2))
+            write_tray = replace(write_size(3), "Box" => "Tray")
+            @test find_conflicts(ask("merge", "fred", "hal", "--only", "f")) == ["f(Box)"]
+            @test is_good(ask("merge", "fred", "hal", "f(Box)", "--only", "f", "-"; input = write_tray))
+            @test is_good(ask("merge", "fred", "hal")) && contains(show("hal"), write_tray)
+            # The source also deleted the struct, so its new method has an open name. It gets the struct of the target, and only then the two methods have the same types. The
+            # merge compares both: it asks only when both sides changed the method, and a later full merge keeps the method and does not ask again.
+            write_case(value) = "function g(x::Case)\n    return $value\nend"
+            has_only(branch, value) = contains(replace(show(branch), r"Case\S*\)" => "Case)"), write_case(value)) && count("function g(", show(branch)) == 1
+            ask("set", "main"; input = "struct Case\nend\n" * write_case(1)), foreach(name -> ask("branch", name, "main"), ("ivy", "jon", "kim", "leo"))
+            foreach(name -> ask("delete", "ivy", name), ("g(Case)", "Case"))
+            for (value, target) in ((1, "jon"), (2, "kim"))
+                ask("set", "ivy"; input = write_case(value))
+                @test is_good(ask("merge", "ivy", target, "--only", "g(Case)")) && has_only(target, value)
+                @test isempty(find_conflicts(ask("merge", "ivy", target))) && has_only(target, value)
+            end
+            ask("set", "leo"; input = write_case(3)), ask("branch", "leo-2", "leo")
+            @test find_conflicts(ask("merge", "ivy", "leo", "--only", "g(Case)")) == ["g(Case)"]
+            @test contains(ask("merge", "ivy", "leo", "--only", "g(Case)", "-"; input = write_case(4)), "\"result\": \"from the text\"")
+            @test isempty(find_conflicts(ask("merge", "ivy", "leo"))) && has_only("leo", 4)
+            @test is_good(ask("merge", "ivy", "leo-2", "--only", "g(Case)", "--replace")) && isempty(find_conflicts(ask("merge", "ivy", "leo-2"))) && has_only("leo-2", 2)
+        end
+    end
+
+    @testset "a group that holds a definition only in one program" begin
+        with_commands() do ask, show, _
+            ask("set", "main"; input = "struct Box\n    size::Int\nend\n" * make_function("f", "x"))
+            ask("set", "main", "other.gl"; input = "function f(x::Bool)\n    return x\nend"), foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol", "dan"))
+            # The struct stands in another group of the source, and it has a new field there. The field comes too, with its name.
+            ask("move", "alice", "Box", "other.gl"), ask("set", "alice"; input = "struct Box\n    size::Int\n    depth::Int\nend")
+            for (target, options) in (("main", ()), ("bob", ("--replace",)))
+                @test is_good(ask("merge", "alice", target, "--only", "main.gl", options...)) && show(target) == show("alice")
+            end
+            # The source deleted a function, and one of its methods stands in another group. The function goes away with its last method.
+            ask("delete", "carol", "f")
+            @test is_good(ask("merge", "carol", "dan", "--only", "main.gl")) && contains(show("dan"), "function f(x::Bool)")
+            @test is_good(ask("merge", "carol", "dan")) && show("dan") == show("carol")
+        end
+    end
+
+    @testset "an open name in the body and in the conditions of a method" begin
+        with_commands() do ask, _, _
+            # The source has the function that the open name means. Each method comes with this function in its use, so the answer names what is missing.
+            texts = ["b(Int)" => make_function("b", "size_of(x)"), "c(Int)" => make_function("c", "x"; first_line = "    requires(size_of(x) > 0)\n")]
+            ask("set", "main"; input = join(last.(texts), "\n")), ask("branch", "alice", "main"), ask("set", "alice"; input = make_function("size_of", "x"))
+            for (place, (slot, _)) in enumerate(texts)
+                @test read_report(ask("merge", "alice", "main", "--only", slot)) ==
+                      make_report(; only = [slot => "from alice"], missing_things = ["size_of(Int)" => [slot]], with_used = 1, still_open = 3 - place)
+            end
+        end
+    end
+
+    @testset "a name that means two things" begin
+        with_commands() do ask, show, _
+            make_call(name) = make_function("f", "$name()")
+            make_value(name) = "function $name()\n    return 1\nend"
+            ask("set", "main"; input = join((make_call("g"), make_value("u"), make_value("v")), "\n")), foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol", "dan"))
+            # The open name `g` gets another function in each branch, because one agent renames a function and the other one writes a new one. The small merge does not
+            # bring the new name of the source, and it asks as a full merge does.
+            ask("rename", "alice", "u", "g"), ask("set", "bob"; input = make_value("g"))
+            @test find_conflicts(ask("merge", "alice", "bob", "--only", "f")) == find_conflicts(ask("merge", "alice", "bob")) == ["f(Int)"]
+            # Each agent gives the call a function, and one function then gets the open name in the target.
+            ask("set", "carol"; input = make_call("u")), ask("set", "dan"; input = make_call("v")), ask("rename", "dan", "u", "g")
+            @test find_conflicts(ask("merge", "carol", "dan", "--only", "f")) == find_conflicts(ask("merge", "carol", "dan")) == ["f(Int)"]
+            # A condition asks as a body does. When each side has the function of another one of two open names, there is no question.
+            ask("set", "main"; input = make_function("c", "x"; first_line = "    requires(low() < high())\n")), foreach(name -> ask("branch", name, "main"), ("erin", "finn", "gina"))
+            foreach((branch, name) -> ask("set", branch; input = make_value(name)), ("erin", "finn", "gina"), ("low", "low", "high"))
+            @test find_conflicts(ask("merge", "erin", "finn", "--only", "c")) == find_conflicts(ask("merge", "erin", "finn")) == ["c(Int)"]
+            answer = ask("merge", "erin", "gina")
+            @test isempty(find_conflicts(answer)) && !contains(answer, "{\"slot\": \"c(Int)\", \"line\"")
+        end
+    end
+
+    @testset "an error in a condition of the merged definition" begin
+        with_commands() do ask, show, _
+            ask("branch", "alice", "main"), ask("set", "main"; input = "struct A\nend")
+            ask("set", "alice"; input = "function i(x::Int)\n    declares(throws, A{Vector{Int}})\n    return isless(x, 1)\nend")
+            # The open name gets its struct in the merge, so the definition is not the one of the source.
+            @test read_report(ask("merge", "alice", "main", "--only", "i")) == make_report(; only = ["i(Int)" => "from both"])
         end
     end
 

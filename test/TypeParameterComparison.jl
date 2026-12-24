@@ -52,7 +52,7 @@ make_random_named_type(make_part, random) = string("@NamedTuple{", join((string(
 function make_random_type(random, depth)
     choice = rand(random, 1:16)
     (depth <= 1 || choice <= 3) && return rand(random, PLAIN_TYPES)
-    choice == 4 && return rand(random, ["Cell", "Row", "Bin"])
+    choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}"])
     choice == 5 && return string("Union{Nothing,", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
     choice == 6 && return string("Tuple{", make_random_type(random, depth - 1), ",", make_random_type(random, depth - 1), "}")
     choice == 7 && return string("ItemBox", rand(random, ["", "{Item}", "{Label}", "{<:Label}", "{Image}"]))
@@ -132,7 +132,7 @@ function make_random_method(random, name, count)
         parameters = ["T" * rand(random, LIMIT_TYPES)]
         types = [rand(random, 1:4) == 1 ? rand(random, PLAIN_ARGUMENT_TYPES) : rand(random, OPEN_ARGUMENT_TYPES) for _ in 1:count]
     else
-        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,T}"])]
+        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,Vector{T}}"])]
         types = [(open = rand(random, OPEN_ARGUMENT_TYPES); part = rand(random, 1:4);
                   part == 1 ? rand(random, TWO_NAME_TYPES) : part == 2 ? replace(open, "T}" => "S}", r"^T$" => "S") : open) for _ in 1:count]
     end

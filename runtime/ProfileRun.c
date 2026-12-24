@@ -14,7 +14,6 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 typedef struct {
@@ -22,6 +21,7 @@ typedef struct {
     int64_t slot, caller_offset;        // the function, and the code that calls a function without arguments with its type of result
     int64_t time_limit;                 // in microseconds, of processor time for the runs, and of time until the last run starts
     int64_t sample_count;               // no more run starts after so many samples
+    int64_t has_test_clock;             // whether the function is a test that declares no effect outside of the program
 } RequestHeader;
 
 typedef struct {
@@ -45,6 +45,7 @@ static Program program;
 _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_limit) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    use_test_clock(header.has_test_clock);
     enum Outcome outcome = call_function(&program, header.caller_offset, header.slot, result, NULL, time_limit);
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) shared->calls = fault->calls;
@@ -56,12 +57,6 @@ _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_l
         memcpy(shared->bytes, fault->text, shared->size);
     }
     _exit(outcome);
-}
-
-static int64_t read_clock(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
 static void write_answer(int file, AnswerHeader *answer, const SharedFault *fault, const Samples *samples) {
@@ -108,7 +103,7 @@ void run_profile(const char *code_path) {
     void *result = map_memory(RESULT_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     prepare_samples(samples);
     AnswerHeader answer = {.outcome = COMPLETE};
-    int64_t start = read_clock(), rest = header.time_limit;
+    int64_t start = read_steady_time(), rest = header.time_limit;
     while (rest > 0 && answer.outcome != CRASHED && (answer.run_count == 0 || samples->sample_count < header.sample_count)) {
         SharedFault first_fault = *fault;
         pid_t process = fork();
@@ -128,7 +123,7 @@ void run_profile(const char *code_path) {
             answer.outcome = CRASHED;
             answer.signal = WTERMSIG(status);
         } else answer.outcome = WEXITSTATUS(status);
-        int64_t used = samples->processor_time / 1000, passed = read_clock() - start;
+        int64_t used = samples->processor_time / 1000, passed = (read_steady_time() - start) / 1000;
         rest = header.time_limit - (used > passed ? used : passed);
     }
     write_answer(answer_file, &answer, fault, samples);

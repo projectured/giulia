@@ -536,3 +536,18 @@ end
     @test length(names) == 8
     @test find_differences(MADE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
+
+# The checker looks for the inner methods of a struct at each call of it, so it reads the text of a tree and makes no tree.
+@testset "the text of a tree has a call of new when the tree has one" begin
+    texts = ["function Box(value::T) where {T}\n return new{T}(value)\nend" => true, "function Box(size::Int)\n return new(size)\nend" => true,
+             "function Box(size::Int)\n if size > 2\n  return Box(size - 1)\n end\n value = new()\n return value\nend" => true,
+             "function newer(new_size::Int)\n return news(new_size)\nend" => false, "function run()\n return \"new\"\nend" => false, "function run()\n return renew(:new, 'n')\nend" => false,
+             "struct Box\n new_size::Int\nend" => false]
+    for (text, has_call) in texts
+        program = CompilerInJulia.make_program()
+        definition = only(CompilerInJulia.read_definitions(text, program.names).definitions)
+        bytes = UInt8[]
+        CompilerInJulia.append_tree!(bytes, program.names, definition.tree)
+        @test (text, CompilerInJulia.has_call_of_new(String(bytes)), CompilerInJulia.calls_new(program.names, definition.tree)) == (text, has_call, has_call)
+    end
+end

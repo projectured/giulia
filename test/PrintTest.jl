@@ -25,7 +25,7 @@ const PRINT_PROGRAM = """
     end
 
     function read_source(source::Shown)
-        println("read ", source.count)
+        println("read \$(source.count)")
         return source.count
     end
 
@@ -118,10 +118,13 @@ const PRINT_PROGRAM = """
                   [("f()", 3, "show_lines(Int, Int) can have an effect outside of the program, and the method declares `$declared`")]
         end
         @test errors_of("function f(x::Int)\n requires(show_lines(1, x) == x)\n return x\nend") ==
-              [("f(Int)", 2, "a `requires` only reads, show_lines(Int, Int) can have an effect outside of the program")]
-        # The text of a print is no value of the program. A text with a value in it is one.
+              [("f(Int)", 2, "a `requires` keeps `no_outside_effect` of `condition`, and this call can have an effect outside of the program: in show_lines(Int, Int), `println` has an effect outside of the program")]
+        # The text of a print is no value of the program, and a text with a value in it is none when the print takes it. Another text with a value is one.
         @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(x, \"a\", 1.5)\n print()\n return x\nend") == []
-        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(\"\$x\")\n return x\nend") ==
+        for values in ("\"\$x\"", "\"a \$x b\", x", "string(x, \"a\")", "\"\$(string(x, \"\$x\"))\", \"\"")
+            @test (values, errors_of("function f(x::Int)\n declares(makes_nothing)\n println($values)\n return x\nend")) == (values, [])
+        end
+        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n text = \"\$x\"\n println(text)\n return x\nend") ==
               [("f(Int)", 3, "this makes a value of the type `String`, and the method declares `makes_nothing`")]
         # A test that reaches a C function has the error of before, also when it prints first.
         @test errors_of("function test_f()\n println(1)\n return read_source(Parent(3)) == 3\nend") |> only |> last |> contains("read_source(Parent)")
@@ -227,7 +230,7 @@ const PRINT_PROGRAM = """
                 end
 
                 send("start", "main", "first")
-                evaluate(code) = ask("evaluate", "first", code)
+                evaluate(code, options...) = ask("evaluate", "first", code, options...)
                 answer = evaluate("show_lines(1, 2)")
                 @test (answer["outcome"], answer["value"], answer["output"]) == ("passed", "2", "line 1\nline 2\n")
                 @test !haskey(evaluate("1 + 1"), "output")                                                  # the text is that of one request
@@ -242,7 +245,7 @@ const PRINT_PROGRAM = """
                 @test (answer["outcome"], answer["reason"], answer["output"]) == ("stopped", "too late", "before the \"error\"\n")
                 answer = evaluate("crash_late()")
                 @test (answer["outcome"], answer["output"]) == ("crashed", "before the crash\n")
-                answer = evaluate("loop_late()")
+                answer = evaluate("loop_late()", "--time", "1")
                 @test (answer["outcome"], answer["output"]) == ("time_over", "before the loop\n")
                 @test evaluate("println(3)")["output"] == "3\n"                                              # the instance lives on
                 # A copy of an instance has a text of its own.
@@ -331,6 +334,85 @@ const PRINT_PROGRAM = """
         end
     end
 
+    @testset "tasks print whole lines in the order in which they run, and a print gives no other task a turn" begin
+        program = PRINT_PROGRAM * """
+            function show_steps(name::String, count::Int)
+                for index in 1:count
+                    println(name, " ", index)
+                    yield()
+                end
+            end
+            function show_tasks()
+                first = @async show_steps("a", 2)
+                second = @async begin
+                    print("b", 1)
+                    println(" and 2")
+                end
+                third = @async println("c")
+                println("main 1")
+                println("main 2")
+                wait(first)
+                wait(second)
+                wait(third)
+                println("end")
+                return 3
+            end
+            function show_open_task()
+                task = @async show_steps("open", 2)
+                yield()
+                return 1
+            end
+            # The task has the declaration of the method that makes it, also when this method ended.
+            function start_quietly(source::Source)
+                declares(no_outside_effect)
+                return @async read_source(source)
+            end
+            function test_tasks()
+                return show_tasks() == 3
+            end
+            function test_quiet_task()
+                return fetch(start_quietly(make_source(2)))::Int == 2
+            end
+            function test_parent_task()
+                task = @async read_source(make_source(3))
+                return fetch(task)::Int == 3
+            end
+            function start_all(arguments::Vector{String})::Int
+                return show_tasks()
+            end
+            """
+        text = "main 1\nmain 2\na 1\nb1 and 2\nc\na 2\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_json(send, "set", "main"; input = program)["errors"] == []
+                answer = last(send("test", "main"))
+                reasons = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+                @test contains(answer, "\"passed\": 2") && reasons ==
+                      Dict("test_quiet_task()" => "`start_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`",
+                           "test_parent_task()" => "the test `test_parent_task()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`")
+                send("start", "main", "first")
+                answer = ask_json(send, "evaluate", "first", "show_tasks()")
+                @test (answer["outcome"], answer["value"], answer["output"]) == ("passed", "3", text)
+                # A request whose task did not end fails, and its answer has the text until then.
+                answer = ask_json(send, "evaluate", "first", "show_open_task()")
+                @test (answer["outcome"], answer["reason"], answer["output"]) == ("stopped", "1 task of the request did not end", "open 1\n")
+                send("stop", "first")
+                # `explain` shows the text of all tasks of a test that does not pass.
+                @test ask_json(send, "set", "main"; input = "function test_tasks()\n    return show_tasks() == 4\nend")["errors"] == []
+                send("test", "main")
+                @test ask_json(send, "explain", "main", "test_tasks()")["output"] == text
+                # Stock Julia has this order when its output is a file. A print to a terminal or to a pipe lets the other tasks run there.
+                path, source, output = joinpath(folder, "start_all"), joinpath(folder, "program.jl"), joinpath(folder, "output")
+                @test first(send("build", "main", "start_all(Vector{String})", path)) == 0
+                write(source, replace(program, r"declares\(.*?\)" => "") * "exit(start_all(ARGS))\n")
+                for command in (`$path`, `$(Base.julia_cmd()) --startup-file=no -O0 --compile=min $source`)
+                    @test run(pipeline(ignorestatus(command); stdout = output)).exitcode == 3
+                    @test read(output, String) == text
+                end
+            end
+        end
+    end
+
     @testset "an executable prints what stock Julia prints for the same program" begin
         program = """
             function show_values(count::Int)
@@ -346,8 +428,34 @@ const PRINT_PROGRAM = """
                 return count
             end
 
+            # The values of a line run in their order, and each one before the line comes out. An exception in a value leaves nothing of the line.
+            function get_shown(number::Int)::Int
+                println("value \$number")
+                number < 0 && error("no value")
+                return number
+            end
+
+            function add_number!(numbers::Vector{Int})::Int
+                push!(numbers, 1)
+                return length(numbers)
+            end
+
+            function show_parts()
+                numbers = Int[]
+                println("\$(length(numbers)) \$(add_number!(numbers)) \$(length(numbers))")
+                println("a ", "b \$(get_shown(1)) c", ' ', string("d", get_shown(2), "e \$(string(3, 'x'))"), "", true)
+                print("no line end", "\$("")", string())
+                println("\$(get_shown(4))")
+                try
+                    println("before \$(get_shown(5)) and \$(get_shown(-1)) behind")
+                catch
+                    println("no line")
+                end
+            end
+
             function start_values(arguments::Vector{String})::Int
                 show_values(length(arguments))
+                show_parts()
                 for index in 1:length(arguments)
                     println(index, ": ", arguments[index])
                 end
@@ -411,6 +519,101 @@ const PRINT_PROGRAM = """
                 errors = IOBuffer()
                 process = run(pipeline(ignorestatus(`$path`); stdout = "/dev/full", stderr = errors))
                 @test (process.exitcode, String(take!(errors))) == (1, "start_large: cannot write the output: No space left on device\nstart_large: $made")
+            end
+        end
+    end
+
+    @testset "an executable keeps its output in a buffer when no terminal reads it" begin
+        program = """
+            const LIBC = "libc.so.6"
+
+            function print_numbers()
+                for number in 1:10_000
+                    println(number)
+                end
+            end
+
+            # The text comes out before the process waits.
+            function start_sleep()
+                print_numbers()
+                sleep(100.0)
+            end
+
+            # The texts of the program and of `puts` have one buffer.
+            function start_order()
+                println("first")
+                ccall((:puts, LIBC), Int32, (Ptr{UInt8},), "second")
+                println("third")
+                ccall((:puts, LIBC), Int32, (Ptr{UInt8},), "fourth")
+            end
+
+            function start_loop()
+                println("before")
+                number = 0
+                while true
+                    number = number + 1
+                end
+            end
+
+            function start_abort()
+                println("before")
+                ccall((:abort, LIBC), Cvoid, ())
+            end
+
+            # A read at the address 8, which no process has.
+            function start_crash()
+                println("before")
+                println(ccall((:strlen, LIBC), Int, (Int,), 8))
+            end
+
+            function start_exit()
+                println("before")
+                ccall((:exit, LIBC), Cvoid, (Int32,), Int32(4))
+            end
+            """
+        "The numbers of a process in a file of `/proc`, such as the count of its writes."
+        read_process(process, file) = read("/proc/$(getpid(process))/$file", String)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_json(send, "set", "main"; input = program)["errors"] == []
+                build(name) = (file = joinpath(folder, name); @test first(send("build", "main", "$name()", file)) == 0; file)
+                "Start a file with a pipe as its output, call the function with the pipe and the process, and give the end of the process with the rest of the text."
+                function follow_process(follow, name)
+                    pipe = Pipe()
+                    process = run(pipeline(ignorestatus(`$(build(name))`); stdout = pipe, stderr = devnull); wait = false)
+                    close(pipe.in)
+                    text = with_time_limit(() -> (follow(pipe, process); read(pipe, String)), process)
+                    wait(process)
+                    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, text)
+                end
+                wait_for_end(pipe, process) = nothing
+                numbers, writes = String[], 0
+                sleeping = follow_process("start_sleep") do pipe, process
+                    append!(numbers, readline(pipe) for _ in 1:10_000)
+                    writes = parse(Int, match(r"syscw: (\d+)", read_process(process, "io"))[1])
+                    kill(process, Base.SIGTERM)
+                end
+                @test sleeping == (-Base.SIGTERM, "")
+                @test numbers == string.(1:10_000)
+                # 48,894 bytes fit into one buffer.
+                @test writes == 1
+                @test follow_process(wait_for_end, "start_order") == (0, "first\nsecond\nthird\nfourth\n")
+                # The loop runs when the process used some processor time, and its text is still in the buffer.
+                looping = follow_process("start_loop") do pipe, process
+                    while parse(Int, split(last(split(read_process(process, "stat"), ") ")))[12]) < 5
+                        sleep(0.01)
+                    end
+                    kill(process, Base.SIGTERM)
+                end
+                @test looping == (-Base.SIGTERM, "before\n")
+                # `SIGABRT` and `SIGSEGV`.
+                @test follow_process(wait_for_end, "start_abort") == (-6, "before\n")
+                @test follow_process(wait_for_end, "start_crash") == (-11, "before\n")
+                @test follow_process(wait_for_end, "start_exit") == (4, "before\n")
+                # The error of a full disk comes at the end of the run, when the text goes out.
+                errors = IOBuffer()
+                process = run(pipeline(ignorestatus(`$(joinpath(folder, "start_order"))`); stdout = "/dev/full", stderr = errors))
+                @test process.exitcode == 1 && startswith(String(take!(errors)), "start_order: cannot write the output: No space left on device\n")
             end
         end
     end

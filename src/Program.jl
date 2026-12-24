@@ -48,7 +48,7 @@ Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dic
 Make a program from definitions, or from a text.
 """
 make_program(definitions::Vector{Definition}) =
-    Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions if !(definition isa FunctionName)))
+    Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions if !(definition isa FunctionName) || definition.has_set))
 make_program(text::String) = make_program(read_definitions(text))
 
 const PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER = Compiler.PART_NAME, Compiler.PART_PLACE, Compiler.PART_CONTENT, Compiler.PART_SHORT_NUMBER
@@ -108,8 +108,8 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
     things = unique(change.thing for change in changes if change.part in DEFINITION_PARTS)
     # A slot can go from one thing to another one, so each old definition goes away first.
     for thing in things
-        content = get(contents, thing, nothing)
-        content === nothing || content.definition === nothing || delete!(definitions, get_slot(content.definition))
+        slot = find_definition_slot(program, thing)
+        slot === nothing || delete!(definitions, slot)
     end
     for change in changes
         change.part == PART_CONTENT || continue
@@ -118,10 +118,18 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
     end
     new = change_parts!(Program(definitions, names, places, contents, short_numbers, side_texts...), changes)
     for thing in things
-        content = get(contents, thing, nothing)
-        content === nothing || content.definition === nothing || (definitions[get_slot(content.definition)] = get_definition(new, thing))
+        slot = find_definition_slot(new, thing)
+        slot === nothing || (definitions[slot] = get_definition(new, thing))
     end
     return new
+end
+
+"The slot of a thing that has a definition for the compiler, or `nothing` for a group and for a function without a set of restrictions."
+function find_definition_slot(program::Program, thing::String)
+    content = get(program.contents, thing, nothing)
+    content === nothing && return nothing
+    content.definition === nothing || return get_slot(content.definition)
+    return haskey(program.keeps, thing) ? make_function_set_slot(thing) : nothing
 end
 
 "The definition of a thing that the compiler reads: its content with its side parts."

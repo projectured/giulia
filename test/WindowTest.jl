@@ -43,7 +43,7 @@ end
                         return end_window(EVENT_QUIT, 0) == 1 && end_window(EVENT_KEY_DOWN, KEY_ESCAPE) == 1
                     end
                     """)
-                @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 2, \"problems\": []")
+                @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 2, \"outside_count\": 2, \"problems\": []")
                 path = joinpath(folder, "write-picture")
                 @test first(send("build", "main", "write_picture()", path)) == 0
                 @test read(`$path`) == picture

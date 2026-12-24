@@ -68,6 +68,12 @@ static void end_line(void) {
     if (putchar('\n') == EOF || fflush(stdout) == EOF) fail("cannot write");
 }
 
+// Ends the line of a step. It is the last step when a person stopped it, also when the step ended before the stop arrived.
+static void end_step_line(void) {
+    end_line();
+    if (has_stop_ended_run()) end_at_interrupt();
+}
+
 // The bytes are those of `STATE_TYPES` in `src/ProgramRun.jl`.
 enum StateType { TYPE_INT = 1, TYPE_BOOL, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64,
                  TYPE_FLOAT32, TYPE_CHAR, TYPE_SYMBOL, TYPE_ADDRESS };
@@ -131,7 +137,7 @@ static void print_state(int64_t step, const char *state) {
         }
     }
     putchar('}');
-    end_line();
+    end_step_line();
 }
 
 // The number of bytes of the UTF-8 character at the start of some bytes, or 0 when there is none.
@@ -184,7 +190,7 @@ static void print_fault(int64_t step, enum Outcome outcome) {
         putchar('"');
     }
     putchar('}');
-    end_line();
+    end_step_line();
 }
 
 // Prints the fault of the process of the server, whose first bytes are in the place of the header of a message, and ends the program.
@@ -248,7 +254,8 @@ _Noreturn void run_program(int connection, const char *folder) {
     free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
-    set_output(print_output);
+    set_output(print_output, NULL);
+    take_interrupts();
 
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, header.time_limit);

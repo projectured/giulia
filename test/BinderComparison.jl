@@ -95,11 +95,15 @@ function make_random_text(random, checked)
         choice == 6 && return "$(make_name("struct")){$(make_braces_part())}($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
         return "$(make_name("function"))($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
     end
-    # A comment belongs to the definition below it. A function without a method can have one too.
+    # What each value of a struct keeps reads the value.
+    rand(random) < 0.04 && return "maintains($(make_name("struct")), x -> x.$(choose_name(random, "field")) == $(make_value(1)))"
+    # A set of restrictions holds words and sets of the language and other constants.
+    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only", "condition", "test")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
+    # A comment belongs to the definition below it. The line of a function can have one too, and it can have the set of the function.
     rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
+    rand(random) < 0.06 && return rand(random) < 0.7 ? "keeps($(make_name("function", 0.1)), $(make_restrictions()))" : "function $(make_name("function")) end"
     choice = rand(random, 1:8)
-    # A constant is a number, a type or a set of restrictions, which holds words of the language and other constants.
-    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
+    # A constant is a number, a type or a set of restrictions.
     make_constant_value(choice) = choice < 0.1 ? make_braces_type() : choice < 0.6 ? rand(random, 0:9) : "restrictions($(make_restrictions()))"
     choice == 1 && return "const $(make_name("constant", 0.1)) = $(make_constant_value(rand(random)))"
     choice == 8 && return "abstract type $(make_name("abstract", 0.1))$(make_parameter("")) end"
@@ -177,7 +181,12 @@ use that has no number, and to `ASK_FIELD`, which finds a field by its name. Eac
 function find_name_readers(checked)
     (; program) = Giulia.use_questions!(checked)
     is_reader(question) = !(question.kind in (Compiler.ASK_NAME_ROLE, Compiler.ASK_FIELD)) && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
-    has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
+    # The code of a slot that the compiler makes, such as an exact code, has the text of its definition.
+    function has_open_field(slot)
+        definition = Compiler.find_code_definition(program, Compiler.get_number!(program.names, slot))
+        definition == 0 && return false
+        return any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[program.names.texts[definition]]))
+    end
     return [(question.kind, slot) for question in program.questions if is_reader(question)
             for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
 end

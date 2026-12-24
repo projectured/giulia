@@ -372,6 +372,10 @@ The executable is slow in measure 1 because its code is for each x86-64 processo
 instructions work on 128 bits. A test and `giulia run` use the code for the processor of the machine, whose vector instructions work on more bits. Each loop
 over numbers has this difference, and not only a loop over the memory of C.
 
+The exact measures of the whole system, on 2026-12-23, against the branch before this one: the compiler as a file is 1.3 % larger, a build needs 1.1 % more instructions, and the
+compiler needs 0.55 % fewer for its own source. A round of `CompilerRounds` needs 4.3 % more, because one more search for free memory falls into the three rounds that the
+measure counts. Over 12 rounds it is 1.5 %, and on the same source the compiler needs 0.01 % more. The owner accepted the records on 2026-12-22 and 2026-12-23.
+
 ## 9. Not in this plan
 
 - **C code that calls Giulia,** `@cfunction`. It is in step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md). The two uses of the editor are a

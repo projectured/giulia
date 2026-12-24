@@ -557,9 +557,20 @@ function put_type_meanings!(program::Program, tree::Node)
     end
 end
 
+# Whether a program can call a type by a name for it. The reader checks the form of a call such as `Vector{Int}(undef, count)`, `Task(f)` and `Ptr{UInt8}(address)`, and
+# it does not know the meaning of a name. So the name stays in the tree, and the checker refuses the call.
+function can_call_meaning(names::TextTable, meaning::Int)
+    return is_own_type(names, meaning) && !is_union_type(names, meaning) || takes_methods(meaning)
+end
+
 function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int})
     if node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
-        node.name = put_type_meaning(program, node.name, type_names)
+        meaning = put_type_meaning(program, node.name, type_names)
+        if node.kind != NODE_CALL || meaning == node.name || can_call_meaning(program.names, meaning)
+            node.name = meaning
+        elseif has_braces(program.names, node.name)
+            node.name = get_type_family(program.names, node.name)
+        end
     end
     for child in node.children
         put_node_meanings!(program, child, type_names)

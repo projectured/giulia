@@ -98,8 +98,8 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    calls = describe_waiting_calls(checked, result.calls)
-    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls...)
+    calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls..., tasks...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
     return (; outcome = string(result.outcome), calls...)
 end
@@ -276,6 +276,66 @@ end
 "Add what the test printed to an answer with the names that the agent sees. The output is a text of the program, so no name in it gets another form."
 add_output(answer, report::RunReport) = isempty(report.output) ? answer : (; answer..., report.output)
 
+"Whether a slot has the same normal code in each program."
+has_same_code(programs, slot::String) = allequal(program -> get(program.checked.keys, slot, nothing), programs)
+
+"""
+The slots `type X` of the abstract types that are above one of some types in one program and not in another one. The description of a type names the types
+above it, so a type with the same description has the same ones. The compiler holds one program at a time, so each program gives all its lists before the next
+one does.
+"""
+function find_moved_supertypes(programs, types)
+    changed_types = filter(type -> !has_same_code(programs, type), types)
+    isempty(changed_types) && return Set{String}()
+    lists = [list_supertype_slots(program, changed_types) for program in programs]
+    return union(Set{String}(), (setdiff(union(slots...), intersect(slots...)) for slots in zip(lists...))...)
+end
+
+"The slots `type X` of the abstract types above each of some types."
+list_supertype_slots(program::TracedProgram, slots) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(program.checked)
+    get_type(slot) = Compiler.get_slot_type(program.names, Compiler.get_number!(program.names, slot))
+    get_slot(type) = Compiler.get_text(program.names, Compiler.get_type_slot(program.names, type))
+    [String[get_slot(supertype) for supertype in Compiler.find_supertypes(program, get_type(slot))] for slot in slots]
+end
+
+"""
+The slots `type X` of `find_moved_supertypes`, the slots `methods f(T)` and `has f(T)` whose block is another one in one of the programs or names such a type,
+and the slots `field X` whose use finds another field there in one of the types that all runs can have. `data_slots` has the data that the code of each program
+can read.
+"""
+function find_changed_data(programs, data_slots)
+    slots = union(data_slots...)
+    types = filter(is_type_slot, intersect(data_slots...))
+    moved = find_moved_supertypes(programs, types)
+    blocks = filter(slot -> startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START), slots)
+    changed = union(moved, setdiff(blocks, filter_same_work(programs, blocks, Compiler.ASK_CODE, moved)))
+    fields = filter(startswith(Compiler.FIELD_SLOT_START), slots)
+    isempty(fields) && return changed
+    # A write into the field also reads the description of a type.
+    all(type -> has_same_code(programs, type), types) || return union!(changed, fields)
+    # The compiler holds one program at a time, so each program gives all its keys before the next one does.
+    names = Dict(field => [make_selected_name(field, [type]) for type in types] for field in fields)
+    keys = [compute_selection_keys(program.checked, Iterators.flatten(values(names))) for program in programs]
+    return union!(changed, filter(field -> any(name -> !allequal(program_keys[name] for program_keys in keys), names[field]), fields))
+end
+
+"""
+The slots that do the same work in each program: the code of a kind is the same, and it reads nothing of `changed_data`. A slot `select f(T)` reads its block
+`methods f(T)`, and code that reads the supertypes of a value names the abstract type that it looks for. The normal code of a function also names the data of
+the functions whose copies it holds. Without changed data no code is read, and else only that of the last program, because the others have the same.
+"""
+function filter_same_work(programs, slots, kind::Int, changed_data)
+    get_key(program, slot) = get(kind == Compiler.ASK_CODE ? program.checked.keys : program.keys, slot, nothing)
+    same_slots = filter(slot -> allequal(program -> get_key(program, slot), programs), slots)
+    isempty(changed_data) && return same_slots
+    return @lock COMPILER_LOCK begin
+        questions = use_questions!(last(programs).checked)
+        list_read_data(slot) = is_select_slot(slot) ? [get_methods_slot(slot)] : last(get_llvm_text(questions, slot, kind))
+        filter(slot -> isdisjoint(list_read_data(slot), changed_data), same_slots)
+    end
+end
+
 """
 Run a test in the program where it fails, and side by side in the one where it passed, when there is one.
 """
@@ -285,26 +345,20 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     common_slots = intersect((program.slots for program in programs)...)
     # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced
     # code. A call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block
-    # `has f(T)`, and a function that finds a field by its name changes with the field. Then it needs its traced code in both tables.
-    has_same_code(slot) = allequal(program -> get(program.checked.keys, slot, nothing), programs)
-    list_code_slots(slot, kind) = @lock COMPILER_LOCK unique!([called for program in programs for called in last(get_llvm_text(use_questions!(program.checked), slot, kind))])
+    # `has f(T)`, and a function that finds a field by its name changes with the field. Each of them changes too when a type has another supertype
+    # that its code or its block names. Then it needs its traced code in both tables.
     # The descriptions, the names of fields and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They mark no slot,
     # and they have only normal code.
     data_slots = [sort!(collect(String, filter(is_data_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
-    common_types = filter(is_type_slot, intersect(data_slots...))
-    # A write into the field also reads the description of a type.
-    finds_same_field(slot) = all(has_same_code, common_types) &&
-                             allequal(program -> compute_selection_keys(program.checked, [make_selected_name(slot, [type]) for type in common_types]), programs)
-    # The normal code of a function also has the uses of the functions whose copies it holds.
-    reads_same_data(slot, kind) = is_select_slot(slot) ? has_same_code(get_methods_slot(slot)) : all(list_code_slots(slot, kind)) do called
-        startswith(called, Compiler.HAS_SLOT_START) ? has_same_code(called) : !startswith(called, Compiler.FIELD_SLOT_START) || finds_same_field(called)
-    end
-    normal_slots = filter(slot -> has_same_code(slot) && reads_same_data(slot, Compiler.ASK_CODE), common_slots)
+    changed_data = find_changed_data(programs, data_slots)
+    normal_slots = filter_same_work(programs, common_slots, Compiler.ASK_CODE, changed_data)
     other_slots = setdiff(common_slots, normal_slots)
     foreach(program -> add_traced_keys!(program, other_slots), programs)
-    changed_slots = filter(slot -> !allequal(program -> program.keys[slot], programs) || !reads_same_data(slot, Compiler.ASK_TRACED_CODE), other_slots)
-    # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
-    traced_slots = [filter(slot -> !is_select_slot(slot) || slot in changed_slots,
+    changed_slots = setdiff(other_slots, filter_same_work(programs, other_slots, Compiler.ASK_TRACED_CODE, changed_data))
+    # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal code
+    # is another one. One that only one program has keeps its normal code there.
+    own_slots = [filter(is_select_slot, setdiff(program.slots, common_slots)) for program in programs]
+    traced_slots = [filter(slot -> !is_select_slot(slot) || slot in other_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
@@ -316,7 +370,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     uses = CodeUse[]
     try
         for (index, program) in enumerate(programs)
-            push!(uses, use_code!(store, program.checked, [normal_slots; data_slots[index]], [TEST_SIGNATURE]))
+            push!(uses, use_code!(store, program.checked, [normal_slots; own_slots[index]; data_slots[index]], [TEST_SIGNATURE]))
             push!(uses, use_sources!(store, program.checked, Pair{String,Any}[program.keys[slot] => TracedSlot(slot) for slot in traced_slots[index]]))
         end
         request, names = @lock store.lock begin
@@ -332,7 +386,8 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             get_time(seconds) = round(Int, seconds * 1_000_000)
             slow_time, new_time = SLOWNESS * server.time_limit, result.outcome == time_over ? server.time_limit : SLOWNESS * server.time_limit
             write(header, maximum(values(store.slot_numbers)), length(programs), first(uses[1].callers), test_number, get_time(slow_time), get_time(new_time),
-                  Int(result.outcome != failed), Int(can_print(new_program.checked, test)))
+                  Int(result.outcome != failed), Int(can_print(new_program.checked, test)),
+                  Int(declares_outside_effect(first(programs).checked, test)), Int(declares_outside_effect(new_program.checked, test)))
             write(header, take!(inputs))
             take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
         end
@@ -498,7 +553,7 @@ describe_new_value(report::RunReport) = isempty(report.new_value) ? describe_run
 "The reason of the end of a run at a call. A fault in a condition names this condition."
 function describe_end_of_run(program::TracedProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(program.checked, fault)
-    (Compiler.is_condition_fault(fault.kind) || call.node <= 0) && return reason
+    (Compiler.is_condition_fault(fault.kind) || fault.kind == Compiler.FAULT_MAINTAINS || call.node <= 0) && return reason
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions

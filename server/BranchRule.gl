@@ -1,0 +1,270 @@
+# The setting `tests` of a branch: what the tests of a new program must show before the branch has it. Until then, the program is a candidate: the store has it and
+# `collect` keeps it, but no branch has it. With `all-pass`, each test must pass, and no definition can have an error. With `no-worse`, this can be otherwise only for a
+# test that does not pass in the program before too, and for a definition that has an error there too.
+
+const RULE_NO_WORSE = "no-worse"
+const RULE_ALL_PASS = "all-pass"
+
+# What the tests of a candidate must show.
+struct Candidate
+    rule::String                             # the value of the setting, or "" for a program that is no candidate
+    before::Int                              # the program of the branch
+    test_slots::Vector{String}               # the slots without arguments that the move changes, and where a test can go away
+end
+
+function make_no_candidate()
+    return Candidate("", 0, String[])
+end
+
+# What the tests of a candidate showed, as the answer of the request says it. Without a candidate, it says nothing.
+struct MoveCheck
+    is_refused::Bool
+    refusal::JsonWriter                      # the value of the field `refused`
+    fields::JsonWriter                       # the other fields about the setting, without an object around them
+    tests::JsonWriter                        # the value of the field `tests`
+    failed_before::Vector{String}            # the names of the tests that pass neither before nor after the move
+    removed_tests::Vector{String}            # the names of the tests that the program does not have any more
+end
+
+function make_no_check()
+    return MoveCheck(false, make_json_writer(), make_json_writer(), make_json_writer(), String[], String[])
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the candidate
+
+# Let a branch have a new program. A branch with the setting `tests` keeps its program, and `try_candidate!` goes on. The request writes into the store now.
+function place_program!(store::Store, state::BranchState, program::Int)
+    if state.tests == ""
+        move_branch!(store, state, program)
+    else
+        keep_program!(store, program, make_candidate_reason(state.number))
+    end
+end
+
+# Why `collect` keeps a candidate of the branch with a number.
+function make_candidate_reason(branch::Int)
+    return combine_texts(["candidate ", make_number_text(branch)])
+end
+
+# Run the tests of the candidate that this request wrote, and let the branch have it when the setting holds. Otherwise the branch keeps the program `known`. Return whether
+# the branch has the new program now. Without the setting, it has it already. The entries of the answer about the tests have at most `room` characters together.
+function try_candidate!(store::Store, branch::String, known::Int, bound::BoundProgram, number::Int, room::Int)
+    move = store.move
+    if move.rule == ""
+        return true
+    end
+    move.check = check_candidate(bound, number, Candidate(move.rule, known, move.test_slots), room)
+    start_writing!(store)
+    state = find_branch_state(store, branch)
+    # Only `delete-branch` does not wait for the lock.
+    is_there = state.number == move.branch && state.program == known
+    keep_no_program!(store, number, make_candidate_reason(move.branch))
+    if is_there && !move.check.is_refused
+        move_branch!(store, state, number)
+    end
+    end_writing!(store)
+    if !is_there
+        refuse_request(store, combine_texts(["the branch ", branch, " went away while the tests of its new program ran"]))
+    end
+    return !move.check.is_refused
+end
+
+# Delete each candidate of a branch that a request left when it ended before its work. This request has the lock of the branch, so no other candidate is there.
+function delete_left_candidates!(store::Store, branch::Int)
+    statement = prepare_query!(store, QUERY_LEFT_CANDIDATES, "SELECT COUNT(*) FROM kept WHERE reason = ?")
+    bind_text!(statement, 1, make_candidate_reason(branch))
+    if take_number!(statement) > 0
+        start_writing!(store)
+        keep_no_candidate!(store, branch)
+        end_writing!(store)
+    end
+end
+
+# Let `collect` keep no candidate of a branch. The request writes into the store now.
+function keep_no_candidate!(store::Store, branch::Int)
+    statement = prepare_statement(store.database, "DELETE FROM kept WHERE reason = ?")
+    bind_text!(statement, 1, make_candidate_reason(branch))
+    run_statement!(statement)
+end
+
+# The slots without arguments that a move takes away, or whose function gets another name. A test of the program before can be there.
+function list_left_test_slots(bound::BoundProgram, changed::ChangedThings)
+    names = bound.program.names
+    slots = String[]
+    for place in 1:length(changed.indices)
+        thing = load_thing!(bound, changed.indices[place])
+        before = changed.befores[place]
+        if before.kind == NODE_FUNCTION && before.slot != 0 && thing.content == ""
+            slot = get_text(names, before.slot)
+            if ends_with(slot, "()")
+                push!(slots, slot)
+            end
+        elseif before.kind == NODE_FUNCTION_NAME && before.name != thing.name
+            push!(slots, combine_texts([get_text(names, thing.number), "()"]))
+        end
+    end
+    return slots
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the check
+
+# Run the tests of the program `number`, which is a candidate, and say what the setting finds.
+function check_candidate(bound::BoundProgram, number::Int, candidate::Candidate, room::Int)
+    part = get_change_room(room, true)
+    answer = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, Int[], part, candidate))
+    refusal = make_json_writer()
+    open_object!(refusal)
+    write_text_field!(refusal, "setting", combine_texts([TESTS_SETTING, "=", candidate.rule]))
+    fields = make_json_writer()
+    if length(answer.lists) == 0
+        # After a fault in the process of the tests, nobody knows whether the setting holds. The field `tests` has the fault.
+        close_object!(refusal)
+        return MoveCheck(true, refusal, fields, answer.value, String[], String[])
+    end
+    lists = answer.lists
+    rest = write_names_or_count!(refusal, "tests", lists[1], part)
+    rest = write_names_or_count!(refusal, "errors_in", lists[2], rest)
+    close_object!(refusal)
+    names = ["failed_before", "errors_before", "removed_tests"]
+    for index in 1:length(names)
+        if length(lists[index + 2]) > 0
+            rest = write_names_or_count!(fields, names[index], lists[index + 2], rest)
+        end
+    end
+    return MoveCheck(length(lists[1]) + length(lists[2]) > 0, refusal, fields, answer.value, lists[3], lists[5])
+end
+
+# Compare a candidate and the results of its tests with the program before. Return five lists of names: the tests and the definitions that break the setting, the tests
+# that pass in none of the two programs, the definitions with an error in both of them, and the tests that went away.
+function compare_candidate(bound::BoundProgram, candidate::Candidate, report::TestReport)
+    tests = copy(report.blocked)
+    for result in report.results
+        if result.outcome != OUTCOME_PASSED
+            push!(tests, result.test)
+        end
+    end
+    errors = list_error_definitions(bound)
+    broken_tests = tests
+    broken_definitions = errors.slots
+    failed_before = Int[]
+    errors_before = Int[]
+    removed_tests = String[]
+    is_compared = candidate.rule == RULE_NO_WORSE && length(tests) + length(errors.slots) > 0
+    if is_compared || length(candidate.test_slots) > 0
+        before = open_program(bound.program.store.store, candidate.before)
+        removed_tests = list_removed_tests(bound, before, candidate)
+        if is_compared
+            broken_tests = Int[]
+            divide_tests!(broken_tests, failed_before, bound, before, tests)
+            broken_definitions = Int[]
+            divide_definitions!(broken_definitions, errors_before, errors, list_error_definitions(before))
+        end
+    end
+    return [show_sorted_names(bound, broken_tests), show_sorted_names(bound, broken_definitions), show_sorted_names(bound, failed_before),
+            show_sorted_names(bound, errors_before), sort_shown_texts(removed_tests)]
+end
+
+# The names of the tests that only the program before has.
+function list_removed_tests(bound::BoundProgram, before::BoundProgram, candidate::Candidate)
+    removed_tests = String[]
+    for text in candidate.test_slots
+        slot = get_number!(before.program.names, text)
+        if is_test_slot(before.program, slot) && !is_test_slot(bound.program, get_number!(bound.program.names, text))
+            name = show_name(before, slot)
+            if !has_text(removed_tests, name)
+                push!(removed_tests, name)
+            end
+        end
+    end
+    return removed_tests
+end
+
+# Divide the tests that do not pass now into those that break the setting and those that did not pass before. Each one runs in the program before now, also when it has a
+# kept result there. So a test near the limit of its time, which passed at a quiet moment, refuses no good edit.
+function divide_tests!(broken_tests::Vector{Int}, failed_before::Vector{Int}, bound::BoundProgram, before::BoundProgram, tests::Vector{Int})
+    obstacles = find_obstacles(before, list_faults(before))
+    run = Int[]
+    for test in tests
+        slot = move_name(bound, before, test)
+        if !is_test_slot(before.program, slot)
+            push!(broken_tests, test)
+        elseif find_value(obstacles.error_slots, slot) != 0
+            push!(failed_before, test)
+        else
+            push!(run, slot)
+        end
+    end
+    if length(run) == 0
+        return
+    end
+    for result in run_and_keep_tests!(before.program, run, Int[], true)
+        test = move_name(before, bound, result.test)
+        if result.outcome == OUTCOME_PASSED
+            push!(broken_tests, test)
+        else
+            push!(failed_before, test)
+        end
+    end
+end
+
+# The definitions of a program with an error: the slot of each one, and the long number of its thing, which names it in other programs too.
+struct ErrorDefinitions
+    slots::Vector{Int}
+    numbers::Vector{String}
+end
+
+function list_error_definitions(bound::BoundProgram)
+    names = bound.program.names
+    errors = ErrorDefinitions(Int[], String[])
+    for fault in list_faults(bound)
+        if fault.has_errors
+            number = fault.slot
+            index = find_slot_thing(bound, fault.slot)
+            if index != 0
+                number = load_thing!(bound, index).number
+            end
+            push!(errors.slots, fault.slot)
+            push!(errors.numbers, get_text(names, number))
+        end
+    end
+    return errors
+end
+
+# Divide the definitions with an error into those that break the setting and those that had an error before.
+function divide_definitions!(broken_definitions::Vector{Int}, errors_before::Vector{Int}, errors::ErrorDefinitions, before::ErrorDefinitions)
+    numbers = make_text_table()
+    for number in before.numbers
+        get_number!(numbers, number)
+    end
+    for index in 1:length(errors.slots)
+        if find_number(numbers, errors.numbers[index]) == 0
+            push!(broken_definitions, errors.slots[index])
+        else
+            push!(errors_before, errors.slots[index])
+        end
+    end
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- the answer
+
+# Write why a branch did not get its new program.
+function write_refusal_field!(writer::JsonWriter, check::MoveCheck)
+    if check.is_refused
+        write_key!(writer, "refused")
+        write_made_value!(writer, check.refusal)
+    end
+end
+
+# Whether the tests of the program ran for the setting. Their results are then in the check.
+function has_test_results(check::MoveCheck)
+    return length(check.tests.bytes) > 0
+end
+
+# Write what else the setting found, and the results of the tests, when they ran for the setting.
+function write_check_fields!(writer::JsonWriter, check::MoveCheck)
+    write_made_fields!(writer, check.fields)
+    if has_test_results(check)
+        write_key!(writer, "tests")
+        write_made_value!(writer, check.tests)
+    end
+end

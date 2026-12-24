@@ -4,12 +4,13 @@
 load_helpers("Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
-# A condition has one value and its level, and a declaration has the name of a fact and its values.
-const FORM_RULES = r"when another letter, a digit|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|a method of the call of a value"
+# A condition has one value and its level, and a declaration has the name of a fact and its values. `a:b:<(c)` is an error as `a:<(c)`, though Julia
+# accepts it with its old parser after an error in the new one.
+const FORM_RULES = r"when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` and the `-` of one value stand in the line of the value, `!` stands before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
@@ -71,7 +72,10 @@ const JULIA_TOKENS = [
     "Vector{Int}[]"; "[1, 2]"; "[x -1]"; "[x - 1]"; "Vector{"; "Ptr{UInt8}"; "Ptr{Cvoid}"; "Ptr{Ptr{State}}(x)"; "C_NULL"; "Cint"; "Cdouble(x)"; "const x ="; "mutable struct"; "xor"; "push!(x, 1)"; "error(\"a\")";
     "x -> x"; "x ->"; "() -> 1"; "(x, y)"; "((x, y),) ->"; "x, y ="; "(1, 2)"; "for (x, y) in"; "Tuple{Int,Int}"; "NTuple{4,Int}"; "(x, y) ->"; "f(x) do y"; "do\n"; "do x, y\n"; "function (x)"; "function g(x)"; "where {T}"; "where {T, S<:Item}"; "where T"; "{T}"; "{T, S<:Item}"; "{<:Item}"; "<:"; "::T"; "T"; "Box{T}"; "Box{Int}(x)"; "function Box{T}(x) where {T}"; "function Box{Int}("; "Val{:a}"; "Val{:a}()"; "Type{T}"; "new{T}(x)"; "const A = Int"; "const A = Box{Int}"; "<: Base{T}"; "abstract type A{T} end"; "T[]"; "struct A{T}"; "g(x) ="; "x.f(1)"; "f(1)(2)"; "x::Int"; "begin\n";
     ">>>"; "<<"; ">>"; "!="; "!x"; "x:y"; "ccall((:f, L), Int, (Int,), 1)"; "(:f, L)"; "(Int,)"; "end"; "function f()"; "return";
-    "\"\$"; "\$("; "\$a"; "\"\$(a)b\""; "\"\$a \$(b + 1)\""; "string("; "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)"]
+    "\"\$"; "\$("; "\$a"; "\"\$(a)b\""; "\"\$a \$(b + 1)\""; "string(";
+    "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)";
+    "@async"; "@async f(x)"; "@async(x)"; "@async begin\n"; "@async x, y"; "(@async f(x))"; "@spawn"; "Threads.@spawn"; "Base.Condition"; "Base.Condition()"; "::Base.Condition"; "Task(f)"; "wait(x)"; "function Base.wait(x::State)";
+    "maintains(State, x -> x.position > 0)"; "maintains("]
 
 """
 Read `count` random programs, and ten times as many random changes of texts. Both readers must accept each program.
@@ -79,7 +83,7 @@ Read `count` random programs, and ten times as many random changes of texts. Bot
 function compare_random_texts(random, count)
     programs = compare_readers(make_random_program(random) for _ in 1:count)
     long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
-    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM)], 10)]]
+    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM)], 10)]]
     (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
     return (; accepted, rejected, stricter, different = different + count - programs.accepted)
 end
@@ -91,7 +95,6 @@ function describe_reading(reading)
 end
 
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
-print_text(text) = Compiler.print_definitions(read_text(text))
 
 # A new line is possible after these tokens.
 const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
@@ -182,7 +185,7 @@ layout. The reader must accept each random program.
 """
 function compare_random_prints(random, count)
     programs = [first(make_language_program(random)) for _ in 1:count]
-    definitions = [read_compiler_definitions(); repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM)], 20)]
+    definitions = [read_compiler_definitions(); repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM)], 20)]
     changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
     printed, changed = compare_printed(programs), compare_printed(changed_texts)
     return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted)
@@ -194,11 +197,11 @@ const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = add_kept_ch
 
 """
 Run `count` random programs of the whole language, each one with or without direct code, and compare each call with stock Julia. Also compare the
-selections of the methods of the families of each program with stock Julia. Each run also proves two facts of the methods: a method that makes no value declares it, its machine code takes no memory, and stock Julia
+selections of the methods of the families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, its machine code takes no memory, and stock Julia
 checks what the result and the objects of the arguments hold after each call. After them, `count` programs of objects get this check too.
 """
 function compare_language_programs(random, count)
-    calls = different = no_winner = selections = made_nothing = checked = kept = results = fresh = 0
+    calls = different = no_winner = limited = selections = made_nothing = checked = kept = results = fresh = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
@@ -218,7 +221,9 @@ function compare_language_programs(random, count)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
         limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
         no_winner += length(limits)
-        differences = setdiff(differences, limits)
+        missing_operations = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
+        limited += length(missing_operations)
+        differences = setdiff(differences, limits, missing_operations)
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
         counts = compare_selections(random, program, text, program_module)
@@ -227,7 +232,7 @@ function compare_language_programs(random, count)
         different += counts.different
     end
     objects = compare_kept_objects(random, count)
-    return (; calls, different = different + objects.different, no_winner, selections, made_nothing, checked = checked + objects.checked,
+    return (; calls, different = different + objects.different, no_winner, limited, selections, made_nothing, checked = checked + objects.checked,
             kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh)
 end
 
@@ -248,12 +253,15 @@ function is_no_winner(program_module, reason::AbstractString)
         pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
         length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
         call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(first(split(found[2], ';')))]
-        choices = [filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
+        # The list lacks some exact types, such as those of named tuples. A type of the call stands for them: what both methods accept has one winner.
+        choices = [[filter(type -> type <: call_type, list_exact_types(program_module)); call_type] for call_type in call_types]
+        # Only the methods that have a keyword take part in a call with keywords.
+        find_winner(types) = contains(found[2], ';') ? which(Core.kwcall, Tuple{NamedTuple,typeof(function_value),types...}) : which(function_value, Tuple{types...})
         for types in Iterators.product(choices...)
             signature = Tuple{typeof(function_value),types...}
             all(method -> signature <: method.sig, pair) || continue
             winner = try
-                which(function_value, Tuple{types...})
+                find_winner(types)
             catch exception
                 exception isa ErrorException || rethrow()
                 nothing
@@ -262,6 +270,33 @@ function is_no_winner(program_module, reason::AbstractString)
         end
         return false
     end
+end
+
+"""
+Whether a call stops because the language does not have an operation of Julia for the types of its values, and stock Julia has a method for these types, as the
+reason says. Julia then continues its run, so its outcome tells nothing.
+"""
+is_missing_operation(program_module, result::CallResult) = result.outcome == Giulia.stopped && is_missing_operation(program_module, result.text)
+
+function is_missing_operation(program_module, reason::AbstractString)
+    get_type(text) = Core.eval(program_module, Meta.parse(text))
+    has_method(function_value, types...) = Base.invokelatest(hasmethod, function_value, Tuple{types...})
+    found = match(r"^Giulia does not change a value of `(.+)` into `(.+)` yet, and Julia does$", reason)
+    found === nothing || return has_method(convert, Type{get_type(found[2])}, get_type(found[1]))
+    found = match(r"^Giulia has no call of typeof\((.+)\) with (\d+) values? yet, and Julia has one$", reason)
+    found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
+    found = match(r"^the call of a value of the type (.+) would select its method by the types in a tuple, which is not in the language yet$", reason)
+    if found !== nothing
+        # The struct has two methods or more, and one of them has a tuple.
+        places = [fieldtypes(Base.unwrap_unionall(match.method.sig))[2:end] for match in Base._methods_by_ftype(Tuple{get_type(found[1]),Vararg{Any}}, -1, Base.get_world_counter())]
+        return any(types -> any(type -> typeintersect(type, Tuple) !== Union{} && type !== Any, types) && count(other -> length(other) == length(types), places) > 1, places)
+    end
+    found = match(r"^Giulia has no `([^`]+)` of `([^`]+)`(?: and `([^`]+)`)?( with \d+ values?)? yet, and Julia has one$", reason)
+    found === nothing && return false
+    function_value = get_type(found[1] == "Symbol" ? "Symbol" : "Base.:($(found[1]))")
+    # The text names only the first one of more than two values.
+    found[4] === nothing || return any(method -> length(fieldtypes(method.sig)) > 2 || method.isva, methods(function_value))
+    return has_method(function_value, (get_type(type) for type in found.captures[2:3] if type !== nothing)...)
 end
 
 "The exact types of the values of a program of the generator: those with a description, its structs, and the types of the language that a value of an open type can have."
@@ -291,7 +326,7 @@ function compare_selections(random, program, text, program_module)
     for (name, argument_count) in sort!(collect(families))
         for _ in 1:8
             types = [rand(random, exact_types) for _ in 1:argument_count]
-            call = "$name($(join(types, ", ")))"
+            call = "$name($(join(write_slot_type.(types), ", ")))"
             selected = Set(normalize_signature.(filter(!isempty, split(get_answer(program, Compiler.ASK_SELECTION, call), '\n'))))
             winner, fitting = find_julia_selection(program_module, name, types)
             compared += 1
@@ -333,12 +368,27 @@ end
 function write_julia_signature(name, method)
     function write_type(type)
         type === Int && return "Int"
+        type === Tuple{} && return "Tuple{}"
         type isa Union && return "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}"
         type isa DataType && type <: Vector && return "Vector{$(write_type(eltype(type)))}"
+        type isa TypeVar && return "<:$(write_type(type.ub))"
+        if type <: NamedTuple && type !== NamedTuple
+            names, parts = Base.unwrap_unionall(type).parameters
+            return "NamedTuple{$(join([map(repr, names)...; write_type(parts)], ","))}"
+        end
         parts = type isa DataType ? write_type.(type.parameters) : String[]
         return isempty(parts) ? string(nameof(type)) : "$(nameof(type)){$(join(parts, ","))}"
     end
     return "$name($(join(write_type.(fieldtypes(method.sig)[2:end]), ", ")))"
+end
+
+"The text of an exact type of a program as it stands in a slot: `P1{NamedTuple{:a,Tuple{Int}}}` for `P1{@NamedTuple{a::Int}}`."
+function write_slot_type(type)
+    contains(type, "@NamedTuple{") || return type
+    parts = strip.(get_braces_parts(type))
+    startswith(type, "@NamedTuple{") || return "$(first(split(type, '{'))){$(join(write_slot_type.(parts), ","))}"
+    names, types = first.(split.(parts, "::"; limit = 2)), [contains(part, "::") ? last(split(part, "::"; limit = 2)) : "Any" for part in parts]
+    return "NamedTuple{$(join([":" .* names; "Tuple{$(join(write_slot_type.(types), ","))}"], ","))}"
 end
 
 "The text of the slot of a method, with the members of a union in the order of their names."
@@ -388,7 +438,7 @@ function compare_memory_settings(random, count)
             end
             expected = run_in_julia(program_module, call...)
             is_equal = all(result -> (result.outcome, result.text) == (results_of_call[1].outcome, results_of_call[1].text), results_of_call)
-            is_equal && (is_same(expected, results_of_call[1]) || is_no_winner(program_module, results_of_call[1])) && continue
+            is_equal && (is_same(expected, results_of_call[1]) || is_no_winner(program_module, results_of_call[1]) || is_missing_operation(program_module, results_of_call[1])) && continue
             different += 1
             given = join(("$name: $(result.outcome) $(repr(result.text))" for ((name, _), result) in zip(MEMORY_SETTINGS, results_of_call)), ", ")
             println("The call $call gives $given, and stock Julia $expected, in the program:\n$text\n")

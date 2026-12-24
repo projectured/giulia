@@ -112,6 +112,9 @@ this program, and reads from the store only what the holder does not have.
 - **An edit** writes its program, the check of the program and the move of the branch in one transaction
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
+- **A `collect` can end between two transactions of a request.** It changes the lines of the programs that stay, and it deletes records. So a thing that the memory did not read before
+  would then look as if the program did not have it, and a new check could name a deleted record. Each request that writes a program or a check asks in its transaction whether this
+  occurred, and begins again then. The process of the tests and the print for a commit in git open the program again ([OpenProgram.gl](../../../server/OpenProgram.gl)).
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
   before the end of the transaction. So a fault in it changes nothing. `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
@@ -142,10 +145,53 @@ this program, and reads from the store only what the holder does not have.
 | `explain --facts` | reads the summary of each method that the name gives, and follows the cause of a fact through the summaries of the called methods | [FactsAnswer.gl](../../../server/FactsAnswer.gl) |
 | `start`, `evaluate`, `update` | A copy of the holder starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent. The server keeps a row of the instance in the table of the holders, which does not count in their number. The instance runs a merge of the program of its branch with the branch `tools`, which the store keeps as a program on no branch: `start` and `update` find it or store it, and the first request of `start` sets the variable `program`. `evaluate` asks the instance for the types of its variables, compiles the request with the program of the instance, and sends the code on the same connection. During the code, the copy answers the questions of the tools: a read in a copy of itself, and an edit in its memory (`RequestEdit` in [OpenProgram.gl](../../../server/OpenProgram.gl)), which each later read of the request sees. When the code ended well, the copy stores the edit as `set` does, with `store_edit!` of [EditAnswer.gl](../../../server/EditAnswer.gl), and tells the instance to keep or to drop its new variables ([instance.md](../runtime/instance.md#code-that-reads-and-changes-the-program)). | [Instance.gl](../../../server/Instance.gl), [Tools.gl](../../../server/Tools.gl) |
 | `save` | reads the folder, and writes only the files that changed. A lock of the file `saves` in the store lets one save at a time write. | [SaveAnswer.gl](../../../server/SaveAnswer.gl) |
-| `branch-settings`, `branches` | write and read the settings of a branch. `branches` also counts the kept results of the tests, and runs none. | [BranchSetting.gl](../../../server/BranchSetting.gl), [git.md](git.md#a-git-branch-that-follows) |
+| `branch-settings`, `branches` | write and read the settings of a branch: `git` ([git.md](git.md#a-git-branch-that-follows)) and `tests` ([below](#a-branch-whose-tests-must-pass)). `branches` also counts the kept results of the tests, and runs none. | [BranchSetting.gl](../../../server/BranchSetting.gl) |
 | `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
 | `collect` | deletes what no branch needs, and writes a new code file when a block went away | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
 | `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
+
+## A branch whose tests must pass
+
+A branch can have the setting `tests` ([decision 178](../../design/architecture-decisions.md#178-a-branch-says-what-its-tests-must-show-and-a-program-is-a-candidate-until-then)).
+Then a request that would move the branch runs the tests first:
+
+```
+$ giulia branch-settings main tests=no-worse
+{"branch": "main", "program": 12, "settings": {"tests": "no-worse"}}
+$ giulia merge agent-a main
+{"program": 12, "refused": {"setting": "tests=no-worse", "tests": ["test_wrap()"], "errors_in": []}, "changes": […], …, "tests": {"passed": 30, "problems": [{"test": "test_wrap()", …}], …}}
+```
+
+| Value | The branch gets the new program when |
+| --- | --- |
+| `no-worse` | each test that does not pass, and each definition with an error, is one that did not pass or had an error in the program before |
+| `all-pass` | each test passes, and no definition has an error |
+
+| Step | What the request does |
+| --- | --- |
+| 1 | takes the lock of the branch, as for [a git branch that follows](git.md#a-move-and-its-commit), and deletes each candidate that a crash left |
+| 2 | makes the edit in the newest program. One transaction writes the new program and its row in `kept`. The program is now a candidate: no branch has it, and `collect` keeps it. |
+| 3 | runs the tests of the candidate in the process of the tests. With `no-worse`, this process runs each test that does not pass also in the program before. |
+| 4 | moves the branch, deletes the row, and adds the commit for git to its list, in one transaction. When the setting does not hold, only the row goes away. |
+| 5 | makes the commits, gives the lock free, and answers |
+
+- **A move is each change of the branch:** `set`, `delete`, `bind`, `rename`, `move`, `merge`, `load`, and an edit by the code of an instance. The instance waits for the tests. When the
+  setting does not hold, its variables also stay as they were.
+- **The other requests see the program before,** also a program that runs with the branch. The other requests that move this branch wait for the end of the tests.
+- **A refused edit changes nothing** that a command shows. `program` in the answer is the program that the branch keeps, and the exit code is 1.
+- **A request that began before the setting came** finds the setting in the transaction of step 2. It cancels, takes the lock, and begins again.
+- **When `delete-branch` takes the branch away during the tests,** the request is refused.
+
+The answer of a move has more fields with the setting:
+
+| Field | What it has |
+| --- | --- |
+| `refused` | the setting that does not hold, and the tests and the definitions with an error that are the reason |
+| `failed_before` | the tests that pass neither in the program before nor in the new one; only with `no-worse` |
+| `errors_before` | the definitions with an error in both programs; only with `no-worse` |
+| `removed_tests` | the tests that only the program before has. A rename that takes `test_` away removes a test too. |
+
+The text of a commit in git has `failed_before` and `removed_tests` too, in the lines `failed before:` and `removed tests:`.
 
 ## The facts of a method
 
@@ -156,15 +202,15 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
-| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, `unsafe_store!`, or `objectid` of a value that can change. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, `popfirst!`, and a C function without the pure declaration, which can change each array that it gets. Where the compiler can not say and the method declares `reads_only` or `writes`, the fact has the declared changes and `"from": "the declaration"`. A declared field can be in each object that the method reaches, so `changes` then has each argument that holds an object. |
+| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, `unsafe_store!`, `objectid` of a value that can change, or a start, a wait or a `notify` of a task. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, `popfirst!`, and a C function without the pure declaration, which can change each array that it gets. Where the compiler can not say and the method declares `reads_only` or `writes`, the fact has the declared changes and `"from": "the declaration"`. A declared field can be in each object that the method reaches, so `changes` then has each argument that holds an object. |
 | `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration, no `unsafe_store!`, and no `print`. A test without a `declares` can print, and its fact is then a `no` too. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. Where the compiler can not say and the method has a `declares`, the value is that of the declaration. The fact then has `"from": "the declaration"`, and its `cause` says why the compiler can not find the value. |
-| `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while` without a measure, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method calls a method that is not known to end, also in a condition, and when it is in a cycle of calls that the measures do not cut. A method of a cycle of calls that the measures cut has `yes` with `"from": "the measures of the cycle of calls"`, and its `cause` is its call of a method of the cycle. A method that ends by the measure of a `while` has `yes` with `"from": "the measure of a loop"`, and its `cause` is this `while`. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
-| `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, a function for the memory of C such as `unsafe_load`, a `print`, `objectid` of a value that can change, which gives a number of the run, or a read of the value of a `WeakRef`, which a search for free memory can make empty. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
-| `throws_nothing` | No exception leaves the method. The compiler gives `yes` or `unknown`, and never `no`. With an `unknown`, `types` has the types of the exceptions that can leave the method, and `Any` when nothing is known. The exceptions of the `requires` and of the measure of the method are the fault of its caller, so `types` of the caller has them. A full stack is no part of the fact. Where the compiler finds a type that the declaration does not have, `throws_nothing` in a `declares` gives a `yes`, and `throws` gives a `no` with its types, each with `"from": "the declaration"`. |
+| `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while` without a measure, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method waits for another task, when it calls a method that is not known to end, also in a condition, and when it is in a cycle of calls that the measures do not cut. A method of a cycle of calls that the measures cut has `yes` with `"from": "the measures of the cycle of calls"`, and its `cause` is its call of a method of the cycle. A method that ends by the measure of a `while` has `yes` with `"from": "the measure of a loop"`, and its `cause` is this `while`. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
+| `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, a function for the memory of C such as `unsafe_load`, a `print`, `objectid` of a value that can change, which gives a number of the run, a read of the value of a `WeakRef`, which a search for free memory can make empty, or a function of the tasks, whose result depends on the other tasks. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
+| `throws_nothing` | No exception leaves the method. The compiler gives `yes` or `unknown`, and never `no`. With an `unknown`, `types` has the types of the exceptions that can leave the method, and `Any` when nothing is known. A wait for a task gives `Any`, and the exceptions of a task that the method only starts do not leave the method. The exceptions of the `requires` and of the measure of the method are the fault of its caller, so `types` of the caller has them. A full stack is no part of the fact. Where the compiler finds a type that the declaration does not have, `throws_nothing` in a `declares` gives a `yes`, and `throws` gives a `no` with its types, each with `"from": "the declaration"`. |
 | `exact_types` | No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows. The fact is `no` when the method has a call that selects its method when the program runs, a value that gets a box, a `===` of two values of open types, an `objectid` of a value whose type is open, or a `hasmethod` that asks the run. A throw is no such step, and neither is a `with` whose scoped values have exact types. |
-| `makes_nothing` | A call that comes back makes no value in the memory of the program. The first step that makes one is the cause of a `no`: an array, a struct that can change, `copy`, `push!`, which can grow the array, a text, a symbol, a value that gets a box because its place has an open type, the box of a variable that a closure shares, a tuple with parts of more than one type whose part the run chooses, or a `catch`, which gets an exception. A value that only an exception needs, such as that of a `throw`, is no such step. Where the compiler can not say, `makes_nothing` in a `declares` gives a `yes` with `"from": "the declaration"`. A caller of such a method has a `yes` with `"from": "a promise in what the method calls"`, and its `cause` leads to this method. |
-| `keeps_nothing` | After a call that comes back, nothing new holds an object of an argument. With a `no`, `keeps` says who keeps what: `groups keeps group`, `the result keeps the parts of page`, or `C keeps bytes`. An exception that leaves the call can hold each object of the arguments, and the fact says nothing about it. |
-| `fresh_result` | After a call that comes back, each object that the result gives is new, and nothing else refers to it, so the caller can free it. A result that is no object, such as an `Int` or `nothing`, is a `yes` too. A tuple and a struct that can not change stand for their parts. What an object of the result holds is no part of the fact: `keeps_nothing` says it. The fact is `no` when the result can be an argument, a part of an argument, or a written text, and when an argument, C, or another object of the result can hold it after the call. It is `unknown` when the compiler can not tell two values of the method apart, as in a list of nodes, where each node holds the one before, and when nothing is known about a called method. No declaration gives this fact, because a wrong one would break the memory. |
+| `makes_nothing` | A call that comes back makes no value in the memory of the program. The first step that makes one is the cause of a `no`: an array, a struct that can change, `copy`, `push!`, which can grow the array, a text, a symbol, a value that gets a box because its place has an open type, the box of a variable that a closure shares, a tuple with parts of more than one type whose part the run chooses, a `catch`, which gets an exception, a task, or a wait, while which other tasks can make values. A value that only an exception needs, such as that of a `throw`, is no such step. Where the compiler can not say, `makes_nothing` in a `declares` gives a `yes` with `"from": "the declaration"`. A caller of such a method has a `yes` with `"from": "a promise in what the method calls"`, and its `cause` leads to this method. |
+| `keeps_nothing` | After a call that comes back, nothing new holds an object of an argument. With a `no`, `keeps` says who keeps what: `groups keeps group`, `the result keeps the parts of page`, `C keeps bytes`, or `a task keeps job`. A task keeps its function, the value of a `schedule` or a `notify`, and a task that waits for it, and the line of the tasks that can run keeps each task in it. An exception that leaves the call can hold each object of the arguments, and the fact says nothing about it. |
+| `fresh_result` | After a call that comes back, each object that the result gives is new, and nothing else refers to it, so the caller can free it. A result that is no object, such as an `Int` or `nothing`, is a `yes` too. A tuple and a struct that can not change stand for their parts. What an object of the result holds is no part of the fact: `keeps_nothing` says it. The fact is `no` when the result can be an argument, a part of an argument, or a written text, and when an argument, C, a task, or another object of the result can hold it after the call. It is `unknown` when the compiler can not tell two values of the method apart, as in a list of nodes, where each node holds the one before, and when nothing is known about a called method or after a wait for another task. No declaration gives this fact, because a wrong one would break the memory. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
@@ -198,6 +244,37 @@ which is in the same cycle of calls".
 A `yes` can rest on a promise in what the method calls: on a `declares`, or on a measure. The fact then has `"from": "a promise in what the method calls"`, and its `cause` is
 the way to this promise. No `keeps` accepts such a `yes`. The facts of a method that keeps a set are those of its own steps, also when it breaks the set. Its callers read each word of the
 set as a `yes` ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
+
+### The steps that can break the condition of a struct
+
+A struct can have a condition, as `maintains(List, list -> list.count <= length(list.items))`. For such a struct, `explain --facts` also gives `conditions`: the condition,
+and each step of a method that can break it, with its method and its line. A method that has such a step gives the same steps in `can_break`, with the condition of each one.
+This example shows the answer in more lines, and without the facts of `add!`:
+
+```
+$ giulia explain main List --facts
+{"conditions": [{"condition": "maintains(List)", "can_break": [
+  {"method": "make_list()", "line": 2, "step": "makes a value of the type List"},
+  {"method": "add!(List, Int)", "line": 2, "step": "`push!` changes an array of List"},
+  {"method": "add!(List, Int)", "line": 3, "step": "an assignment changes a value of the type List"},
+  {"method": "clear_list!(List)", "line": 3, "step": "gives an array of List to clear!(Vector{Int})"}]}], "methods": []}
+$ giulia explain main add! --facts
+{"methods": [{"method": "add!(List, Int)", "facts": {…}, "can_break": [
+  {"condition": "maintains(List)", "line": 2, "step": "`push!` changes an array of List"},
+  {"condition": "maintains(List)", "line": 3, "step": "an assignment changes a value of the type List"}]}]}
+```
+
+Four steps can break a condition:
+
+- **A call that makes a value of the struct:** `List(items, 0)`, or `new(items, 0)` in an inner method.
+- **An assignment to a field that the condition reads.** An assignment to another field can not break it.
+- **A change of an array that the method read out of the value:** `push!(list.items, 1)`, or the same through a variable, as after `items = list.items`. An array in an array and an
+  array of a struct that can not change belong to the value too.
+- **A call that gets such an array and can change it.** The summary of the called method says whether it can. The called method itself has no such step, because it does not know the list.
+
+The compiler does not follow an array that another method gives as its result, nor an array that a tuple, a closure or another struct holds. So the list of the steps can miss one that
+goes through such a value. The facts of a method count the condition: a method with such a step calls the condition, and `throws_nothing` has a `ConditionError` in its `types`. A run at the
+safety level 2 checks the values of these steps ([language.md](../compiler/language.md#the-check-of-the-condition-of-a-struct)).
 
 ## The keeper
 
@@ -240,10 +317,11 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
-| [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
+| [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause, and the steps that can break the condition of a struct |
 | [Profile.gl](../../../server/Profile.gl) | `profile`: the methods that need the time of a function ([profile.md](../runtime/profile.md)) |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [SavedOrigins.gl](../../../server/SavedOrigins.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; its file `origins`; the programs of the commits of a repository |
 | [BranchMove.gl](../../../server/BranchMove.gl), [GitBranch.gl](../../../server/GitBranch.gl), [BranchSetting.gl](../../../server/BranchSetting.gl) | the lock and the list of the moves of a branch; the commits of the git branch that follows; `branch-settings` and `branches` |
+| [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
@@ -261,6 +339,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
+| [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
 | [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |
 
 The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
@@ -268,10 +347,13 @@ The random comparison `kills` ends the processes of a holder at each place. The 
 
 ## Limits of today
 
+- **The tests of a branch with the setting `tests` hold its lock.** A test that does not end holds it until the limit of its time. Two merges into one branch run their tests one after the other.
 - The first request of a branch, and the first one after a `collect`, waits while a new holder reads each thing from the store: with 10,000
   functions, `show main` takes 193 ms without a holder.
 - The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.
 - `list main <text>` with 10,000 functions takes 8 to 21 ms, and its goal is 10 ms.
+- A request that writes no program, such as `test` or `build`, does not begin again when a `collect` ends while it runs. Its answer can then be a fault of the server or a wrong
+  error, and the same request after it gives the right answer. The store keeps nothing of it.
 - The server does not start a new keeper when the keeper ends.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
 - The server holds some limits of the measures only in part. Section 8.6 of

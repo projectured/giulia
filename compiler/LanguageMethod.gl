@@ -11,7 +11,7 @@ const LANGUAGE_NONE = 0                      # nothing: only a method of the pro
 const LANGUAGE_IN_PLACE = 1                  # instructions in the code of the caller
 const LANGUAGE_TREE = 2                      # a tree, in the made slot of the types
 
-# What the language has for a call whose values have exact types. An array takes a value of an open type too.
+# What the language has for a call whose values have exact types. An array and the `notify` of a condition take a value of an open type too.
 function find_language_method(names::TextTable, name::Int, types::Vector{Int})
     count = length(types)
     if count == 0
@@ -23,6 +23,8 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
             return LANGUAGE_IN_PLACE
         end
         return LANGUAGE_NONE
+    elseif name == NAME_NOTIFY && count == 2 && first == NAME_CONDITION
+        return LANGUAGE_IN_PLACE
     elseif count != 2
         return LANGUAGE_NONE
     end
@@ -134,12 +136,16 @@ function has_own_type(names::TextTable, types::Vector{Int})
 end
 
 # Whether the instructions of the language take a call that also fits the method of the program in a slot, and the method accepts no fewer types. The
-# language takes each value for an element of an array.
+# language takes each array, and each value for an element and for the value of a `notify`, so a method that names a type of an array accepts fewer types, but for
+# an index that can be another value than a whole number.
 function meets_language_method(program::Program, method::Int, types::Vector{Int})
     names = program.names
+    method_types = find_limit_types(program, method)
+    if is_vector_type(names, types[1])
+        return !has_array_member(names, method_types[1]) || length(types) == 3 && !is_subtype(program, method_types[3], types[3])
+    end
     language_types = copy(types)
     language_types[2] = NAME_ANY
-    method_types = get_method_types(program, method)
     return !fits_types(program, method_types, language_types) || fits_types(program, language_types, method_types)
 end
 
@@ -147,6 +153,8 @@ end
 # the end of the shorter array, also when a method of `==` changes one of the two arrays.
 const EQUAL_VALUES_BODY = "return a === b"
 const EQUAL_ARRAYS_BODY = "if length(a) != length(b)\nreturn false\nend\nindex = 1\nwhile index <= length(a) && index <= length(b)\nif !(a[index] == b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
+# The run process gives two values of open types to this body only when both are arrays, or both are tuples, and when their counts and names are equal.
+const EQUAL_OPEN_BODY = "index = 1\nwhile index <= length(a)::Int && index <= length(b)::Int\nif !(a[index] == b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
 const DIFFERENT_BODY = "return !(a == b)"
 const LESS_BODY = "return isless(a, b)"
 const GREATER_BODY = "return b < a"
@@ -192,6 +200,8 @@ function get_language_body(names::TextTable, name::Int, type::Int, other::Int)
         return EQUAL_ARRAYS_BODY
     elseif name == NAME_EQUAL && is_tuple_type(names, type) && is_tuple_type(names, other)
         return make_equal_tuples_body(names, type, other)
+    elseif name == NAME_EQUAL && type == NAME_ANY
+        return EQUAL_OPEN_BODY
     elseif name == NAME_EQUAL
         return EQUAL_VALUES_BODY
     elseif name == NAME_NOT_EQUAL

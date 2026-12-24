@@ -50,19 +50,6 @@ const COMPILE_TEXT = """
     end
     """
 
-@testset "the compiler compiles itself" begin
-    program, server_count = compile_with_server_blocks(CompilerInJulia.SOURCE * COMPILE_TEXT)
-    @test find_errors(program.questions) == []
-    # The functions that differ are those that reach the store, which only the server has.
-    @test server_count > 0.8 * length(program.offsets)
-    # The last text has errors.
-    texts = [CompilerInJulia.SOURCE, LANGUAGE_PROGRAM, "struct A\nx::\nend\nfunction f()\n return 1 +\nend\nfunction g()\nreturn h()\nend"]
-    julia_module = Core.eval(CompilerInJulia, Expr(:toplevel, Meta.parse(COMPILE_TEXT), :(compile_text)))
-    results = run_calls(program, ["compile_text" => text for text in texts]; memory_limit = 2^32)
-    @test [result.outcome for result in results] == fill(Giulia.passed, 3)
-    @test [result.text for result in results] == [Base.invokelatest(julia_module, text) for text in texts]
-end
-
 # An update answers one layer of questions after the other.
 "Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
 function check_layers(program)
@@ -70,6 +57,24 @@ function check_layers(program)
     kinds = Set((question.kind, get_kind(read)) for question in program.questions for read in question.reads[1:2:end])
     @test all(((kind, read),) -> Compiler.get_layer(read) <= Compiler.get_layer(kind), kinds)
     return kinds
+end
+
+# The program with the machine code of the whole compiler. The first test frees its memory.
+const COMPILER_PROGRAM, SERVER_COUNT = compile_with_server_blocks(CompilerInJulia.SOURCE * COMPILE_TEXT)
+
+@testset "the compiler compiles itself" begin
+    @test find_errors(COMPILER_PROGRAM.questions) == []
+    # The functions that differ are those that reach the store, which only the server has.
+    @test SERVER_COUNT > 0.8 * length(COMPILER_PROGRAM.offsets)
+    # The last text has errors.
+    texts = [CompilerInJulia.SOURCE, LANGUAGE_PROGRAM, "struct A\nx::\nend\nfunction f()\n return 1 +\nend\nfunction g()\nreturn h()\nend"]
+    julia_module = Core.eval(CompilerInJulia, Expr(:toplevel, Meta.parse(COMPILE_TEXT), :(compile_text)))
+    results = run_calls(COMPILER_PROGRAM, ["compile_text" => text for text in texts]; memory_limit = 2^32)
+    @test [result.outcome for result in results] == fill(Giulia.passed, 3)
+    @test [result.text for result in results] == [Base.invokelatest(julia_module, text) for text in texts]
+    check_layers(COMPILER_PROGRAM.questions)
+    # The next test makes a program of its own, because the summaries and the edits need another gigabyte, and one program for all of this goes over the limit of a test file.
+    free_program!(COMPILER_PROGRAM.questions)
 end
 
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin

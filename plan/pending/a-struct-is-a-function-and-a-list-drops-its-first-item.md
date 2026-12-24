@@ -2,7 +2,8 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P6. The owner asked for a plan for the two gaps that
 > [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. Step 1 is on `main` since 2026-12-23
-> ([what it found](#what-step-1-found)). Step 2 is done on the branch `struct-functions` ([its design in the code](#the-design-of-step-2-in-the-code), [what it found](#what-step-2-found)), and its land waits for the word of the owner. Step 3 is not started.
+> ([what it found](#what-step-1-found)), and step 2 too ([its design in the code](#the-design-of-step-2-in-the-code), [what it found](#what-step-2-found)). The owner ordered step 3 on 2026-12-23. It is
+> in work on the branch `short-forms`: the two additions to rule P1 are built ([what step 3 found](#what-step-3-found)), and the file of the library waits for part 3 of the type parameters.
 
 ## 1. The goal
 
@@ -166,6 +167,9 @@ Measured and tested on 2026-12-23, on the branch `struct-functions`.
 - **The exact measures against `main`** (`98a46cec`, three runs): the compiler as a file compiles its source with 0.8 % more instructions, and its first build needs 0.6 % more, because the compiler has 11 functions more. The `set` of an
   edit of the compiler needs 0.9 % more, `list main --in main.gl` 2.0 %, and `uses main wrap` 3.8 %, which is 0.1 million instructions. An edit with its tests needs the same as before. No program without this form has another code.
 - **The compiler keeps its seed.** It uses no method of this form itself.
+- **The call of an open struct threw a wrong `MethodError` for a tuple,** when two methods take the same count of values and one of them has a tuple type. The random programs of step 3 showed it. The run process selects by the type number of a
+  value, and all tuples have one, so no method did fit. The compiler refuses this selection for a function with a name and for a known struct, but it does not see which struct an open value holds. Such a call now ends the run with a reason
+  that no `catch` takes. The selection by the types in a tuple is part 6.2 of [the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples).
 - **The printer has a fault that `main` has too,** which the new random programs showed: `S1(1, 1, Int32[])[copy(…), S3(1)]` gives a line that is longer than 100 bytes, when the first value in the brackets is long. It is not a part of this step.
 
 ## 5. The short forms
@@ -210,10 +214,30 @@ end
    which the language has.
 2. **`Function` counts as a type of the program.** A closure, a function as a value and a struct below `Function` come from a program. The language has `!` only for a `Bool`.
 
-A program without the library gets a message at `==(x)` that names the library, as at each operator that the language does not have.
+A program without the library gets a message at `==(x)`. **Changed in step 3:** it names the method that a program can write and the closure, and not the library, because the library is not on `main`.
 
 **What an edit costs.** `Fix2{typeof(==), String}` is one type for all places that compare with a text. So a new `findfirst(==(name), names)` compiles its own method only, when the program has the same types
 at another place. With a closure, each place brings one more code of `findfirst`.
+
+### What step 3 found
+
+- **The text above gives what stock Julia gives** (2026-12-23). [short-forms.jl](../../probe/short-forms.jl) has it in a module of stock Julia 1.14 and compares ten forms, such as `==(x)`, `!test`, `!(!test)`, `f ∘ g ∘ h`
+  and `findfirst(==(x), items)`, 10,000 times each with random functions and values of 13 kinds. There is no difference, also in the type and the values of an exception. The values of `f` and `x` are equal too.
+- **Each of the six comparisons has exactly one method with one argument in Julia,** which takes each value. So the first addition to P1 takes no method of Julia away.
+- **One difference stays:** `==(1)()`, a call without a value, throws an `ArgumentError` in Julia 1.14 and a `MethodError` with this text. Julia has one struct `Fix` for `Fix1`, `Fix2` and the others there. A call with two values
+  throws a `MethodError` in both.
+- **The reader took a space in brackets for the end of a value also after the first comma,** so it refused `["a", b -c]`. Stock Julia reads `b - c` there, also when a new line stands before the `-`. It is corrected.
+- **The two additions are built** on top of `open-operations`, as [decision 177](../../documentation/design/architecture-decisions.md#177-a-comparison-with-one-value-and-the-opposite-of-a-function-are-calls-of-methods-of-the-program). They
+  need no new entry of the machine, no new kind of node and no new question. [ShortFormTest.jl](../../test/ShortFormTest.jl) has the text above without its type parameters, and each run agrees with stock Julia, also for values of open types.
+- **`Function` can not be the type of the value in `function (f::Function)(y)`,** also with the second addition. Julia refuses it, and it would change each call of a closure.
+- **A method `getindex(::Function, ::Int)` stops the tasks of stock Julia,** because Julia has a struct below `Function` that it reads with an index. So no test has it.
+- **An edit of a comparison with one value** is measured in [OperationServerTest.jl](../../test/OperationServerTest.jl): a new method `==(value::Int)` runs the two of three tests that called `==` with an `Int`.
+- **Julia refuses `for index in 1:<(x)`,** and the reader accepted it. The random comparison `reader` found it at the land. Julia takes `:<` and `:>` for a wrong `<:` and `>:`, and reads `:==` as `:=` and `=`. The reader now
+  refuses the three forms, and it accepts them with a space behind the `:`. The first test of the forms had ranges behind `return`, where the language has none, so it showed nothing. A check of 4,032 texts with other pairs of signs
+  found no difference.
+- **Not built, because it needs the type parameters:** `library/function.gl` with `Fix2` and `ComposedFunction`, the last two rows of [section 7](#7-what-an-edit-costs) and measure 5.
+- **The sign `∘` between two values is open.** The reader refuses each operator that the language does not have. [The library is a program](the-language-gets-the-values-of-julia.md#the-library-is-a-program) says that `a ÷ b`, `a % b`,
+  `f ∘ g` and `x |> f` are calls of functions with these names, but no step of a plan has this syntax. It needs no type parameters.
 
 ## 6. The first item of a list
 
@@ -292,7 +316,7 @@ The number of the steps is fixed. Each one ends with its tests green, the docume
 - [ ] **Step 3: the short forms.** Section 5: the two additions to rule P1 of the operations, and the text of the library.
   *Done when* each short form agrees with stock Julia for 10,000 random arguments, also when the program calls the result with a wrong value; the place of the editor that reads `comparison.f` works; the last two rows of section 7
   come from the real server; and measure 5 holds. *Needs* step 2; part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the whole group `library/function.gl`; and a function of
-  the language as a value, which is a part of step 5 of [the operations](an-operation-is-a-call-of-a-function.md#11-the-steps).
+  the language as a value, part 4 of step 5 of [the operations](an-operation-is-a-call-of-a-function.md#11-the-steps), which the branch `open-operations` has since 2026-12-23.
 
 **The order.** The cells need step 2, for the two structs in `kernel/cell/CellFaultScope.jl` and `kernel/cell/UntrackedCell.jl`. They also call `popfirst!`, for a list with at most 64 cells, so any form of it is fast enough for them. Step 1 gives it
 before the type parameters exist. Step 3 comes with the second half of part 5.2 of the library, because `findfirst` and `filter` wait for the same parts.

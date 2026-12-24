@@ -125,6 +125,8 @@ function collect_uses(names::TextTable, tree::Node)
             add_type_uses!(uses, names, tree.children[2], parameters)
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
+    elseif has_function_set(tree)
+        add_restriction_uses!(uses, names, tree.children[1])
     elseif tree.kind == NODE_CONSTANT
         # The sets in a set of restrictions, or the written type of a scoped value.
         collect_block_uses!(uses, names, tree.children[1], Int[])
@@ -132,9 +134,13 @@ function collect_uses(names::TextTable, tree::Node)
     return uses
 end
 
-# The uses of the side statements of a method, in the order of the text.
+# The uses of the side statements of a method, or of the set in the line of a function, in the order of the text.
 function collect_side_uses(names::TextTable, tree::Node)
     uses = Use[]
+    if has_function_set(tree)
+        add_restriction_uses!(uses, names, tree.children[1])
+        return uses
+    end
     variables = collect_definition_variables(names, tree)
     for statement in tree.children[3].children
         if is_side_statement(statement)

@@ -1,7 +1,7 @@
 # The roadmap
 
 > **Status (2026-12-22):** the one roadmap of Giulia. The owner approved stages 1 to 6 with decisions 1 to 11 on 2026-12-19, and stages 7 to 10
-> with decisions 12 to 26 on 2026-12-20. On 2026-12-22 the owner took stage 3 out (section 5.4). Until that day, stages 7 to 10 were stages 1 to 4
+> with decisions 12 to 26 on 2026-12-20. On 2026-12-22 the owner took stage 3 out, and on 2026-12-23 the owner gave a rule for its parts (section 5.4). Until 2026-12-22, stages 7 to 10 were stages 1 to 4
 > of a roadmap of their own, with decisions 1 to 15; the owner then said "we should only have one roadmap, no?". It starts no work: each stage is a
 > plan of its own, which exists or which this roadmap names. The owner decides when a stage starts. [delivery-roadmap.md](../../documentation/requirement/delivery-roadmap.md) says how far each plan
 > is.
@@ -77,7 +77,7 @@ nothing that it copies?**
 | 1 | The four goals and the three examples of section 1.1. | the owner, 2026-12-19 |
 | 2 | The examples are the measure of the goals: "Maybe the requirements are weaker than I thought." | the owner, 2026-12-19 |
 | 3 | An update of a live program converts each value of an old struct: "the conversion pass". The system copies each field that stayed, and the agent writes an expression for the rest. Without an expression that the update needs, it is refused. | the owner, 2026-12-19, to the question "the rule of today, or the conversion pass"; the owner, 2026-12-22, for the system that copies, in place of a function for each struct |
-| 4 | The run process stays in C. The owner decided this on 2026-12-22. Until then, its plain parts moved into Giulia in stage 3. | the owner, 2026-12-22: "yes, move stage 3 to that list", to the reasons of section 5.4 |
+| 4 | The run process stays in C, and no stage moves it. But a plain part of it moves into Giulia when a step of another plan changes this part. The print is first. Section 5.4 has the rule. | the owner, 2026-12-22: "yes, move stage 3 to that list", to the reasons of section 5.4; the owner, 2026-12-23: "yes, write the rule into the roadmap and push" |
 | 5 | An update is explicit work of the agent. The system makes no computed value again without a request. | the owner, 2026-12-17, section 6 of [the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md) |
 | 6 | Each request, each test and each copy is a process of its own. | decisions [77](../../documentation/design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store) and [94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch) |
 
@@ -269,7 +269,7 @@ For the editor, these duties belong to the plan of the port.
 
 ### 5.4 The run process
 
-The run process is C code in [runtime/](../../runtime/), which no agent can change through the server. It stays in C. The numbers are those of 2026-12-22:
+The run process is C code in [runtime/](../../runtime/), which no agent can change through the server. It stays in C, but for the plain parts that move with the rule at the end of this section. The numbers are those of 2026-12-22:
 
 | Part | Files | Lines |
 |---|---|---|
@@ -286,10 +286,32 @@ Until 2026-12-22, stage 3 of this roadmap moved the plain parts into Giulia, so 
 - **Goal 1 holds without it.** The compiler is a program of Giulia, and stage 1 removes Julia.
 - **Its price is high.** 3,000 lines that work must be written again, and the memory in C must handle two programs in one process.
 
-**A part of it occurs anyway.** The library prints values in Giulia (step 4 of [plan A](the-language-gets-the-values-of-julia.md)), which can then take the place of `Print.c`.
-`FunctionRun.c` serves only the tests of the compiler, so it goes away when they are programs of Giulia (step 4 of [the system needs no Julia](the-system-needs-no-julia.md)).
+**A part of it occurs anyway.** `FunctionRun.c` serves only the tests of the compiler, so it goes away when they are programs of Giulia (step 4 of [the system needs no Julia](the-system-needs-no-julia.md)).
 
 **What brings the stage back:** agents that often need a change of a plain part, and wait for a build in C.
+
+**The rule for the plain parts** (the owner, 2026-12-23). The size of an executable is a reason that the list above does not have. A build leaves out each function of Giulia that
+the program does not reach, but each executable holds the complete run process: 221,528 bytes on 2026-12-23. The owner asked: "would it work out of the box without extra code if the
+c part would by bootstrapped? Those functions would be just like any other, no?" So this holds now:
+
+1. **When a step of a plan changes a plain part, this part becomes functions in Giulia, of the language or of the library,** and its C code leaves the executables. The print is first. The C code can stay in `giulia` itself
+   when a request needs it. The owner approved this on 2026-12-23 with the design of the print, which stays in C for the answers of `evaluate` and `explain`.
+2. **No step moves a part alone,** without another reason to change it. So stage 3 does not come back.
+
+*Two proposals of the assistant for each move:* the design of the step gives the size of an executable, the time of a run and the count of the functions that a program compiles, for the C code and for the code
+in Giulia. When the code in Giulia is slower or gives more bytes, the owner decides before a build.
+
+| Part | Bytes in the run process | What its move needs |
+|---|---|---|
+| the print of symbols and of values | 37,700, measured | It is first: the own `show` methods, part 4.4 of step 4 of [plan A](the-language-gets-the-values-of-julia.md), change it. |
+| the operations with values of open types | about 35,000 | A design for the methods of one open `a + b`, which can take each kind of number. |
+| the print of a float | about 13,000 | Numbers with 128 bits, which the language does not have. |
+| the search for free memory, the tasks, the exceptions, the signals and the start | most of the rest | It stays in C: nearly each program needs all of it. |
+
+An executable of a small program has about 226 kB today. A probe of the print in Giulia gives 188 kB for a program that prints only texts, and 221 to 231 kB for one that prints any
+value. With the open operations and the floats in Giulia too, a small program has about 140 kB. This last number is an estimate of the assistant from the sizes of the C functions, and
+not a measure. **Rejected:** a build that copies only the groups of C functions that a program calls. It gives about the same size, but it needs special code in the build, and the code
+stays in C.
 
 ### 5.5 The way back
 
@@ -438,7 +460,7 @@ plans that carry it.
   newest program fails at its start runs with the program before.
 
 The owner took stage 3, the plain parts of the run process as a program of Giulia, out of this roadmap on 2026-12-22
-([section 5.4](#54-the-run-process)). The other stages keep their numbers, because the plans name them.
+([section 5.4](#54-the-run-process)). A plain part moves only when a step of another plan changes it. The other stages keep their numbers, because the plans name them.
 
 **A live program changes and keeps its state**
 
@@ -519,8 +541,8 @@ computers.
 ## 8. Not in this roadmap
 
 - **Two program tables in one process** (proposal 7). `giulia compare-test-runs` keeps its two tables.
-- **The run process in Giulia** (decision 4): its plain parts, which were stage 3, and the memory with its search. [Section 5.4](#54-the-run-process) has the reasons,
-  and what brings the plain parts back.
+- **The run process in Giulia as work of its own** (decision 4): its plain parts, which were stage 3, and the memory with its search. [Section 5.4](#54-the-run-process) has the reasons,
+  and the rule for a plain part that a step of another plan changes.
 - **A replacement of LLVM, SQLite or the C library** (proposal 8).
 - **More uses of a copy:** a session that continues in a copy after a crash, the gestures of a session as a test of a new version, and the first
   call that differs between two live runs.

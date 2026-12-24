@@ -252,10 +252,25 @@ function choose_side_part!(merge::Merge, item::Int, part::Int, content::String)
         return ""
     elseif thing.content == ""
         return source
-    elseif get_version(merge, item, 0, PART_CONTENT) == "" || source == target || has_only_new_names(merge, item, part, source, true)
+    elseif get_version(merge, item, 0, PART_CONTENT) == "" || source == target || is_unchanged(merge, item, part, source)
         return target
-    elseif has_only_new_names(merge, item, part, target, false)
+    elseif is_unchanged(merge, item, part, target)
+        # As for a content, an open name gets the thing that it has in the source, although this is no edit.
         return source
+    end
+    has_source_edit = !has_only_new_names(merge, item, part, source, true)
+    has_target_edit = !has_only_new_names(merge, item, part, target, false)
+    if !has_source_edit && has_target_edit
+        return target
+    elseif has_source_edit && !has_target_edit
+        return source
+    elseif !has_source_edit
+        # Each side has things for the open names. As for a content, one name with two things is a question.
+        source_content = get_version(merge, item, 0, PART_CONTENT)
+        joined = bind_side_part(merge, thing.content, target, source_content, source, part, true)
+        if joined != "" && joined == bind_side_part(merge, source_content, source, thing.content, target, part, false)
+            return joined
+        end
     end
     add_conflict!(merge, index, part, source, target)
     return target
@@ -285,37 +300,37 @@ function has_only_new_names(merge::Merge, item::Int, part::Int, text::String, is
     for base in 1:merge.base_count
         old_text = get_version(merge, item, base, part)
         old_content = get_version(merge, item, base, PART_CONTENT)
-        if text != old_text && !is_bound_side_part(merge, content, text, old_content, old_text, part, is_source)
+        if text != old_text && (text == "" || bind_side_part(merge, old_content, old_text, content, text, part, is_source) != text)
             return false
         end
     end
     return true
 end
 
-# Whether a side part is an old one where open names got things. Each one stands in the content that it came with, so that the reader knows the
-# arguments, and only the uses of the side parts count.
-function is_bound_side_part(merge::Merge, content::String, text::String, old_content::String, old_text::String, part::Int, is_source::Bool)
-    if content == "" || text == "" || old_content == "" || old_text == ""
-        return false
+# A side part whose open names have the things of another version of it, or "" when the two versions do not have the same uses. Each part stands in the
+# content that it came with, so that the reader knows the arguments, and only the uses of the side parts count. `is_source` says whose the other
+# version is.
+function bind_side_part(merge::Merge, content::String, text::String, other_content::String, other_text::String, part::Int, is_source::Bool)
+    if content == "" || text == "" || other_content == "" || other_text == ""
+        return ""
     end
     bound = merge.bound
     names = bound.program.names
     definition = read_content_text(bound, join_side_part(names, content, part, text))
-    old_definition = read_content_text(bound, join_side_part(names, old_content, part, old_text))
+    other_definition = read_content_text(bound, join_side_part(names, other_content, part, other_text))
     uses = collect_side_uses(names, definition.tree)
-    old_uses = collect_side_uses(names, old_definition.tree)
-    if length(uses) != length(old_uses)
-        return false
+    other_uses = collect_side_uses(names, other_definition.tree)
+    if length(uses) != length(other_uses)
+        return ""
     end
     for index in 1:length(uses)
         name = get_used_name(names, uses[index])
-        old_name = get_used_name(names, old_uses[index])
-        if is_open_name(names, old_name) && !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, old_name)
-            set_used_name!(names, old_uses[index], name)
+        other_name = get_used_name(names, other_uses[index])
+        if is_open_name(names, name) && !is_open_name(names, other_name) && get_side_name(merge, other_name, is_source) == get_text(names, name)
+            set_used_name!(names, uses[index], other_name)
         end
     end
-    parts = split_definition(names, old_definition.tree, old_definition.notes)
-    return get_side_text(parts, part) == text
+    return get_side_text(split_definition(names, definition.tree, definition.notes), part)
 end
 
 # The text of a content with one side part.
@@ -411,12 +426,7 @@ function choose_content!(merge::Merge, item::Int)
     elseif is_unchanged(merge, item, PART_CONTENT, source)
         return target
     elseif is_unchanged(merge, item, PART_CONTENT, target)
-        if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
-            push!(merge.emptied_things, item)
-            return target
-        end
-        push!(merge.taken_things, index)
-        return source
+        return take_source_content!(merge, item, source, target)
     elseif source != "" && target != "" && is_group_content(source)
         if has_comment(source) && !has_comment(target)
             return source
@@ -441,6 +451,18 @@ function choose_content!(merge::Merge, item::Int)
         if target != ""
             return target
         end
+    end
+    return take_source_content!(merge, item, source, target)
+end
+
+# The content of the source, for a thing that the target did not edit. A function, a struct or a group that the source deleted stays here, and
+# `remove_emptied_things!` then deletes it when nothing is in it.
+function take_source_content!(merge::Merge, item::Int, source::String, target::String)
+    index = merge.places[item]
+    thing = load_thing!(merge.bound, index)
+    if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
+        push!(merge.emptied_things, item)
+        return target
     end
     push!(merge.taken_things, index)
     return source
@@ -610,6 +632,8 @@ function drop_double_method!(merge::Merge, index::Int)
             if method.keeps != other.keeps
                 add_conflict!(merge, other_index, PART_KEEPS, method.keeps, other.keeps)
             end
+            push!(bound.double_methods, index)
+            push!(bound.double_methods, other_index)
             remove_thing!(bound, index)
         end
     end
@@ -679,8 +703,9 @@ function show_conflicts!(merge::Merge)
         for conflict in conflicts
             push!(slots, show_slot(bound, conflict.index))
             push!(targets, show_version(bound, conflict, conflict.target))
+            kind = load_thing!(bound, conflict.index).kind
             source = ""
-            if conflict.part == PART_CONTENT && load_thing!(bound, conflict.index).kind != NODE_FUNCTION && load_thing!(bound, conflict.index).kind != KIND_GROUP && conflict.source != ""
+            if conflict.part == PART_CONTENT && kind != NODE_FUNCTION && kind != NODE_FUNCTION_NAME && kind != KIND_GROUP && conflict.source != ""
                 # A field that only the source has gets its number here, so the text can bring it back.
                 definition = show_names!(bound, read_content_text(bound, conflict.source), Int[], false)
                 source = print_content(bound.program.names, definition.tree, definition.notes)

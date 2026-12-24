@@ -60,6 +60,75 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of a comparison with one value runs only the tests that call the method" begin
+        make_test(body, type) = "function Base.:(==)(value$type)\n    return Waiting($body)\nend\n"
+        make_opposite(body) = "function Base.:!(test::Function)\n    return Opposite($body, test)\nend\n"
+        program = """
+            struct Waiting <: Function
+                x::Any
+            end
+            function (waiting::Waiting)(value)
+                return value == waiting.x
+            end
+            struct Opposite <: Function
+                sign::Bool
+                test::Function
+            end
+            function (opposite::Opposite)(value)
+                return opposite.test(value)::Bool == opposite.sign
+            end
+            function call_with(f, value)
+                return f(value)
+            end
+            function test_number()
+                return (==(2))(1 + 1)::Bool
+            end
+            function test_text()
+                return (==("a"))("a")::Bool
+            end
+            function test_open()
+                return call_with(call_with(==, 3), 3)::Bool
+            end
+            function test_opposite()
+                return (!isodd_number)(2)::Bool
+            end
+            function isodd_number(x::Int)
+                return rem(x, 2) == 1
+            end
+            function test_two()
+                return 1 + 1 == 2 && !(1 == 2)
+            end
+            """
+        with_both_servers() do ask
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"failed\"", answer))
+            set(input) = ask("set"; input)
+            # Without the methods, a call with a known count is an error, and a call of a value throws in the run.
+            answer = set(program)
+            @test contains(answer, "there is no method ==(Int); the language compares two values")
+            @test contains(answer, "there is no method !(typeof(isodd_number)); the opposite of a function")
+            answer = set(make_test("value", "") * make_opposite("false"))
+            @test contains(answer, "\"passed\": 5")
+            # A method for `Int` takes the calls with an `Int`, and the comparisons of two values stay.
+            answer = set(make_test("value + 1", "::Int"))
+            @test find_failed(answer) == Set(["number", "open"]) && last(find_edit_counts(answer)) == 2
+            # The results from before the edit are kept.
+            answer = ask("delete", "==(Int)")
+            @test isempty(find_failed(answer)) && find_edit_counts(answer) == (0, 0)
+            answer = set(make_test("nothing", ""))
+            @test find_failed(answer) == Set(["number", "text", "open"]) && last(find_edit_counts(answer)) == 3
+            answer = set(make_opposite("true"))
+            @test find_failed(answer) == Set(["number", "text", "open", "opposite"]) && last(find_edit_counts(answer)) == 1
+            answer = set(make_test("value", "") * make_opposite("false"))
+            @test contains(answer, "\"passed\": 5") && find_edit_counts(answer) == (0, 0)
+            # An own method for one struct leaves the call with a value of another type without a method.
+            ask("delete", "==(Any)")
+            answer = set("struct Color\n    red::Int\nend\n" * make_test("value.red", "::Color") * "function test_open()\n    return call_with(call_with(==, Color(3)), 3)::Bool\nend\n")
+            @test isempty(find_failed(answer))
+            answer = set("function test_open()\n    return call_with(call_with(==, 3), 3)::Bool\nend\n")
+            @test contains(answer, "Giulia has no `==` of `Int64` with 1 value yet, and Julia has one") && contains(answer, "\"passed\": 2")
+        end
+    end
+
     @testset "an error in an own operation blocks its callers, and names its definition" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM)
@@ -70,6 +139,44 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             ask("set"; input = "function Base.isless(a::Color, b::Color)\n    return a.red < b.red\nend\nfunction is_first(a::Color, b::Color)\n    return a < b || a >= b\nend\nfunction test_first()\n    return is_first(make_color(1), make_color(2))\nend")
             @test contains(ask("delete", "isless"), "\"test\": \"test_first()\", \"error_in\": \"is_first(Color, Color)\"")
             @test contains(ask("show", "is_first"), "isless(Color, Color)")
+        end
+    end
+
+    @testset "an error in an own comparison blocks each comparison of open values that can reach it" begin
+        comparisons = ["equal" => "a == b", "equal_number" => "a == 1", "equal_list" => "a == [1, 2]", "different" => "a != b", "less" => "a < b", "less_equal" => "a <= b",
+                       "greater" => "a > b", "greater_equal" => "a >= b", "greater_number" => "a > 1", "before" => "isless(a, b)"]
+        program = "struct Color\n    red::Int\nend\n" *
+                  join("function compare_$name(a, b)\n    return $text\nend\nfunction test_$name()\n    return compare_$name(1, 2) isa Bool\nend\n" for (name, text) in comparisons)
+        make_equality(field) = "function Base.:(==)(a::Color, b::Color)\n    return a.$field == b.red\nend\n"
+        make_order(field) = "function Base.isless(a::Color, b::Color)\n    return a.$field < b.red\nend\n"
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            @test isempty(list_blocked(ask("set"; input = program * make_equality("red") * make_order("red"))))
+            # `<=` is `(a < b) | (a == b)`, and the elements of two arrays can be colors.
+            @test list_blocked(ask("set"; input = make_equality("green"))) == Set(["equal", "equal_list", "different", "less_equal", "greater_equal"])
+            @test isempty(list_blocked(ask("set"; input = make_equality("red"))))
+            @test list_blocked(ask("set"; input = make_order("green"))) == Set(["less", "less_equal", "greater", "greater_equal", "greater_number", "before"])
+            @test isempty(list_blocked(ask("set"; input = make_order("red"))))
+        end
+    end
+
+    @testset "a comparison that reaches an own method through a tree of the language has the error of this call" begin
+        start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
+        test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"
+        no_value = "==(Any, Any) gives no value"
+        by_tuple = "only the run knows whether ==(Any, Any) fits ==(@NamedTuple{size::Int}, Color)"
+        with_both_servers() do ask
+            find_message(answer) = (found = match(r"\"slot\": \"test_call\(\)\", \"line\": 2, \"message\": \"([^\"]*)", answer); found === nothing ? "" : String(found[1]))
+            set_test(call) = find_message(ask("set"; input = test(call)))
+            ask("set"; input = start * "function Base.:(==)(a::Color, b::Color)\n    x = 1\nend\n")
+            foreach(call -> (@test startswith(set_test(call), no_value)), ("hide(1) == hide(1)", "hide(1) != 1", "Any[1] == hide([1])", "(1, 2) == hide((1, 2))"))
+            @test startswith(set_test("call_two(!=, 1, 1)"), "!= is no value here: $no_value")
+            @test set_test("1 == hide(1)") == ""
+            ask("set"; input = "function Base.:(==)(a::Color, b::Color)\n    return true\nend\nfunction Base.:(==)(a::@NamedTuple{size::Int}, b::Color)\n    return true\nend\n")
+            foreach(call -> (@test startswith(set_test(call), by_tuple)), ("hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2"))
+            @test startswith(set_test("call_two(==, 1, 1)"), "== is no value here: a call selects ==(@NamedTuple{size::Int}, Color) by the types in a tuple")
+            @test startswith(set_test("call_two(>=, 1, 1)"), ">= is no value here: $by_tuple")
+            @test set_test("hide(1) < hide(2)") == set_test("Color(1) == hide(1)") == set_test("call_two(+, 1, 1)") == ""
         end
     end
 
@@ -105,6 +212,23 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(ask("uses", "length(Stack)"), "count_items(Stack)")
             @test contains(ask("show", "length(Stack)"), "\"callers\": [\"count_items(Stack)\"]")
             ask("delete", "count_items", "get_wrong")
+            # A call through a method of the language or of a default value is a call of the own method, also when this method or the caller has an error or
+            # waits for one.
+            ask("set"; input = "struct Card\n    rank::Int\nend\nfunction get_wrong()\n    return missing_name\nend\n" *
+                               "function Base.:(==)(card::Card, rank::Int)\n    return card.rank == rank\nend\n" *
+                               "function Base.isless(card::Card, rank::Int)\n    return card.rank < rank\nend\n" *
+                               "function count_points(card::Card, factor::Int = 2)\n    return card.rank * factor\nend\n" *
+                               "function is_other(card::Card)\n    return card != 2\nend\nfunction is_below(card::Card)\n    get_wrong()\n    return card < 2\nend\n" *
+                               "function count_twice(card::Card)\n    get_wrong()\n    return count_points(card)\nend")
+            for body in ("true", "missing_name", "get_wrong()")
+                ask("set"; input = "function Base.:(==)(card::Card, rank::Int)\n    return $body\nend\nfunction Base.isless(card::Card, rank::Int)\n    return $body\nend\n" *
+                                   "function count_points(card::Card, factor::Int = 2)\n    return $body\nend")
+                for (method, caller) in ("==(Card, Int)" => "is_other(Card)", "isless(Card, Int)" => "is_below(Card)", "count_points(Card, Int)" => "count_twice(Card)")
+                    @test contains(ask("show", method), "\"callers\": [\"$caller\"]")
+                    @test contains(ask("uses", method), "\"slot\": \"$caller\"")
+                end
+            end
+            ask("delete", "is_other", "is_below", "count_twice", "count_points", "==(Card, Int)", "isless(Card, Int)", "get_wrong", "Card")
             # A function that calls itself is one of its callers.
             ask("set"; input = "function count_down(x::Int)::Int\n    if x == 0\n        return 0\n    end\n    return count_down(x - 1)\nend")
             @test contains(ask("show", "count_down"), "\"callers\": [\"count_down(Int)\"]")

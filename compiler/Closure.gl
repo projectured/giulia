@@ -82,6 +82,20 @@ function compute_closure(program::Program, type::Int)
     return answer.closures[number]
 end
 
+const BREAK_MAKE = 1                         # the call makes a value of the struct
+const BREAK_FIELD = 2                        # the assignment gives a field another value
+const BREAK_ARRAY = 3                        # the step changes an array of the value
+const BREAK_GIVE = 4                         # the call gives an array of the value to a method, which can change it
+
+# A step of a function that can break the condition of a struct, as `StructStep.gl` finds it.
+struct StructStep
+    kind::Int
+    node::Int                                # the number of the node of the step
+    type::Int                                # the struct
+    argument::Int                            # for a `BREAK_GIVE`, the place of the array in the arguments of the call, else 0
+    reads::Vector{Int}                       # for a `BREAK_ARRAY` and a `BREAK_GIVE`, the places in `struct_reads` of the reads that can give the array
+end
+
 # A closure that the check of a method found.
 mutable struct CheckedClosure
     type::Int
@@ -90,6 +104,7 @@ mutable struct CheckedClosure
     layout::Layout                           # the variables that it uses
     is_open::Bool                            # the check of its block runs now, so only a written result type is known
     called_slots::Vector{Int}                # the slots that the calls in its block have as their targets
+    struct_steps::Vector{StructStep}         # the steps of its block that can break the condition of a struct
 end
 
 # ----------------------------------------------------------------------------------------------------------------- the variables of a closure
@@ -473,7 +488,7 @@ function mark_short_result!(closure::Node)
     if closure.children[2].kind == NODE_NONE && length(statements) == 1 && statements[1].kind == NODE_RETURN && length(statements[1].children) == 1
         call = statements[1].children[1]
         if call.kind == NODE_VALUE_CALL ||
-           call.kind == NODE_CALL && (!is_language_name(call.name) || call.name == NAME_WITH || call.name < FIRST_SIGN && takes_methods(call.name))
+           call.kind == NODE_CALL && (!is_language_name(call.name) || calls_first_value(call.name) || call.name < FIRST_SIGN && takes_methods(call.name))
             statements[1].name = NAME_NOTHING
         end
     end

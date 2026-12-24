@@ -1,11 +1,11 @@
 # A merge brings single definitions
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
-> step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5
-> is the next one, and it waits for nothing. Step 6 also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5,
+> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). Step 6 waits for it, and also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -296,7 +296,7 @@ stops the plan and asks the owner.
   git does not have.
   *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
   writes these files.
-- [ ] **Step 5: the proof and the measures.** Section 5, and the documents.
+- [ ] **Step 5: the proof and the measures.** Section 5, and the documents. In work ([section 13](#13-what-step-5-built)).
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.
 - [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
@@ -656,7 +656,7 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | Part | Where |
 |---|---|
 | the lines of a program, and the entries from them | [SavedOrigins.gl](../../server/SavedOrigins.gl), new |
-| an entry whose program the store does not have | the table `waiting_origins`, which somebody made and which only grows |
+| an entry whose program the store does not have | the table `waiting_origins`. An entry goes away when it gets its program |
 | the lines that a program always has | the table `saved_origins`. No table got a column, because [the plan of a new version](a-store-takes-a-new-version-of-giulia.md) lets a new form add only tables |
 | the order of the commits in one load, and the places of the definitions | [LoadAnswer.gl](../../server/LoadAnswer.gl) |
 | the order of the sweep | `order_by_origins` of [OriginGraph.gl](../../server/OriginGraph.gl), from step 1 of the plan of a new version |
@@ -701,10 +701,25 @@ The owner approved both on 2026-12-23.
 |---|---|
 | the seed | 3,447 functions in 3,198,826 bytes, 1.25 % more than the seed of `git-branch-follows`. A clone that starts from it writes an equal seed. |
 | 25 test files that the step reaches, `FaultsTest` and `GitBranchTest` alone | They pass, 26,318 checks. |
+| 34 test files after the merge with the final code of `git-branch-follows` (8dc55efa), `FaultsTest` and `GitBranchTest` alone | They pass, 27,106 checks. The seed stays. |
 | `git-merges`, `small-merges`, `git-moves` | 24, 32 and 32 rounds, no difference |
 | `merges`, `exchange`, `loads`, `collect` | 16, 24, 24 and 12 rounds, no difference |
 | `servers`, `store`, `forms` | 12, 12 and 6 rounds, no difference |
 | 29 planted faults in the new code, also in the part of the git branch that follows | The tests find each one. At first they missed one: no test had a commit of another writer that changes only the file `origins`. `GitBranchTest` has this case now. |
+
+**The exact measures** of the merged code against those of `git-branch-follows` (8dc55efa), on 2026-12-23. These rows grow by more than 1 %:
+
+| Measure | Before | After | |
+|---|---|---|---|
+| `show main wrap` in 10,000 functions, instructions, four runs each | 1,860,505 | 1,906,238 | 2.5 % more |
+| `show main wrap State work_1`, instructions, the mean of four runs | 2,550,333 | 2,622,592 | 2.8 % more |
+| `uses main wrap`, instructions, the mean of four runs | 2,872,998 | 2,924,270 | 1.8 % more |
+| the seed in git | 3,159,372 bytes | 3,198,826 bytes | 1.25 % more |
+| memory that one of 16 programs has alone, 10,000 functions | 288 kB | 292 kB | 1.4 % more |
+
+Each request to the store needs about 46,000 instructions more, about 5 µs. A request opens a connection of its own, and SQLite then reads the definitions of all tables and indexes. This step
+adds two tables and one index. The smallest requests show it, and the others change by less than 1 %. The start of the functions of the server at the slot 4,097 changes none of these rows: a
+branch with the slot 2,049 gives the same numbers. The owner accepted the growth of the small read requests, up to 3 %, on 2026-12-23. The other way was to put the new data into tables that exist.
 
 **Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
 `far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and
@@ -730,3 +745,128 @@ When the older server loads the program of an entry that waits, the entry still 
 
 **The comparison `git-merges`** is new ([GitMergeComparison.jl](../../test/GitMergeComparison.jl)). Two servers have two branches each, and exchange them through git. A
 third server has all four. Each merge must give the same answer and the same program in both ways, with a `collect` before 20 % of the commands.
+
+## 13. What step 5 built
+
+In work since 2026-12-23.
+
+**The new random comparison `program-merges`** is the proof of section 5 ([ProgramMergeComparison.jl](../../test/ProgramMergeComparison.jl)). Section 5 gives small merges to the comparison
+`merges`. But `merges` runs the server in Julia, which has no small merges. So a kind of its own does this work in the server in the language, and it takes the second description of
+the rules from `merges`.
+
+- A round has 200 steps in three branches: edits of all kinds of definitions, small merges with `--only`, `--known`, `--with-used` and `--replace`, full merges, decisions of an agent, and
+  `collect`.
+- After each merge, it reads the program from the store. A slow search finds the programs from which the merge of each thing starts. The rules then say which versions each part can have.
+- A thing that a small merge did not look at has the version of the target, and each thing that a definition uses has a name.
+- A second branch gets one full merge in place of some small merges and a full one, and both programs must be equal.
+- `small-merges` stays: it has a plain model of the program and checks the report of the answer.
+- `store` and `forms` make 15 small merges after their commands, in the server in the language alone. Then the checks of the store follow: the compiler makes no answer that the store
+  has, and a new store gives the same answers.
+- `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
+
+**It found eight faults, and `merges` a ninth one.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, fault 5 stores a
+wrong text, fault 8 can give a condition another function without a question, and fault 9 deletes a struct whose method stays. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the
+faults 6 and 7 since the evening of the same day (c334c216).
+
+**1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice main --only 'f(Int)'` | `main` keeps the old method, and gets an entry that the new one came. The answer says "main deleted it". | The new method comes, and the old one goes away. The answer says "from alice". |
+| then `merge alice main` | It brings the delete of the old method, and not the new method. `main` has no `f(Int)`, and there was no question. | Nothing changes. |
+
+Only a merge with the name of the method had the fault. A merge of the whole function `f` looks at all methods of both sides. The small merge now adds, for each of its methods, the
+method of the other side with the same types (`add_double_methods!` in [MergeAnswer.gl](../../server/MergeAnswer.gl)). With `--replace`, the version of the source holds for both.
+
+- `missing` and `--with-used` do not count such a method as one that the target does not have. When the texts differ, it is in `differ`.
+- An open name can get its thing in the merge, and give two methods the same types only then. This is fault 6.
+- An entry that a server wrote before this repair stays. When a small merge of steps 2 to 4 met this case, the next full merge still deletes the method. The older programs of the store
+  keep it.
+
+**2. A merged definition with an error in a condition stopped the request** with the message `a fault in the server: the index 1 is outside`. The report asks which functions a
+definition calls. Nobody had asked the questions behind this answer, so its text was empty. The report now makes these answers first (`ask_function_answer` in
+[ShowAnswer.gl](../../server/ShowAnswer.gl)).
+
+**3. The server in Julia gave a definition a wrong place** when a load of a merge commit brought it back. It took an older place of the store in place of the one in the other
+parent (`add_former_places!` in [Load.jl](../../src/Load.jl)). Step 4 made this fault. The server in the language was right, and only the comparisons use the server in Julia.
+
+**4. A merge could take one side without a question,** also a full merge, in both servers. This fault is older than this plan. `f` calls `g`, and no function has this name yet.
+
+| Step | What occurs |
+|---|---|
+| Alice changes the call to `u()`, and Bob changes it to `v()`. | This is a conflict, because both changed one line. |
+| Bob then gives the function `u` the name `g`, and merges Alice. | The merge saw the call of Alice to the thing that has now the name `g`. So it looked as if the open name `g` got its thing, which is no edit. |
+| Before the repair | `f` calls `v()`. The change of Alice is lost, and there was no question. |
+| Now | The answer has the conflict of `f(Int)`. |
+
+The merge now gets each thing that has two names in the source and in the target (`has_other_name` in [EditAnswer.gl](../../server/EditAnswer.gl), `merge_things` in
+[Merge.jl](../../src/Merge.jl)). It changes nothing of such a thing, and it knows the old name.
+
+**5. A small merge of a group could store a field without a name.** Alice moves `struct Box` from `main.gl` to `other.gl` and gives it the field `depth`.
+`merge alice main --only main.gl` then stored the struct with the line `::Int` in place of `depth::Int`. The group of `main` holds the struct, and only the group of Alice in
+which she put it knows the new field. Now each struct of a small merge comes with the fields that it has in each program (`add_struct_fields!`). A full merge had no such fault, and
+it gives a field without a name its name back.
+
+A smaller fault of the same search: a function without a method could stay. The source deleted a function, and the merge of one group brought the delete of the methods in this
+group. The function stayed for a method in another group, but it got an entry. The next full merge then deleted this method and not the function. A function that stays for something outside the
+merge gets no entry now.
+
+**6. A small merge could lose a method that has an open name.** This is fault 1 in a rare form, and the repair of fault 1 did not see it. Alice deletes `f(Box)` and `struct Box`, and
+then she writes `f(Box)` again. No struct has the name `Box` in her program now, so the name is open. `bob` still has the struct and the old method.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob --only 'f(Box)'` | `bob` keeps the old method, and gets an entry for the new one. The answer says "bob … deleted it". | The new method comes, and its `Box` is the struct of `bob`. |
+| then `merge alice bob` | It deletes the method, and there was no question. | `f(Box)` stays. |
+
+The server compared the types of the two methods before the merge, and `Box` meant two things then. The compiler sees the pair, because it drops one of the two methods. So it now keeps
+each such pair (`double_methods` of a `BoundProgram`). When a merge did not look at the second method, the server starts it again with both (`list_unknown_doubles` in
+[MergeAnswer.gl](../../server/MergeAnswer.gl)). `merge_programs` returns the conflicts for this, and `check_merge` ends the request with them. The special rule for such an entry in
+`list_sure_entries` went away.
+
+**7. A small merge did not bring the thing of an open name in a condition.** `main` has `c(x::Int)` with `requires(size_of(x) > 0)`, and no `size_of`. Alice writes this function, so her
+condition uses it. `merge alice main --only 'c(Int)'` changed nothing, and said "main has a newer version". For a use in the body, the use came, and the answer had `size_of(Int)` in
+`missing`. The compiler has now one rule for both: when the target changed nothing, it takes the version of the source (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
+Before, the name could later get another thing than in the source, also after a full merge.
+
+**8. A merge could give a condition the function of the other agent without a question,** also a full merge, in both servers. This fault is older than this plan. `main` has `c(Int)`
+with `requires(x < limit())`, and no function has the name `limit`. Alice writes `limit` with the value 10, and Bob writes his own with the value 99.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob` | `c` uses the `limit` of Bob, and there was no question about `c`. | The answer has the conflict of `c(Int)`. |
+| the same call in the body of a function | A conflict. | A conflict. |
+
+Two agents wrote a thing with the same name for each place of a definition that can hold an open name, 18 places. Five of them had the fault: `requires`, `provides`, `declares` and
+`keeps` in a method, and the line `keeps(f, …)` of a function. Each of these is a part of its own. The other 13 places are in the content, and they had the question already: a call in a
+body, the value of a keyword, the type of an argument, of a result and of a field, a member of a union, the limit of a type parameter of a method and of a struct, the type above a
+struct and above an abstract type, a `maintains`, and a type or a set in a constant. Now all 18 places have it.
+
+The first run of 100,000 steps (seeds 30000 to 30499) found this fault in one round of 500, because only the check of two orders of the merges saw it. The second description of the
+rules allowed each version when no side had an edit. It now asks for a conflict when an open name got two things (`has_two_things` in
+[MergeComparison.jl](../../test/MergeComparison.jl)), and so finds the fault in 7 rounds of 40. The compiler now has the rule of a body for the conditions too: it joins the things of
+both sides, and one name with two things is a conflict (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
+
+**9. A merge could delete a struct and keep its method,** also a full merge, in both servers. This fault is older than this plan. `main` has `struct Box` with the field `side::Edge`, and
+no struct has the name `Edge`. Alice deletes `Box`. Bob writes `struct Edge` and a method `Box(x::Int)`.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob` | `Box` goes away, and its method stays with an error. | `Box` stays, because Bob put a method into it. |
+| the same without an open name in `Box` | `Box` stays. | `Box` stays. |
+
+The comparison `merges` found this fault with the random programs of the branch `exact-types` (seed 8415). The merge looked at the methods of a deleted struct only when the target
+had exactly the old text, and not when an open name in this text got its thing. Both cases have one rule now (`take_source_content!` in [Merge.gl](../../compiler/Merge.gl)). A function
+and a group have this rule too, but their text has no open name, so they did not have the fault.
+
+**The comparison was wrong and not the server** in some other cases. It now knows them: a question that is not necessary because a name is open in one version only
+([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
+another group and has the new name of the source.
+
+**Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with the repairs 1 to 8. These are 500 rounds of `program-merges` with 200 steps each, the seeds 30000 to
+30499, in 9 min 20 s with three processes. They have 25,500 edits, 25,100 small merges with names, 5,000 with `--known`, 10,000 full merges, 5,000 comparisons of two orders of the merges, and
+5,100 times `collect`. 9,300 merges had conflicts, and an agent decided 2,200 of them. The code is `main` 1bd54ab4 with the repair of fault 8 (a3b798c9).
+
+The other random comparisons with merges have no difference on the same code: `merges`, `small-merges`, `git-merges`, `exchange`, `store`, `forms` and `servers`.
+
+**The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it.

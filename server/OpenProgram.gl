@@ -112,9 +112,12 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ branches
 
+# The query of `find_branch` and of `find_branch_state`. Each request needs the first one, and a second query would cost the time to prepare it.
+const FIND_BRANCH = "SELECT program, number FROM branches WHERE name = ?"
+
 # The program of a branch, or 0.
 function find_branch(store::Store, branch::String)
-    statement = prepare_query!(store, QUERY_BRANCH, "SELECT program FROM branches WHERE name = ?")
+    statement = prepare_query!(store, QUERY_BRANCH, FIND_BRANCH)
     bind_text!(statement, 1, branch)
     return take_number!(statement)
 end
@@ -136,13 +139,15 @@ function add_branch!(store::Store, branch::String, program::Int)
 end
 
 # Let a branch have another program. When a git branch follows it, the list of the commits that wait gets an entry.
-function move_branch!(store::Store, branch::String, program::Int)
+function move_branch!(store::Store, state::BranchState, program::Int)
     store.has_news = true
-    statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE name = ?")
+    statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE number = ?")
     bind_number!(statement, 1, program)
-    bind_text!(statement, 2, branch)
+    bind_number!(statement, 2, state.number)
     run_statement!(statement)
-    add_waiting_commit!(store, branch, program)
+    if state.git != ""
+        add_waiting_commit!(store, state, program)
+    end
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ programs
@@ -163,8 +168,25 @@ function open_program(store::Store, number::Int)::BoundProgram
         check_again!(bound)
         return open_program(store, number)
     end
-    update_libraries!(bound)
+    if !update_libraries!(bound)
+        return open_program(store, number)
+    end
     return bound
+end
+
+# Whether the memory of a program can still read the store. `collect` changes the lines and the records of the programs that stay, and another request can do this
+# between two transactions of this one. A thing that the memory did not read before then would look as if the program did not have it.
+function is_program_current(bound::BoundProgram)
+    link = bound.program.store
+    return read_collect_count(link.store) == link.collect_count
+end
+
+# The bound program, which has the number `number` in the store, with a memory that can read the store in this transaction.
+function renew_program(bound::BoundProgram, number::Int)
+    if is_program_current(bound)
+        return bound
+    end
+    return open_program(bound.program.store.store, number)
 end
 
 # The newest check of a program, or 0. One from this compiler comes before all others.
@@ -180,7 +202,7 @@ function read_compiler(store::Store, check::Int)
 end
 
 # The program has a check of another compiler, or none. So give this compiler each input, compare each answer that the store has with what it reads, and write a
-# check of its own.
+# check of its own. When a `collect` ends meanwhile, write nothing, and the caller begins again.
 function check_again!(bound::BoundProgram)
     program = bound.program
     link = program.store
@@ -190,15 +212,30 @@ function check_again!(bound::BoundProgram)
     for index in 1:count
         find_thing_answers!(bound, index)
     end
+    answer_all_made_slots!(program)
     start_writing!(link.store)
+    if !is_program_current(bound)
+        cancel_writing!(link.store)
+        return
+    end
     # The old check can have answers about what the program does not have now. They must not come back, so the new one starts a line of its own.
     check = add_check!(link.store, ProgramLine(Int[], Int[]), link.program, 0)
-    program.answered = Int[]
-    for number in 1:length(program.questions)
-        push!(program.answered, number)
-    end
     write_states!(program, check, check, false)
     end_writing!(link.store)
+end
+
+# Answer the functions of the slots with a tree that the compiler makes, as `answer_made_slots!` does, and list each question of the program for the check. An
+# answer that the store confirms is in no list of new answers, so the list has all questions, and it starts again when these answers brought more of them.
+function answer_all_made_slots!(program::Program)
+    count = 0
+    while count < length(program.questions)
+        count = length(program.questions)
+        program.answered = Int[]
+        for number in 1:count
+            push!(program.answered, number)
+        end
+        answer_made_slots!(program)
+    end
 end
 
 # Give the compiler each input about the program, from its things: their names and definitions, the constants with a name, the names for types, the groups of the
@@ -297,8 +334,9 @@ function open_held_program(holder::Holder, store::Store, number::Int)::BoundProg
         holder.is_given = true
         held = holder.programs[1]
         take_new_text_numbers!(held.program)
-        update_libraries!(held)
-        return held
+        if update_libraries!(held)
+            return held
+        end
     end
     return open_program(store, number)
 end

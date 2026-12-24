@@ -96,13 +96,18 @@ const USAGE = """
       giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]
                                                 show the settings of a branch, or let a git branch follow it: each move of
                                                 the branch then gives one commit; `git=` takes the setting away
+      giulia branch-settings <branch> tests=no-worse|all-pass
+                                                run the tests before each move of the branch, and refuse the move when a
+                                                test that passed before does not pass, or with all-pass when any test does
+                                                not; the same holds for errors; `tests=` takes the setting away
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
                                                 for each x86-64 processor, as the seed of a clone into a folder
-      giulia build <branch> <function> <file> [--small]
+      giulia build <branch> <function> <file> [--processor x86-64] [--small]
                                                 write a file that runs a function, such as `count_words(Vector{String})`,
-                                                with the arguments of its command line, on each x86-64 processor; with
+                                                with the arguments of its command line, on the processor of this
+                                                machine; with --processor x86-64, on each x86-64 processor; with
                                                 --small, it is smaller and has no names for a debugger
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
@@ -188,7 +193,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language writes a seed"))
     elseif command == "profile" && length(parameters) >= 2
         throw(RequestException("only the server in the language makes a profile"))
-    elseif command == "build" && length(filter(!=("--small"), parameters)) == 3
+    elseif command == "build" && length(parameters) >= 3
         throw(RequestException("only the server in the language builds an executable"))
     elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
@@ -306,7 +311,7 @@ function describe_edit_tests!(server::Server, state::BranchState, limit::Int)
     try
         report = run_state_tests!(server, state)
         shown, left_out = share_room(list_test_faults(report), limit)
-        return (; passed = count_passed(report), shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        return (; passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
     catch exception
         exception isa InterruptException && rethrow()
         report_fault!(server, "the tests after an edit gave a fault in the server", exception)
@@ -423,13 +428,14 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
         slot = get_thing_slot(haskey(after.program.contents, thing) || !haskey(before.program.contents, thing) ? after.program : before.program, thing)
         return (; thing, slot, change)
     end
-    # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment of the function.
-    # A struct has a text of its own, so a method does not say its change.
+    # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment
+    # and the set of the function. A struct has a text of its own, so a method does not say its change.
     is_function(thing) = (content = get_content(after, before, thing); content !== nothing && content.definition === nothing && !is_group(content))
     said = Set((get_thing(content.definition), change) for (; thing, change) in kinds for content in (get_content(after, before, thing),)
                if content !== nothing && content.definition isa FunctionDefinition && is_function(get_thing(content.definition)))
-    has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
-    is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
+    get_program(thing) = haskey(after.program.contents, thing) ? after.program : before.program
+    has_text(thing) = haskey(get_program(thing).keeps, thing) || startswith(get_program(thing).contents[thing].text, '#')
+    is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_text(thing))
     # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
     return sort!(filter(((; thing, change),) -> change != "" && !is_said(thing, change), kinds); by = kind -> kind.thing)
 end
@@ -485,7 +491,7 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
         nodes = get_nodes(read_answer(questions, slot))
         Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
     end
-    return show_names(checked, [(; slot, line, message.message) for (line, message) in zip(lines, messages)])
+    return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
 end
 
 "The messages about an exact code of a method with type parameters. They stand at definitions, because an exact code has no text."
@@ -535,17 +541,21 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
         [get_text(bound, bound.things[index].number) for index in members if kind == Compiler.NODE_FUNCTION_NAME]
     end
     # A function with one method is this method.
-    length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
+    has_text = haskey(program.keeps, thing) || startswith(show_text(checked, thing), '#')
+    length(methods) == 1 && !has_text && (thing = only(methods); methods = String[])
     slot, text, group = get_thing_slot(program, thing), show_text(checked, thing, has_numbers), get_group(program, thing)
-    haskey(checks, slot) || return show_names(checked, (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])))
-    check = checks[slot]
+    definition_slot = something(find_definition_slot(program, thing), "")
+    is_function_line = program.contents[thing].definition === nothing
+    line = is_function_line ? (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])) : (; slot, group, text)
+    haskey(checks, definition_slot) || return show_names(checked, line)
+    check = checks[definition_slot]
     # The own check of a method with type parameters does not find the errors of its exact codes.
-    exact_slots = filter(other -> is_exact_slot(other) && checks[other].definition == slot, keys(checks))
+    exact_slots = filter(other -> is_exact_slot(other) && checks[other].definition == definition_slot, keys(checks))
     exact_errors = sort!([error for other in exact_slots for error in describe_errors(checked, other)]; by = Tuple)
-    errors = [(; error.line, error.message) for error in [describe_errors(checked, slot); exact_errors]]
-    check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
+    errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); exact_errors]]
+    check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
+    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
 end
 
 "The result of each test of a branch. The entries of the answer have at most `limit` characters together."
@@ -557,10 +567,16 @@ function answer_tests!(server::Server, branch::String, limit::Int)
     compiled, room = describe_names_or_count(:compiled, show(report.compiled), limit - sum(measure_entries, shown))
     ran, _ = describe_names_or_count(:ran, show(report.ran), room)
     is_good = isempty(report.obstacles) && passed_count == length(report.results)
-    return make_answer(is_good, (; passed = passed_count, shown..., compiled..., ran..., describe_left_out(left_out)...))
+    return make_answer(is_good, (; passed = passed_count, describe_outside_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
 end
 
 count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
+
+"How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran. An answer has the number when it is not 0."
+function describe_outside_tests(report::TestReport)
+    outside_count = count(test -> declares_outside_effect(report.checked, test), report.ran)
+    return outside_count == 0 ? (;) : (; outside_count)
+end
 
 "The tests that did not pass, and the tests that can not run, in the order of the names."
 function list_test_faults(report::TestReport)
@@ -570,20 +586,21 @@ function list_test_faults(report::TestReport)
     problems = show([describe_problem(checked, result) for result in results])
     order = sortperm(problems; by = problem -> problem.test)
     short_problems = map(shorten_problem, problems)
-    blocked = sort!(show([(; test, error_in) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
+    blocked = sort!(show([(; test, error_in = get_shown_slot(error_in)) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
     return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked))
 end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
     outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
-    calls = describe_waiting_calls(checked, result.calls)
-    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., used)
+    calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., tasks..., used)
     return (; result.test, outcome, result.signal, calls..., used)
 end
 
-"The short form of a problem. It has the numbers of the functions that the test used and of the calls that waited, and not their names."
+"The short form of a problem. It has the numbers of the functions that the test used, of the calls that waited and of the tasks, and not their names."
 function shorten_problem(problem::NamedTuple)
     call_count = length(get(problem, :calls, [])) + get(problem, :more_calls, 0)
-    counts = call_count == 0 ? (;) : (; call_count)
-    return (; Base.structdiff(problem, NamedTuple{(:calls, :more_calls, :used)})..., counts..., used_count = length(problem.used))
+    task_count = length(get(problem, :tasks, [])) + get(problem, :more_tasks, 0)
+    counts = (; (call_count == 0 ? (;) : (; call_count))..., (task_count == 0 ? (;) : (; task_count))...)
+    return (; Base.structdiff(problem, NamedTuple{(:calls, :more_calls, :tasks, :more_tasks, :used)})..., counts..., used_count = length(problem.used))
 end

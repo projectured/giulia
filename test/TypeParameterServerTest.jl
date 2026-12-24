@@ -319,7 +319,7 @@ end
             end
             """)
         # The method needs a written result type, as each other one, and only its exact code says so.
-        message = "with T = Int: repeat_free(Any, Int) where {Int} calls itself and has no written result type"
+        message = "with T = Int: repeat_free(Any, Int) calls itself and has no written result type"
         @test contains(answer, "\"errors\": [{\"slot\": \"repeat_free(Any, Int)\", \"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "repeat_free"), "\"errors\": [{\"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "test_repeat"), "\"blocked_by\": \"repeat_free(Any, Int) where {Int}\"")
@@ -330,5 +330,81 @@ end
         @test contains(large, "\"call\": \"grow(Box{Box{Int}}(Box{Int}(1)), 7)\", \"expression\": \"grow(Box(value), count - 1)\"")
         ask("set"; input = "function take(box::Box{Box{Int}})\n    return box.value.value\nend\nfunction test_take()\n    return take(Box(Box(1))) == 2\nend")
         @test contains(ask("explain", "test_take()"), "{\"call\": \"take(Box{Box{Int}}(Box{Int}(1)))\", \"result\": \"1\"}")
+    end
+end
+
+# An error in the line of a function blocks each method of the function, so the walk from a caller to the error goes through the method with type parameters.
+@testset "a wrong set of a function blocks its methods with type parameters in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            const SIZE = 1
+            keeps(measure, SIZE)
+            function measure(value::T) where {T}
+                return 1
+            end
+            function measure(value::Int, count::T; scale::Int = 1) where {T}
+                return 2
+            end
+            function measure(value::Bool)
+                return 3
+            end
+            function test_measure()
+                return measure("a") == 1 && measure(1, "a") == 2
+            end
+            """)
+        @test count("\"message\":", answer) == 1 && contains(answer, "SIZE is no set of restrictions")
+        for method in ("measure(Any)", "measure(Int, Any)", "measure(Bool)")
+            @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": \"measure\"")) == (method, true)
+        end
+        @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because keeps measure has an error\"}\n"
+        ask("set"; input = "keeps(measure, reads_only)")
+        @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
+    end
+end
+
+@testset "a definition with an error before its call is a caller too" begin
+    calls = """
+        function make_broken()
+            return find_nothing()
+        end
+        function count_items(items::Vector{T}, first::Int = 1) where {T}
+            return length(items) - first
+        end
+        function add_size(size::Int, other::Int = 2)
+            return size + other
+        end
+        function use_calls()
+            start = find_start(1)
+            broken = make_broken()
+            return find_nothing(broken, count_items([1]), add_size(3))
+        end
+        """
+    with_both_servers() do ask
+        ask("set"; input = calls)
+        for method in ("count_items(Vector,Int)", "add_size(Int,Int)")
+            @test contains(ask("show", method), "\"callers\": [\"use_calls()\"]")
+        end
+    end
+end
+
+# With other settings of the compiler, the server checks a program again, and it takes the answers that still hold from the store. Only the caller with an error asks
+# for the exact code here, so no code brings the answer about it.
+@testset "a new check has the warnings of an exact code that only a function with an error calls" begin
+    program = """
+        function read_size(box::T) where {T}
+            return box.size
+        end
+        function use_size()
+            return find_nothing(read_size(1))
+        end
+        """
+    mktempdir() do folder
+        warning = "\"warnings\": [{\"slot\": \"use_size()\", \"line\": 2, \"message\": \"read_size(T) with T = Int, line 2: Int has no field size, so the run stops there\"}]"
+        with_new_server(send -> (@test contains(last(send("set", "main"; input = program)), warning)), folder; seed = 1)
+        with_new_server(folder; seed = 1, settings = "copy limit=0") do send
+            for number in 1:2
+                @test contains(last(send("set", "main"; input = "const NUMBER = $number")), warning)
+            end
+        end
     end
 end

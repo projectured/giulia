@@ -20,6 +20,30 @@ function has_stored_thing(bound::BoundProgram, number::Int)
     return is_live(load_thing!(bound, find_stored_thing!(bound, number)))
 end
 
+# The method of the program `other_bound` that has the types of a method of the program `bound` and another number, or 0. `number` is the number of the first
+# method in the store. A side deleted the method and wrote it again, or both sides wrote it.
+function find_double_method(bound::BoundProgram, other_bound::BoundProgram, number::Int)
+    method = load_thing!(bound, find_stored_thing!(bound, number))
+    if method.kind != NODE_FUNCTION
+        return 0
+    end
+    index = find_stored_thing!(other_bound, number)
+    slot = get_number!(other_bound.program.names, get_text(bound.program.names, method.slot))
+    if load_thing!(other_bound, index).slot == slot
+        return 0
+    end
+    return find_slot_thing(other_bound, slot)
+end
+
+# What the program `other_bound` has for a thing of the program `bound`: the method with its types, or the thing with its number.
+function find_same_thing!(bound::BoundProgram, other_bound::BoundProgram, number::Int)
+    double = find_double_method(bound, other_bound, number)
+    if double != 0
+        return double
+    end
+    return find_stored_thing!(other_bound, number)
+end
+
 # Whether a thing is a definition with a text of its own. The line of a function says nothing that its methods do not say, unless it has a comment.
 function is_definition(bound::BoundProgram, index::Int)
     kind = load_thing!(bound, index).kind
@@ -128,9 +152,12 @@ function list_called_methods(bound::BoundProgram, slot::Int)
     return methods.numbers
 end
 
-# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value.
+# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of such a value
+# leads to no method, because the value needs its function with each method, and not only those that the code can call now.
 function list_reached_slots(bound::BoundProgram, slot::Int)
-    if has_made_code(bound.program.names, slot)
+    if is_type_slot(bound.program.names, slot)
+        return Int[]
+    elseif has_made_code(bound.program.names, slot)
         return list_called_slots(bound, slot)
     end
     answer = ask_function_answer(bound, slot)
@@ -195,7 +222,7 @@ function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound:
     add_missing_things!(missing_things, bound, source_bound, user_bound, user, name)
     for used in list_used_numbers(user_bound, user)
         from = find_stored_thing!(source_bound, used)
-        into = find_stored_thing!(bound, used)
+        into = find_same_thing!(source_bound, bound, used)
         if is_definition(source_bound, from) && is_live(load_thing!(bound, into)) && !has_same_definition(source_bound, from, bound, into)
             add_user_name!(other_things, from, name)
         end
@@ -206,7 +233,7 @@ end
 function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, user_bound::BoundProgram, user::Int, name::String)
     for used in list_used_numbers(user_bound, user)
         from = find_stored_thing!(source_bound, used)
-        into = find_stored_thing!(bound, used)
+        into = find_same_thing!(source_bound, bound, used)
         if is_live(load_thing!(source_bound, from)) && is_missing(source_bound, from, bound, into)
             add_user_name!(missing_things, from, name)
         end
@@ -234,7 +261,7 @@ function list_needed_things(bound::BoundProgram, source_bound::BoundProgram, mis
     while place <= length(found.numbers)
         index = found.numbers[place]
         for used in list_used_things(source_bound, index)
-            if is_live(load_thing!(source_bound, used)) && !has_stored_thing(bound, get_stored_number!(source_bound, used))
+            if is_live(load_thing!(source_bound, used)) && !is_live(load_thing!(bound, find_same_thing!(source_bound, bound, get_stored_number!(source_bound, used))))
                 add_needed_thing!(found, source_bound, used)
             end
         end
@@ -476,28 +503,36 @@ function list_named_results(merge::SmallMerge, bound::BoundProgram, given::Vecto
     end
     names = String[]
     results = String[]
+    shown = make_number_map()
     for place in 1:merge.named_count
         number = merge.things.numbers[place]
-        source = find_stored_thing!(merge.source_bound, number)
-        target = find_stored_thing!(bound, number)
-        load_thing!(bound, target)
+        target = find_merged_thing!(merge, bound, number)
         before = get_stored_thing!(bound, target)
+        if before.number != 0
+            number = before.number
+        end
+        source = find_same_thing!(bound, merge.source_bound, number)
         name = ""
+        if find_value(shown, target) != 0
+            continue                         # the other method with these types has an entry already
+        end
+        set_value!(shown, target, 1)
         if is_live(load_thing!(bound, target))
-            if is_definition(bound, target)
+            # A function whose line lost its comment or its set has no text of its own any more.
+            if is_definition(bound, target) || before.kind == NODE_FUNCTION_NAME && has_stored_text(before)
                 name = show_slot(bound, target)
             end
         elseif is_live(load_thing!(merge.source_bound, source))
             if is_definition(merge.source_bound, source)
                 name = show_slot(merge.source_bound, source)
             end
-        elseif before.content != "" && before.kind != NODE_FUNCTION_NAME && before.kind != KIND_GROUP
+        elseif before.content != "" && (before.kind != NODE_FUNCTION_NAME || has_stored_text(before)) && before.kind != KIND_GROUP
             name = show_changed_names(bound, list_edited_things(bound, PartChange[], String[]), get_thing_slot(bound, target))
         end
         if name != ""
             is_given = find_number(given_names, get_text(bound.program.names, bound.things[target].number)) != 0
             push!(names, name)
-            push!(results, describe_named_result(merge, bound, number, is_given))
+            push!(results, describe_named_result(merge, bound, source, target, is_given))
         end
     end
     list = make_answer_list("only", length(names))
@@ -514,9 +549,25 @@ function list_named_results(merge::SmallMerge, bound::BoundProgram, given::Vecto
     return list
 end
 
-function describe_named_result(merge::SmallMerge, bound::BoundProgram, number::Int, is_given::Bool)
-    source = find_stored_thing!(merge.source_bound, number)
-    target = find_stored_thing!(bound, number)
+# What the merged program has for a named thing: for a method, the one with its types, which can have the number of the other side.
+function find_merged_thing!(merge::SmallMerge, bound::BoundProgram, number::Int)
+    index = find_same_thing!(merge.source_bound, bound, number)
+    for pair in 1:div(length(bound.double_methods), 2)
+        if bound.double_methods[2 * pair - 1] == index
+            return bound.double_methods[2 * pair]
+        end
+    end
+    before = get_stored_thing!(bound, index)
+    if !is_live(load_thing!(bound, index)) && before.kind == NODE_FUNCTION
+        double = find_slot_thing(bound, before.slot)
+        if double != 0
+            return double
+        end
+    end
+    return index
+end
+
+function describe_named_result(merge::SmallMerge, bound::BoundProgram, source::Int, target::Int, is_given::Bool)
     is_in_source = is_live(load_thing!(merge.source_bound, source))
     was_in_target = get_stored_thing!(bound, target).content != ""
     if !is_live(load_thing!(bound, target))
@@ -533,6 +584,12 @@ function describe_named_result(merge::SmallMerge, bound::BoundProgram, number::I
     now = list_result_parts(bound, target, names, false)
     from = list_result_parts(merge.source_bound, source, names, false)
     before = list_result_parts(bound, target, names, true)
+    if get_stored_number!(merge.source_bound, source) != get_stored_number!(bound, target)
+        # Two methods with the same types have places of their own.
+        for parts in [now, from, before]
+            parts[PART_PLACE] = ""
+        end
+    end
     is_from_source = has_same_texts(now, from)
     if is_from_source && has_same_texts(now, before)
         return "the same in both"

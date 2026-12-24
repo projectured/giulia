@@ -22,7 +22,8 @@ const ASK_CALLER = 15                        # the text for LLVM of the code tha
 const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; it copies no function
 const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST` or `ROLE_OTHER`
 const ASK_REQUEST = 18                       # the answer about the code of a request, whose text `make_request_text` gives
-const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits
+const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits;
+                                             # for a call with open values, the first list of types without a winner, or why the run can not select
 const ASK_LOCAL_FACTS = 20                   # what the body of a method does with the values that can hold an object, without the methods that it calls
 const ASK_SUMMARY = 21                       # which arguments a method can change, which ones its result can hold, and whether it has an effect outside
 const ASK_BODY = 22                          # the types, the calls, the errors and the text for LLVM of the function in a slot, from the check of its body
@@ -50,7 +51,8 @@ const ASK_FRESH_RESULT = 43                  # the fact that the result of a cal
 const ASK_TYPE_NAMES = 44                    # an input: the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`, one in each line; its name is
                                              # `NAME_MODULE`
 const ASK_SIGNATURE = 45                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters
-const KIND_COUNT = 45
+const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
+const KIND_COUNT = 46
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -135,7 +137,7 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
 end
 
 function is_input(kind::Int)
@@ -821,7 +823,9 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
     requires(role != "")
     provides(result -> ncodeunits(result) > 0)
     text = get_text(program.names, name)
-    if !is_thing_number(text)
+    if text == "Condition"
+        return combine_texts([start, text, "; the condition on which tasks wait is `Base.Condition`"])
+    elseif !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])
@@ -880,7 +884,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
         return 3
     end
     return 1
@@ -1008,6 +1012,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_summary(program, name)
     elseif kind == ASK_CLOSURE
         return compute_closure(program, name)
+    elseif kind == ASK_CHANGED_READS
+        return compute_changed_reads(program, name)
     elseif kind == ASK_FIELD
         return compute_field(program, name)
     elseif kind == ASK_SIGNATURE
@@ -1100,7 +1106,7 @@ function compute_tree(program::Program, slot::Int)
 end
 
 function read_source(program::Program, source::String)
-    reading = read_definitions(source, program.names)
+    reading = read_definitions(source, program.names, true)
     if length(reading.definitions) != 1 || length(reading.error_lines) > 0
         error("the source of a slot is not one definition")
     end
@@ -1118,8 +1124,11 @@ function ask_tree(program::Program, slot::Int)
     return tree
 end
 
-# The tree of a definition of the program as its text writes it, with each name for a type.
+# The tree of a definition of the program as its text writes it, with each name for a type. In a program without such names it is the tree that the checker reads.
 function ask_written_tree(program::Program, slot::Int)
+    if length(ask_type_names(program)) == 0
+        return ask_tree(program, slot)
+    end
     tree = read_source(program, ask(program, ASK_SOURCE, slot))
     number_nodes!(tree, 1)
     return tree
