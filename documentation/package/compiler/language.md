@@ -481,7 +481,8 @@ end
 - **An operation that Giulia does not have, and Julia has,** ends the run: "Giulia has no `*` of `Int64` and `Vector{Int64}` yet, and Julia has one". No `catch` takes this end. Where Julia
   has no method either, the operation throws the `MethodError` of Julia.
 - **`wait`, `fetch` and `notify`** need a task or a condition whose type the compiler knows, as in `wait(task::Task)`. The value of a `notify` can have an open type.
-- **An index** is a whole number of any type. Another number throws an `ArgumentError`, as in Julia.
+- **An index** is a whole number of any type. Another number throws an `ArgumentError`, as in Julia. An `end` in the index is the last index of the value that the run has there. For a value
+  without one, such as a symbol or a struct, it throws the `MethodError` of `lastindex`.
 - **A condition** with an open type, such as `if x`, `while x` and the left value of `&&`, tests for a `Bool`. Another value throws a `TypeError`. `a && b` with an open `b` gives the value of `b`
   without a test, as in Julia.
 - **A place with a type** takes a value of an open type and changes a number, as for exact types. A value that does not fit throws the `MethodError` of `convert`, and a result of a method too.
@@ -1254,7 +1255,7 @@ Each of them has a plan:
 - For some pairs of methods where neither accepts fewer types, Julia finds a winner. Giulia then gives the error for two methods without a winner.
 - A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
 - `hasmethod` and `invoke` take no type in braces as the function.
-- The two ends of a range, `end` in an index, a text with values and `isa` of a tuple need values of exact types.
+- The two ends of a range, a text with values and `isa` of a tuple need values of exact types.
 - A value that Julia changes in a place and that is no number, no `Bool` and no `Char` is refused: a `Vector{Int}` for a field `Vector{Float64}`, a tuple of an `Int` for
   a field `Tuple{Float64}`, `Tuple{UInt8,Int}[(1, 2)]`, and `C_NULL` for a field `Ptr{Int32}`. Only `Ptr{Int32}[C_NULL]` changes an address. `['a', 1]` is refused too, which is a
   `Vector{Any}` in Julia.

@@ -2405,8 +2405,9 @@ function change_to_typed_array!(checker::FunctionChecker, node::Node)
     return true
 end
 
-# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part reads the object again. Only a
-# variable can give it a second time, so each other object gets a variable without a name, whose number the index then has as its name.
+# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part reads the object again. A
+# variable gives it a second time. For each other object, the index gets its own number as its name, and the `end` gets a `NODE_NONE` with this name and the
+# type of the object. The code then takes the value that the index has (`write_indexed!`).
 function find_index_types!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     object = node.children[1]
@@ -2423,10 +2424,9 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     elseif has_end
         value = object
         if object.kind != NODE_NAME || object.target == 0
-            node.name = add_variable!(checker, 0, types[1])
-            value = make_node(NODE_NAME, 0, Node[])
+            node.name = node.number
+            value = make_node(NODE_NONE, node.number, Node[])
             value.type = types[1]
-            value.target = node.name
         end
         for index in 2:length(node.children)
             set_last_index!(node.children[index], value)
