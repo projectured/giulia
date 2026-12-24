@@ -148,4 +148,7 @@ No step changes the compiler, the server or the seed.
 - **A finding names the files that grew** by 2 points of their limit or more, the sum before and now, and the lands since the last check.
 - **The limit of a job is not in the check yet.** It is part 3 of step 2.
 
-**The checks.** A planted file with 848 G instructions did not pass: `over the limit of 429 G instructions 104.8 s  198 % of the limit`, and the exit code was 1.
+**The checks.** A planted file with 848 G instructions did not pass: `over the limit of 429 G instructions 104.8 s  198 % of the limit`, and the exit code was 1. A run of all 90 files on 2026-12-24, on the
+merge with `main` fe293417, used 8,181 G instructions in 7:42 minutes, with 3 processes. This is 248 % of the old budget, and the sum stopped nothing. 89 files passed. The only fault was the link of `CLAUDE.md` to the old
+heading of the testing guide, and `CLAUDE.md` changes with the land. The files nearest to their limits are `CloneTest` with 90 %, `TestProgramTest` with 88 %, `KeptAnswerTest` with 85 %, `NewServerTest` with 73 % and
+`LanguageTest` with 70 %.
