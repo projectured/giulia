@@ -131,7 +131,8 @@ function add_made_slots!(waiting::Vector{String}, program::Program, slots::Vecto
     end
 end
 
-# The check of a slot without a definition. An exact code of a method with type parameters has the errors that its types bring, and each other slot has none.
+# The check of a slot without a definition. An exact code of a method with type parameters has the errors that its types bring, a method of default values that of
+# the call at its end, and each other slot has none.
 # The called slots are those of its tree, and those of its code when the compiler makes no tree for it. When its answer is not empty and not valid, the slot
 # is blocked by the definition that `find_blocking_method` gives. The answer is empty for a slot that no method has, such as `h(Int; q::Int)` without a
 # keyword `q`.
@@ -147,10 +148,12 @@ function check_made_slot(program::Program, slot::String)::SlotCheck
     if answer != ""
         made = read_function_answer(program, answer)
         names = made.called_slots
-        if is_exact_slot(program.names, number)
+        if has_own_errors(program, number)
             method = find_message_definition(program, number)
             errors = make_line_messages(program, method, find_message_nodes(program, number, made.error_nodes), made.error_messages)
-            warnings = make_line_messages(program, method, find_message_nodes(program, number, made.warning_nodes), made.warning_messages)
+            if is_exact_slot(program.names, number)
+                warnings = make_line_messages(program, method, find_message_nodes(program, number, made.warning_nodes), made.warning_messages)
+            end
         end
     end
     called_slots = String[]

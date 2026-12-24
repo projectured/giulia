@@ -907,8 +907,10 @@ Julia with many random arguments.
   The code of `default f(Shape)` ends with a call that selects its method, and this can be another method than the definition. So when the code has no
   error of its own, the slot is blocked by the definition that the code needs (`find_blocking_method`), as a method of the language is. An example is a
   valid `f(Shape, Int)` beside an `f(Box, Int)` with an error: `f(Box, Int)` blocks each caller of `f(shape)`.
-  This call can also have an error that no definition has, for example when it fits two methods. The walk to the error (`find_error_slot`) then ends at the
-  method with the default values, also when this method calls itself.
+  This call can also have an error that no definition has, for example when it fits two methods (`has_own_errors`). The error then stands at the first line of
+  the method with the default values, with the names of the arguments that the call leaves out, and only when a definition makes such a call. The walk to the error
+  (`find_error_slot`) ends at this method, also when it calls itself. A place at each call was rejected: one error would then stand many times, and an edit of the
+  method corrects it.
   A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
   struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
   function calls the constructor, so the answer of the edit stopped with a fault.
