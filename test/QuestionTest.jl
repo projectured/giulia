@@ -3390,6 +3390,15 @@ end
     program = ask_about(broken)
     @test Set(first.(find_errors(program))) == Set(["climb(Int)", "make_list(Int)"])
     @test read_made_bytes(program, ["make_list(Int)", "use_list(Int)", "climb(Int)", "climb_other(Int)"]) == [56, 64, 112, 56]
+    # The search reads each method one time, also when it has to wait for the facts of each one. So four times the methods need about four times the memory.
+    function measure_search(count)
+        program = ask_about(join("function f$index(n::Int)::Int\n    return length([n, $index])\nend\n" for index in 1:count))
+        get_size() = Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program))
+        size = get_size()
+        @test read_made_bytes(program, ["f$index(Int)" for index in 1:count]) == fill(64, count)
+        return get_size() - size
+    end
+    @test measure_search(400) < 6 * measure_search(100)
 end
 
 @testset "each exact code of a method with type parameters has a depth of its own" begin

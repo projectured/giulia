@@ -2244,7 +2244,14 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **A method with type parameters** came with the merge of `exact-types` (d838276b). *A proposal of the assistant:* each exact code has a depth of its own, in the answer and in the check of the run, as it has a measure of its
     own already. So `sum_parts` of a pair of pairs is no cycle of calls. The check in stock Julia counted all types of a method together, also for a measure, and ended a run that Giulia ends with a result. It has the types in
     its key now. *Rejected:* one count for all types of a method in both. Then the run ends calls that the compiler knows as correct.
-- [ ] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows. *What the build decided, each one a proposal of the assistant:*
+- [x] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows. *Done on 2026-12-24.* The changed test files pass. No difference in 9 rounds of `language`, 6 of
+  `conditions`, 5 of `questions`, and one each of `queues` and `memory`. The rounds of `questions` had 25 or 40 edits, and five more went over the 3.8 GB of a process, so they say nothing. A process of the merged compiler has 2.8 GB before its
+  first edit.
+  - **The compiler knows the bytes of 664 of the 2,664 methods of its own program:** 603 make nothing, and 61 make up to 1,040 bytes. Of the 2,000 others, 1,435 come to a value that a loop makes, and 554 to a value whose size only the
+    run knows. So a number for the callers needs a declaration in most cases, and a bound for the passes of a loop would give the most.
+  - The numbers of all these methods take 0.02 s in stock Julia when the store has the facts, and 1.7 s with the summaries.
+
+  *What the build decided, each one a proposal of the assistant:*
   - **A declared number counts only where the compiler finds no smaller one.** In a cycle of calls it cuts the cycle, and there it counts in each case. A cycle without one that makes a value is unknown.
     *Rejected:* the declared number in each case. Then a caller has a worse number than the compiler knows, and the number is a promise without a need.
   - **A number or a constant is above 0.** A 0 is the word `makes_nothing`, so it is an error with this hint. A sum above 2^48 bytes is unknown, so no sum is too large for an `Int`.
@@ -2252,6 +2259,7 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **An array that uses the places of its dropped elements again counts 0 bytes.** A normal run takes no memory there. A traced run moves the array, so its machine leaves these bytes out.
   - **An array that grows in its place counts all bytes of its new room,** as an array that moves.
   - **These steps have unknown bytes:** the boxes of a `with`, a tuple whose open parts the run puts together, a tuple with names from the run, an array of a computed length, `copy`, `push!`, a text, a task and a `catch`.
+  - **A method that keeps `makes_nothing` and breaks its set** has the number of its own steps, and its callers read 0, as for each other fact.
   - **The check of the machine code** (`find_memory_differences`) adds the sizes in the code of each method, and compares them with the bytes of its own steps. So a step that the compiler forgets is a difference, also when no run
     comes to it.
 - [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.

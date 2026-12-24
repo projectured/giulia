@@ -478,12 +478,7 @@ const NOT_COMPUTED = -2                      # the bytes of a method in a cycle 
 # Find how many bytes a call of some methods and of each method that they reach can make: until it comes back, also of values that a search for free memory gave
 # back. A step counts also when a run leaves it out, and so does a condition, so the number can be too large. It is never too small.
 function find_call_bytes(program::Program, slots::Vector{Int})::CallBytes
-    found = CallBytes(CallGraph(Int[], Int[], Int[]), Int[], Int[], Bool[], Int[], Int[], Int[], Int[], Bool[], Bool[], Bool[], Int[], Int[])
-    for slot in slots
-        if get_slot_place(found.places, slot) == 0
-            add_slot!(found.graph, found.places, slot)
-        end
-    end
+    found = make_call_bytes(slots)
     place = 1
     while place <= length(found.graph.slots)
         add_method_bytes!(program, found, found.graph.slots[place])
@@ -492,25 +487,40 @@ function find_call_bytes(program::Program, slots::Vector{Int})::CallBytes
         end
         place = place + 1
     end
-    push!(found.graph.starts, length(found.graph.targets) + 1)
     compute_call_bytes!(found)
     return found
 end
 
-# Find the same, with the answer to each question that it needs.
+# Find the same, with the answer to each question that it needs. The search goes on at the method that needed the answer.
 function find_call_bytes!(program::Program, slots::Vector{Int})::CallBytes
-    while true
-        found = find_call_bytes(program, slots)
+    found = make_call_bytes(slots)
+    place = 1
+    while place <= length(found.graph.slots)
+        add_method_bytes!(program, found, found.graph.slots[place])
         if program.needed == 0
-            return found
+            place = place + 1
+        else
+            needed = program.needed
+            program.needed = 0
+            find_answer!(program, needed)
         end
-        needed = program.needed
-        program.needed = 0
-        find_answer!(program, needed)
     end
+    compute_call_bytes!(found)
+    return found
 end
 
-# Add what the method in a slot makes itself, and its calls. A method that makes nothing needs no calls.
+# The start of the search, with the slots of some methods.
+function make_call_bytes(slots::Vector{Int})::CallBytes
+    found = CallBytes(CallGraph(Int[], Int[], Int[]), Int[], Int[], Bool[], Int[], Int[], Int[], Int[], Bool[], Bool[], Bool[], Int[], Int[])
+    for slot in slots
+        if get_slot_place(found.places, slot) == 0
+            add_slot!(found.graph, found.places, slot)
+        end
+    end
+    return found
+end
+
+# Add what the method in a slot makes itself, and its calls. A method that makes nothing needs no calls. When the method needs an answer, this adds nothing.
 function add_method_bytes!(program::Program, found::CallBytes, slot::Int)
     summary_text = ask(program, ASK_SUMMARY, slot)
     facts_text = ask(program, ASK_LOCAL_FACTS, slot)
@@ -520,6 +530,13 @@ function add_method_bytes!(program::Program, found::CallBytes, slot::Int)
     summary = read_summary(summary_text)
     facts = read_local_facts(program, facts_text)
     value = summary.values[FACT_MAKES_NOTHING]
+    declared = 0
+    if value != FACT_YES && value != FACT_DECLARED_YES && facts.is_known && facts.declared[FACT_MAKES_NOTHING] == FACT_NO
+        declared = find_declared_bytes(program, slot)
+        if program.needed != 0
+            return
+        end
+    end
     push!(found.graph.starts, length(found.graph.targets) + 1)
     push!(found.nexts, 0)
     push!(found.is_kept, has_fact(summary.kept, FACT_MAKES_NOTHING))
@@ -536,10 +553,6 @@ function add_method_bytes!(program::Program, found::CallBytes, slot::Int)
     own = facts.made_bytes
     if !facts.is_known || facts.unknown_make != 0
         own = UNKNOWN_BYTES
-    end
-    declared = 0
-    if facts.is_known && facts.declared[FACT_MAKES_NOTHING] == FACT_NO
-        declared = find_declared_bytes(program, slot)
     end
     push!(found.own, own)
     push!(found.declared, declared)
@@ -586,6 +599,7 @@ end
 # to its callers. The others get their bytes from the methods that they call, one after the other, until no other one can. Then each method without bytes calls
 # itself, and neither a declaration nor a set cuts this cycle of calls.
 function compute_call_bytes!(found::CallBytes)
+    push!(found.graph.starts, length(found.graph.targets) + 1)
     for members in find_call_sets(found.graph)
         is_cycle = is_call_cycle(found.graph, members)
         for member in members
