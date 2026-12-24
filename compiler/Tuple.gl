@@ -4,24 +4,111 @@
 #
 # A tuple type with an open part, such as `Tuple{Int,Any}`, is not open itself, because the compiler knows the number of its parts and the place of
 # each one. But it is not exact: the value `(1, "a")` of it has the type `Tuple{Int,String}`.
+#
+# In `Tuple{Int,Vararg{String}}`, the last part repeats: a value has an `Int` and then any number of texts. `Tuple` is the type of each tuple without names, and one text
+# with `Tuple{Vararg{Any}}`. Only the run knows the count of the parts of such a type, so it is an open type, and a value of it is one pointer.
 
 const TUPLE_TYPE_START = "Tuple{"
+const REPEATED_PART_NAME = "Vararg"
 
 # Whether a type is that of a tuple whose count of parts the compiler knows. The parts can have names.
 function is_tuple_type(names::TextTable, type::Int)
     text = get_text(names, type)
-    return starts_with(text, TUPLE_TYPE_START) || starts_with(text, NAMED_TUPLE_TYPE_START)
+    return starts_with(text, TUPLE_TYPE_START) && !ends_with_repeated_part(text) || starts_with(text, NAMED_TUPLE_TYPE_START)
 end
 
+# Whether a type is that of tuples whose count of parts only the run knows, such as `Tuple` and `Tuple{Vararg{Int}}`.
+function is_open_tuple_type(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return type == NAME_TUPLE || starts_with(text, TUPLE_TYPE_START) && ends_with_repeated_part(text)
+end
+
+# Whether each value of a type is a tuple of one of these two kinds of types. `NamedTuple` is none of them.
+function holds_tuples(names::TextTable, type::Int)
+    return type == NAME_TUPLE || starts_with(get_text(names, type), TUPLE_TYPE_START) || is_named_tuple_type(names, type)
+end
+
+# Whether the last part in the braces of a type is `Vararg{...}`.
+function ends_with_repeated_part(text::String)
+    place = ncodeunits(text) - 1
+    if get_byte(text, place) != 125
+        return false
+    end
+    depth = 0
+    while place > 0
+        byte = get_byte(text, place)
+        if byte == 125
+            depth = depth + 1
+        elseif byte == 123
+            depth = depth - 1
+            if depth == 0
+                first = place - ncodeunits(REPEATED_PART_NAME)
+                return first > 1 && has_text_at(text, first, REPEATED_PART_NAME) && (get_byte(text, first - 1) == 44 || get_byte(text, first - 1) == 123)
+            end
+        end
+        place = place - 1
+    end
+    return false
+end
+
+# Whether what stands in the braces of a tuple type is the part that repeats, such as `Vararg{String}`.
+function is_repeated_part(names::TextTable, part::Int)
+    return starts_with(get_text(names, part), "Vararg{")
+end
+
+function make_repeated_part(names::TextTable, type::Int)
+    return get_number!(names, combine_texts(["Vararg{", get_text(names, type), "}"]))
+end
+
+# The type of a tuple with some parts in its braces. The last one can be the part that repeats.
 function make_tuple_type(names::TextTable, types::Vector{Int})
     texts = String[]
     for type in types
         push!(texts, get_text(names, type))
     end
+    if length(texts) == 1 && texts[1] == "Vararg{Any}"
+        return NAME_TUPLE
+    end
     return get_number!(names, combine_texts([TUPLE_TYPE_START, join_texts(texts, ","), "}"]))
 end
 
-# The types of the parts of a tuple type.
+# The parts of a tuple type without names: `Int` and then any number of `String` for `Tuple{Int,Vararg{String}}`.
+mutable struct TupleParts
+    types::Vector{Int}                       # the types before the part that repeats
+    repeated::Int                            # the type of the part that repeats, or 0
+end
+
+function read_tuple_parts(names::TextTable, type::Int)
+    if type == NAME_TUPLE
+        return TupleParts(Int[], NAME_ANY)
+    end
+    parts = TupleParts(get_type_arguments(names, type), 0)
+    count = length(parts.types)
+    if count > 0 && is_repeated_part(names, parts.types[count])
+        parts.repeated = get_type_arguments(names, pop!(parts.types))[1]
+    end
+    return parts
+end
+
+# The type of the part at a place of a tuple that has this place.
+function get_part_type_at(parts::TupleParts, place::Int)
+    if place <= length(parts.types)
+        return parts.types[place]
+    end
+    return parts.repeated
+end
+
+# The types that stand in the braces of a tuple type, and `Any` for `Tuple`. The type of the part that repeats is the last one.
+function list_tuple_types(names::TextTable, type::Int)
+    if is_tuple_type(names, type)
+        return get_part_types(names, type)
+    end
+    parts = read_tuple_parts(names, type)
+    push!(parts.types, parts.repeated)
+    return parts.types
+end
+
+# The types of the parts of a tuple type whose count of parts the compiler knows.
 function get_part_types(names::TextTable, type::Int)
     if is_named_tuple_type(names, type)
         return get_type_arguments(names, get_parts_tuple(names, type))
@@ -88,23 +175,43 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------- the rules of the types
 
-# Whether each value of a tuple type is also one of another tuple type: both have the same number of parts, and each part is below the part at its place. Tuples with
-# names have rules of their own, and none of them is one without names.
+# Whether each value of a tuple type is also one of another tuple type: the other one has each count of parts of the first one, and each part is below the part at its
+# place. Tuples with names have rules of their own, and none of them is one without names.
 function is_tuple_subtype(program::Program, type::Int, other::Int)::Bool
     if is_named_tuple_type(program.names, type) || is_named_tuple_type(program.names, other)
         return is_named_tuple_subtype(program, type, other)
     end
-    parts = get_part_types(program.names, type)
-    other_parts = get_part_types(program.names, other)
-    if length(parts) != length(other_parts)
+    parts = read_tuple_parts(program.names, type)
+    others = read_tuple_parts(program.names, other)
+    if !fits_part_count(parts, others)
         return false
     end
-    for index in 1:length(parts)
-        if !is_subtype(program, parts[index], other_parts[index])
+    for index in 1:length(parts.types)
+        if !is_subtype(program, parts.types[index], get_part_type_at(others, index))
             return false
         end
     end
-    return true
+    return parts.repeated == 0 || is_subtype(program, parts.repeated, others.repeated)
+end
+
+# Whether tuples with the parts `others` can have each count of parts that those with `parts` have.
+function fits_part_count(parts::TupleParts, others::TupleParts)
+    if others.repeated == 0
+        return parts.repeated == 0 && length(parts.types) == length(others.types)
+    end
+    return length(parts.types) >= length(others.types)
+end
+
+# The most parts that stand before the part that repeats in one of two tuple types, or -1 when no tuple has a count of parts that fits both types.
+function find_shared_count(parts::TupleParts, others::TupleParts)
+    count = length(parts.types)
+    other_count = length(others.types)
+    if count < other_count && parts.repeated == 0 || other_count < count && others.repeated == 0
+        return -1
+    elseif count < other_count
+        return other_count
+    end
+    return count
 end
 
 # Whether a value can have both of two tuple types.
@@ -112,17 +219,15 @@ function can_tuples_meet(program::Program, type::Int, other::Int)::Bool
     if is_named_tuple_type(program.names, type) || is_named_tuple_type(program.names, other)
         return can_named_tuples_meet(program, type, other)
     end
-    parts = get_part_types(program.names, type)
-    other_parts = get_part_types(program.names, other)
-    if length(parts) != length(other_parts)
-        return false
-    end
-    for index in 1:length(parts)
-        if !can_meet(program, parts[index], other_parts[index])
+    parts = read_tuple_parts(program.names, type)
+    others = read_tuple_parts(program.names, other)
+    count = find_shared_count(parts, others)
+    for index in 1:count
+        if !can_meet(program, get_part_type_at(parts, index), get_part_type_at(others, index))
             return false
         end
     end
-    return true
+    return count >= 0
 end
 
 # The tuple type of the values that have both of two tuple types which can meet.
@@ -130,36 +235,49 @@ function narrow_tuple_type(program::Program, type::Int, test::Int)::Int
     if is_named_tuple_type(program.names, type)
         return narrow_named_tuple_type(program, type, test)
     end
-    parts = get_part_types(program.names, type)
-    tests = get_part_types(program.names, test)
+    parts = read_tuple_parts(program.names, type)
+    tests = read_tuple_parts(program.names, test)
     narrowed = Int[]
-    for index in 1:length(parts)
-        push!(narrowed, narrow_type(program, parts[index], tests[index]))
+    for index in 1:find_shared_count(parts, tests)
+        push!(narrowed, narrow_type(program, get_part_type_at(parts, index), get_part_type_at(tests, index)))
+    end
+    if parts.repeated != 0 && tests.repeated != 0 && can_meet(program, parts.repeated, tests.repeated)
+        push!(narrowed, make_repeated_part(program.names, narrow_type(program, parts.repeated, tests.repeated)))
     end
     return make_tuple_type(program.names, narrowed)
 end
 
-# The type of a variable that gets values of two tuple types, or 0 when it can have no type: the counts differ, or two parts at one place do not join.
+# The type of a variable that gets values of two tuple types, or 0 when only one of them has names. Two tuples with the same count of parts join part by part. When a part
+# does not join or the counts differ, the type says only the type that all parts have, as `Tuple{Vararg{Int}}` does, or it is `Tuple`. So the type of a variable does not
+# grow without an end when a loop makes a longer tuple of its value.
 function join_tuple_types(program::Program, type::Int, other::Int)::Int
     if is_named_tuple_type(program.names, type) && is_named_tuple_type(program.names, other)
         return join_named_tuple_types(program, type, other)
     elseif is_named_tuple_type(program.names, type) || is_named_tuple_type(program.names, other)
         return 0
     end
-    parts = get_part_types(program.names, type)
-    other_parts = get_part_types(program.names, other)
-    if length(parts) != length(other_parts)
-        return 0
-    end
-    joined = Int[]
-    for index in 1:length(parts)
-        part = join_types(program, parts[index], other_parts[index])
-        if part == 0
-            return 0
+    parts = read_tuple_parts(program.names, type)
+    others = read_tuple_parts(program.names, other)
+    if parts.repeated == 0 && others.repeated == 0 && length(parts.types) == length(others.types)
+        joined = Int[]
+        for index in 1:length(parts.types)
+            part = join_types(program, parts.types[index], others.types[index])
+            if part != 0
+                push!(joined, part)
+            end
         end
-        push!(joined, part)
+        if length(joined) == length(parts.types)
+            return make_tuple_type(program.names, joined)
+        end
     end
-    return make_tuple_type(program.names, joined)
+    types = list_tuple_types(program.names, type)
+    for other_type in list_tuple_types(program.names, other)
+        push!(types, other_type)
+    end
+    if !has_one_type(types)
+        return NAME_TUPLE
+    end
+    return make_tuple_type(program.names, [make_repeated_part(program.names, types[1])])
 end
 
 # Whether the compiler knows the type of each value of a type, so `typeof` of the value is a constant.

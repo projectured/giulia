@@ -235,7 +235,7 @@ compile again, as for each new method that wins.
   `[Color(1, 2, 3)] == [Color(1, 2, 3)]` calls the own `==` of `Color`. `===` of two arrays still asks if they are the same array.
 
 **Rejected:** a special form for each type that needs brackets. Four plans need brackets on a value that is no array: a dictionary and a scoped value of
-[plan C](the-program-gets-its-memory-back.md), `Ref` of [the window](a-program-opens-a-window.md), and the cells of [plan D](a-field-is-found-by-its-name.md). With this rule,
+[plan C](the-program-gets-its-memory-back.md), `Ref` of [the window](../done/a-program-opens-a-window.md), and the cells of [plan D](a-field-is-found-by-its-name.md). With this rule,
 each of the four types is ordinary code of the library. **Rejected:** no brackets for a struct. The converter then writes `read_cell(c)` at about 2,900 places, and a dictionary has no
 `table[key]`.
 

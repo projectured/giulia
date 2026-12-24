@@ -139,7 +139,7 @@ function join_named_tuple_types(program::Program, type::Int, other::Int)::Int
     names = program.names
     if has_same_names(names, type, other) && has_types_of_values(program, type) && has_types_of_values(program, other)
         joined = join_tuple_types(program, get_parts_tuple(names, type), get_parts_tuple(names, other))
-        if joined != 0
+        if is_tuple_type(names, joined)
             return make_type_of_values(program, get_part_names(names, type), get_part_types(names, joined))
         end
     end
@@ -193,22 +193,22 @@ function get_nothing_partner(names::TextTable, type::Int)
 end
 
 # Why the language has no values of a written type yet, or "". In a place of an open type, a named tuple has the number of the type of each part, and a tuple whose types only the
-# run knows and a named tuple of any type have one number for all their values. So a part has no such written type.
+# run knows and a tuple of any type have one number for all their values. So a part has no such written type.
 function describe_named_tuple_fault(program::Program, type::Int)::String
     names = program.names
     if is_vector_type(names, type)
         return describe_named_tuple_fault(program, get_element_type(names, type))
-    elseif !is_tuple_type(names, type) && !is_union_type(names, type)
+    elseif type == NAME_TUPLE || !holds_tuples(names, type) && !is_union_type(names, type)
         return ""
     end
     parts = get_member_types(names, type)
-    if is_tuple_type(names, type)
-        parts = get_part_types(names, type)
+    if holds_tuples(names, type)
+        parts = list_tuple_types(names, type)
     end
     is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
     for part in parts
         # An unknown type can be an exact one, and the layout with this one says whether it can stand here.
-        if is_written && (part == NAME_NAMED_TUPLE || !is_open_type(program, part) && !is_exact_type(program, part) && !names_unknown_type(names, part))
+        if is_written && (part == NAME_NAMED_TUPLE || part == NAME_TUPLE || !is_open_type(program, part) && !is_exact_type(program, part) && !names_unknown_type(names, part))
             return combine_texts(["a part with the type ", get_text(names, part), " in the type of a tuple with names is not in the language yet; write `Any`"])
         end
         message = describe_named_tuple_fault(program, part)

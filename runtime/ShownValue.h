@@ -67,8 +67,10 @@ static bool is_assigned(char **table, int64_t type, const char *place) {
     }
 }
 
-static bool is_tuple_instance(char **table, const JuliaPart *type, const char *value) {
-    return is_inline_tuple_kind(type->kind) && can_hold_value(table, type->type, value);
+// A type such as `Tuple{Vararg{Bool}}` can have such an instance too.
+static bool is_tuple_instance(char **table, const TypeDescription *description, const char *value) {
+    const JuliaPart *type = find_julia_part(description);
+    return (description->kind == DESCRIPTION_REPEATED || is_inline_tuple_kind(type->kind)) && can_hold_value(table, type->type, value);
 }
 
 static int64_t describe_value(char **table, int64_t question, const char *value, int64_t index) {
@@ -82,7 +84,7 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     case ASK_PART_COUNT: return part->kind == VALUE_OPEN_TUPLE ? count_shown_parts(table, (const Tuple *)value) : part->count;
     case ASK_IS_ASSIGNED: return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
     case ASK_IS_IMPLICIT: return is_implicit_type(table, part->count);
-    case ASK_IS_INSTANCE: return is_tuple_instance(table, find_julia_part((const TypeDescription *)index), value);
+    case ASK_IS_INSTANCE: return is_tuple_instance(table, (const TypeDescription *)index, value);
     default: fail("the code asks an unknown question about a value");
     }
 }
@@ -104,6 +106,7 @@ static const TypeDescription *get_part_type(char **table, const TypeDescription 
         int64_t needed = find_needed_type(table, part->type);
         return needed ? (const TypeDescription *)table[needed] : type;
     }
+    if (type->kind == DESCRIPTION_REPEATED) return (const TypeDescription *)table[get_repeated_type(type, index)];
     return (const TypeDescription *)table[part->kind == VALUE_ARRAY ? part->count : part->fields[2 * index - 1]];
 }
 

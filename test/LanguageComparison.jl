@@ -1,7 +1,7 @@
 # The random comparisons of the language: the reader with the parser of Julia, the printer with the reader, and the results of a program with
 # those of stock Julia.
 
-load_helpers("Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
+load_helpers("CallDepths", "Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
 const LANGUAGE_RULES = r"before it has a value|give the variable another name|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
@@ -44,10 +44,28 @@ end
 # In the same way, a pair such as `DEPTH => 2` is no value of a variable with the name `with`.
 const HIDDEN_WITH = r"\bwith\b(?!\()"
 
+# Julia reads the call of a symbol such as `:for(x)` or `:+(x)`. Behind the `:`, the language has only a name.
+const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue|do|else|elseif|export|finally|catch|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\("
+
+# Julia reads a sign in parentheses behind a `:` as a symbol, such as `:(=)`. For a sign that is no value, the reader misses a value.
+const SIGN_SYMBOL = r":\(\s*[^\w\s()\[\]{}\"'#,;]+\s*\)"
+
+"""
+Whether the new reader refuses a text because of a symbol such as `:(=)`. With the symbol `:a` in its place, Julia must accept the text, and the new reader must give the
+same tree or be stricter for another reason. So another fault in the same text stays a difference.
+"""
+function has_sign_symbol(text)
+    named = replace(text, SIGN_SYMBOL => ":a")
+    expected = named == text ? nothing : JuliaReader.describe_definitions(named)
+    return expected !== nothing && (describe_definitions(named) == expected || is_stricter(named, find_messages(named)))
+end
+
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
+                              any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(HIDDEN_WITH, text) && any(contains("=> "), messages) && any(contains("the operators are"), messages) ||
-                              occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
+                              occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
+                              any(contains("a value is missing before `"), messages) && has_sign_symbol(text)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """
@@ -209,31 +227,37 @@ function compare_random_prints(random, count)
 end
 
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
-# The same functions with the check of the objects of the arguments.
-const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = add_kept_check)
+# The same functions with the check of the objects of the arguments and of the calls that wait.
+const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = expression -> add_depth_check(expression, add_kept_check))
 
 """
 Run `count` random programs of the whole language, each one with or without direct code, and compare each call with stock Julia. Also compare the
-selections of the methods of the families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, its machine code takes no memory, and stock Julia
-checks what the result and the objects of the arguments hold after each call. After them, `count` programs of objects get this check too.
+selections of the methods of the families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, and one whose bytes the compiler knows declares them, its machine code takes no memory, and stock Julia
+checks what the result and the objects of the arguments hold after each call. The calls that wait in stock Julia are never more than the depth that the compiler finds. After them, `count` programs of objects get the check of the
+objects too, and a quarter as many programs with cycles of calls that of the depth.
 """
 function compare_language_programs(random, count)
-    calls = different = no_winner = limited = selections = made_nothing = checked = kept = results = fresh = 0
+    calls = different = no_winner = limited = selections = made_nothing = checked = kept = results = fresh = exact_depths = made_bytes = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
         program = ask_about(TEXT_FUNCTIONS * text)
         check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), (slot, result) -> list_result_objects(program, slot, result))
-        declared_text, declared = declare_made_nothing(program, text)
+        depths = start_depth_check!(slot -> only(read_call_depths(program, [slot])))
+        declared_text, declared, with_bytes = declare_made_bytes(program, text)
+        made_bytes += with_bytes
         memory = find_memory_differences(program)
         different += length(memory)
         isempty(memory) || println("The code takes memory where the fact says that it does not, or the other way round: ", join(memory, ", "), "\nin the program:\n$text\n")
         differences = find_differences(declared_text, program_calls; known_text = TEXT_FUNCTIONS, known = CHECKED_TEXT_MODULE, is_interpreted = true,
-                                       time_limit = 0.02, change = add_kept_check, is_direct = rand(random, Bool))
+                                       time_limit = 0.02, change = expression -> add_depth_check(expression, add_kept_check), is_direct = rand(random, Bool))
         made_nothing, checked, kept, results = made_nothing + declared, checked + sum(values(check.calls); init = 0), kept + check.kept, results + check.results
         fresh += check.fresh
         different += length(check.faults)
         isempty(check.faults) || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
+        exact_depths += depths.exact
+        different += length(depths.faults)
+        isempty(depths.faults) || println("The calls go deeper than the compiler says: ", join(depths.faults, '\n'), "\nin the program:\n$text\n")
         calls += length(program_calls)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
         limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
@@ -249,8 +273,10 @@ function compare_language_programs(random, count)
         different += counts.different
     end
     objects = compare_kept_objects(random, count)
-    return (; calls, different = different + objects.different, no_winner, limited, selections, made_nothing, checked = checked + objects.checked,
-            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh)
+    cycles = compare_call_depths(random, cld(count, 4))
+    return (; calls, different = different + objects.different + cycles.different, no_winner, limited, selections, made_nothing, made_bytes, checked = checked + objects.checked,
+            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, exact_depths = exact_depths + cycles.exact,
+            refused_calls = cycles.refused)
 end
 
 """
@@ -386,6 +412,8 @@ function write_julia_signature(name, method)
     function write_type(type)
         type === Int && return "Int"
         type === Tuple{} && return "Tuple{}"
+        type === Tuple && return "Tuple"
+        type isa Core.TypeofVararg && return "Vararg{$(write_type(type.T))}"
         type isa Union && return "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}"
         type isa DataType && type <: Vector && return "Vector{$(write_type(eltype(type)))}"
         type isa TypeVar && return "<:$(write_type(type.ub))"
