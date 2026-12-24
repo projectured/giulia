@@ -144,7 +144,8 @@ int run_client(int argument_count, char **arguments) {
     request.size = request.capacity = request.size + folder_size;
     if (has_input(argument_count, arguments)) read_all(&request, STDIN_FILENO);
     int connection = connect_to_server();
-    int64_t header[2] = {request.size, argument_count + 1};
+    // The number of texts is negative. A positive number is the sign of a client that sends no folder.
+    int64_t header[2] = {request.size, -(argument_count + 1)};
     send_bytes(connection, header, sizeof header);
     send_bytes(connection, request.bytes, request.size);
     Buffer answer = {allocate(1, 1), 1, 1};

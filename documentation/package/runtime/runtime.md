@@ -250,6 +250,9 @@ A question of a test about a file of the machine is an input of its result. [Inp
   and its key beside the keys of the code. So the store has no new table for it.
 - **Before a kept result counts, the server asks each question again,** with the same function `ask_system`. The server in the language calls `find_input_key` in its own process. The server in Julia starts `giulia find-input-keys`.
 - **The client sends the folder of the agent** as the last text of each request. The run process and the questions of the server start there. When the agent deleted this folder, they start at `/`.
+- **A `giulia` that sends no folder gets an error.** The number of the texts in the header of a request is negative. A positive number comes from an older `giulia`, and its last
+  argument is no folder. A server writes its own `giulia` into the folder of the store at each start, so only a copy that a person put there can be older. An older server reads no
+  argument from a negative number, so it answers with its list of commands and changes nothing.
 - **The path in the record is that of the program,** and not the whole path. So two agents with equal files in two folders share a result. A path that goes through the folder of the test, such as
   `/tmp/giulia-test/../../etc/hosts`, stands there as the place that it names, because the machine has no such folder.
 - **`open` for a read takes all bytes of the file,** and the test reads this copy. So the key is that of what the test could see.

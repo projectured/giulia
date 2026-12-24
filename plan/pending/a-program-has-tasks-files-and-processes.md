@@ -1295,6 +1295,8 @@ The record of this test has the functions that ran, and two more names:
   An `open` with the flags of a read counts as `openread`.
 - **The hash is BLAKE2b with 256 bits,** in plain C ([Hash.c](../../runtime/Hash.c)). Measured for 100 files with 100 KB each, with the reads: 7 ms. SHA-256 in plain C takes 25 ms, more than the limit of 20 ms. The reads alone take 0.3 ms.
 - **The folder of the agent is the last text of each request,** and an argument of `run-tests`, `run-profile` and `compare-test-runs`. When the agent deleted its folder, a relative path starts at `/`.
+- **An older `giulia` gets one sentence, and no wrong answer.** The number of the texts in the header is negative. Without this sign, a new server takes the last argument of an older
+  client as the folder, and `show main one` shows the whole program. An older server that gets a negative number reads no argument, and answers with its list of commands.
 - **Each `open` takes a new copy.** The first design kept the first copy for the whole run. Then a test that waits for a change of a file never sees it. A file that changed during the test stands in the record with two keys, so the result holds for no
   later request.
 - **The facts:** a call that only reads is no effect outside, and changes the memory of the run, as section "The word for an input is no new word" says.

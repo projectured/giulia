@@ -41,7 +41,7 @@ function ask(server, arguments...; input = "")
     text = join(argument * '\0' for argument in (arguments..., pwd())) * input
     start = time_ns()
     connection = Sockets.connect(joinpath(server.folder, "socket"))
-    write(connection, sizeof(text), length(arguments) + 1, text)
+    write(connection, sizeof(text), -(length(arguments) + 1), text)
     first_byte = read(connection, UInt8)
     first_time = (time_ns() - start) / 1e6
     answer = Char(first_byte) * String(read(connection))

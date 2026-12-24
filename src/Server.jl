@@ -216,12 +216,19 @@ function answer_requests!(server::Server, listener::PipeServer)
     end
 end
 
+const OLD_CLIENT_REFUSAL = "this giulia is older than its server: start the server again, and it writes the right giulia into the folder of the store"
+
 # A request is its size, the number of its texts, each text with a zero byte after it, and the input. The texts are the arguments and then the working folder of the agent.
+# Their number is negative. A client that sends no folder gives a positive one, and gets a refusal: its last argument is no folder.
 # An answer is one byte, `0` when the request was good, and then the text. The answer to `run` is
 # the byte `r`, and then the messages of the run until its process ends.
 function answer_connection!(server::Server, connection::IO)
-    size, text_count = read(connection, Int), read(connection, Int)
+    size, text_count = read(connection, Int), -read(connection, Int)
     request = IOBuffer(read(connection, size))
+    if text_count < 1
+        write(connection, '1', make_answer(false, (; error = OLD_CLIENT_REFUSAL)).text)
+        return
+    end
     arguments = [String(readuntil(request, 0x00)) for _ in 1:text_count]
     folder = pop!(arguments)
     input = read(request, String)

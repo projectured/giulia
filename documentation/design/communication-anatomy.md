@@ -13,7 +13,7 @@ Two forms cover each message:
 
 | Form | Where | What it is |
 | --- | --- | --- |
-| text | between an agent and a server | The request is the arguments of the command line, the input when the command reads it, and the working folder of the agent. The answer is one byte, `0`, `1` or `r`, and then JSON or a text, which ends with a line end. When the process of a request ends too early, the server sends a zero byte and the answer with the fault, which takes the place of all before it. |
+| text | between an agent and a server | The request is the arguments of the command line, the input when the command reads it, and the working folder of the agent. The number of these texts is negative, and a server refuses a request with a positive number: it comes from an older `giulia`, which sends no folder. The answer is one byte, `0`, `1` or `r`, and then JSON or a text, which ends with a line end. When the process of a request ends too early, the server sends a zero byte and the answer with the fault, which takes the place of all before it. |
 | numbers | between a server and a run process, and between the processes of a server | 64-bit numbers. A text is the number of its bytes and then the bytes. The head of the C file or of the `.gl` file of the receiver lists the numbers. |
 
 ## Who talks to whom

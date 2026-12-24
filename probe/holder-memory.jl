@@ -26,7 +26,7 @@ end
 function ask(folder, arguments...; input = "")
     text = join(argument * '\0' for argument in (arguments..., pwd())) * input
     connection = Sockets.connect(joinpath(folder, "socket"))
-    write(connection, sizeof(text), length(arguments) + 1, text)
+    write(connection, sizeof(text), -(length(arguments) + 1), text)
     return String(read(connection))
 end
 

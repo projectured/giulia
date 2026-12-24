@@ -239,8 +239,9 @@ function route_request(state::ServerState, connection::Int, flags::Int)
         return
     end
     size = read_bytes_number(bytes, 1, 8)
+    text_count = 0 - read_bytes_number(bytes, 9, 8)
     arguments = read_peeked_texts(bytes, count, size)
-    if length(arguments) < read_bytes_number(bytes, 9, 8) && length(arguments) < 3 && count < 16 + size && count < length(bytes)
+    if length(arguments) < text_count && length(arguments) < 3 && count < 16 + size && count < length(bytes)
         if is_left
             remove_event!(state.events, connection)
             close_file(connection)
@@ -248,7 +249,9 @@ function route_request(state::ServerState, connection::Int, flags::Int)
         return
     end
     remove_event!(state.events, connection)
-    if length(arguments) == read_bytes_number(bytes, 9, 8)
+    if text_count < 1
+        arguments = String[]                 # a copy of the server refuses the request of an old client
+    elseif length(arguments) == text_count
         pop!(arguments)                      # the folder of the agent
     end
     branch = find_request_branch(arguments)
@@ -278,7 +281,7 @@ function has_all_arguments(bytes::Vector{UInt8}, count::Int)
             text_count = text_count + 1
         end
     end
-    return text_count == read_bytes_number(bytes, 9, 8)
+    return text_count == 0 - read_bytes_number(bytes, 9, 8)
 end
 
 # The first three texts of a request, or fewer when the bytes have fewer. The folder of the agent is one of them when a request has fewer than three arguments.
@@ -405,7 +408,10 @@ struct Request
     input::String
 end
 
+const OLD_CLIENT_REFUSAL = "this giulia is older than its server: start the server again, and it writes the right giulia into the folder of the store"
+
 # A request is its size, the number of its texts, each text with a zero byte after it, and the input. The texts are the arguments and then the folder of the agent.
+# Their number is negative. A client that sends no folder gives a positive one, and gets a refusal: its last argument is no folder.
 # When the agent ends before it sent all, the process ends.
 function read_request(connection::Int)::Request
     header = read_numbers(connection, 2)
@@ -416,9 +422,14 @@ function read_request(connection::Int)::Request
     if read_bytes!(connection, request, 1, length(request)) < length(request)
         end_process(0)
     end
+    text_count = 0 - header[2]
+    if text_count < 1
+        send_answer(connection, make_error_answer(OLD_CLIENT_REFUSAL))
+        end_process(0)
+    end
     arguments = String[]
     place = 1
-    while length(arguments) < header[2]
+    while length(arguments) < text_count
         argument = read_c_text(get_address(request) + place - 1)
         push!(arguments, argument)
         place = place + ncodeunits(argument) + 1

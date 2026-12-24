@@ -2,6 +2,8 @@
 
 load_helpers("Example", "FileComparison", "InstanceUse", "NewServerUse", "ServerUse")
 
+using Sockets
+
 const INPUT_PROGRAM = """
     function read_person()::String
         return read("person.json", String)
@@ -150,6 +152,33 @@ const INPUT_STEPS = [
             end
         end, "TMPDIR" => temporary)
     end
+end
+
+"Send a request as a client that sends no folder: the number of its texts is positive. Return the answer."
+function ask_without_folder(folder, arguments...; input = "")
+    text = join(argument * '\0' for argument in arguments) * input
+    connection = Sockets.connect(joinpath(folder, "socket"))
+    write(connection, sizeof(text), length(arguments), text)
+    return String(read(connection))
+end
+
+"Check that the server of a folder refuses each request without the folder of the agent, and that the program stays."
+function check_old_client(send, folder)
+    send("set", "main"; input = "function one()\n    return 1\nend\n\nfunction two()\n    return 2\nend\n")
+    program = last(send("show", "main"))
+    refusal = "1{\"error\": \"this giulia is older than its server: start the server again, and it writes the right giulia into the folder of the store\"}\n"
+    # Without the refusal, the server takes the last argument as the folder, and `show main one` shows the whole program.
+    for (arguments, input) in ((["show", "main", "one"], ""), (["set", "main"], "function one()\n    return 3\nend\n"), (["branch", "other", "main"], ""), ([], ""))
+        @test ask_without_folder(folder, arguments...; input) == refusal
+    end
+    # An input that is larger than what a connection holds: the server reads all of it, so the client gets the answer and no error.
+    @test ask_without_folder(folder, "set", "main"; input = "# a comment\n"^100_000) == refusal
+    @test last(send("show", "main")) == program && first(send("show", "other")) == 1
+end
+
+@testset "a client that sends no folder gets one sentence, and changes nothing" begin
+    with_open_server((server, send) -> check_old_client(send, dirname(server.runtime_path)))
+    mktempdir(folder -> with_new_server(send -> check_old_client(send, folder), folder))
 end
 
 @testset "a test sees one version of a file at each open, and a pipe is no input" begin

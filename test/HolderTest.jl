@@ -43,7 +43,7 @@ end
 function start_request(folder, arguments...)
     text = join(argument * '\0' for argument in (arguments..., pwd()))
     connection = Sockets.connect(joinpath(folder, "socket"))
-    write(connection, sizeof(text), length(arguments) + 1, text)
+    write(connection, sizeof(text), -(length(arguments) + 1), text)
     return connection
 end
 
@@ -270,7 +270,7 @@ end
             @test wait_until(() -> !any(process -> process.name == "request", list_process_tree(getpid(server))))
             before = count_files()
             # Three bytes, and a header whose arguments do not come.
-            for bytes in (UInt8[1, 2, 3], [collect(reinterpret(UInt8, [100, 3])); UInt8('s')])
+            for bytes in (UInt8[1, 2, 3], [collect(reinterpret(UInt8, [100, -3])); UInt8('s')])
                 socket = Sockets.connect(joinpath(folder, "socket"))
                 write(socket, bytes)
                 close(socket)
