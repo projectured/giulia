@@ -84,6 +84,10 @@ Each copy of the compiler as a file wrote the same bytes for the two sources.
   - `collect` had a reader of the slots already. It is now `read_code_slots` beside `read_code`, and all callers use this one. So the step adds no reader.
   - An array from `undef` has only zeros in Giulia, because the run process clears a page before its first use. So no caller of `make_bytes` can read a byte without a value. `SmallFormTest` checks the zeros in memory that a search made
     free, with a search at each value, with the searches of the tests, and with a memory limit of 1 MB.
+  - **The exact run on 2026-12-24,** against the base 99356157: a build without an edit needs 691 in place of 1,296 million instructions (−46.7 %), and a build after an edit 787 in place of 1,389 (−43.3 %). An edit whose results many functions
+    reach needs 40 % fewer, an edit of an older program 34 %, and a report about it 28 %. The first `set` and build of the compiler needs 1.3 % fewer. No row is worse by more than its step.
+  - The comparisons `store`, `servers`, `builds`, `programs`, `language`, `executables`, `questions` and `again` found no difference from the seed 1000 on.
+  - `KeptAnswerTest` used 9.6 to 16.7 % of the budget of the tests with this change, and 9.0 to 12.1 % without it. The largest count comes from a job whose memory was nearly full, because Julia then searches more often.
 - [ ] **Step 2: a probe.** The five changes of section 3 in a copy, and the time and the memory of a `set` of 2,300 and of 9,197 functions before and after, one after the other on the same processors. **When the `set` of 9,197
   functions gets less than 5 % faster, the plan stops for a decision of the owner.**
 - [ ] **Step 3: the five changes,** one commit for each place, with the same answers and the same stores in the comparisons `store`, `servers`, `loads` and `builds`.
