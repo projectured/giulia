@@ -479,7 +479,8 @@ julia --project=comparison comparison/compare.jl --time 2400             # each 
   calls the methods for a value of an open type itself, and an instance asks its run process for the method. So the two ways test different code. The draw of a round chooses the way for a program of `language`.
   When the program throws a value, an executable writes the text of its `showerror`, and an instance prints the value. Only the answer of an instance has the type of a thrown tuple.
 - **The checks of the memory:** each process of Giulia in the comparison, also the server, runs with [the settings of the tests](../package/runtime/memory.md#the-settings-of-the-tests).
-- **A round has the random work of the same kind** of `run-comparisons.jl` with the same seed, and it gives the same counts.
+- **A round has the random work of the same kind** of `run-comparisons.jl` with the same seed, and it gives the same counts. Only `checked` and `results` of `language` can be larger,
+  because a call that throws a value in an executable runs two times in stock Julia.
 - **The definitions of other folders:** it takes the random programs and the rules of the comparisons out of the files of `test/` by their names ([Definition.jl](../../comparison/Definition.jl)), and the checks of the conditions in stock Julia from
   `src/ConditionChecks.jl`. When a branch gives one of these definitions another name, the comparison stops and says which name is missing.
 - **A difference:** the output has the program and both results, and a line `repeat:` with the command that repeats the round. The exit code is 1. A job of [the night](#the-run-of-each-night) runs all kinds.

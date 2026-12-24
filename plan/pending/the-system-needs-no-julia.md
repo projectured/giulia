@@ -889,5 +889,7 @@ So a round of 11,000 texts needs about 1 s in Giulia and 4 s in stock Julia, and
   correction is a commit of this branch: `list_struct_slots!` asks `has_type` too. A test in `FieldNameServerTest.jl` repeats the fault with a program of 9 lines.
 - **After the merge with the tuples of each length of `main` on 2026-12-24,** the comparison has the new checks of the old one: the depth of the calls, the bytes that a method makes, and the exact type of a thrown tuple.
   Three questions to the compiler are new for them. All kinds pass: 338 checks in 7 min with 2 cores and 2.9 GB, of which 1.5 min are the new checks of the language.
+  On the seeds 1000 and 1001, the reader, the printer, the library and the language give the counts of the old comparison again: 2,076 and 807 accepted texts, 170,000 calls of the library and 270 calls of programs, 0 different.
+  Only `checked` and `results` of the language are larger, by 12 and 4. These are the second calls in stock Julia that give the text of `showerror` for an executable.
 - **All kinds** with their few rounds need 5 to 7 min with 2 cores and 3 GB. A job of the night runs them for 40 minutes; this job is a proposal of the assistant.
 - **For the rest of part 7:** the definitions that `comparison/` takes from `CheckerTest.jl`, `CodeTest.jl`, `LanguageTest.jl` and `NamesTest.jl` move into `comparison/` when these files go away.
