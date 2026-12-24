@@ -2381,3 +2381,31 @@ A summary also names the scoped values that the method can reach, and a new task
 The check in stock Julia now also reads the arguments after a call that throws, the parts of a `Memory`, and what a task holds: its function, its result and its scoped values. A `fetch` or a `wait` makes the objects of a
 method unknown, so only `run_objects` calls the methods with them. For each form, a summary that says too little about its methods gives a difference. The programs
 have two scoped values with objects. A wrong rule in the compiler, where each `with` hides all scoped values and not only its own, gave a difference in 2 of 12 programs. 400 programs with the right rule had none.
+
+**A limit that this part found.** At the safety level 2, the run compares the content of the arguments at the start and at the end of a method that declares `reads_only` or `writes`. It does not look at the scoped values.
+So the run ends for the call `run_action(Action(() -> rename!(item)))` below, whose value changes an object of the argument, and not for `run_action(Action(rename_current!))`, whose value changes the object of `CURRENT`:
+
+```julia
+function run_action(action::Action)::Bool
+    declares(reads_only)
+    action.run()
+    return true
+end
+```
+
+A condition can not reach such a call, because the compiler can not say that a call of a value ends. **Proposal of the assistant, not built:** the check also takes the content of the scoped values with an object that are active
+at the start of the method. This is a new check of the run, so it needs the word of the owner.
+
+### Part 2: the red seeds of the night run on aa2bcbf3
+
+The run 51536382228 had 13 red seeds in the seven kinds of this part. Each of them has a cause, and none is a fault of a fact. Each seed ran again with the comparison files of its night and the named repair, and then had
+no difference. All repairs are on `main`.
+
+| Kind | Seeds, after 202612240 | The cause | The repair |
+| --- | --- | --- | --- |
+| `language` | 041 | the test: the rule for two methods of which only Julia finds a winner did not know an exact named tuple | 31f1cc28 |
+| `memory` | 011 | the test: the own `show` of an exception is newer than the function that calls it | 3eaae906 |
+| `conditions` | 027, 039, 085, 091, 099, 100, 135 | the test: one of its two texts left out the set of a function, and a `requires` with a call that selects its method is valid only with this set | d2abe1e2 |
+| `structs` | 284 | the run: a `catch` must end the error about a value with a broken condition | 2bbf4ee4 |
+| `structs` | 720 | the test: the model counted the elements at the throw, and the run counts them at its end | d92a712d |
+| `tasks` | 206, 395 | `explain`: a run that ends in a task without a call gave a fault in the server | 3870fc05 |
