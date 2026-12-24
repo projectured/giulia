@@ -35,7 +35,7 @@ The other decisions are proposals of the assistant. The owner approved them on 2
 | P4 | A list of names finds the checks that depend on the implementation, and a second list names single checks. Each entry has its reason, and the report counts what each reason takes out (section 4.1). | A choice of files by hand. `core.jl` has both kinds of checks, sometimes in one test set. |
 | P5 | The tool changes only the marks of a test, by the table of section 4.2. All other text goes to Giulia byte for byte. | Small helps, such as another form for `let`. They hide what the number must show (decision 3). |
 | P6 | A check has one of three results: it passes, it is refused, or it differs (section 4.3). | Only passed and not passed. A refused text is a missing feature, and a different result is a fault. |
-| P7 | A form that Giulia does not have on purpose counts as refused, for example `@atomic`. | Such checks stay out. The number then looks better than it is for a program of Julia. |
+| P7 | A form that Giulia does not have on purpose counts as refused, for example code at the top level. | Such checks stay out. The number then looks better than it is for a program of Julia. |
 | P8 | The tests come from the folder `share/julia/test` of the Julia that runs the tool. The repository holds no copy. The report names the version. | A copy in git: 130,000 lines, with a licence notice, that somebody must bring up to date. |
 | P9 | The tool is a kind of the comparison with stock Julia in the new folder `comparison/`, and it uses only the commands of `giulia`. | A part of the converter in the repository of the editor. It changes the text, and Giulia must not depend on the editor. |
 | P10 | The report and its record are files of a run and not files in git. A run compares with the record of the run before it. | A record in git. Each land that adds a form changes it, so two branches always have a conflict. |
@@ -265,10 +265,27 @@ The most frequent reasons in the sample of the 27 files:
 | 59 | 13 | a macro of `Base` |
 | 46 | 10 | a type with a `where` of its own |
 
+**Which of these forms has a plan,** by a search in the plans and the documents on 2026-12-24:
+
+| Form | State | Where |
+|---|---|---|
+| `let` | in a plan | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 3, approved on 2026-12-24 |
+| a short function `f(x) = x` | in a plan, and a rule against it | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 1. [The guide of the agent](../../documentation/guide/agent-guide.md) says to write `function` … `end` with `return`. The owner decided on 2026-12-24 that this rule goes away. |
+| code at the top level | a decision against it | The owner, 2026-12-16, in [the smallest language](../done/the-smallest-language-runs-the-whole-cycle.md): the top level holds only definitions. |
+| a default value of a field | in a plan | Section 10 of [the macros](the-macros-are-a-program-of-their-own.md) names it. |
+| an `@atomic` field | in a plan | Step 5 of [the tasks](a-program-has-tasks-files-and-processes.md) |
+| a `const` field | in a plan | [The simple forms](a-program-keeps-the-simple-forms-of-julia.md), step 4 |
+| a macro of a program | in a plan | [The macros](the-macros-are-a-program-of-their-own.md), of which step 1 is done. The others come after the JSON editor. |
+| a macro of `Base` | in a plan only in part | `@lock` and `@sync` come with the macros. `@inline`, `@inbounds` and `@simd` are in step 1 of the simple forms, as marks that change nothing. No plan names `@isdefined`. |
+| a type with its own `where` | no plan | The message of the parser names the `where` of the method as the other form. `Vector{<:Point}` is in the language, and it is another type. |
+
+The owner asked for the plan of the simple forms on 2026-12-24, after a first version of this table.
+
 **The one check that differs** is `namedtuple.jl:272`: Julia throws a `FieldError` for a name that no part of the tuple has, and Giulia ends the run. It is a documented exception
 ([the document of the language](../../documentation/package/compiler/language.md#tuples-with-names) says that no `catch` takes it).
 
-**The share of the checks that pass is small today:** 1 % in the three files, and 2 % in the sample. A check needs each form around it, so one missing form refuses the whole check. The number says little about a program that somebody writes for Giulia.
+**The share of the checks that pass is small today:** 1 % in the three files, and 2 % in the sample. A run of all 4,892 checks gave 89 with Giulia e78a9d29, which is 1.8 %, in 81 s, and 104 with 446afa66, the branches of the
+next land. A check needs each form around it, so one missing form refuses the whole check. The number says little about a program that somebody writes for Giulia.
 
 **The place of this work.** It serves no step to the JSON editor, so it comes behind that work: one job at a time, and the session "Giulia coordinator" says when.
 

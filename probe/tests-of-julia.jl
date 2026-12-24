@@ -696,11 +696,11 @@ function describe_form(message)
     return string(kind)
 end
 
-"What Giulia says about a cut: `passes`, `refused` or `differs`, with all messages, and the seconds of the commands."
-function ask_giulia(send, cut::Cut, number::Int)
+"What Giulia says about the text of a check: `passes`, `refused` or `differs`, with all messages, and the seconds of the commands."
+function ask_giulia(send, text::String, number::Int)
     branch = "check-$number"; start = time()
     program = send("branch", branch, "library")["program"]
-    answer = send("set", branch, "--from", string(program), "--all"; input = write_program(cut))
+    answer = send("set", branch, "--from", string(program), "--all"; input = text)
     send("delete-branch", branch)
     seconds = time() - start
     errors = get(answer, "errors", nothing)
@@ -804,7 +804,7 @@ function main(arguments)
         with_server(abspath(folder)) do send
             println("the server and the library: ", round(time() - start; digits = 1), " s"); start = time()
             asyncmap(enumerate(counted); ntasks = tasks) do (number, row)
-                row.giulia, row.message, row.seconds = ask_giulia(send, row.cut, number)
+                row.giulia, row.message, row.seconds = ask_giulia(send, write_program(row.cut), number)
             end
         end
         println("Giulia: ", length(counted), " checks in ", round(time() - start; digits = 1), " s with ", tasks, " tasks")
