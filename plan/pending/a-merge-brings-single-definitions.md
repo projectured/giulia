@@ -5,7 +5,8 @@
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
 > step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5,
-> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). Step 6 waits for it, and also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). An older fault that step 5 found is repaired in
+> [section 14](#14-a-field-of-two-structs). Step 6 waits for step 5, and also for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -888,3 +889,69 @@ The other random comparisons with merges have no difference on the same code: `m
 
 **The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it. The repairs 9 to 11
 have no exact run of their own yet.
+
+## 14. A field of two structs
+
+Built on 2026-12-24, on the branch `two-owners`. The owner approved the two parts of the repair on this day, and later on the same day the land, with a new seed and with up to 3 % more memory for the compile of the
+compiler.
+
+**12. A merge could give two structs one field,** also a full merge, in both servers. This fault is older than this plan, and `main` has it. A use of a field has only its number, so the compiler
+could not say which struct a use means.
+
+| Step | What occurs |
+|---|---|
+| `main` has `struct Box` with the field `size`, and `read_box` reads it. | The use in `read_box` holds the number of the field. |
+| Alice deletes `Box`. | The text of `read_box` shows `box.size₆` now. |
+| Alice writes `struct Bag` with the field `size₆`. | `Bag` gets the field of `Box`, so each use of the field stays right. This is the usual way to give a struct another name with other methods. |
+| `giulia merge alice main --only Bag`, or a full merge when `main` gave `Box` a new method, a new condition or a new field | Before the repair, both structs lived in `main` with one field, and there was no question. |
+
+What could occur in such a program:
+
+- A `maintains` of one of the two structs did not run after a write to the field through a value of the type `Any`.
+- When the field has the type `Int` in one struct and `String` in the other one, a read took the wrong type. The run ended with signal 11.
+- A new name for the field of one struct changed the other one too.
+- After an agent gave `Bag` a field of its own, a read of a `Box` could still end with the `FieldError` "a value of Box has no field size", until somebody wrote `Box` again.
+
+**The repair has two parts** ([decision 200](../../documentation/design/architecture-decisions.md#200-a-field-belongs-to-one-struct)):
+
+- [x] **The merge asks.** The struct of the target keeps the field, and the one of the source gets a new field with the same name. This is a conflict with the part `struct`, which has the texts of
+  both structs. The agent decides it as each other conflict ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)).
+- [x] **The compiler gives both structs an error** when two structs of a program have one field. No edit and no merge makes such a program now, but a store or a git repository of an older version can have
+  one. One `set` of one of the two structs repairs it, also with the same text.
+
+**What the work found:**
+
+- *The new field must exist before the merge reads the text of the agent.* The first design separated the fields after it. Then a name in the text could mean the field of the other struct, and when both branches gave
+  the field a new name, a second question came after the decision.
+- *The first struct can lose the field in the decision.* Then the second one gets the old field back, and all uses of the source stay right.
+- *The random edits did not reach the fault.* They now give the field of a deleted struct to another struct by its number, and each program of a comparison gets the check that no field has two structs.
+- *The tests are red without the repair:* the new tests of `MergeTest`, `BinderTest`, `SmallMergeTest` and `NewServerTest`, 6 of 30 rounds of `merges` (seeds 1 to 30), and 3 of 26 rounds of
+  `program-merges` (seeds 41000 to 41025). With the repair, 32 rounds of `program-merges` (seeds 41000 to 41031) have no fault.
+
+**The cost of the check,** from two exact runs on 2026-12-24, one after the other: `f0e3f6fa` without the repair, and `c75ec337`, which is the same program with it.
+
+| Measure | Without | With | Difference |
+|---|---:|---:|---:|
+| the compiler as a file compiles its source of 2bb1785, a source that never changes, million instructions | 3,803.6 | 3,803.9 | +0.01 % |
+| from the edit to its results, the example, million instructions | 56.27 | 56.36 | +0.16 % |
+| from the edit to its results, 10,000 functions, no other reaches `wrap`, million instructions | 77.65 | 77.74 | +0.11 % |
+| a build after an edit of one function, million instructions | 1,392.0 | 1,390.3 | −0.12 % |
+| the first build of the compiler, `set` and `build`, million instructions | 157,825 | 158,411 | +0.37 % |
+| the compiler as a file compiles its own source, million instructions | 11,312 | 11,374 | +0.55 % |
+| the program `CompilerRounds`, a round, million instructions | 11,730 | 11,866 | +1.16 % |
+| the compiler as a file compiles its own source, largest memory, kB | 437,456 | 447,956 | +2.40 % |
+
+So the check costs nearly nothing: an answer of `ASK_SHARED_FIELDS` is an empty text for each struct of a normal program. The last four rows grow with the source of the compiler, which has 231 lines more
+(0.53 % of its bytes). The largest memory grows in steps of about 10 MB: the exact runs of 2026-12-24 have values near 436, 447 and 456 MB. This change passes one step. This row is above the limit of 2 %, and
+the owner accepted up to 3 % on 2026-12-24. The three rows about the memory of 16 programs also differ by more than 2 %, such as 304 against 364 kB that a program has alone. This is not from this change: these values change
+between the runs of one commit too, such as 304, 340 and 368 kB at `74375d18`.
+
+**The checks at `c75ec337`** on 2026-12-24:
+
+- *Test files:* 41 files pass, also `KeptAnswerTest`. `CloneTest` needs a new seed, as the next paragraph says.
+- *Short comparisons without a difference:* `merges` (31 field conflicts), `program-merges` (5 field conflicts), `small-merges`, `git-merges`, `exchange`, `binder`, `queries`, `servers`, `store`, `forms`, `proof` and `questions`.
+- *Short comparisons with one red round of 200:* `loads` (seed 1107) and `texts` (seed 1189). Both rounds are red in the same way with the compiler of `f0e3f6fa`, so this change does not make them.
+
+**The land needs a new seed.** `CloneTest` is red at `c75ec337` with the seed in git, and also at `f0e3f6fa` without the repair, because this seed is older than the source: a clone then compiles more than the limit
+of a test file permits. With a new seed, `CloneTest` passes at `c75ec337` with 11.6 % of the budget, and the limit is 13 %. This seed has 4,181 functions in 3,907,830 bytes, against 3,887,868 bytes in git, and the
+second seed of the chain is equal to the first one. The seed was made in a temporary copy. The last merge of the branch makes the one for the land.
