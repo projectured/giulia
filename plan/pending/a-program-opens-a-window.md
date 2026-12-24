@@ -341,7 +341,8 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
     has each use of a `Ref`, and stock Julia runs it with its own one. The groups of the tasks have a test of their own too.
   - [x] the rule for a call of C at the places of the table in section 5.5: the check, the code, the facts with the field, the trace, and the messages, each with a test that
     fails without it; and a test that a `Ref{Float64}` counts as a float
-  - [ ] a run in which C keeps the address of a `Ref` while a search for free memory moves the other values
+  - [x] a run in which C keeps the address of a `Ref` while a search for free memory moves the other values. The first form of this test also passed without the rule, because a page with a value whose
+    address is on the stack does not move. So another object holds the `Ref` now, and it lies in another page. Without the rule, the program then reads the old value after C wrote.
   - [ ] the program of the window with `Ref`, and measures 1, 2 and 4 again. It gives C a `Ref` for each rectangle, for the size of the picture, and for each event. So no event lies in the
     memory of C any more.
   - [ ] a new seed, the records, the documents and the decision 179

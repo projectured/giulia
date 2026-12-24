@@ -140,20 +140,36 @@ const REFERENCE_PROGRAM = """
         return join_texts(parts, ",")
     end
 
-    # C keeps the address while the program makes 2 MB of short-lived values. In the tests, each search for free memory moves each page that can move.
-    function run_kept(text::String)
-        for index in 1:5000
+    mutable struct Owner
+        number::Ref{Cint}
+    end
+
+    # The short-lived boxes put the owner into another page than the `Ref`.
+    @noinline function make_owner(count::Int)
+        number = Ref{Cint}(3)
+        for index in 1:count
             boxes = [Box(index)]
         end
-        number = Ref{Cint}(3)
-        ccall((:keep_number, KEEPER), Cvoid, (Ptr{Cint},), number)
+        return Owner(number)
+    end
+
+    @noinline function give_number(owner::Owner)
+        ccall((:keep_number, KEEPER), Cvoid, (Ptr{Cint},), owner.number)
+        return nothing
+    end
+
+    # C keeps the address while the program makes 2 MB of short-lived values. In the tests, each search for free memory moves each page that can move. A page
+    # with a value whose address is on the stack does not move, so only the owner is there.
+    function run_kept(text::String)
+        owner = make_owner(5000)
+        give_number(owner)
         sum = 0
         for index in 1:20000
             boxes = [Box(index), Box(2 * index)]
             sum = sum + boxes[2].value - boxes[1].value
         end
         ccall((:write_kept_number, KEEPER), Cvoid, (Cint,), Cint(77))
-        return join_texts([describe(number[]), describe(sum)], ",")
+        return join_texts([describe(owner.number[]), describe(sum)], ",")
     end
 
     function run_no_value(text::String)
