@@ -5,7 +5,7 @@
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is built on the branch `names-as-values` since 2026-12-23, and its cost is open. [Section 16](#16-the-design-of-step-3) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
-> Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. It waits for an approval, and no code exists.
+> Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
 ## 1. The goal
 
@@ -250,8 +250,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
   *Decide first* if the answer to `rename` also runs the tests that found the field by its name. The owner agreed on 2026-12-23 to decide this here.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
-
-Section 18 proposes a step 7, the fields without a value. It is no step of this plan before the owner approves it.
+- [ ] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts. It starts after step 3 is on `main`.
 
 ## 11. The proof and the measures
 
@@ -513,7 +512,8 @@ Their number is fixed. Each part ends with its test files green and one commit. 
 Section 17 is the design of step 5, the lists, which is on a branch of its own.
 
 Written on 2026-12-24 by the assistant, before any code. **The owner chose the way on this day:** the language allows a field without a value, as Julia does. The other way was a mark in the cell of the editor.
-The words of the owner to it: "Cells are read a lot. Also, this would break many Julia code, no?" Then the owner ordered this design. Each point below is a proposal of the assistant and waits for an approval.
+The words of the owner to it: "Cells are read a lot. Also, this would break many Julia code, no?" Then the owner ordered this design. **The owner approved it on 2026-12-24,** with its differences from Julia: a number is 0, an empty field of `Union{Int,Float64}` throws, and a `struct` that can not change
+must fill each field that holds an address. The points below are proposals of the assistant, approved with the design. The land of the code needs a new word of the owner.
 The rules of Julia come from a run of stock Julia 1.12.7 on the same day.
 
 ### The problem
@@ -577,7 +577,7 @@ Other code of Julia uses it more. A count with the parser of Julia found these s
 A `struct` that can not change lies directly in an array, in a field and in a tuple, and has no address of its own. When its first address is 0, the element has no value. So `[P()][1]` with an empty first field would throw,
 where Julia gives `P(#undef, #undef)`.
 
-**Proposal: `new` can not leave such a field empty in a `struct` that can not change.** The call gets an error that names the field and says to write `mutable struct`. A field that is plain data can stay empty there, and is 0. The editor
+**The rule: `new` can not leave such a field empty in a `struct` that can not change.** The call gets an error that names the field and says to write `mutable struct`. A field that is plain data can stay empty there, and is 0. The editor
 has no `struct` with an empty field. In the packages, at most the 35 of the table have one.
 
 **When code needs it later,** another field can be the sign: the first address that each `new` of the struct fills. `Node` of Documenter has one, and `Result` of Parsers has none. This needs the number of filled fields in the
@@ -629,9 +629,32 @@ The `new{T}()` leaves all fields empty, so the reads of `computation`, `dependen
 - **An error for a number that the program reads before its first write.** Julia gives a value there, and the check needs such a bit.
 - **A union with `Nothing` as the type of the field.** `isdefined`, `fieldtype` and the calls that get the value then give other results than in Julia.
 
+### The places in the code
+
+Written on 2026-12-24 from the text of the branch `own-show`, the newest commit of the shared land. No code of this step exists, and no run checked this list.
+
+| Part | Place | What it needs |
+|---|---|---|
+| 1 | `find_struct_type!` in `Checker.gl` | a call of `new` can have fewer values; the default constructor and a call from outside can not |
+| 1 | `Layout` and the layout of a struct in `Layout.gl`, with its write and its read | the least number of values of each `new` |
+| 1 | `write_struct!` in `LlvmText.gl` | the 0 in each empty field of a `mutable struct`; a `struct` that can not change starts with `zeroinitializer` already |
+| 1 | `GeneralCheck.gl` | the same error in the own check of a method with type parameters |
+| 2 | `write_field!` in `LlvmText.gl` | the check after the read, with `write_address_check!`, which an element of an array uses |
+| 2 | `write_field_question!` in `FieldName.gl` | `isdefined` with a known struct reads the field; today the compiler writes `true` |
+| 2 | `read_field` and the answer to `isdefined` in `Machine.c` | `find_undefined`, which a read of an element uses, before the value gets its box |
+| 2 | `write_fault` in `Machine.c` | a text with the field and the struct; today it always speaks of an element of an array |
+| 2 | `add_field_steps!` in `Summary.gl` | the `UndefRefError` in the facts |
+| 3 | `add_struct_steps!` in `StructStep.gl` | a `new` with an empty field is a change and not a finished value |
+| 3 | the print of a struct in `LanguagePrint.gl` | the question that the print of an array asks before `#undef` |
+| 3 | `Comparison.c` | the report of a failed test, for a field and not only for an element |
+| 3 | `has_same_fields` in `Instance.gl` | a number that got larger counts as a changed struct |
+| 4 | `RandomProgram.jl` and the comparison `proof` | a `new` with fewer values |
+
+The rule for a `struct` that can not change keeps `find_undefined_field` correct: it tests only the first field of such a struct that can be empty.
+
 ### The parts
 
-Their number is fixed. They are step 7 of this plan, and they start after step 3 is on `main`. Each part ends with its test files green and one commit.
+Their number is fixed. They are step 7 of this plan, and they start on a branch of their own after step 3 is on `main`. Each part ends with its test files green and one commit.
 
 - [ ] **Part 1: `new` with fewer values.** The check, the number in the layout, the 0 in the empty fields, and the error for a `struct` that can not change.
 - [ ] **Part 2: the read and `isdefined`.** The check at a known field, in an open use and in `getfield`, the reason of the run, and the facts. The tests have each row of the table of types, and also a field of the type `Task`, `WeakRef`
