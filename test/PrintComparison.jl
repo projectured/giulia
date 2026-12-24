@@ -133,6 +133,12 @@ function make_print_program(random, count::Int; has_methods::Bool)
             next::Any
             others::Vector{Any}
         end
+        function change!(ring::Ring)::Int
+            push!(ring.others, ring.name)
+            ring.name = string(ring.name, "+")
+            ring.next = length(ring.others)
+            return length(ring.others)
+        end
         function hide(value::Any)::Any
             return value
         end
@@ -155,8 +161,10 @@ function make_print_program(random, count::Int; has_methods::Bool)
             lines = ["ring = Ring(\"r\", $value, Any[])", "ring.next = $(choose(generator, ["ring", "Any[ring, 1]", "(ring, true)", "Ring(\"s\", ring, Any[ring])"]))", "push!(ring.others, ring.next)",
                      "push!(ring.others, $value)", "value = ring"]
         end
+        # The values of a text and of a print, some of which change the others.
+        orders = [join(rand(random, ["holder", "hide(holder)", "holder.others", "(holder, value)", "change!(holder)", "\"\$(holder)\"", "string(holder, change!(holder))", "' '", "value"], rand(random, 2:5)), ", ") for _ in 1:2]
         make_function(name, last_lines) = string("    function $(name)_$index(text::String)\n", ("        $line\n" for line in lines)..., last_lines, "    end\n")
-        push!(generator.lines, make_function("run", string("        io = IOBuffer()\n        show(io, value)\n        println(io)\n        print(io, value)\n        println(io, \"|\", value, true, value)\n",
+        push!(generator.lines, make_function("run", string("        io = IOBuffer()\n        holder = Ring(\"h\", value, Any[])\n        print(io, $(orders[1]))\n        println(io, string($(orders[2])))\n        show(io, value)\n        println(io)\n        print(io, value)\n        println(io, \"|\", value, true, value)\n",
             "        return string(String(Base.take!(io)), repr(value), \"|\", value, \"\\n\", show_each(hide(value), 1.5f0),\n",
             "                      ismutable(value), isbits(value), ismutable(hide(value)), isbits(hide(value)))\n")))
         has_methods || push!(generator.lines, make_function("limit", "        return repr(value; context = IOContext(IOBuffer(), :limit => true))\n"),
