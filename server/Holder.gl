@@ -28,7 +28,7 @@ const ANSWER_PAUSE = 100                     # the milliseconds that a holder wa
 const SEARCH_PAUSE = 100                     # the milliseconds without a request after which a holder searches for free memory
 const SEARCH_ROOM = 67108864                 # and the bytes that the requests must have taken since the last search
 const SEARCH_LIMIT = 134217728               # the bytes after which the next holder of an edit searches before its first request
-const END_PAUSE = 10                         # the milliseconds that it then waits for the end of each process that shares its memory
+const END_PAUSE = 1000                       # the most milliseconds that it then waits for the end of each process that shares its memory; they end after the answer
 
 # A message that a socket of a pair received.
 struct HolderMessage
