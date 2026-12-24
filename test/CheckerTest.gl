@@ -2097,10 +2097,10 @@ function test_checker_finds_the_step_that_breaks_same_result()
     return combine_texts([find_wrong_broken_step(object), find_wrong_broken_step(scoped)]) == ""
 end
 
-# An array of a scoped value is no argument, and the compiler does not know who else has it.
+# The scoped values are one more argument of each method, so a change of the array of a scoped value counts.
 function test_checker_finds_the_step_that_breaks_reads_only()
-    found = make_broken_step("reads_only", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 3,
-                             "`FOUND[]` gives an object that the compiler does not know", "the compiler can not say what this call changes")
+    found = BrokenStep("reads_only", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 4,
+                       "`push!` changes an object of a scoped value", "this call can change an object of a scoped value", "`push!` changes a value", true)
     others = BrokenStep("reads_only", " others = items\n push!(others, 1)\n return 1", 4, "`push!` changes items", "this call can change items",
                         "`push!` changes a value", true)
     object = make_broken_step("reads_only", " objectid(items)\n return 1", 3, "`objectid` changes the memory of the run",

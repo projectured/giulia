@@ -89,7 +89,7 @@ end
 @testset "the facts of a method that reads a scoped value" begin
     with_new_server(mktempdir()) do send
         @test first(send("set", "main"; input = SCOPED_PROGRAM)) == 0
-        read_fact(method, fact) = match(Regex("\"$fact\": {\"value\": \"(\\w+)\"(?:, \"cause\": \\[(.*?)\\]})?"), last(send("explain", "main", method, "--facts")))
+        read_fact(method, fact) = match(Regex("\"$fact\": {\"value\": \"(\\w+)\"(?:, \"changes\": \\[[^]]*\\])?(?:, \"cause\": \\[(.*?)\\]})?"), last(send("explain", "main", method, "--facts")))
         find_steps(cause) = [found[1] for found in eachmatch(r"\"step\": \"([^\"]*)\"", cause)]
         for (method, steps) in ("read_depth()" => ["`DEPTH[]` can give another result each time"], "add_name!(String)" => ["`NAMES[]` can give another result each time"],
                                 "test_with()" => ["calls closure 1 of test_with()()", "calls read_depth()", "`DEPTH[]` can give another result each time"])
@@ -97,9 +97,10 @@ end
             @test (method, value, find_steps(cause)) == (method, "no", steps)
             @test read_fact(method, "no_outside_effect")[1] == "yes"
         end
-        # An array of a scoped value is no argument of the method, so the method can change what the compiler does not know.
+        # The scoped values are one more argument of the method, so the method changes an object of its caller.
         value, cause = read_fact("add_name!(String)", "reads_only")
-        @test (value, find_steps(cause)) == ("unknown", ["`NAMES[]` gives an object that the compiler does not know"])
+        @test (value, find_steps(cause)) == ("no", ["`push!` changes a value"])
+        @test occursin("\"changes\": [\"an object of a scoped value\"]", last(send("explain", "main", "add_name!(String)", "--facts")))
         @test read_fact("read_depth()", "reads_only")[1] == read_fact("test_with()", "reads_only")[1] == read_fact("test_other()", "same_result")[1] == "yes"
     end
 end

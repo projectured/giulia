@@ -605,3 +605,101 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
     end
     @test find_messages("function f(x::ScopedValue)\n return 1\nend", "f(ScopedValue)") == ["there is no type ScopedValue"]
 end
+
+const SCOPED_ITEMS = """
+    mutable struct Item
+        name::String
+    end
+    const CURRENT = ScopedValue{Union{Item, Nothing}}(nothing)
+    function read_size()::Int
+        item = CURRENT[]
+        if item isa Item
+            return ncodeunits(item.name)
+        end
+        return 0
+    end
+    function rename_current!()
+        item = CURRENT[]
+        if item isa Item
+            item.name = "other"
+        end
+    end
+    function rename_in_scope!(item::Item)
+        with(rename_current!, CURRENT => item)
+    end
+    function get_current()::Item
+        declares(reads_only)
+        item = CURRENT[]
+        if item isa Item
+            return item
+        end
+        return Item("new")
+    end
+    function rename_result!(item::Item)
+        found = with(get_current, CURRENT => item)
+        found.name = "other"
+    end
+    function make_task(item::Item)::Task
+        return with(() -> Task(() -> nothing), CURRENT => item)
+    end
+    const OTHER = ScopedValue{Union{Item, Nothing}}(nothing)
+    function rename_both!()
+        rename_current!()
+        other = OTHER[]
+        if other isa Item
+            other.name = "other"
+        end
+    end
+    function rename_new()
+        with(rename_current!, CURRENT => Item("new"))
+    end
+    function rename_nothing()
+        with(rename_current!, CURRENT => nothing)
+    end
+    function rename_other!()
+        with(rename_both!, CURRENT => Item("new"))
+    end
+    function rename_two_new()
+        with(rename_both!, OTHER => Item("new"), CURRENT => Item("new"))
+    end
+    function rename_two_scopes()
+        with(rename_other!, OTHER => Item("new"))
+    end
+    """
+
+@testset "a method can change and keep the objects of a scoped value" begin
+    program = ask_about(SCOPED_ITEMS)
+    @test isempty(find_errors(program))
+    read_method(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    places = (1 => "the item", 32 => "its parts", Compiler.SCOPED_OBJECT => "a scoped value", Compiler.SCOPED_PARTS => "the parts of a scoped value")
+    describe(objects) = [name for (object, name) in places if Compiler.has_object(objects, object)]
+    current, other = "first CURRENT()", "first OTHER()"
+    # The last list has the scoped values that the method can reach. A `with` gives a new item, `nothing` or an argument, so its call reaches no object that the
+    # caller has in this scoped value.
+    for (slot, value, changed, scoped) in (("read_size()", Compiler.FACT_YES, [], [current]), ("rename_current!()", Compiler.FACT_NO, ["a scoped value"], [current]),
+                                           ("rename_in_scope!(Item)", Compiler.FACT_NO, ["the item"], []), ("get_current()", Compiler.FACT_YES, [], [current]),
+                                           ("rename_result!(Item)", Compiler.FACT_NO, ["the item"], []), ("rename_both!()", Compiler.FACT_NO, ["a scoped value"], [current, other]),
+                                           ("rename_new()", Compiler.FACT_YES, [], []), ("rename_nothing()", Compiler.FACT_YES, [], []),
+                                           ("rename_other!()", Compiler.FACT_NO, ["a scoped value"], [other]), ("rename_two_new()", Compiler.FACT_YES, [], []),
+                                           ("rename_two_scopes()", Compiler.FACT_YES, [], []))
+        summary = read_method(slot)
+        @test (slot, summary.values[Compiler.FACT_READS_ONLY], describe(summary.changed), summary.scoped) == (slot, value, changed, scoped)
+    end
+    # The task holds what all scoped values have where it is made.
+    @test describe(read_method("make_task(Item)").held) == last.(collect(places))
+    @test read_method("make_task(Item)").scoped == [Compiler.ALL_SCOPED_VALUES]
+    # A condition can not change the object of a scoped value, also when it gets the object from a method that declares `reads_only`.
+    find_condition_messages(call) = find_messages(SCOPED_ITEMS * """
+        function is_renamed(item::Item)::Bool
+            $call(item)
+            return true
+        end
+        function get_size(item::Item)::Int
+            requires(is_renamed(item))
+            return ncodeunits(item.name)
+        end
+        """, "get_size(Item)")
+    for (call, way) in ("rename_in_scope!" => "which calls rename_current!(), where an assignment changes a value", "rename_result!" => "where an assignment changes a value")
+        @test find_condition_messages(call) == ["a `requires` keeps `reads_only` of `condition`, and this call can change item: is_renamed(Item) calls $call(Item), $way"]
+    end
+end

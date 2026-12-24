@@ -7,7 +7,7 @@ end
 include("ProgramRun.jl")
 load_test_definitions("StockJulia")
 foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomLanguageProgram"))
-load_test_definitions("LanguageText", "TEXT_FUNCTIONS")
+load_test_definitions("LanguageText", "TEXT_FUNCTIONS", "read_library_group")
 load_test_definitions("LanguageRun", "find_thrown_types", "can_throw", "run_in_julia", "describe_wrong_index", "NUMBER_MESSAGES", "describe_in_julia", "define_struct_prints",
                       "define_in_julia", "sort_unions", "is_same", "has_reached_limit")
 load_test_definitions("ExecutableComparison", "find_file_reason")
