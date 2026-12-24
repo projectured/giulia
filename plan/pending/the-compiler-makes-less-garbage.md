@@ -1,6 +1,6 @@
 # The compiler makes less garbage
 
-> **Status (2026-12-24):** a proposal of the assistant, **not approved**. The measure is done, which the owner asked for on 2026-12-24. No step starts before the owner approves this plan.
+> **Status (2026-12-24):** a proposal of the assistant, **not approved**. The measure is done, which the owner asked for on 2026-12-24. The probe of section 4 is done too. No step starts before the owner approves this plan.
 
 ## 1. The goal
 
@@ -52,13 +52,39 @@ gives about 0.8 s of 12.9 s.
 
 **Not in this plan:** to keep the trees in memory, so that nobody reads them again from their texts. It is 9.7 % of the garbage, but it is a larger change, and a tree that a caller changes needs a copy.
 
-## 4. The steps
+## 4. Two functions that do needless work
 
-- [ ] **Step 1: a probe.** The five changes in a copy, and the time and the memory of a `set` of 2,300 and of 9,197 functions before and after, one after the other on the same processors. **When the `set` of 9,197
+Another work on the compiler found on 2026-12-24 that `make_bytes` and `get_text_part` do much of the work of a build without an edit. Both make an array with one `push!` for each byte. A probe in copies of aa2bcbf3 changed them, and then looked for
+the caller of the work that stayed. The numbers are millions of instructions, on 2 processors and with fixed addresses. The first row is the state of `main`, and each other row has the changes of the rows above it.
+
+| Copy | A build without an edit | A build after an edit | The first `set` of 2,300 functions | The compiler as a file, with the source of 2bb1785 | with the source of aa2bcbf3 |
+|---|---|---|---|---|---|
+| aa2bcbf3 | 1,099 | 1,183 | 34,552 | 3,714 | 10,436 |
+| `make_bytes` with `Vector{UInt8}(undef, count)` | 874 | 952 | 33,315 | 3,714 | 10,436 |
+| and `get_text_part` with an array that has its size first | 862 | 946 | 32,982 | 3,689 | 9,834 |
+| and `read_memory` with `unsafe_string` | 859 | 942 | 32,724 | 3,689 | 9,834 |
+| **and the readers of slots skip the text of the code** | **640** | **723** | 32,711 | 3,689 | 9,834 |
+| all changes together | **−42 %** | **−39 %** | −5.3 % | −0.7 % | −5.8 % |
+
+Each copy of the compiler as a file wrote the same bytes for the two sources.
+
+- **`make_bytes`** in [System.gl](../../server/System.gl) gives 20 % of a build without an edit. The language has the form that it needs: `Vector{UInt8}(undef, count)` gives an array whose bytes are 0. No new function is necessary.
+- **`read_code`** in [CodeText.gl](../../compiler/CodeText.gl) gives 20 % too. It copies the whole text for LLVM of a function. Four of its six callers use only the list of the slots, and a build calls one of them, `list_called_slots`, for each
+  function of the program. A reader of the slots alone is 7 lines.
+- **`get_text_part`** in [Text.gl](../../compiler/Text.gl) gives only 1 % when its array has its size first. It stays as it is. The 5.8 % in the last column come with 22 MB more memory, so the likely cause is another time of a search and not
+  less work. An earlier probe, section 22.8 of [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), found no gain for the compiler either.
+- **A function of the language that copies a part of a text in one step** is not in this plan. A copy that did the work of `get_text_part` two times shows its upper limit: 4,400 of the 32,724 million instructions of the `set`, which is 13 %. In a build
+  without an edit it was 305 million, but 264 million of them came from the reader of whole fields, most of it in `read_code`, whose text the new reader skips.
+
+## 5. The steps
+
+- [ ] **Step 1: the two functions of section 4.** `make_bytes` with `Vector{UInt8}(undef, count)`, and a reader of the slots for the four callers of `read_code`. The same answers and the same stores in the comparisons `servers`, `store` and
+  `builds`. **When a build without an edit needs less than 35 % fewer instructions, the step stops for a decision of the owner.** This step does not depend on the others.
+- [ ] **Step 2: a probe.** The five changes of section 3 in a copy, and the time and the memory of a `set` of 2,300 and of 9,197 functions before and after, one after the other on the same processors. **When the `set` of 9,197
   functions gets less than 5 % faster, the plan stops for a decision of the owner.**
-- [ ] **Step 2: the changes,** one commit for each place, with the same answers and the same stores in the comparisons `store`, `servers`, `loads` and `builds`.
+- [ ] **Step 3: the five changes,** one commit for each place, with the same answers and the same stores in the comparisons `store`, `servers`, `loads` and `builds`.
 
-## 5. How the measure worked
+## 6. How the measure of the garbage worked
 
 A copy of the machine wrote one line for each new page of 64 KB: its size, and the list of the calls that waited, from the tables of the calls. The build of this copy gave the compiler these tables, which the
 seed does not have. At the next search, it wrote if the first value of the page still lived. The `set` of 9,197 functions gave 278,722 samples, each with a whole list. A page counts for the function that
