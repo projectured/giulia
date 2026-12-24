@@ -19,6 +19,38 @@ end
     @test get_ends(each_value) == get_ends(run_calls(program, SMALL_FORM_CALLS))
 end
 
+# The bytes of the arrays that end get the value 255, and each new array must have only zeros. In stock Julia, its bits can be any.
+const USED_MEMORY_PROGRAM = """
+    function add_and_fill(count::Int)
+        bytes = Vector{UInt8}(undef, count)
+        sum = 0
+        for index in 1:count
+            sum = sum + Int(bytes[index])
+            bytes[index] = UInt8(255)
+        end
+        return sum
+    end
+    function add_new_arrays(text::String)
+        sum = 0
+        for round in 1:8
+            for count in [0, 1, 8, 100, 1056, 4096, 65536, 200000]
+                sum = sum + add_and_fill(count)
+            end
+        end
+        return "\$sum"
+    end
+    """
+
+@testset "a new array of numbers has only zeros, also in memory that a search made free" begin
+    program = compile_program(USED_MEMORY_PROGRAM)
+    # Each value brings a search, which fills a free page with a pattern; the searches of the tests; and a process whose memory has room for one round.
+    for settings in (("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1"), (),
+                     ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing))
+        (result,) = withenv(() -> run_calls(program, ["add_new_arrays" => ""]; memory_limit = 2^20), settings...)
+        @test (result.outcome, result.text) == (Giulia.passed, "0")
+    end
+end
+
 @testset "a text and a character with any letters" begin
     random = MersenneTwister(5)
     texts = [make_random_literal(random) for _ in 1:1500]
