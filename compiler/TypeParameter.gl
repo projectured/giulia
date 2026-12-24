@@ -255,7 +255,8 @@ end
 #
 # - One that only bounds other types from above is its limit there: `f(Item)` for `f(a::A)`, `f(Vector{<:Item})` for `f(a::Vector{<:A})`, and `f(Any, Any)`
 #   for `f(a::A, b::B) where {A, B<:A}`. A wider type accepts more calls at these places, so the widest one decides. But one that is the type of two
-#   arguments keeps its own number, because Julia then takes only one exact type for it: `f(a::A, b::A)` is not `f(Any, Any)`.
+#   arguments, or of two parts of a tuple in one limit, keeps its own number, because Julia then takes only one exact type for it: `f(a::A, b::A)` is not
+#   `f(Any, Any)`, and `f(a::Vector{<:Tuple{A,A}})` is not `f(Vector{<:Tuple{Any,Any}})`.
 # - One that stands one time in the braces of an argument, and nowhere else, is `<:` and its limit: `f(Vector{<:Item})` for `f(a::Vector{A})`.
 # - Each other one gets a number in the order of the first uses, with its limit at the first use: `f(#1<:Item, #1)` for `f(a::A, b::A)`.
 #
@@ -327,11 +328,50 @@ function count_uses(names::TextTable, type::Int, name::Int, place::Int)::Int
     is_wider = grows_with_parts(names, type)
     for part in get_type_arguments(names, type)
         if is_wider || place == USE_AT_EACH_PLACE || place == USE_AS_LIMIT && is_limit(names, part)
-            count = count + count_uses(names, part, name, place)
+            part_count = count_uses(names, part, name, place)
+            if place == USE_ALONE && is_union_type(names, type)
+                count = get_larger(count, part_count)   # a value has the type of one member
+            else
+                count = count + part_count
+            end
         end
     end
     if is_repeated_part(names, type)
         return 2 * count                     # it stands for two parts or more
+    end
+    return count
+end
+
+# The largest count of places in one group that have a type parameter as their type. The arguments of a method are one group, and each limit is a group of its own: that
+# of another type parameter, and that in braces, such as `Vector{<:Tuple{T,T}}`. Two groups do not add up, as in Julia. A type parameter with two places in one group,
+# and with no place in braces, is one exact type: `f(::T, ::T)` takes no `f(1, "a")`, and `f(::Vector{<:Tuple{T,T}})` takes no `f([(1, "a")])`.
+function count_group_uses(names::TextTable, types::Vector{Int}, limits::Vector{Int}, name::Int)
+    count = 0
+    for type in types
+        count = count + count_uses(names, type, name, USE_ALONE)
+    end
+    for type in types
+        count = get_larger(count, count_limit_uses(names, type, name))
+    end
+    for limit in limits
+        if limit != 0
+            count = get_larger(count, count_limit_uses(names, make_limit(names, limit), name))
+        end
+    end
+    return count
+end
+
+# The largest of these counts in the limits that a type names.
+function count_limit_uses(names::TextTable, type::Int, name::Int)::Int
+    if is_limit(names, type)
+        limit = get_limit_type(names, type)
+        return get_larger(count_uses(names, limit, name, USE_ALONE), count_limit_uses(names, limit, name))
+    elseif !has_braces(names, type)
+        return 0
+    end
+    count = 0
+    for part in get_type_arguments(names, type)
+        count = get_larger(count, count_limit_uses(names, part, name))
     end
     return count
 end
@@ -347,11 +387,9 @@ function put_limit!(numbers::SlotParameters, types::Vector{Int}, index::Int)
     parameter = numbers.parameters[index]
     count = 0
     limit_count = 0
-    alone_count = 0
     for type in types
         count = count + count_uses(names, type, parameter, USE_AT_EACH_PLACE)
         limit_count = limit_count + count_uses(names, type, parameter, USE_AS_LIMIT)
-        alone_count = alone_count + count_uses(names, type, parameter, USE_ALONE)
     end
     for limit in numbers.limits
         if limit != 0
@@ -360,7 +398,7 @@ function put_limit!(numbers::SlotParameters, types::Vector{Int}, index::Int)
         end
     end
     limit = numbers.limits[index]
-    if limit_count == count && alone_count < 2
+    if limit_count == count && count_group_uses(names, types, numbers.limits, parameter) < 2
         for place in 1:length(types)
             types[place] = replace_named_type(names, types[place], parameter, limit)
         end

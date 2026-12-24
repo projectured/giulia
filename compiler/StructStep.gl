@@ -165,9 +165,14 @@ function add_variable_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}
             end
         end
     elseif node.kind == NODE_FOR
-        found = list_array_reads(checker, held, node.children[1])
-        is_changed = give_reads!(checker, held, node.target, found)
-        if node.name == 0
+        found = list_array_reads(checker, held, get_loop_values(node))
+        if has_iteration(node)
+            # The hidden variable of the values goes to the calls of `iterate`, and a call gives no array of a read.
+            is_changed = give_reads!(checker, held, get_iteration(node).target, found)
+        else
+            is_changed = give_reads!(checker, held, node.target, found)
+        end
+        if node.name == 0 && !has_iteration(node)
             for place in list_given_places(node)
                 if give_reads!(checker, held, place.target, found)
                     is_changed = true

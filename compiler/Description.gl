@@ -258,7 +258,7 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
     if is_value_function(name)
         for count in 1:2
             operation = find_open_operation(name, count)
-            if operation != 0
+            if operation != 0 || name == NAME_HASH
                 push!(counts, count)
             end
         end
@@ -353,12 +353,14 @@ end
 
 # The number with which `objectid` of a value of a type starts, as a constant of LLVM in the description of the type: the number of the name of
 # a plain type, the type number of another address or of a struct that can not change, or 0 for a value whose `objectid` is the number of its
-# address or the hash of its text. `make_julia_part` gives each tuple the number of `type Tuple` or of `type NamedTuple`. `write_object_id!` starts from the same numbers.
+# address or the hash of its text. For a struct that can change only in this language, it is 1, which `ismutable` reads. `make_julia_part` gives each tuple the number of `type Tuple` or of `type NamedTuple`. `write_object_id!` starts from the same numbers.
 function compute_object_seed(program::Program, type::Int)
     if is_plain_type(type)
         return make_number_text(type)
     elseif is_address_type(program.names, type)
         return "\$0"
+    elseif is_fixed_in_julia(type)
+        return "1"
     elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_abstract_type(program, type) ||
            ask_layout(program, type).is_mutable
         return "0"
@@ -464,7 +466,12 @@ function get_call_head(program::Program, slot::Int)
     elseif get_byte(text, 1) == 37
         return get_text_part(text, 2, find_slot_byte(text, 40) - 1)
     end
-    return get_text_part(text, 1, find_slot_byte(text, 40) - 1)
+    head = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
+    name = get_number!(names, head)
+    if is_plain_type(name) || is_vector_type(names, name) || has_braces(names, name) && find_byte(head, UNKNOWN_TYPE_START) == 0
+        return get_julia_type_name(program, name)        # `Int64()` and `Box{Int64}(::String)`
+    end
+    return head
 end
 
 # The slot of the call or of the method behind a slot, such as `area(Any)` behind `methods area(Any)`.
@@ -573,6 +580,33 @@ function is_pointer_type(program::Program, type::Int)
     end
     layout = ask_layout(program, type)
     return layout.is_mutable
+end
+
+# Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type.
+function has_own_identity(program::Program, type::Int)
+    return type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type) && !is_fixed_in_julia(type)
+end
+
+# Whether the parts of a value have in Julia the types of their values, and not the types that the program wrote: a tuple and the variables of a closure.
+function has_value_types(names::TextTable, type::Int)
+    return is_function_type(names, type) || is_tuple_type(names, type) && (!is_named_tuple_type(names, type) || has_parts_limit(names, type))
+end
+
+# Whether each value of a type is only bits, as `isbitstype` of Julia says: it can not change, and it holds no address of another value of the program.
+function is_bits_type(program::Program, type::Int)::Bool
+    names = program.names
+    if is_shared_type(names, type) || is_open_type(program, type) || is_wrong_type(program, type) || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type)
+        return false
+    elseif is_plain_or_address(names, type)
+        return true
+    end
+    layout = ask_layout(program, type)
+    for field_type in layout.field_types
+        if !is_bits_type(program, field_type)
+            return false
+        end
+    end
+    return true
 end
 
 # Whether a value of a type is a pointer or has one inside.

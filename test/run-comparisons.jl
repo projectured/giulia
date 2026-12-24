@@ -23,7 +23,8 @@
 #              with its types, and the methods that accept the same calls are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
-#   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia
+#   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
+#              `ismutable` and `isbits` its answers
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names
 #   tasks      10 programs with tasks, locks, conditions, channels and stops give the results and the order of stock Julia; and the report of a random edit of

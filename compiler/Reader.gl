@@ -507,13 +507,13 @@ end
 function get_method_name(names::TextTable, name::Int)
     if !takes_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS
         return get_printed_name(names, name)
-    elseif name >= FIRST_SIGN && name <= LAST_SIGN
+    elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
     end
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `isequal`, `hash`, `iterate`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
 const NO_TYPED_CONDITION = "a `maintains` of a struct with type parameters is not in the language yet"
 
@@ -529,7 +529,7 @@ end
 
 # A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. A comparison with one value, such as `==(x)`, has no meaning in the
-# language, and `f ∘ g`, `x |> f` and `write(path, text)` have none either, so a method of them can accept each type.
+# language, and `f ∘ g`, `x |> f`, `item in items` and `write(path, text)` have none either, so a method of them can accept each type.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -560,6 +560,8 @@ function check_language_method!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has ", needed, ", as the operator"]))
     elseif node.name == NAME_SETINDEX && count == 1
         add_error!(reading, node.line, "a method of `Base.setindex!` has the object, the new value and then the parts of the index")
+    elseif node.name == NAME_HASH && !takes_seed(node.children[1].children, count)
+        add_error!(reading, node.line, "a method of `Base.hash` has the value and then the seed with the type UInt64, as in `Base.hash(name::Name, seed::UInt64)`; `hash(name)` calls it")
     elseif is_shown_name(node.name) && (count != 2 || count != length(node.children[1].children))
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
     elseif is_shown_name(node.name)
@@ -569,6 +571,13 @@ function check_language_method!(reading::Reading, node::Node)
                 "each value of the language has one print"]))
         end
     end
+end
+
+# Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A
+# seed of another type is ambiguous there with the `hash(x::Any, seed::UInt)` that Julia has for each value.
+function takes_seed(arguments::Vector{Node}, count::Int)
+    return count == 2 && length(arguments[1].children) == 1 && arguments[2].kind == NODE_TYPED_NAME && length(arguments[2].children) == 1 &&
+           arguments[2].children[1].kind == NODE_NAME && arguments[2].children[1].name == NAME_UINT64
 end
 
 # A method of the call of a value belongs to one struct or to one abstract type of the program. So no edit changes what a call of another value means, and
@@ -640,10 +649,10 @@ function is_operator_count(name::Int, count::Int)
     return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name))
 end
 
-# Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `f ∘ g` and
-# `x |> f`.
+# Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
+# `f ∘ g`, `x |> f` and `item in items`.
 function needs_program_method(name::Int, count::Int)
-    return name == NAME_COMPOSE || name == NAME_PIPE || count == 1 && is_comparison_name(name)
+    return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || count == 1 && compares_with_one(name)
 end
 
 # Whether a method is one of `write` whose first argument is a `String`, the path of a file. The language writes only into an `IO`, so such a call has no meaning
@@ -659,6 +668,12 @@ function is_comparison_name(name::Int)
     return name == NAME_EQUAL || name == NAME_NOT_EQUAL || name >= NAME_LESS && name <= NAME_GREATER_EQUAL
 end
 
+# Whether a call of a function with one value gives a function in Julia that compares each value with it: `==(x)` or `isequal(x)`. The language gives such a call no
+# meaning, so a method of the program can take a value of each type.
+function compares_with_one(name::Int)
+    return is_comparison_name(name) || name == NAME_ISEQUAL
+end
+
 # Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, of each function
 # that computes a value from its arguments, and of `::`, the function that the call of a value calls. The value is the first argument of `::`.
 function takes_methods(name::Int)
@@ -668,7 +683,7 @@ function takes_methods(name::Int)
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name) || name == NAME_MAINTAINS ||
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ITERATE || is_wait_name(name) || name == NAME_MAINTAINS ||
            name == NAME_WRITE || is_shown_name(name)
 end
 
@@ -689,10 +704,10 @@ function is_method_operator(name::Int)
 end
 
 # Whether a function of the language is a value, as in `map(length, items)`. A type is a value too, but no function, and the text `object[index]` is the only
-# call of `getindex`, as `limit(5)` is of `::`. The functions of the tasks are no values.
+# call of `getindex`, as `limit(5)` is of `::`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
 function is_value_function(name::Int)
     return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           !is_wait_name(name)
+           name != NAME_ITERATE && !is_wait_name(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -1445,6 +1460,11 @@ function give_value!(reader::PathReader, name::Int, node::Node)
     return variable
 end
 
+# Whether the values of a loop are the places of one value, as in `for index in eachindex(items)`.
+function is_index_list(values::Node)
+    return values.kind == NODE_CALL && values.name == NAME_EACHINDEX && length(values.children) == 1 && values.children[1].kind != NODE_KEYWORD
+end
+
 # A loop can end before its first pass. So after it, only the variables that had a value before it have one on each path. The variable
 # of a `for` is a new one in each pass, and it hides another one with its name.
 function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
@@ -1457,7 +1477,7 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
             check_variable_name!(reader.reading, node.name, node.line)
         end
         values = node.children[1]
-        if values.kind == NODE_CALL && values.name == NAME_COLON && length(values.children) >= 2
+        if is_index_list(values) || is_range(values) && values.name == NAME_COLON && length(values.children) >= 2
             for value in values.children
                 check_expression!(reader, value, assigned)
             end
@@ -2025,8 +2045,10 @@ function is_operator(name::Int)
            name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
-           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE
+           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN
 end
+
+const EACHINDEX_FORM = "`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"
 
 function check_called_name!(reader::PathReader, node::Node, name::String)
     check_used_name!(reader.reading, node.name, node.line)
@@ -2039,6 +2061,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     end
     if node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
+    elseif node.name == NAME_EACHINDEX
+        add_code_error!(reader.reading, node, EACHINDEX_FORM)
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE
@@ -2099,12 +2123,12 @@ end
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_VAL || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP ||
        name == NAME_POPFIRST || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_TYPEOF || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || name == NAME_SQRT ||
+       name == NAME_TYPEOF || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || tests_type(name) || name == NAME_SQRT ||
        name == NAME_REPR
         return 1
     elseif name == NAME_SETFIELD
         return 3
-    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND || is_parse_name(name)
+    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE || is_parse_name(name)
         return 2
     end
     return 0

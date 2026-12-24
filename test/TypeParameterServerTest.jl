@@ -337,6 +337,70 @@ end
     end
 end
 
+# A method can call itself with a known type, as `again(nothing)`. Then its check needs the result type of its own exact code, and the exact code has the error.
+@testset "a method in a circle with its exact code names the missing result type in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            function again(value::T) where {T}
+                return again(nothing)
+            end
+            function test_again()
+                return again(1) == 1
+            end
+            """)
+        message = "with T = Nothing: again(Any) calls itself and has no written result type"
+        @test contains(answer, "\"errors\": [{\"slot\": \"again(Any)\", \"line\": 2, \"message\": \"$message\"}]")
+        @test contains(ask("show", "again"), "\"errors\": [{\"line\": 2, \"message\": \"$message\"}]")
+        @test contains(ask("explain", "test_again()"), "can not run, because again(Any) where {Nothing} has an error")
+        # The same through a second method.
+        answer = ask("set"; input = """
+            function go(value::T) where {T}
+                return back(nothing)
+            end
+            function back(value::T) where {T}
+                return go(nothing)
+            end
+            """)
+        for (name, other) in ("go" => "back", "back" => "go")
+            message = "with T = Nothing: $name(Any) calls itself through $other(Any), and none of them has a written result type"
+            @test (name, contains(answer, "{\"slot\": \"$name(Any)\", \"line\": 2, \"message\": \"$message\"}")) == (name, true)
+        end
+        # A path without the call gives the result type. An error of another function in the exact code is no circle.
+        answer = ask("set"; input = """
+            function again(value::T) where {T}
+                if value isa Nothing
+                    return 1
+                end
+                return again(nothing)
+            end
+            function make_broken()
+                return find_nothing()
+            end
+            function go(value::T) where {T}
+                if !(value isa Nothing)
+                    return back(nothing)
+                end
+                return make_broken()
+            end
+            function back(value::T) where {T}
+                return go(nothing)
+            end
+            function stay(value::T)::Int where {T}
+                return stay(nothing)
+            end
+            function test_back()
+                return back(1) == 1
+            end
+            """)
+        @test count("\"message\":", answer) == 1 && contains(answer, "{\"slot\": \"make_broken()\", \"line\": 2")
+        for name in ("go", "back")
+            @test (name, contains(ask("show", name), "\"errors\": [], \"blocked_by\": \"make_broken()\"")) == (name, true)
+        end
+        @test contains(ask("explain", "test_back()"), "test_back() can not run, because make_broken() has an error")
+        @test contains(ask("show", "stay"), "\"errors\": [], \"blocked_by\": null") && contains(ask("test"), "\"passed\": 1")
+    end
+end
+
 # An error in the line of a function blocks each method of the function, so the walk from a caller to the error goes through the method with type parameters.
 @testset "a wrong set of a function blocks its methods with type parameters in both servers" begin
     with_both_servers() do ask
