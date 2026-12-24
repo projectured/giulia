@@ -252,12 +252,7 @@ function compute_old_kind!(comparison::TypeComparison, type::Int)::Int
         parts = [get_element_type(names, type)]
     elseif is_tuple_type(names, type)
         parts = get_part_types(names, type)
-    elseif is_open_type(old, type)
-        # The name can belong to a struct now, whose values have another memory than the address in a place of the open type.
-        if is_type_known(new, new_type) && !is_open_type(new, new_type)
-            return OLD_TYPE
-        end
-    else
+    elseif !is_open_type(old, type)     # a place of an open type has an address in both programs
         layout = find_layout!(old, type)
         if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type))
             return OLD_TYPE

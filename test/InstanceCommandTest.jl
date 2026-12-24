@@ -925,7 +925,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
                    "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")\n" *
-                   "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)], last = 2)\noptions = NamedTuple[]\npush!(options, (point = Point(6),))\noption = options[1]\n" *
+                   "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)])\noptions = NamedTuple[]\npush!(options, (step = 1, point = Point(6), last = 2))\noption = options[1]\n" *
                    "marks = (points..., Point(7))\ntuples = Tuple[]\npush!(tuples, (Point(8), 1))"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
             newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
@@ -1421,7 +1421,9 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
 
     @testset "an empty array refuses an update when its elements get another memory" begin
         text = """
-            abstract type Shape end
+            mutable struct Shape
+                width::Int
+            end
             struct Point
                 x::Int
             end
@@ -1433,8 +1435,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             @test ask_json(send, "evaluate", "a", "shapes = Shape[]\npoints = Point[]\nrows = Row[]\nnothing")["code"] == 0
             # The elements of the first array were addresses and get their fields in the array. Those of the second array change the other way.
-            @test ask_json(send, "delete", "main", "Shape")["code"] == 0
-            set_program!(send, replace(text, "abstract type Shape end" => "struct Shape\n    width::Int\n    height::Int\nend", "struct Point" => "mutable struct Point"))
+            set_program!(send, replace(text, "mutable struct Shape" => "struct Shape", "struct Point" => "mutable struct Point"))
             answer = ask_json(send, "update", "a")
             @test answer["code"] == 1 && list_old_values(answer) == [("Vector{Point}", 1, ["points"]), ("Vector{Shape}", 1, ["shapes"])]
             ask_json(send, "forget", "a", "shapes", "points")
