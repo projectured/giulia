@@ -4454,6 +4454,8 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **A method with type parameters** has a check for each exact code that a call reaches, and these types count. Without such a code, the limit of the type parameter counts.
 - **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
 - **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
+- **A merge looks at two programs from before:** that of the branch, and that from which the merge takes its parts. When only the second one had the name, the list has only the definitions whose content the merge changed.
+  An edit in an older program follows the same rule.
 - **A `rename` runs tests only when an open use has the old or the new name.** Each other new name changes the result of no test. The changes of a `rename` have half of the room in each case, because only the stored program says
   whether the tests run.
 - **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.

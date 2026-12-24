@@ -11,27 +11,98 @@ mutable struct LostUse
     test_count::Int                          # the tests that this command ran, that used the definition, and that looked for the name in the struct
 end
 
-# The fields whose name the struct had before a command and does not have now, in the order of their names. `delete` of a struct loses none, because no value has it any more.
-function list_lost_fields(bound::BoundProgram, changed::ChangedThings)
-    fields = FieldReference[]
+# A field whose name a struct had before a command and does not have now.
+struct LostField
+    reference::FieldReference
+    shown::String                            # as the answer names it
+    is_source_only::Bool                     # the branch had the new name before the command, so only the definitions that a merge brought count
+end
+
+# The lost fields in the order of their names. `sources` has the program from which a merge took its parts, or none, and `brought` the definitions whose text changed.
+# `delete` of a struct loses no field, because no value has the struct any more.
+function list_lost_fields(bound::BoundProgram, changed::ChangedThings, sources::Vector{BoundProgram}, brought::Vector{Int})
+    fields = LostField[]
     names = String[]
     for before in changed.befores
         if before.kind == KIND_NONE && before.owner != 0 && before.name != 0
-            field = FieldReference(before.owner, before.name)
-            if is_struct_thing(load_thing!(bound, field.type)) && !has_field(bound, field)
-                name = show_field_reference(bound, field)
-                if !has_text(names, name)
-                    push!(names, name)
-                    push!(fields, field)
-                end
-            end
+            add_lost_field!(fields, names, bound, FieldReference(before.owner, before.name), false)
         end
     end
-    sorted = FieldReference[]
+    for source in sources
+        for field in list_source_fields(bound, source, brought)
+            add_lost_field!(fields, names, bound, field, true)
+        end
+    end
+    sorted = LostField[]
     for place in compute_text_order(names)
         push!(sorted, fields[place])
     end
     return sorted
+end
+
+function add_lost_field!(fields::Vector{LostField}, names::Vector{String}, bound::BoundProgram, field::FieldReference, is_source_only::Bool)
+    if is_struct_thing(load_thing!(bound, field.type)) && !has_field(bound, field)
+        shown = show_field_reference(bound, field)
+        if !has_text(names, shown)
+            push!(names, shown)
+            push!(fields, LostField(field, shown, is_source_only))
+        end
+    end
+end
+
+# Those of some definitions that count for a field.
+function choose_definitions(field::LostField, definitions::Vector{Int}, brought::Vector{Int})
+    if !field.is_source_only
+        return definitions
+    end
+    is_brought = make_number_map()
+    for definition in brought
+        set_value!(is_brought, definition, 1)
+    end
+    chosen = Int[]
+    for definition in definitions
+        if find_value(is_brought, definition) != 0
+            push!(chosen, definition)
+        end
+    end
+    return chosen
+end
+
+# The things whose text a command changed: the content, or a line about a condition or an effect.
+function list_brought_definitions(bound::BoundProgram, changed::ChangedThings)
+    brought = Int[]
+    for place in 1:length(changed.indices)
+        thing = load_thing!(bound, changed.indices[place])
+        before = changed.befores[place]
+        if thing.content != before.content || thing.requires != before.requires || thing.provides != before.provides || thing.declares != before.declares
+            push!(brought, changed.indices[place])
+        end
+    end
+    return brought
+end
+
+# The fields in the program `source` with a name that some definitions look for.
+function list_source_fields(bound::BoundProgram, source::BoundProgram, definitions::Vector{Int})
+    names = bound.program.names
+    source_names = source.program.names
+    fields = FieldReference[]
+    is_asked = make_number_map()
+    for definition in definitions
+        for name in load_thing!(bound, definition).open_fields
+            if find_value(is_asked, name) == 0
+                set_value!(is_asked, name, 1)
+                source_name = get_number!(source_names, get_text(names, name))
+                for index in get_named_things!(source, source_name).others
+                    thing = load_thing!(source, index)
+                    if is_field(thing) && thing.name == source_name
+                        owner = get_text(source_names, load_thing!(source, thing.owner).number)
+                        push!(fields, FieldReference(get_thing!(bound, get_number!(names, owner)), name))
+                    end
+                end
+            end
+        end
+    end
+    return fields
 end
 
 function has_field(bound::BoundProgram, field::FieldReference)
@@ -45,15 +116,16 @@ function has_field(bound::BoundProgram, field::FieldReference)
 end
 
 # The open uses that can mean the lost fields. The uses of one field are together, in the order of the program.
-function list_lost_uses(bound::BoundProgram, changed::ChangedThings)
+function list_lost_uses(bound::BoundProgram, changed::ChangedThings, sources::Vector{BoundProgram})
     names = bound.program.names
     uses = LostUse[]
-    for field in list_lost_fields(bound, changed)
-        shown = show_field_reference(bound, field)
-        type = get_text(names, load_thing!(bound, field.type).number)
-        found = combine_texts([FOUND_NAME_START, get_text(names, field.name), "(", type])
-        for use in find_lost_field_uses(bound, field)
-            push!(uses, LostUse(shown, use.thing, use.nodes, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
+    brought = list_brought_definitions(bound, changed)
+    for field in list_lost_fields(bound, changed, sources, brought)
+        type = get_text(names, load_thing!(bound, field.reference.type).number)
+        found = combine_texts([FOUND_NAME_START, get_text(names, field.reference.name), "(", type])
+        users = choose_definitions(field, load_field_users!(bound, field.reference.name), brought)
+        for use in find_lost_field_uses(bound, field.reference, users)
+            push!(uses, LostUse(field.shown, use.thing, use.nodes, get_text(names, load_thing!(bound, use.thing).slot), found, 0))
         end
     end
     return uses

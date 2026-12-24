@@ -580,9 +580,10 @@ The points below are decisions of the assistant.
 - **When the program of the branch had the name,** the merge brings the loss, and the lists have all uses.
 - **When only the source had the name,** the lists have the definitions whose content the merge changed. The server looks for such names only when one of these definitions has an open use or a text to list.
 - **A merge of single definitions** follows the same rule.
+- **When the branch takes the whole program of the source,** because the source was made from it, the branch had the name or nobody lost it. So there is no second program to look at.
 - **Two repairs of the merge of names** came with `exact-types`: a deleted struct stays when the other side put a method into it, and an edit of an older program brings a struct back with the names of its
-  fields. One difference between the two servers is open, the seed 1069 of the comparison `servers`: one side deleted a function, and the other side changed only its name. The tests of part 3 have these
-  three cases, so that the lists do not bring the faults back.
+  fields. The third case, the seed 1069 of the comparison `servers`, was an entry too many in the report of a merge: one side deleted a function, and the other side changed only its name. 27d2fa24 corrected it.
+  The tests of part 3 have the first two cases with an open use, and the third one with a field, so that the lists do not bring the faults back.
 
 ### The parts
 
@@ -593,7 +594,8 @@ So all parts have what they need.
   compiler asked about the field. `Label.size` also finds its places when the field has another name now, and `Item.size` with an abstract type asks for each struct below it.
 - [x] **Part 2: `rename` and `set`.** Done on 2026-12-24. The names that a struct loses, the list `open_uses` in the answer, the tests of a `rename`, and the counts. A `merge` has the list too, for the names that its branch had.
   Both servers find the uses with one function of the compiler, and the comparison `servers` compares the lists and counts them.
-- [ ] **Part 3: `merge` and `--from`.**
+- [x] **Part 3: `merge` and `--from`.** Done on 2026-12-24. The names that only the source of a merge had. The two repairs of the merge of names have a test with an open use, and so has a struct that one side deleted while the other
+  side gave its field a new name.
 - [ ] **Part 4: the names as values.** The symbols beside a type that only the run knows, the mark of a definition, and the texts.
 - [ ] **Part 5: the proof of the step.** 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
   is put in on purpose, such as a list without `hasfield`. The documents are up to date. The random edits of `servers`, `store` and `forms` are no proof: 13 rounds with 3,900 commands had only 18 entries in `open_uses`, because few random programs have an open use and lose

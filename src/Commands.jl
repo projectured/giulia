@@ -281,8 +281,9 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
     program = number == known.number ? known.checked.program : get_old_program(server, branch, known, number, from)
     edited = edit_program(edit, known.checked.questions, program, seed, server.store.last_number)
     while true
-        merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number)
-        stored = put_branch_state!(server, branch, known, [known.number], merged, room)
+        is_merged = number != known.number
+        merged = is_merged ? merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number) : edited
+        stored = put_branch_state!(server, branch, known, [known.number], merged, room; source = is_merged ? edited.program : nothing)
         stored === nothing || return stored
         # Another agent was faster.
         known = get_branch_state!(server, branch)
@@ -373,20 +374,20 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
         else
             edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed(),
                                     server.store.last_number)
-            stored = put_branch_state!(server, target, known, [known.number, source_state.number], edited, room)
+            stored = put_branch_state!(server, target, known, [known.number, source_state.number], edited, room; source = source_state.checked.program)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
         stored === nothing || return answer_tested_edit!(server, stored.state, stored.answer, room)
     end
 end
 
-"Say what an edit changed, and what is wrong now. The entries have at most `room` characters together."
-function describe_edit(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram, room::Int)
+"Say what an edit changed, and what is wrong now. The entries have at most `room` characters together. `source` is the program from which a merge took its parts."
+function describe_edit(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram, room::Int; source::Union{Program,Nothing} = nothing)
     changes = sort!(show_names(after, describe_changes(before, after, edited), before.program); by = change -> change.slot)
     (; errors, blocked_count, warnings) = find_faults(after)
     lists = (; changes = AnswerList(changes, map(shorten_change, changes)), errors = AnswerList(errors), warnings = AnswerList(warnings),
              same_names = AnswerList(find_same_names(before, after, edited.changes)))
-    lost_uses = find_lost_uses(before, after, edited.changes)
+    lost_uses = find_lost_uses(before, after, edited.changes, source)
     shown, left_out = share_room((; lists..., open_uses = AnswerList(map(describe_lost_use, lost_uses))), room)
     left_out = Base.structdiff(left_out, NamedTuple{(:open_uses,)})
     use_room = room - sum(measure_entries(shown[name]) for name in keys(lists))

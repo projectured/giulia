@@ -298,6 +298,9 @@ giulia rename main --from 2 Label.size height
 `tests` in an entry is the number of the tests that this command ran, that used the definition, and that looked for the name in the struct. The definitions with such a test come first. `0` says that no test of this command
 shows what the use does now. A use that `errors` or `warnings` has is not in the list. `delete` of a struct has no such list, because no value has the struct any more.
 
+A merge can bring only one half of the change. When it brings the new name into the branch, the answer lists all uses of the old one. When the branch got the new name before, its agent saw these uses then. So the
+answer lists only the definitions that the merge brought or changed. An edit with `--from` an older program is a merge too.
+
 `errors` holds each error of the program, and `blocked_count` is the number of the other functions that can not run because of them. `load` gives both too. When a
 call with values of open types can fit two methods without a winner, the answer has the field `warnings` after `blocked_count`, in the form of `errors`. A warning
 blocks nothing, but the run stops at such a call for such values:

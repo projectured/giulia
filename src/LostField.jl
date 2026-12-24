@@ -16,16 +16,26 @@ describe_lost_use(use::LostUse, count::Int = 0) = (; use.slot, use.lines, tests 
 
 is_struct(content) = content !== nothing && content.definition isa StructDefinition
 
-"The fields whose name their struct had before some changes and does not have now: the struct and the name."
-function find_lost_fields(before::Program, after::Program, changes::Vector{PartChange})
+"The fields among some things of an older program whose name their struct does not have now: the struct and the name."
+function find_lost_fields(before::Program, after::Program, things)
     fields = Set{NTuple{2,String}}()
-    for (; thing) in changes
-        owner, name = find_field_owner(before, thing), get(before.names, thing, nothing)
-        (owner === nothing || name === nothing || !is_struct(get(after.contents, owner, nothing))) && continue
+    for thing in things
+        name = get(before.names, thing, nothing)
+        owner = name === nothing ? nothing : find_field_owner(before, thing)
+        (owner === nothing || !is_struct(get(after.contents, owner, nothing))) && continue
         has_name(field) = get(after.names, field.name, nothing) == name
         any(has_name, after.contents[owner].definition.fields) || push!(fields, (owner, name))
     end
     return fields
+end
+
+"""
+The fields in the program from which a merge took its parts whose name their struct does not have now. Only the names count that one of some definitions looks for, because the
+search for the struct of a field reads each struct.
+"""
+function find_lost_source_fields(bound, source::Program, after::Program, definitions::Set{Int})
+    asked = Set(bound.program.names.texts[name] for definition in definitions for name in Compiler.load_thing!(bound, definition).open_fields)
+    return find_lost_fields(source, after, [thing for (thing, name) in source.names if name in asked])
 end
 
 "The names that fields got or lost."
@@ -38,16 +48,23 @@ function find_changed_field_names(before::CheckedProgram, after::CheckedProgram,
     return names
 end
 
-"The open uses that can mean the fields that some changes took away. The uses of one field are together, in the order of the program."
-function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::Vector{PartChange})
-    fields = find_lost_fields(before.program, after.program, changes)
-    isempty(fields) && return LostUse[]
+"""
+The open uses that can mean the fields that some changes took away. The uses of one field are together, in the order of the program. `source` is the program from which a merge
+took its parts. When only this program had the name, the branch got the new name before, so only the definitions that the merge brought count.
+"""
+function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::Vector{PartChange}, source::Union{Program,Nothing})
+    fields = find_lost_fields(before.program, after.program, unique(change.thing for change in changes))
+    isempty(fields) && source === nothing && return LostUse[]
     return use_things(after) do bound
         (; names) = bound.program
         uses = LostUse[]
-        for (owner, name) in fields
+        brought = Set(get_index(bound, change.thing) for change in changes if change.part in (PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES))
+        source_fields = source === nothing ? empty(fields) : setdiff(find_lost_source_fields(bound, source, after.program, brought), fields)
+        for (owner, name) in union(fields, source_fields)
             field = Compiler.FieldReference(get_index(bound, owner), Compiler.get_number!(names, name))
-            for use in Compiler.find_lost_field_uses(bound, field)
+            users = collect(Compiler.load_field_users!(bound, field.name))
+            (owner, name) in source_fields && filter!(in(brought), users)
+            for use in Compiler.find_lost_field_uses(bound, field, users)
                 slot, lines = Compiler.show_slot(bound, use.thing), collect(Compiler.find_node_lines(bound, use.thing, use.nodes))
                 push!(uses, LostUse(Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], "$(Compiler.FOUND_NAME_START)$name($owner"))
             end

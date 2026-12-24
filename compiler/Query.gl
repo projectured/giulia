@@ -435,12 +435,12 @@ struct DefinitionUses
     nodes::Vector{Int}
 end
 
-# The open uses that can mean a field which its struct does not have any more, in the order of the program. A use that the check reports is not there, because the errors
-# and the warnings of the program have it.
-function find_lost_field_uses(bound::BoundProgram, field::FieldReference)
+# The open uses in some definitions that can mean a field which its struct does not have any more, in the order of the program. A use that the check reports is not there,
+# because the errors and the warnings of the program have it.
+function find_lost_field_uses(bound::BoundProgram, field::FieldReference, users::Vector{Int})
     type = load_thing!(bound, field.type).number
     uses = DefinitionUses[]
-    for user in sort_by_groups(bound, load_field_users!(bound, field.name), Int[])
+    for user in sort_by_groups(bound, users, Int[])
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
         objects = find_object_types(bound, load_thing!(bound, user).slot, true)
         fitting = list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_FITS)

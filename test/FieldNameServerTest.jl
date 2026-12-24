@@ -272,6 +272,78 @@ find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in 
     end
 end
 
+"""
+Call a function with the commands of each server, so that a command can name each branch. Both servers must give equal answers. They draw the same long numbers, because these
+decide the order of two definitions that two branches put at the end of the program.
+"""
+function with_all_branches(action)
+    program_count = Ref{Function}()
+    with_server(; draw_seed = () -> UInt64(7 + program_count[]())) do server
+        program_count[] = () -> first(only(Giulia.run_query!(server.store.database, "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'programs'")))
+        with_new_server(mktempdir(); seed = 7) do send
+            function ask(arguments...; input = "")
+                expected, (code, text) = ask_server(server, arguments...; input), send(arguments...; input)
+                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                return text
+            end
+            action(ask)
+        end
+    end
+end
+
+@testset "a merge lists the uses of a lost name" begin
+    make_use(name) = "function $name(item::Item)\n    return item.size\nend"
+    find_names(answer) = first.(find_lost_uses(answer))
+    find_number(answer) = match(r"\"program\": (\d+)", answer)[1]
+    with_all_branches() do ask
+        ask("set", "main"; input = LOST_USE_PROGRAM)
+        foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol"))
+        ask("rename", "bob", "Label.size", "height")
+        ask("set", "alice"; input = "$(make_use("find_size"))\n$(make_use("find_more"))\nfunction test_more()\n    return find_more(Label(1)) == 1\nend")
+        # The agent of `bob` saw the other uses with the new name, so the answer has only the definitions that the merge brings.
+        @test find_lost_uses(ask("merge", "alice", "bob")) == ["find_more(Item)" => 1, "find_size(Item)" => 0]
+        @test isempty(find_names(ask("merge", "alice", "bob")))
+        # A line about a condition can bring a use too, and then the whole definition counts.
+        ask("set", "alice"; input = "function find_more(item::Item)\n    requires(item.size > 0)\n    return item.size\nend")
+        @test find_names(ask("merge", "alice", "bob")) == ["find_more(Item)"]
+        # The merge brings the new name into a branch with the old one, so the answer has all uses.
+        ask("set", "carol"; input = make_use("ask_size"))
+        @test sort(find_names(ask("merge", "bob", "carol"))) == ["ask_size(Item)", "find_more(Item)", "find_size(Item)", "get_size(Item)", "print_size(Item)"]
+        @test length(find_names(ask("merge", "bob", "alice"))) == 4
+        # An edit in an older program follows the same rule.
+        number = find_number(ask("branch", "erin", "main"))
+        ask("rename", "erin", "Label.size", "height")
+        @test find_names(ask("set", "erin", "--from", number; input = make_use("late_size"))) == ["late_size(Item)"]
+        answer = ask("set", "erin"; input = make_use("next_size"))
+        @test isempty(find_names(answer))
+        number = find_number(answer)
+        ask("set", "erin"; input = make_use("last_size"))
+        # Without `size` in both structs, each use is an error and not in the list.
+        answer = ask("rename", "erin", "--from", number, "Icon.size", "width")
+        @test isempty(find_names(answer)) && contains(answer, "\"slot\": \"last_size(Item)\", \"line\": 2")
+    end
+    with_new_server(mktempdir(); seed = 7) do send
+        send("set", "main"; input = LOST_USE_PROGRAM), send("branch", "alice", "main"), send("branch", "bob", "main"), send("rename", "bob", "Label.size", "height")
+        send("set", "alice"; input = "$(make_use("find_size"))\n$(make_use("find_more"))")
+        @test find_names(last(send("merge", "alice", "bob", "--only", "find_size"))) == ["find_size(Item)"]
+    end
+    # A struct that comes back has the names of its fields, so the answer lists no use of them.
+    with_all_branches() do ask
+        ask("set", "main"; input = "struct Point\n    x::Int\nend\nfunction get_x(item)\n    return item.x\nend\nfunction keep(x::Int)\n    return x\nend")
+        foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol"))
+        number = find_number(ask("branch", "dora", "main"))
+        ask("delete", "alice", "Point"), ask("set", "bob"; input = "function Point(x::Bool)\n    return Point(1)\nend")
+        ask("branch", "erin", "alice")
+        for answer in (ask("merge", "alice", "bob"), ask("set", "erin", "--from", number; input = "function Point(x::Bool)\n    return Point(2)\nend"))
+            @test contains(answer, "\"errors\": []") && isempty(find_names(answer))
+        end
+        foreach(branch -> @test(contains(ask("show", branch, "Point"), "x::Int")), ("bob", "erin"))
+        # One side deletes the struct, and the other one gives its field a new name.
+        ask("rename", "carol", "Point.x", "place"), ask("delete", "dora", "Point")
+        @test isempty(find_names(ask("merge", "carol", "dora"))) && isempty(find_names(ask("merge", "dora", "carol")))
+    end
+end
+
 @testset "an answer lists the fields of a struct that got one name" begin
     program = "struct Point\n    left::Int\n    top::Int\n    depth::Int\nend\nfunction get_top(point)\n    return point.top\nend\n"
     has_pair(answer, name) = contains(answer, Regex("\"same_names\": \\[\\[\"Point\\.$name[₀-₉]+\", \"Point\\.$name[₀-₉]+\"\\]\\]"))
