@@ -296,13 +296,14 @@ giulia rename main --from 2 Label.size height
 ```
 
 `tests` in an entry is the number of the tests that this command ran, that used the definition, and that looked for the name in the struct. A test with a kept result did not run, so it does not count.
-The definitions with such a test come first. `0` says that no test of this command shows what the use does now. A use that `errors` or `warnings` has is not in the list. In a function that calls one
-with an error, the list can have a use that means another struct, because the compiler does not know the type of the object there. `delete` of a struct has no such list, because no value has the
-struct any more.
+The definitions with such a test come first. `0` says that no test of this command shows what the use does now. A use that `errors` or `warnings` has is not in the list, and such a use takes no other one out of
+it. In a function that calls one with an error, the list can have a use that means another struct, because the compiler does not know the type of the object there. `delete` of a struct has no such
+list, because no value has the struct any more.
 
 Code can also get a field by a name that is a value, as `getfield(item, name)` does, or go through `fieldnames`. When the program has such code, the answer has the list `texts` too, in the same form:
 the definitions with a text or a symbol that is equal to the old name, such as `"size"` and `:size`. Not each of them means the field, so the agent reads them. For a text, a test that went through all
-names of the struct counts too. A name that the code makes from parts, such as `Symbol("si", part)`, is in no list. A test that looks for it runs again, so `tests` shows it when a test covers it.
+names of the struct counts too. The entry of a constant counts the tests of the definitions that use it. A name that the code makes from parts, such as `Symbol("si", part)`, is in no list, and neither is a
+text that writes a letter of the name as an escape, such as `"\x73ize"`. A test that looks for such a name runs again, so the results of the tests show it when a test covers it.
 
 A merge can bring only one half of the change. When it brings the new name into the branch, the answer lists all uses of the old one. When the branch got the new name before, its agent saw these uses then. So the
 answer lists only the definitions that the merge brought or changed. An edit with `--from` an older program is a merge too.

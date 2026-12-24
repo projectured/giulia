@@ -4455,6 +4455,8 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **An object without a type** has an error, or its code never runs. Such a use is under `unbound`, because the agent must look at it and the compiler can say nothing about it.
 - **`rename`, `set` and `merge` list the open uses** of each name that a struct loses. A use that the check reports is in `errors` or `warnings` already, so the list does not have it.
   When a function has an error, or calls one with an error, the check knows no type from there on, and the answer names no other use in it. So the list has each use there without a type.
+- **The names that a struct lost come from its text before and now,** and not from the changes of the fields. A field that its struct does not have any more keeps its name while a use has its number, so nothing of the field itself
+  changed then.
 - **A merge looks at two programs from before:** that of the branch, and that from which the merge takes its parts. When only the second one had the name, the list has only the definitions whose content the merge changed.
   An edit in an older program follows the same rule.
 - **The texts and the symbols that are equal to the old name** are in a list of their own, but only when the program has code that gets a field by a name that is a value. **The owner** decided this on
@@ -4464,6 +4466,7 @@ and that a `rename` runs the tests when the program finds fields by their names.
 - **An entry has the number of its tests,** from the record of each test that ran: the definitions that it used, and the names that it looked for in a struct. The process of the tests counts them, because it has the records in memory.
   For a text, a test that read all names of the struct counts too, because its code can compare the text with each name that `fieldnames` gives.
   In an exact code of a method with type parameters, the compiler answers `hasfield(T, :size)` itself, so the record of the test has no name. A test that used such a code counts too.
+  The small code that computes a default value belongs to its method, and the value of a constant is in the code of each definition that uses it.
 - **Rejected:** the readers of the questions `size(Item)` that the checks ask. An exact code whose type has the field asks no such question, `hasfield` with a type that only the run knows does not ask one, and code that
   never runs asks nothing. The check must then ask more, and each edit pays for it.
 - **Rejected:** the names in the table `users`. Each edit of a function with `.size` then reads all other definitions with `.size`.

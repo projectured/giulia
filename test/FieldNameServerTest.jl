@@ -409,6 +409,93 @@ function with_all_branches(action)
     end
 end
 
+const KNOWN_USE_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        width::Int
+        size::Int
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function get_size(item::Item)
+        return item.size
+    end
+    function read_size(item::Item)
+        name = :size
+        return getfield(item, name)
+    end
+    function make_label()::Item
+        return Label(1, 2)
+    end
+    function test_get()
+        return get_size(make_label()) == 2
+    end
+    function test_read()
+        return read_size(make_label()) == 2
+    end
+    """
+
+@testset "the lists of a lost name are the same with and without uses that the compiler knows" begin
+    struct_text(field) = "struct Label <: Item\n    width::Int\n$(field)end\n"
+    make_lists(count) = "\"open_uses\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"get_size(Item)\", \"lines\": [\"return item.size\"], \"tests\": $count}]}], " *
+                        "\"texts\": [{\"field\": \"Label.size\", \"definitions\": [{\"slot\": \"read_size(Item)\", \"lines\": [\"name = :size\"], \"tests\": $count}]}]"
+    known_uses = ["function get_label_size(label::Label)\n    return label.size\nend\n", "function has_size()\n    return hasfield(Label, :size)\nend\n"]
+    with_all_branches() do ask
+        for (index, uses) in enumerate((String[], known_uses[1:1], known_uses[2:2], known_uses))
+            branch(name) = "$name-$index"
+            ask("branch", branch("all"), "main"), ask("set", branch("all"); input = KNOWN_USE_PROGRAM * join(uses))
+            foreach(name -> ask("branch", branch(name), branch("all")), ("lost", "named", "renamed", "whole", "target", "named-target"))
+            # Without the field, `make_label` is an error too, so no test runs.
+            @test contains(ask("set", branch("lost"); input = struct_text("")), make_lists(0))
+            @test contains(ask("set", branch("named"); input = struct_text("    height::Int\n")), make_lists(1))
+            @test contains(ask("rename", branch("renamed"), "Label.size", "height"), make_lists(1))
+            # In a new whole text, no name has the number of the field, so `hasfield(Label, :size)` is an open use too.
+            answer = ask("set", branch("whole"), "--whole"; input = "# group main.gl\n\n" * replace(KNOWN_USE_PROGRAM, "    size::Int\nend\nstruct Icon" => "    height::Int\nend\nstruct Icon") * join(uses))
+            @test find_lost_uses(answer) == ["get_size(Item)" => 1; index < 3 ? [] : ["has_size()" => 0]; "read_size(Item)" => 1]
+            @test contains(ask("merge", branch("lost"), branch("target")), make_lists(0))
+            @test contains(ask("merge", branch("named"), branch("named-target")), make_lists(1))
+            # The next edit of the struct lost nothing, although the field keeps its name for the known uses.
+            @test !contains(ask("set", branch("named"); input = struct_text("    height::Int\n    depth::Int\n")), "\"field\": \"Label.size\"")
+        end
+    end
+end
+
+const RUN_USE_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    struct Icon
+        size::Int
+    end
+    const NAME = :size
+    function read_first(item, size = item.size)
+        return size
+    end
+    function read_keyword(item; size = item.size)
+        return size
+    end
+    function read_constant(item)
+        return getfield(item, NAME)
+    end
+    function test_first()
+        return read_first(Label(3)) == 3
+    end
+    function test_keyword()
+        return read_keyword(Label(3)) == 3
+    end
+    function test_constant()
+        return read_constant(Label(3)) == 3
+    end
+    """
+
+@testset "a use in a default value or in a constant has the number of the tests that ran it" begin
+    with_both_servers() do ask
+        ask("set"; input = RUN_USE_PROGRAM)
+        @test Set(find_lost_uses(ask("rename", "Label.size", "height"))) == Set(["read_first(Any, Any)" => 1, "read_keyword(Any)" => 1, "NAME" => 1])
+    end
+end
+
 @testset "a merge lists the uses of a lost name" begin
     make_use(name) = "function $name(item::Item)\n    return item.size\nend"
     find_names(answer) = first.(find_lost_uses(answer))
@@ -437,7 +524,11 @@ end
         # With code that gets a field by a name that is a value, the texts count too.
         ask("set", "erin"; input = "function read_value(item::Item, name::Symbol)\n    return getfield(item, name)\nend")
         @test find_names(ask("set", "erin", "--from", number; input = "$(make_use("other_size"))\nfunction make_name()\n    return \"size\"\nend")) == ["other_size(Item)", "make_name()"]
-        foreach(name -> ask("delete", "erin", name), ("read_value", "other_size", "make_name"))
+        # So does a text alone.
+        @test find_names(ask("set", "erin", "--from", number; input = "function make_other_name()\n    return :size\nend")) == ["make_other_name()"]
+        ask("branch", "frank", "main"), ask("set", "frank"; input = "function make_third_name()\n    return :size\nend")
+        @test find_names(ask("merge", "frank", "erin")) == ["make_third_name()"]
+        foreach(name -> ask("delete", "erin", name), ("read_value", "other_size", "make_name", "make_other_name", "make_third_name"))
         number = find_number(answer)
         ask("set", "erin"; input = make_use("last_size"))
         # Without `size` in both structs, each use is an error and not in the list.

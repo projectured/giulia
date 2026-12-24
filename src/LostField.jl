@@ -2,15 +2,16 @@
 
 """
 A definition with open uses of a field that its struct does not have any more; or, with `is_text`, with texts or symbols that are equal to the old name. `field` and `slot` are as
-the answer names them, and `definition` has its long numbers. `found` has the starts of the names in the record of a test that count for it: `found size(Label`, and for a text also `found (Label`, which
-stands for all names of the struct. `codes` has the codes of the definition in which the compiler answers a use, so their runs look for no name.
+the answer names them. `definitions` has it with its long numbers, and for a constant also the definitions that use it. `found` has the starts of the names in the record of a test
+that count for it: `found size(Label`, and for a text also `found (Label`, which stands for all names of the struct. `codes` has the codes of the definition in which the compiler
+answers a use, so their runs look for no name.
 """
 struct LostUse
     is_text::Bool
     field::String
     slot::String
     lines::Vector{String}
-    definition::String
+    definitions::Vector{String}
     codes::Vector{String}
     found::Vector{String}
 end
@@ -20,6 +21,12 @@ describe_lost_use(use::LostUse, count::Int = 0) = (; use.slot, use.lines, tests 
 has_name_text(text::String, name::String) = contains(text, "\"$name\"") || contains(text, ":$name")
 
 is_struct(content) = content !== nothing && content.definition isa StructDefinition
+
+"Some things and the fields that each struct among them has in a program. A field that its struct does not have any more keeps its name while a use has its number, so only the struct changed."
+function add_struct_fields(program::Program, things)
+    get_fields(thing) = is_struct(get(program.contents, thing, nothing)) ? [field.name for field in program.contents[thing].definition.fields] : String[]
+    return unique(Iterators.flatten([thing; get_fields(thing)] for thing in things))
+end
 
 "The fields among some things of an older program whose name their struct does not have now: the struct and the name."
 function find_lost_fields(before::Program, after::Program, things)
@@ -39,7 +46,8 @@ The fields in the program from which a merge took its parts whose name their str
 search for the struct of a field reads each struct.
 """
 function find_lost_source_fields(bound, source::Program, after::Program, definitions::Set{Int})
-    asked = Set(bound.program.names.texts[name] for definition in definitions for name in Compiler.load_thing!(bound, definition).open_fields)
+    has_texts = !isempty(Compiler.load_name_value_users!(bound))
+    asked = Set(bound.program.names.texts[name] for definition in definitions for name in Compiler.list_asked_names(bound, definition, has_texts))
     return find_lost_fields(source, after, [thing for (thing, name) in source.names if name in asked])
 end
 
@@ -58,7 +66,7 @@ The open uses that can mean the fields that some changes took away. The uses of 
 took its parts. When only this program had the name, the branch got the new name before, so only the definitions that the merge brought count.
 """
 function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::Vector{PartChange}, source::Union{Program,Nothing})
-    fields = find_lost_fields(before.program, after.program, unique(change.thing for change in changes))
+    fields = find_lost_fields(before.program, after.program, add_struct_fields(before.program, [change.thing for change in changes]))
     isempty(fields) && source === nothing && return LostUse[]
     return use_things(after) do bound
         (; names) = bound.program
@@ -74,7 +82,7 @@ function find_lost_uses(before::CheckedProgram, after::CheckedProgram, changes::
                 starts = [Compiler.FOUND_NAME_START * looked * "($owner" for looked in (is_text ? (name, "") : (name,))]
                 for use in found
                     slot, lines = Compiler.show_slot(bound, use.thing), collect(Compiler.find_node_lines(bound, use.thing, use.nodes))
-                    push!(uses, LostUse(is_text, Compiler.show_field_reference(bound, field), slot, lines, names.texts[bound.things[use.thing].slot], names.texts[use.codes], starts))
+                    push!(uses, LostUse(is_text, Compiler.show_field_reference(bound, field), slot, lines, Compiler.list_run_slots(bound, use.thing), names.texts[use.codes], starts))
                 end
             end
             add_uses!(Compiler.find_lost_field_uses(bound, field, users), false)
@@ -96,7 +104,7 @@ function count_use_tests(report::TestReport, uses::Vector{LostUse})
     isempty(uses) && return counts
     # A struct with type parameters has its braces behind its number.
     has_looked(result, use) = any(name -> any(start -> startswith(name, start) && name[ncodeunits(start)+1] in (')', '{'), use.found), result.selections)
-    find_definition(names, program, slot) = (number = Compiler.find_code_definition(program, Compiler.get_number!(names, slot)); number == 0 ? "" : names.texts[number])
+    find_definition(names, program, slot) = (number = Compiler.find_text_definition(program, Compiler.get_number!(names, slot)); number == 0 ? "" : names.texts[number])
     for result in report.results
         result.test in report.ran || continue
         looked = findall(use -> has_looked(result, use), uses)
@@ -107,7 +115,7 @@ function count_use_tests(report::TestReport, uses::Vector{LostUse})
             (; program) = use_questions!(report.checked)
             Set(find_definition(program.names, program, slot) for slot in result.used_slots)
         end
-        foreach(place -> counts[place] += uses[place].definition in definitions, looked)
+        foreach(place -> counts[place] += !isdisjoint(uses[place].definitions, definitions), looked)
     end
     return counts
 end

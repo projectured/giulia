@@ -8,7 +8,7 @@ mutable struct LostUse
     thing::Int                               # the definition
     nodes::Vector{Int}                       # its uses
     is_text::Bool                            # they are texts or symbols with the name
-    slot::String                             # of the definition. Its text holds in the process of the tests too.
+    slots::Vector{String}                    # of the definition, and for a constant also those of the definitions that use it. The texts hold in the process of the tests too.
     codes::Vector{String}                    # its codes in which the compiler answers a use, so their runs look for no name
     found::Vector{String}                    # the starts of the names in the record of a test that count for it: `found size(Label`, and for a text also `found (Label`, all names
     test_count::Int                          # the tests that this command ran, that used the definition, and that looked for the name in the struct
@@ -26,10 +26,8 @@ end
 function list_lost_fields(bound::BoundProgram, changed::ChangedThings, sources::Vector{BoundProgram}, brought::Vector{Int})
     fields = LostField[]
     names = String[]
-    for before in changed.befores
-        if before.kind == KIND_NONE && before.owner != 0 && before.name != 0
-            add_lost_field!(fields, names, bound, FieldReference(before.owner, before.name), false)
-        end
+    for field in list_changed_fields(bound, changed)
+        add_lost_field!(fields, names, bound, field, false)
     end
     for source in sources
         for field in list_source_fields(bound, source, brought)
@@ -41,6 +39,30 @@ function list_lost_fields(bound::BoundProgram, changed::ChangedThings, sources::
         push!(sorted, fields[place])
     end
     return sorted
+end
+
+# The fields that got another name, and the fields that each changed struct had before. A field that its struct does not have any more keeps its name while a use has its number. Then
+# no part of the field changed, and only the text of the struct shows that it is gone.
+function list_changed_fields(bound::BoundProgram, changed::ChangedThings)
+    names = bound.program.names
+    fields = FieldReference[]
+    for place in 1:length(changed.indices)
+        index = changed.indices[place]
+        before = changed.befores[place]
+        if before.kind == KIND_NONE && before.owner != 0 && before.name != 0
+            push!(fields, FieldReference(before.owner, before.name))
+        elseif (before.kind == NODE_STRUCT || before.kind == NODE_MUTABLE_STRUCT) && before.content != load_thing!(bound, index).content
+            for use in collect_uses(names, read_content_text(bound, before.content).tree)
+                if use.role == USE_MEMBER
+                    field = load_thing!(bound, get_thing!(bound, get_used_name(names, use)))
+                    if field.name != 0
+                        push!(fields, FieldReference(index, field.name))
+                    end
+                end
+            end
+        end
+    end
+    return fields
 end
 
 function add_lost_field!(fields::Vector{LostField}, names::Vector{String}, bound::BoundProgram, field::FieldReference, is_source_only::Bool)
@@ -90,8 +112,9 @@ function list_source_fields(bound::BoundProgram, source::BoundProgram, definitio
     source_names = source.program.names
     fields = FieldReference[]
     is_asked = make_number_map()
+    has_texts = length(load_name_value_users!(bound)) > 0
     for definition in definitions
-        for name in load_thing!(bound, definition).open_fields
+        for name in list_asked_names(bound, definition, has_texts)
             if find_value(is_asked, name) == 0
                 set_value!(is_asked, name, 1)
                 source_name = get_number!(source_names, get_text(names, name))
@@ -132,13 +155,13 @@ function list_lost_uses(bound::BoundProgram, changed::ChangedThings, sources::Ve
             for code in use.codes
                 push!(codes, get_text(names, code))
             end
-            push!(uses, LostUse(field.shown, use.thing, use.nodes, false, get_text(names, load_thing!(bound, use.thing).slot), codes, [found], 0))
+            push!(uses, LostUse(field.shown, use.thing, use.nodes, false, list_run_slots(bound, use.thing), codes, [found], 0))
         end
         if length(load_name_value_users!(bound)) > 0
             # Code can compare the text with each name that `fieldnames` gives.
             all_names = combine_texts([FOUND_NAME_START, "(", type])
             for use in find_name_texts(bound, field.reference.name, choose_definitions(field, load_text_users!(bound, field.reference.name), brought))
-                push!(uses, LostUse(field.shown, use.thing, use.nodes, true, get_text(names, load_thing!(bound, use.thing).slot), String[], [found, all_names], 0))
+                push!(uses, LostUse(field.shown, use.thing, use.nodes, true, list_run_slots(bound, use.thing), String[], [found, all_names], 0))
             end
         end
     end
@@ -172,7 +195,9 @@ function count_use_tests(program::Program, report::TestReport, uses::Vector{Lost
             if length(looked) > 0
                 definitions = find_used_definitions(program, result.used)
                 for place in looked
-                    counts[place] = counts[place] + find_value(definitions, get_number!(program.names, uses[place].slot))
+                    if has_used_definition(program.names, definitions, uses[place].slots)
+                        counts[place] = counts[place] + 1
+                    end
                 end
             end
             for place in 1:length(uses)
@@ -183,6 +208,15 @@ function count_use_tests(program::Program, report::TestReport, uses::Vector{Lost
         end
     end
     return counts
+end
+
+function has_used_definition(names::TextTable, definitions::NumberMap, slots::Vector{String})
+    for slot in slots
+        if find_value(definitions, get_number!(names, slot)) != 0
+            return true
+        end
+    end
+    return false
 end
 
 function has_used_code(names::TextTable, used::Vector{Int}, codes::Vector{String})
@@ -229,7 +263,7 @@ end
 function find_used_definitions(program::Program, slots::Vector{Int})
     definitions = make_number_map()
     for slot in slots
-        definition = find_code_definition(program, slot)
+        definition = find_text_definition(program, slot)
         if definition != 0
             set_value!(definitions, definition, 1)
         end

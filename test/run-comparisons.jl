@@ -45,8 +45,8 @@
 #              also after small merges in the server in the language alone
 #   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
 #              slow reading of all programs
-#   field-renames a new name for each field of a program, and the old name again after it, in both servers: each test that a new name breaks used a definition of the lists
-#              `open_uses` and `texts`, and a merge lists the open use that its source brings
+#   field-renames a new name for each field of a program, by `rename` or by a new text of the struct, and the old name again after it, in both servers: each test that a new name
+#              breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
 #              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
