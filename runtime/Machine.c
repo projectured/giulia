@@ -1255,19 +1255,33 @@ static int64_t write_part(char *bytes, const TextPart *part) {
     return size + write_digits(bytes + size, rest);
 }
 
+static void open_part(char **table, TextPart *part, int64_t text_type);
+
+// The memory for the texts of the parts that are no text, when they are more than a few: memory of C. To open a part can end the run, and then nobody frees
+// this memory, so the parts are open before it is there.
+static RARE char *make_part_memory(char **table, TextPart *parts, int64_t count, int64_t text_type) {
+    for (TextPart *part = parts; part < parts + count; part++)
+        if (part->kind >= PART_SHOWN_VALUE) open_part(table, part, text_type);
+    return reallocate(NULL, count * PART_SIZE);
+}
+
 // Writes the texts of the parts that are no text, and gives the size of the texts of all parts. A part that is no text becomes the size and the address of
-// its text.
-static int64_t write_parts(TextPart *parts, int64_t count, char *written) {
+// its text. `text_type` is the number of the type `String`, or 0 in a print to the output, whose parts are no names of tuples and no functions.
+static inline int64_t write_parts(char **table, TextPart *parts, int64_t count, int64_t text_type, char *written) {
     int64_t size = 0;
     for (TextPart *part = parts; part < parts + count; part++) {
-        if (part->kind == PART_TEXT) {
-            size += ((const Text *)part->word)->count;
-        } else {
-            part->kind = write_part(written, part);
-            part->word = (int64_t)written;
-            written += part->kind;
-            size += part->kind;
+        // Most parts of a line are a text, which needs only this comparison. An open part can become a text.
+        if (part->kind != PART_TEXT) {
+            if (part->kind >= PART_SHOWN_VALUE) open_part(table, part, text_type);
+            if (part->kind != PART_TEXT) {
+                part->kind = write_part(written, part);
+                part->word = (int64_t)written;
+                written += part->kind;
+                size += part->kind;
+                continue;
+            }
         }
+        size += ((const Text *)part->word)->count;
     }
     return size;
 }
@@ -1349,13 +1363,10 @@ static TextPart make_printed_part(char **table, const char *value) {
     return part;
 }
 
-static void open_parts(char **table, TextPart *parts, int64_t count, int64_t text_type);
-
 // Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there.
 static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
-    open_parts(table, parts, count, type);
-    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
-    int64_t size = write_parts(parts, count, written);
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : make_part_memory(table, parts, count, type);
+    int64_t size = write_parts(table, parts, count, type, written);
     Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
     text->count = size;
     *copy_parts(text->bytes, parts, count) = 0;
@@ -1369,9 +1380,8 @@ static void print_parts(char **table, TextPart *parts, int64_t count, int64_t ha
     const Machine *run = get_machine(table);
     if (run->active_declaration > 0) stop(table, FAULT_DECLARES, run->active_declaration, (int64_t)(has_line_end ? "println" : "print"));
     if (!run->take_output) return;
-    open_parts(table, parts, count, 0);
-    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
-    int64_t size = write_parts(parts, count, written) + has_line_end;
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : make_part_memory(table, parts, count, 0);
+    int64_t size = write_parts(table, parts, count, 0, written) + has_line_end;
     char line[SMALL_LINE_SIZE], *bytes = size <= SMALL_LINE_SIZE ? line : reallocate(NULL, size);
     char *end = copy_parts(bytes, parts, count);
     if (has_line_end) *end = '\n';
