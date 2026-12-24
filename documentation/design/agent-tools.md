@@ -169,12 +169,13 @@ end
 
 - **The tools are a program of their own** ([decision 87](architecture-decisions.md#87-the-tools-are-a-program-of-their-own)). **Built:** their files are in the
   folder [tools/](../../tools/), which the build puts beside the program `giulia`. A store keeps them as the branch `tools`, which it gets from these files
-  at the first start of an instance, as it gets the branch `server`. So the program of an agent names no tool.
+  at the first start of an instance, as it gets the branch `server`. So the program of an agent names no tool. When the branch has no `get_program`, `start`
+  is refused, and the error names `giulia delete-branch tools`: the next start gives the branch these files again.
 - **An instance runs a merge of the program of its branch with the program of the tools.** **Built:** the store keeps this merge as a program on no
   branch. Its parent is the program of the branch, and its origins are both. `start` and `update` find it or store it, and each answer shows the
   program of the branch. A name that both programs have is refused only in a request that uses it, and the request then writes the number of the thing.
 - **`program` is a variable of each instance.** **Built:** the first request of `start` sets it with `get_program`, which it names by the number of its
-  thing. It is a `BranchProgram`, which holds only the name of the branch. `get_program("main")` gives the program of another branch, and a request can
+  thing. When this request fails, the instance ends, so a `start` that fails leaves no instance. It is a `BranchProgram`, which holds only the name of the branch. `get_program("main")` gives the program of another branch, and a request can
   only read it.
 - **The tools that read are the queries.** **Built:** `find_uses`, `find_callers`, `get_text`, `compare_programs`, `get_groups` and `find_definitions`.
   Each one sends the words of its command, such as `uses main sum_column --all`, as a question on the connection of the request. The copy of the holder

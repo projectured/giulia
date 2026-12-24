@@ -45,11 +45,20 @@ leaves the empty branch. Each later start finds a branch with this name, and tak
 | Each start fills an empty branch `tools`. | An agent can change this branch, also to an empty one, and a command can delete it. The error with the command is enough. |
 | A lock beside the write. | The write of the store already has one. Two first starts make the same program two times, one time in the life of a store. |
 
+**Found during the work:**
+
+- When two first starts write at the same moment, the second one ended with `a fault in the server: the store: UNIQUE constraint failed: branches.name`. Now it takes the branch of the first one.
+- A wrong syntax in a file of the clone is refused, and it left the empty branch too. So the start failed also after the repair of the file.
+- An error in a function, such as an unknown name, does not refuse the edit. The store then has the complete program with the error, and each later start names this error, also after the
+  repair of the file, because a store with the branch `server` reads nothing from the clone (decision 82). This plan does not change it. The debugging guide says to start with a new store.
+- An agent that leaves after the process of the instance started, and before its first request ended, leaves an instance without the variable `program`. `giulia stop` ends it. The test "an
+  agent that leaves during a start or a copy leaves a whole instance or none" allows this.
+
 ## 4. The steps
 
-1. [ ] Tests that fail now: a first start of a clone that is stopped, and one that is refused; a first `start` that is stopped; two first starts at the same moment; both old empty branches; a
-   `start` that fails.
-2. [ ] The change in [Seed.gl](../../server/Seed.gl), [Tools.gl](../../server/Tools.gl) and [Instance.gl](../../server/Instance.gl).
-3. [ ] The documents: [seed.md](../../documentation/package/server/seed.md), [the debugging guide](../../documentation/guide/debugging-guide.md),
+1. [x] Tests that fail now: a first start of a clone that is stopped, and one that is refused; a first `start` that is stopped; two first starts at the same moment; both old empty branches; a
+   `start` that fails. They are in [CloneErrorTest.jl](../../test/CloneErrorTest.jl), [CollectTest.jl](../../test/CollectTest.jl) and [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+2. [x] The change in [Seed.gl](../../server/Seed.gl), [Tools.gl](../../server/Tools.gl) and [Instance.gl](../../server/Instance.gl).
+3. [x] The documents: [seed.md](../../documentation/package/server/seed.md), [the debugging guide](../../documentation/guide/debugging-guide.md),
    [agent-tools.md](../../documentation/design/agent-tools.md), and decisions 82 and 87.
 4. [ ] The test files that the change reaches, then all of them. A changed server needs a new seed, which comes with the land.

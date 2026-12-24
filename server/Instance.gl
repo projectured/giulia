@@ -93,9 +93,9 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
         check_call(-1, "make the folder of the instances")
     end
     lock_instances()
+    request = make_program_request(store, find_tools_program(store), branch)
     program = find_instance_program!(store, branch)
     number = find_instance_branch_program(store, program)
-    tools = find_tools_program(store)
     # The lock of the file stays until the instance has its own.
     file = read_code_file_number(store)
     if !open_code_file!(store, file)
@@ -127,10 +127,7 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
         refuse_request(store, combine_texts(["the instance ", name, " can not start: ", remove_line_end(message)]))
     end
     close_file(started.errors)
-    first = answer_evaluate(store, holder, name, make_program_request(store, tools, branch), INSTANCE_TIME_LIMIT)
-    if !first.is_good
-        refuse_request(store, combine_texts(["the instance ", name, " started, but the request that gives it the variable `program` failed: ", first.text]))
-    end
+    run_first_request(store, holder, name, request)
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "instance", name)
@@ -142,6 +139,35 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     write_number_field!(writer, "safety", level)
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Run the request that gives a new instance the variable `program`. When it fails, the instance ends, so a `start` that fails leaves none.
+function run_first_request(store::Store, holder::Holder, name::String, request::String)
+    instance = take_instance(store, name)
+    try
+        first = evaluate_in_instance(store, holder, instance, request, INSTANCE_TIME_LIMIT, false)
+        if !first.is_good
+            refuse_request(store, combine_texts(["the instance ", name, " can not start, because the request that gives it the variable `program` failed: ", first.text]))
+        end
+    catch
+        # The instance can still wait on this connection, so it gets the word to stop on another one.
+        close_file(instance.connection)
+        connection = connect_to_instance(name)
+        if connection >= 0
+            ask_to_stop(connection)
+        end
+        rethrow()
+    end
+    close_file(instance.connection)
+end
+
+# Let an instance end after the request that it runs now, and close the connection. Return its answer, which is empty when the instance ended before.
+function ask_to_stop(connection::Int)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_STOP)
+    answer = ask_instance(connection, bytes)
+    close_file(connection)
+    return answer
 end
 
 # Give the server a new instance: its process, or 0 for a copy, whose process starts later, the end of its pair, and its socket. The server gives the socket the
@@ -1178,11 +1204,7 @@ end
 
 # End an instance after the request that it runs now. The server deletes its socket file when its last process ended.
 function answer_stop(store::Store, name::String)
-    connection = take_instance(store, name).connection
-    bytes = UInt8[]
-    append_word!(bytes, INSTANCE_STOP)
-    reader = InstanceReader(ask_instance(connection, bytes), 0)
-    close_file(connection)
+    reader = InstanceReader(ask_to_stop(take_instance(store, name).connection), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request"]))
     end
@@ -1215,14 +1237,11 @@ function stop_branch_instances(branch::String)
     stopped = String[]
     for connection in connections
         answer = read_instance_answer(connection)
-        if length(answer) > 0 && read_instance_state(answer).branch == branch
-            bytes = UInt8[]
-            append_word!(bytes, INSTANCE_STOP)
-            if length(ask_instance(connection, bytes)) > 0
-                push!(stopped, read_instance_state(answer).name)
-            end
+        if length(answer) == 0 || read_instance_state(answer).branch != branch
+            close_file(connection)
+        elseif length(ask_to_stop(connection)) > 0
+            push!(stopped, read_instance_state(answer).name)
         end
-        close_file(connection)
     end
     return sort_shown_texts(stopped)
 end

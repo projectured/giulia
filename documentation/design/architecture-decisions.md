@@ -1277,6 +1277,9 @@ the second one.
 - **Why:** the seed is older than the source, and an old compiler can make other code than a new one, also when both are correct. A compiler that is equal
   to the one that made its code gives the same code again, so the hash of the maker saves this compile.
 - **A store with the branch `server`** reads nothing from the clone after its first start. Step 7 of the plan of the compiler gives this branch its updates.
+- **One write stores the program and makes the branch.** A first start that ends early leaves no branch, and the next start is a first one. **The owner.** Rejected: an empty branch that an
+  edit fills. A start can not know an empty branch that waits for its edit from one whose process ended.
+- **A start fills an empty branch `server`,** and writes a line that says so, because the server does not start with it and no command can delete it. **The owner.**
 - **`server/groups`** names the files of the server, because two files of `compiler/` are only for the compiler in Julia. A rule about the names would guess this.
 - **The version of the run process** is the same in a clone and in the server that wrote the seed, because `compile.sh` computes it from the sources
   ([decision 141](#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
@@ -1285,7 +1288,7 @@ the second one.
 - **Cost:** the first start of a clone compiles the whole server one time, or two times when the seed has another compiler. The second probe of step 3
   needed 4.4 s on two cores for one time, and 8.6 s for two.
 - **Shown by:** [CloneTest.jl](../../test/CloneTest.jl): "the seed in git starts a clone of this commit", and
-  [CloneErrorTest.jl](../../test/CloneErrorTest.jl): a source with an error, which stops the start with the error.
+  [CloneErrorTest.jl](../../test/CloneErrorTest.jl): a source with an error, which stops the start with the error, a first start that ends early, and an empty branch.
 
 ## 83. The server and a seed have the code of each x86-64 processor
 
@@ -1342,6 +1345,8 @@ sends the words of its command to the server, which answers it with the code of 
 
 - **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code go through the same code of the
   server, so they give the same answer. A process runs one program, and Giulia joins programs only by a merge.
+- **A `start` that fails leaves no instance,** and the first one makes the branch `tools` in one write with its whole program. When the branch has not the tool that the first request calls, the
+  error names `giulia delete-branch tools`. **The owner.** Rejected: a start that fills an empty branch `tools`. An agent can change this branch, and a command can delete it.
 - **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program. Also
   rejected: a second program in which the compiler looks for a name. That is a module system, and each part that reads a thing would read two programs.
 - **Cost:** a request binds a name in the merge. When the program of the agent and the tools both have the name, the request is refused, and the agent

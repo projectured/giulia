@@ -882,6 +882,47 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a first start that a signal ends leaves no part of the tools, and two first starts at the same moment both hold" begin
+        for is_killed in (true, false)
+            with_instance_server() do send, server, folder
+                first_start = @async send("start", "main", "a")
+                @test wait_until(() -> only(only(run_store_query(folder, "SELECT COUNT(*) FROM branches WHERE name = 'tools'"))) == 1)
+                if is_killed
+                    foreach(process -> process.name == "request" && ccall(:kill, Cint, (Cint, Cint), process.id, Base.SIGKILL), list_process_tree(getpid(server)))
+                    fetch(first_start)
+                else
+                    @test ask_json(send, "start", "main", "b")["code"] == 0
+                    @test first(fetch(first_start)) == 0
+                end
+                @test ask_json(send, "start", "main", "c")["code"] == 0
+                @test ask_json(send, "evaluate", "c", "get_text(program, \"take_step\")")["outcome"] == "passed"
+            end
+        end
+    end
+
+    @testset "a start that fails leaves no instance, and names the command that repairs the tools" begin
+        with_instance_server() do send, server, folder
+            list_names() = [entry["name"] for entry in ask_json(send, "instances")["instances"]]
+            # The first program of a store is empty.
+            run_store_query(folder, "INSERT INTO branches (name, program) SELECT 'tools', MIN(number) FROM programs")
+            answer = ask_json(send, "start", "main", "a")
+            @test (answer["code"], answer["error"]) == (1, "the branch tools has not exactly one get_program; `giulia delete-branch tools` deletes the branch, and the next start of an instance gives it the files of this server")
+            @test isempty(list_names()) && isempty(list_instance_processes(server))
+            @test ask_json(send, "delete-branch", "tools")["code"] == 0
+            @test ask_json(send, "start", "main", "a")["code"] == 0
+            @test ask_json(send, "stop", "a")["code"] == 0
+            # The first request of the instance fails.
+            @test ask_json(send, "set", "tools"; input = "function get_program(branch::String)\n    if branch == \"main\"\n        error(\"there is no program\")\n    end\n    return BranchProgram(branch)\nend")["code"] == 0
+            for options in ([], ["--no-backup"])
+                answer = ask_json(send, "start", "main", "a", options...)
+                @test answer["code"] == 1
+                @test startswith(answer["error"], "the instance a can not start, because the request that gives it the variable `program` failed: ")
+                @test contains(answer["error"], "there is no program")
+                @test isempty(list_names()) && wait_until(() -> isempty(list_instance_processes(server)))
+            end
+        end
+    end
+
     @testset "the examples of the plan: the instance reads the file one time, and update gives it the new code" begin
         with_instance_server(; program = EXAMPLE_PROGRAM) do send, server, folder
             path = joinpath(folder, "rows.csv")
