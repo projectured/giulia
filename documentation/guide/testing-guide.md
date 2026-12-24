@@ -195,7 +195,8 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml), and it starts at 01:17 UTC. It has a job for each [random comparison](#the-random-comparisons), with the count of a
-night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, and one for [the faults](#the-faults), with a report for each part of the compiler. The first seed of a night is its date
+night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, one for [the faults](#the-faults), with a report for each part of the compiler, and one with
+40 minutes for [the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands). The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
@@ -449,6 +450,41 @@ table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can na
 The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
 the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
+
+## The comparison with stock Julia by commands
+
+The folder [comparison/](../../comparison/compare.jl) compares Giulia with stock Julia, and it uses only the commands of `giulia`. Run it after a change of the language, of its library or of the
+machine code:
+
+```bash
+julia --project=comparison comparison/compare.jl                         # each kind with a few rounds: 5 to 7 minutes with 2 cores, and 3 GB
+julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one round of one kind
+julia --project=comparison comparison/compare.jl --time 2400             # each kind with as many rounds as end in its part of 2,400 s
+```
+
+| Kind | The chosen programs | A round | Time of a round |
+| --- | --- | --- | --- |
+| `names` | the names that no function can have, and the order of the operators | none | |
+| `reader` | chosen texts, and the slots of methods with type parameters | 11,000 random texts: the reader and the parser of Julia accept the same texts and give the same trees | 4 s |
+| `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost | 6 s |
+| `language` | the tests of the language in Giulia, which stock Julia runs too | 20 random programs with 6 calls each, 20 programs of objects, and 5 programs with cycles of calls: the results and the exceptions are those of stock Julia, and the compiler selects the method that `which` of stock Julia gives. What the summary of a method says holds in the run of stock Julia, and so do the depth of its calls and the bytes that it makes | 25 s |
+| `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |
+| `types` | programs with branches that never run, with keywords, and with arrays; and methods for each value that are ambiguous for an array | 4,000 random changes of a program: stock Julia finds the same types of the results for each one that the compiler accepts | 1 s |
+| `code` | an example, large structs, and structs without data | 20 random programs: 5 calls of each function give the values of stock Julia, in an executable and in an instance | 6 s |
+| `compiler` | the source of the compiler, the program of the language, and a text with errors | 20 random programs, and 2,000 random changes of definitions of the compiler: the machine code of the compiler and its source in stock Julia read, print and check them in the same way, and make the same text for LLVM | 6 s |
+
+- **How it works:** it starts a server with a new store from the seed, puts [CompilerAnswer.gl](../../comparison/CompilerAnswer.gl) into a branch with the compiler, and builds an executable that answers questions about texts and about a program. The start and the
+  build need about 30 s with 2 cores. The process of this executable stays open for the whole run.
+- **How a random program runs:** [ProgramRun.jl](../../comparison/ProgramRun.jl) gives the program a start function that calls one of its functions. The argument comes from a file and the result goes into another one, so both can have any byte and any size. An executable
+  calls the methods for a value of an open type itself, and an instance asks its run process for the method. So the two ways test different code. The draw of a round chooses the way for a program of `language`.
+  When the program throws a value, an executable writes the text of its `showerror`, and an instance prints the value. Only the answer of an instance has the type of a thrown tuple.
+- **The checks of the memory:** each process of Giulia in the comparison, also the server, runs with [the settings of the tests](../package/runtime/memory.md#the-settings-of-the-tests).
+- **A round has the random work of the same kind** of `run-comparisons.jl` with the same seed, and it gives the same counts. Only `checked` and `results` of `language` can be larger,
+  because a call that throws a value in an executable runs two times in stock Julia.
+- **The definitions of other folders:** it takes the random programs and the rules of the comparisons out of the files of `test/` by their names ([Definition.jl](../../comparison/Definition.jl)), and the checks of the conditions in stock Julia from
+  `src/ConditionChecks.jl`. When a branch gives one of these definitions another name, the comparison stops and says which name is missing.
+- **A difference:** the output has the program and both results, and a line `repeat:` with the command that repeats the round. The exit code is 1. A job of [the night](#the-run-of-each-night) runs all kinds.
+- **What it does not compare:** the test `test_language_fail_deep_calls`, because stock Julia has another rule for a full stack ([language.md](../package/compiler/language.md)).
 
 ## The faults
 

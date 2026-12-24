@@ -340,18 +340,18 @@ struct ThrownException
     index::Int
 end
 
-read_text(io) = String(read(io, ntoh(read(io, Int))))
+read_counted_text(io) = String(read(io, ntoh(read(io, Int))))
 
 function read_result(io)
     kind = read(io, UInt8)
     kind == 1 && return read(io, UInt8) == 1
     kind == 2 && return ntoh(read(io, Int))
     kind == 3 && return reinterpret(Float64, ntoh(read(io, UInt64)))
-    kind == 4 && return read_text(io)
+    kind == 4 && return read_counted_text(io)
     kind == 6 && return Char(ntoh(read(io, Int)))
-    kind == 7 && return [read_text(io) for _ in 1:ntoh(read(io, Int))]
-    kind == 8 && return (read_text(io), read_text(io))
-    name = read_text(io)
+    kind == 7 && return [read_counted_text(io) for _ in 1:ntoh(read(io, Int))]
+    kind == 8 && return (read_counted_text(io), read_counted_text(io))
+    name = read_counted_text(io)
     return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
 end
 
@@ -401,7 +401,8 @@ number of the characters where one of them changes, and whether there is a diffe
 function compare_characters()
     answer = only(run_calls(get_library_program(), ["describe_characters" => ""]))
     answer.outcome == Giulia.passed || error("the look at each character ends with $(answer.text)")
-    expected = Base.invokelatest(() -> get_base_module().describe_characters(""))
+    base_module = get_base_module()
+    expected = Base.invokelatest(() -> base_module.describe_characters(""))
     return (; changes = div(ncodeunits(expected), 37), is_different = answer.text != expected)
 end
 

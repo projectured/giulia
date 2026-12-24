@@ -12,7 +12,7 @@ digraph plan_map_progress {
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n3 of 7 done", group=D];
   J [label="Operations\n5 of 7 done", group=J];
-  E [label="E · tasks and files\n2 of 7 done", group=E];
+  E [label="E · tasks and files\n3 of 7 done", group=E];
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
@@ -38,10 +38,12 @@ digraph plan_map_progress {
   GA [label="Compiler makes\nless garbage\n1 of 3 done", group=GA];
   HO [label="A holder starts\nagain from the store\n0 of 2 done", group=HO];
   SF [label="Simple forms\nof Julia\n0 of 4 done", group=SF];
+  TL [label="Limits of the\ntests\n0 of 5 done", group=TL];
   Y [label="Tests of a land\nrun on GitHub\n4 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  E3 [label="3 · tests that\nrepeat exactly", group=E];
   F10 [label="10 · bounds", group=FF];
   GA1 [label="1 · two\nfunctions", group=GA];
   JT1 [label="1 · probe", group=JT];
@@ -123,14 +125,17 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  E3 [label="3 · tests that\nrepeat exactly\n(5 of 6 parts done)", group=E];
+  TL1 [label="1 · limits for a\nfile and a job", group=TL];
+  F12 [label="12 · proof\n(in work)", group=FF];
+  J6 [label="6 · questions\nabout types\n(in work)", group=J];
+  C5 [label="5 · check before\nan update\n(in work)", group=C];
   Q5 [label="5 · proof\n(in work)", group=Q];
   B4 [label="4 · type parameters\n2 of 6 parts done\n(part 3 on a branch)", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
   A4 [label="4 · texts, print\n1 of 5 parts done\n(part 4 in work)", group=A];
-  B2 [label="2 · abstract types\n6.3 of 6 done,\nreport of 6.4 next", group=B];
+  B2 [label="2 · abstract types\n6.4 of 6 done (edit,\nmemory in work)", group=B];
   C4 [label="4 · scoped values,\ndictionaries\n2 of 5 parts done", group=C];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
   B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
@@ -141,7 +146,6 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  CP2 [label="2 · probe of the\ndivided check\n(can start now)", group=CP];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   R3 [label="3 · function as\nan argument\n(can start now)", group=R];
   PF3 [label="3 · memory\n(can start now)", group=PF];
@@ -150,12 +154,18 @@ digraph plan_map_progress {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  JT2 [label="2 · number of\nthe language\n(waits for the owner)", group=JT];
   SF1 [label="1 · another\nspelling\n(waits for the owner)", group=SF];
   GA2 [label="2 · probe of\nfive changes\n(waits for the owner)", group=GA];
   HO1 [label="1 · probe\n(waits for the owner)", group=HO];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  TL2 [label="2 · jobs at\nGitHub", group=TL];
+  TL3 [label="3 · probe of\nequal functions", group=TL];
+  TL4 [label="4 · compile\nthem one time", group=TL];
+  TL5 [label="5 · proof", group=TL];
+  CP2 [label="2 · probe of the\ndivided check\n(after the lands)", group=CP];
   SF2 [label="2 · the last value\nis the result", group=SF];
   SF3 [label="3 · a block\nwith a value", group=SF];
   SF4 [label="4 · const field,\nand the proof", group=SF];
@@ -166,13 +176,11 @@ digraph plan_map_progress {
   H3 [label="3 · short forms\n(half is done)", group=H];
   B5 [label="5 · exact codes", group=B];
   B6 [label="6 · proof", group=B];
-  C5 [label="5 · check before\nan update", group=C];
   C6 [label="6 · proof", group=C];
   A3 [label="3 · arguments\nparts 1 to 4 done", group=A];
   A6 [label="6 · proof", group=A];
   D4 [label="4 · own\ngetproperty", group=D];
   D6 [label="6 · proof", group=D];
-  J6 [label="6 · questions\nabout types", group=J];
   J7 [label="7 · proof", group=J];
   E4 [label="4 · processes,\nsockets, files", group=E];
   E5 [label="5 · threads,\nno shared state", group=E];
@@ -214,7 +222,6 @@ digraph plan_map_progress {
   U6 [label="6 · proof", group=U];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
-  F12 [label="12 · proof", group=FF];
   WH3 [label="3 · arenas", group=WH];
   WH4 [label="4 · wrappers", group=WH];
   WH5 [label="5 · two\nrestrictions", group=WH];
@@ -224,7 +231,6 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  JT2 [label="2 · number of\nthe language", group=JT];
   JT3 [label="3 · run of\neach night", group=JT];
   JT4 [label="4 · number\nof Base", group=JT];
   PF4 [label="4 · executable,\nserver", group=PF];
@@ -233,7 +239,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> H -> P -> M -> X -> K -> N -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> JT -> SF; }
+    B -> C -> A -> D -> J -> E -> H -> P -> M -> X -> K -> N -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> JT -> SF; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -267,5 +273,6 @@ digraph plan_map_progress {
   GA -> GA1 [style=invis]; GA1 -> GA2 -> GA3;
   HO -> HO1 [style=invis]; HO1 -> HO2;
   SF -> SF1 [style=invis]; SF1 -> SF2 -> SF3 -> SF4;
+  TL -> TL1 [style=invis]; TL1 -> TL2 -> TL3 -> TL4 -> TL5;
   JT -> JT1 [style=invis]; JT1 -> JT2 -> JT3 -> JT4;
 }

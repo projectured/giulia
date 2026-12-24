@@ -46,7 +46,8 @@ in the instance. A value in a place of an open type has the number of its type b
 A request can find a field by its name in a value of an open type, such as `items[1].size`, and by a name that is a value, such as `getfield(items[1], name)`. So each request also gives the names of the fields of
 each type that its code reaches ([decision 158](../../design/architecture-decisions.md#158-a-run-gets-the-names-of-the-fields-beside-its-table)). A
 variable can hold a value whose struct the code of a later request does not name, and a rename can change the name of its field in between. So a
-request with such a use reaches the description of each struct that a run of the store had, and it gets their names of now.
+request with such a use reaches the description of each struct that a run of the store had, and it gets their names of now. It leaves out a type such as
+`Box{Card}` after an edit took `Card` away, because such a type has no description.
 
 The instance keeps the bytes of each variable with the text of its type. The copy of the holder first asks the instance for these types, and then
 sends the request, on one connection. The instance takes one connection at a time. So no other request changes a variable between the question
