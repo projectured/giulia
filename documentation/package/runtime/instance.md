@@ -161,7 +161,8 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. A struct that is not
-   below this type in the newer program changed too, so a variable of the type `Shape` refuses an update that takes `Box` away from `Shape`. The list
+   below this type in the newer program changed too, so a variable of the type `Shape` refuses an update that takes `Box` away from `Shape`. A struct also changed when
+   an old value can have [an empty field](../compiler/language.md#a-field-without-a-value) that each `new` of the newer program fills, because the new code reads this field without a check. The list
    `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, `pair[2]` in a tuple or `size.width` in a tuple with names, and the struct.
    A tuple of the type `NamedTuple` can have each struct and each function as a part. A variable that can hold a function that the newer program
    does not have also refuses the update. A place can hold a function when its type is that of the function, `Function`, `NamedTuple` or `Any`, and

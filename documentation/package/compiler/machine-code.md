@@ -533,6 +533,26 @@ one comparison and one jump that the processor predicts. It costs 2.1 % more byt
 that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
 content of an argument know the address 0 too.
 
+## Fields without a value
+
+`new` can give fewer values than a `mutable struct` has fields. It writes 0 into each other field, because the memory of a new object can hold old bits. A field of a union of `Nothing` with types that hold only
+numbers gets the address of `nothing`.
+
+A read has the check only for a field that some `new` of the struct leaves empty. The layout of the struct holds the number `filled_count`: the least number of values that a `new` in one of its methods gives. A field up to this number
+always has a value. So a struct whose `new` fills all fields has no check, and an edit that changes the number compiles each function that uses the struct again. The check is the one of an element. `return cell.value` is:
+
+```llvm
+%x4 = load ptr, ptr %x3
+%x5 = icmp ne ptr %x4, null
+call void @check(ptr %table, i1 %x5, i64 29, i64 $1, i64 $2)   ; the numbers of `Cell` and of the slot `field value`, for the text of the fault
+ret ptr %x4
+```
+
+LLVM puts the function `check` into its caller, so the check is one comparison and one jump that the processor predicts. A field of a type that holds only numbers has no check.
+
+`isdefined(cell, :value)` does the same comparison, and is `true` in the code when the field always has a value. A read whose object has an open type goes to the run process, which compares the address before it makes the value
+of an open type ([decision 206](../../design/architecture-decisions.md#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check)).
+
 ## A loop with a step
 
 `for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no

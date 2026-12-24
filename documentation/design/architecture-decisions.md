@@ -3534,6 +3534,7 @@ have no value.
 - **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes), and 1.8 % more instructions when the compiler
   compiles a fixed source. The program `Bodies`, whose rounds read 10,000 structs from an array, needs 6.6 % more instructions. A time showed no difference outside its noise of about 3 %.
 - **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
+- **A field without a value** has the same form, and only some reads have the check ([decision 206](#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check)).
 - **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
 - **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
 - **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
@@ -4784,6 +4785,43 @@ end
 - **What `explain` can not say yet:** when only a file changed, no program of the history passes with the file of now. The report then says that no version passed, and it does not name the file.
 - **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers; and the random comparison `repeats`, in which each run of a test gives the same values in the same
   order.
+
+## 206. An empty field is the address 0, and only a field that a `new` leaves empty has a check
+
+**Built in [Layout.gl](../../compiler/Layout.gl), [LlvmText.gl](../../compiler/LlvmText.gl), [FieldName.gl](../../compiler/FieldName.gl) and [Machine.c](../../runtime/Machine.c)** by step 7 of
+[a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md#18-the-design-of-the-fields-without-a-value). **The owner** chose on 2026-12-24 that the language allows a field without a value, as Julia does, and
+approved the design with its differences from Julia. The points below are proposals of the assistant, approved with the design.
+
+```julia
+mutable struct Cell
+    value::String
+    is_valid::Bool
+
+    function Cell()
+        cell = new()                     # `value` is the address 0
+        cell.is_valid = false
+        return cell
+    end
+end
+```
+
+- **The address 0, as for [an element of an array](#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it).** The search for free memory skips it, and an object gets no larger. A number is 0, where Julia gives any
+  bits, so a program has the same result in each run.
+- **The layout holds how many of the first fields always have a value:** the least number of values that a `new` of the struct gives, as in Julia. Only a read of a later field has the check. So a program whose `new` fills all fields has the same
+  machine code as before. An element of an array has no such number, because the type of an array does not say who made it.
+- **A read whose object has an open type** compares the address in the run process, because only the run knows the struct.
+- **A `struct` that can not change must fill each field that is or holds an address.** Such a value lies in the array or in the object that holds it, and its first address tells whether the element has a value. An empty first field would look like
+  an element without a value.
+- **A `new` that leaves a field empty is a change of the object for its `maintains`,** and no finished value. The run checks the condition at the end of the method, after the method filled the fields.
+- **An update of an instance** refuses an old value that can have an empty field which each `new` of the newer program fills, because the new code reads this field without a check.
+- **Cost:** 2 instructions for each read of a field that can be empty: 15.06 against 13.06 in a loop over 1,000 cells. Stock Julia has the same check, with 12.03 against 10.03. The machine code of the 2,884 methods of the compiler from before
+  this step has the same bytes.
+- **Rejected: a mark in the program,** as `value::Union{Nothing,Some{T}}`. The owner chose the other way: cells are read a lot, and much code of Julia uses the empty field.
+- **Rejected: a check at each read of an address in a field.** Each program would pay for a form that few structs use.
+- **Rejected: a bit for each field that says whether it has a value.** An object gets larger and a write slower, and the address 0 says the same.
+- **Rejected: a union with `Nothing` as the type of the field.** `isdefined`, `fieldtype` and the calls that get the value would give other results than in Julia.
+- **Shown by:** [EmptyFieldTest.jl](../../test/EmptyFieldTest.jl), also with a search for free memory at each new value and with a cell that has the form of `ReactiveCell`; the tests of the checker in [CheckerTest.gl](../../test/CheckerTest.gl); and
+  the comparisons `language`, `memory` and `proof`, whose random structs have a `new` that leaves fields empty.
 
 ## Open decisions
 

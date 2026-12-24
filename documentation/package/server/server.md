@@ -292,7 +292,7 @@ $ giulia explain main add! --facts
 
 Four steps can break a condition:
 
-- **A call that makes a value of the struct:** `List(items, 0)`, or `new(items, 0)` in an inner method.
+- **A call that makes a value of the struct:** `List(items, 0)`, or `new(items, 0)` in an inner method. A `new` that [leaves a field empty](../compiler/language.md#a-field-without-a-value) is such a step too.
 - **An assignment to a field that the condition reads.** An assignment to another field can not break it.
 - **A change of an array that the method read out of the value:** `push!(list.items, 1)`, or the same through a variable, as after `items = list.items`. An array in an array and an
   array of a struct that can not change belong to the value too.

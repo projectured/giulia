@@ -461,3 +461,134 @@ const EMPTY_PRINT_PROGRAM = TEXT_FUNCTIONS * """
     withenv(() -> (@test find_differences(program, EMPTY_PRINT_PROGRAM, ["show_cell" => "a", "show_tree" => ""]) == []), SEARCH_AT_EACH_VALUE...)
     @test startswith(only(run_calls(program, ["show_cell" => "a"])).text, "Cell(#undef, false) Cell(#undef, false) Cell[Cell(#undef, false)] ")
 end
+
+# A cell with the form of `ReactiveCell`, the cell of the editor of ProjecturEd: `new{T}()` leaves the value empty until the first read computes it, because no
+# placeholder fits into each type. A read notes the cell that computes now as a reader, and a write makes the readers invalid.
+const REACTIVE_CELL_PROGRAM = TEXT_FUNCTIONS * """
+    struct Computation
+        computation::Function
+    end
+    mutable struct ReactiveCell{T}
+        value::T
+        computation::Union{Nothing,Function}
+        state::Symbol
+        dependents::Union{Nothing,Vector{WeakRef}}
+        function ReactiveCell{T}(value) where {T}
+            return new{T}(value, nothing, :valid, nothing)
+        end
+        function ReactiveCell{T}(marker::Computation) where {T}
+            cell = new{T}()
+            if nothing isa T
+                cell.value = nothing
+            end
+            cell.computation = marker.computation
+            cell.state = :invalid
+            cell.dependents = nothing
+            return cell
+        end
+    end
+    struct Observer
+        cells::Vector{ReactiveCell}
+    end
+    function add_dependent!(cell::ReactiveCell, reader::ReactiveCell)
+        dependents = cell.dependents
+        if dependents === nothing
+            cell.dependents = [WeakRef(reader)]
+        else
+            push!(dependents, WeakRef(reader))
+        end
+        return
+    end
+    function invalidate_dependents!(cell::ReactiveCell)
+        dependents = cell.dependents
+        if dependents !== nothing
+            cell.dependents = nothing
+            for reference in dependents
+                reader = reference.value
+                if reader isa ReactiveCell && reader.state !== :invalid
+                    reader.state = :invalid
+                    invalidate_dependents!(reader)
+                end
+            end
+        end
+        return
+    end
+    function recompute!(observer::Observer, cell::ReactiveCell)
+        computation = cell.computation
+        if computation !== nothing
+            push!(observer.cells, cell)
+            try
+                value = computation(observer)
+                cell.value = value
+                cell.state = :valid
+            finally
+                pop!(observer.cells)
+            end
+        end
+        return
+    end
+    function read_cell!(observer::Observer, cell::ReactiveCell{T})::T where {T}
+        if length(observer.cells) > 0
+            add_dependent!(cell, observer.cells[end])
+        end
+        if cell.state !== :valid
+            recompute!(observer, cell)
+        end
+        return cell.value
+    end
+    function write_cell!(cell::ReactiveCell{T}, value::T) where {T}
+        if isdefined(cell, :value) && cell.value === value
+            return
+        end
+        cell.computation = nothing
+        cell.value = value
+        cell.state = :valid
+        invalidate_dependents!(cell)
+        return
+    end
+    function describe_cell(cell::ReactiveCell)
+        return string(isdefined(cell, :value), " ", cell.state, " ", cell.dependents === nothing, "; ")
+    end
+    function use_texts(text::String)
+        observer = Observer(ReactiveCell[])
+        source = ReactiveCell{String}(text)
+        doubled = ReactiveCell{String}(Computation((reader::Observer) -> string(read_cell!(reader, source), read_cell!(reader, source))))
+        size = ReactiveCell{Int}(Computation((reader::Observer) -> ncodeunits(read_cell!(reader, doubled))))
+        shown = string(describe_cell(source), describe_cell(doubled), describe_cell(size))
+        shown = string(shown, read_cell!(observer, size), " ", describe_cell(doubled), describe_cell(size))
+        write_cell!(source, "new")
+        shown = string(shown, describe_cell(source), describe_cell(doubled), describe_cell(size), doubled.value, " ")
+        return string(shown, read_cell!(observer, size), " ", read_cell!(observer, doubled), " ", describe_cell(doubled))
+    end
+    function use_empty_value(text::String)
+        cell = ReactiveCell{String}(Computation(reader -> text))
+        caught = ""
+        try
+            caught = cell.value
+        catch exception
+            caught = string(exception isa UndefRefError)
+        end
+        option = ReactiveCell{Union{Nothing,String}}(Computation(reader -> text))
+        write_cell!(cell, "written")
+        return string(caught, " ", describe_cell(cell), cell.value, " ", describe_cell(option), option.value === nothing)
+    end
+    function use_failure(text::String)
+        observer = Observer(ReactiveCell[])
+        cell = ReactiveCell{Vector{Int}}(Computation(reader -> error(text)))
+        caught = ""
+        try
+            caught = string(length(read_cell!(observer, cell)))
+        catch exception
+            caught = string(exception isa ErrorException, " ", length(observer.cells))
+        end
+        return string(caught, " ", describe_cell(cell))
+    end
+    """
+
+@testset "a cell with the form of the reactive cell of the editor starts without a value and gets one at its first read" begin
+    program = compile_program(REACTIVE_CELL_PROGRAM)
+    calls = [call => text for call in ("use_texts", "use_empty_value", "use_failure") for text in ("a", "")]
+    @test find_differences(program, REACTIVE_CELL_PROGRAM, calls) == []
+    withenv(() -> (@test find_differences(program, REACTIVE_CELL_PROGRAM, calls) == []), SEARCH_AT_EACH_VALUE...)
+    @test only(run_calls(program, ["use_empty_value" => "a"])).text == "true true valid true; written true invalid true; true"
+end

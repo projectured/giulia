@@ -614,12 +614,12 @@ description of the type, for the print, the report and the elements of an array.
 The two instructions are the comparison with 0 and a jump that the program never takes. **Julia has the same check in the read of `cell.value` today,** because its `new{T}()` leaves the field empty. So the cell loses nothing against Julia.
 The `new{T}()` leaves all fields empty, so the reads of `computation`, `dependencies` and `dependents` get the check too, as in Julia. A mark in the cell, as `value::Union{Nothing,Some{T}}`, needs a test and one more object for each value.
 
-| | Measure | Limit |
-|---|---|---|
-| 1 | the machine code of each function of the compiler that this step does not change | the same bytes |
-| 2 | a read of a field that can be empty | 2 instructions more than the read of a full field |
-| 3 | the same read in Julia, in a quiet time | not slower than Julia |
-| 4 | the compile of the compiler by itself | at most 2 % more instructions |
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | the machine code of each function of the compiler that this step does not change | the same bytes | the same: 2,884 methods |
+| 2 | a read of a field that can be empty | 2 instructions more than the read of a full field | 2.000 more: 15.057 against 13.057 |
+| 3 | the same read in Julia, in a quiet time | not slower than Julia | not measured in a quiet time yet |
+| 4 | the compile of the compiler by itself | at most 2 % more instructions | not measured yet |
 
 ### Rejected
 
@@ -664,7 +664,7 @@ Parts 1 to 3 are one commit, because their tests ran together.
 - [x] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
 - [x] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
   read it, because Julia gives any bits there.
-- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents.
+- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents. Measures 1 and 2, the documents and decision 206 are done.
 
 ### What the code showed
 
@@ -687,6 +687,14 @@ Written on 2026-12-24, with parts 1 to 3.
 - **Not run in part 4:** `instances` and `executables` need more than 4 GB and more than 2 cores, with this step and without it. They run together with `questions` and `builds` after the merge.
 - **Open point: a `mutable struct` that holds itself.** `mutable struct Node; next::Node; Node() = (node = new(); node.next = node); end` is possible in Julia, because `new()` leaves `next` empty. The language still gives the error
   `Node holds itself`. The approved design does not speak of it. `Union{Nothing,Node}` works, and the editor has no such struct with an empty field that this step must accept.
+
+- **Measure 1:** both compilers got one source, that of the compiler in the commit `b22aff8c`, from which the branch starts. The hash of the LLVM text of each method and of each description of a type is the same, 3,017 of 3,017. A control
+  program shows that the hash changes when a struct gets a `new()`.
+- **Measure 2** reads `cell.value.total` and `cell.state` of 1,000 cells in a loop, with `Cell{Counter}`. Stock Julia needs 12.034 instructions against 10.034 for the same text, so both systems pay 2 instructions. A first look at the time,
+  beside other work on the machine, gives 0.468 ns for each read in both systems.
+- **The cell of "Done when" is a test** in `EmptyFieldTest`, compared with stock Julia: cells of the types `String`, `Int`, `Vector{Int}` and `Union{Nothing,String}`, with readers, a write that makes them invalid, and a computation that throws.
+  It has the type parameter `T` and `new{T}()`, as the editor writes them. The closure of a computation names the type of its argument, because the selection of a method with type parameters for a value of the type `Any` is not in the
+  language yet.
 
 *Done when* a cell with the form of `ReactiveCell` runs in Giulia and gives the results of Julia: it starts without a value, gets one at its first computation, and answers `isdefined` before and after. It has a fixed type in place of `T`
 when the type parameters are not on `main` yet.

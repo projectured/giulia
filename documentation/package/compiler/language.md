@@ -227,7 +227,7 @@ place of an open type is an address also, and a number there gets a box
 | the order of two values | `isless(a, b)` of two numbers, where a `Bool` counts as a number, or of two characters. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
 | a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number of the same size |
 | a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
-| a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
+| a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` in a method of the struct, with a value for each field or [for the first ones](#a-field-without-a-value) |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
@@ -1189,6 +1189,49 @@ The reasons are in [decision 169](../../design/architecture-decisions.md#169-the
   ([decision 30](../../design/architecture-decisions.md#30-names-have-only-ascii-letters-and-the-reader-is-our-own)).
 
 
+## A field without a value
+
+`new` in a method of a `mutable struct` can give fewer values than the struct has fields. The values go to the first fields, as in Julia, and the others are empty
+([decision 206](../../design/architecture-decisions.md#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check)):
+
+```julia
+mutable struct Cell
+    value::String
+    is_valid::Bool
+
+    function Cell()
+        cell = new()                     # no field has a value
+        cell.is_valid = false
+        return cell
+    end
+end
+
+function read_cell(cell::Cell)
+    if !isdefined(cell, :value)          # `true` after the first write of the field
+        cell.value = "a"
+    end
+    return cell.value                    # an `UndefRefError` before the first write
+end
+```
+
+| The type of the empty field | A read | `isdefined` |
+| --- | --- | --- |
+| a number, `Bool`, `Char`, an address of C, a tuple or a struct with only these | 0, `false`, `'\0'` | `true` |
+| a union of `Nothing` with types that hold only numbers, such as `Union{Nothing,Int}` | `nothing` | `true` |
+| each type that is or holds an address, such as `String`, `Any`, `Union{Nothing,String}`, an array, a struct that can change, or a tuple with one of these | throws an `UndefRefError` | `false` |
+| a union of numbers without `Nothing`, such as `Union{Int,Float64}`, and a struct with such a field | throws an `UndefRefError` | `false` |
+
+- **Two rows differ from Julia.** Julia gives any bits for a number that nobody wrote, and the language gives 0, as for [an element of a new array](#the-cases-where-the-result-of-julia-needs-care). For the last row, Julia
+  gives a value with any bits, and `isdefined` is `true`.
+- **A type parameter** counts with its type: `Slot{String}` has an empty field `value::T`, and in `Slot{Int}` the field is 0.
+- **A run that such a read ends** names the field: ``the program reads the field `value` of Cell before its first write``.
+- **Nothing makes a field empty again,** because no statement of the language takes a value away.
+- **The print** shows `#undef`, as Julia: `Cell(#undef, false)`. `===`, `==`, `hash` and `objectid` do not read the fields of a struct that can change.
+- **A `struct` that can not change** must fill each field of the last two rows. The value lies in the place that holds it, so an array could not tell an empty first field from an element without a value. A field of the first two
+  rows can stay without a value there too.
+- **The default constructor** needs a value for each field, as in Julia.
+- **The facts.** A read of a field that a `new` can leave empty can throw an `UndefRefError`, also after a test with `isdefined`. So does `item.value` with `item::Any`, when a struct of the program has such a field with this name.
+
 ## A field of a value of an open type
 
 `item.size` is an *open use* when more than one struct can be the type of `item`. The run finds the field of the value by its name, as Julia does
@@ -1236,7 +1279,8 @@ end
 | --- | --- |
 | `getfield(value, name)` | the field, or a `FieldError` when the struct of the value does not have it |
 | `setfield!(value, name, other)` | `other`, after the write into the field |
-| `isdefined(value, name)`, `hasfield(T, name)` | whether the struct of the value, or the type, has a field with the name |
+| `isdefined(value, name)` | whether the struct of the value has a field with the name, and the field [has a value](#a-field-without-a-value) |
+| `hasfield(T, name)` | whether the type has a field with the name |
 | `fieldtype(T, name)` | the type of the field, or a `FieldError` |
 | `fieldnames(T)`, `fieldcount(T)` | a tuple with the names of the fields in their order, and how many fields the type has, or an `ArgumentError` for an abstract type |
 
@@ -1253,11 +1297,11 @@ end
 - **`fieldnames(typeof(value))` with a value of an open type has the type `Any`,** because no type of the language says how many names the tuple has. A `for` over the call itself gets symbols. Another use tests the tuple with `isa` first.
 - **What the language does not have ends the run,** and no `catch` takes the end, as for [a use of a field](#a-field-of-a-value-of-an-open-type): a field that only Julia has, such as `size` of an array; a `setfield!` of a struct that can not
   change, where Julia throws an `ErrorException`; a tuple in the place of an open type; and a struct with two fields of the name.
-- **`isdefined(value, name)` is `true` for each field that the struct has,** because each field has a value: `new(...)` takes one for each field. In Julia, `new()` can leave a field without a value, and `isdefined` is `false` there.
+- **`getfield(value, name)` of a field without a value** throws an `UndefRefError`, as `value.size` does.
 - **No number is a name.** `getfield(value, 1)` is refused.
 - **A `Task`, a `Base.Condition`, an `IOBuffer` and an `IOContext` are refused,** because Julia has other fields there: `task.state` calls a method, and `hasfield(Task, :state)` is `false`.
 - **`fieldtype` gives no union,** because a union is no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
-- **The condition of a struct** takes `list.count`, and no `getfield(list, :count)`.
+- **The condition of a struct** takes `list.count` and `isdefined(list, :count)`, and no `getfield(list, :count)`.
 
 ## The exceptions of the faults
 
@@ -1271,7 +1315,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8`; `args`: the type and the number, such as `(Int8, 300)` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
 | `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0, a loop with the step 0, a new array with a negative count, `fieldnames` and `fieldcount` of an abstract type | `ArgumentError` | `msg` |
-| a read of an element without a value, in an array that `Vector{T}(undef, count)` made | `UndefRefError` | |
+| a read of an element without a value, in an array that `Vector{T}(undef, count)` made; a read of [a field without a value](#a-field-without-a-value) | `UndefRefError` | |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | `args`: the values of the call |
@@ -1340,7 +1384,8 @@ function drop!(list::List)
 end
 ```
 
-- **A call that makes a value** checks it at once: `List([1], 2)` ends the run in the method that calls it.
+- **A call that makes a value** checks it at once: `List([1], 2)` ends the run in the method that calls it. A `new` that [leaves a field empty](#a-field-without-a-value) counts as a change of the value: the check runs at the end
+  of the method, after the method filled the field. A condition such as `!isdefined(list, :items) || list.count <= length(list.items)` holds for the empty value too.
 - **Each other step** is one of those that [`explain --facts`](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct) gives. The check runs at the end of the method with the step.
   A step through [a field that the run finds](#a-field-of-a-value-of-an-open-type), as `value.count = 5` with `value::Any`, counts too, for each struct whose condition reads a field with this name. A method that
   only gets the array, as `clear!(list.items)`, has no check, and the method that gave the array to it has one.
@@ -1480,6 +1525,7 @@ reach the method.
 | ``Bag{Label}(Label) is the default constructor, so write the limits of Bag in the other method too: `where {T<:Item}` `` | a call that fits the default constructor and a method without its limits |
 | ``area is no type, so nothing stands in braces behind the name of its method`` | `function area{T}(x) where {T}` |
 | ``` `new` needs a type for each type parameter of Box, as in `new{T}(value)` ``` | `new(value)` in a method `Box(…)` of `struct Box{T}` |
+| ``` `new` leaves the field text of Row without a value, which only a `mutable struct` permits``` | `new(1)` for `struct Row` with the fields `size::Int` and `text::String` |
 | ``a call can leave T without a type, and this place uses it`` | `T` in the body, when no argument gives it a type |
 | ``the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;` `` | a type parameter that only a keyword names |
 | ``with T = Label: …`` | an error of the method that only the code for this type has, such as a wrong `declares` |
@@ -1712,6 +1758,8 @@ Each of them has a plan:
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.
   Julia gives such a struct no default constructor, so only a call that stops in Julia gives another result.
 - A program can not have a function with the name `new`, because `new` is a function of the language. Julia allows it outside of a struct.
+- A `struct` that can not change has [no empty field](#a-field-without-a-value) that is or holds an address. Julia allows it.
+- A `mutable struct` has no field with its own type: `next::Node` in `Node` gives the error `Node holds itself`. In Julia, `new()` can leave such a field empty and fill it later. `next::Union{Nothing,Node}` is possible.
 - A call with values of open types calls the run process each time, also when its table has the row. Part 6 of
   [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) measures whether the code of the caller must
   read the table itself.
