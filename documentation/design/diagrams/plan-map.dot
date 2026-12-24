@@ -8,7 +8,7 @@ digraph plan_map {
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   CP [label="The check on all processors\n0 of 5 steps\n(in work)"];
-  R [label="Restrictions of a function\n2 of 4 steps\n(in work)"];
+  R [label="Restrictions of a function\n3 of 4 steps"];
   D [label="D · fields by name\n2 of 6 steps\n(in work)"];
   E [label="E · tasks and files\n2 of 7 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n4 of 6 steps\n(in work)"];
