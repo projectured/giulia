@@ -1369,6 +1369,9 @@ Each struct gets at most 10 places. Two places that differ only in the index of 
   the kind `DataType`, and `T === Point` stays true.
 - **A closure whose method has an error** in the newer program refuses the update only when a value of it lives.
 
+**For the dictionaries (part 4 of step 4):** `objectid` of a type comes from the address of its description, and this address changes when the type gets a new description. So a `Dict` with a type as a key needs
+another number for it, or a new order after an update. Section 10 says that such a key means the new struct after the update.
+
 ### The parts
 
 - [x] **Part 1: the instance counts, and finds the ways.** `runtime/OldValue.h`, and the request `update` of the run process, with the tests of the process alone. Done on 2026-12-24 on the branch
@@ -1378,15 +1381,17 @@ Each struct gets at most 10 places. Two places that differ only in the index of 
   - A build for the tests has the function `giulia_send_old_values`, which makes the check in the middle of a run. Without it, no test can see a value on a stack, because an update waits for the end of
     a run.
   - The machine keeps the last exception until the next run. No variable names it, so the check forgets it first.
-- [x] **Part 2: the server compares the types.** `server/OldValue.gl`, which `answer_update` of `server/Instance.gl` calls, with the answer above and the tests of the command. Done on 2026-12-24.
-  - The server asks the instance for the types in its table. A value that lies in a variable has no number before it, so the table can lack its type. The server then sends the entry of this type in the
-    program of now, in the same request.
+- [x] **Part 2: the server compares the types.** `server/InstanceUpdate.gl` has the whole command `update`, with the answer above and the tests of the command. Done on 2026-12-24.
+  - The server asks the instance for the types in its table. A value that lies in a variable has no number before it, so the table can lack its type. It can also have an older entry: a struct
+    whose call has an error keeps the entry from before the update, and a variable can hold a value of the new struct. So the server sends the entry of the type of each variable in the same request.
   - **Two old values are visible only to the server.** A variable has the type `Union{Nothing,Shape}` and the value `nothing`, and `Shape` is gone. Or the description of the type of a variable needs
     code with an error, so the table has no entry for it. The request then has a flag: the instance names the other old values and does not take the program. The server adds its own.
   - A type that the program of the instance does not have any more has no value, because the update before found none. So it needs no search. Without this rule, each update after a deleted struct
     makes a full search.
   - The update does not run `GC.gc()` as a request any more. The search of the check does the same work.
   - Some updates pass now that an earlier version refused. An example is `holder.item::Any` with a `Box` in it, when the edit changed `Round`.
-- [ ] **Part 3: the documents, the measures and the search for missed faults.**
+- [ ] **Part 3: the documents, the measures and the search for missed faults.** The documents are done.
+  - **38 faults in the C code of the check,** one after the other: the first round missed 14. One of these lines was superfluous, and it is gone. The other 13 showed places without a test: a constant
+    in a `with`, a task that waits, an address that C keeps, the elements of an array without the array, and a tuple in a place of an open type. After the new tests, the second round found all 13.
 
 **The test with a dictionary** comes with part 4 of step 4, because `Dict` is not in the language yet. A dictionary is a struct of the library with arrays, so the check needs no rule for it.

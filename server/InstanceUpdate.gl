@@ -432,16 +432,6 @@ function has_whole_code(program::Program, slots::Vector{Int})
     return true
 end
 
-# Whether a value of the type `DataType` can be in an instance. It names the description of a type, which can be another one after the update.
-function has_type_values(names::TextTable, state::InstanceState, found::InstanceTypes)
-    for type in state.types
-        if find_part(type, "DataType", 1) != 0
-            return true
-        end
-    end
-    return has_number(found.types, NAME_DATA_TYPE)
-end
-
 # The slots that the descriptions of the types of the variables reach, in the program of the instance. A value that lies in a variable has no number before it, so the
 # table can lack its type. It can also have the entry from before an update whose program has an error in the call of the struct. A type whose description needs
 # code with an error is not among them.
@@ -500,7 +490,8 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     end
     pairs = list_lost_pairs!(comparison, known)
     flags = 0
-    if has_changes && has_type_values(names, state, known)
+    # A value of `DataType` names the description of a type, which can be another one after the update.
+    if has_changes && has_number(known.types, NAME_DATA_TYPE)
         flags = UPDATE_HAS_NEW_TYPES
     end
     if length(lost) > 0
