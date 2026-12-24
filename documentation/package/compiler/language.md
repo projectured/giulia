@@ -206,7 +206,7 @@ place of an open type is an address also, and a number there gets a box
 | --- | --- |
 | an assignment | `name = value`, `value.field = other`, `values[index] = other` |
 | a condition | `if` … `elseif` … `else` … `end`. An `if` is a statement and gives no value. |
-| a loop | `for name in first:last`, `for name in first:step:last`, `for name in values`, `for character in text`, `while condition`. `for name in object` with a struct of the program calls its [`iterate`](#a-loop-over-a-value-of-the-program-iterate). |
+| a loop | `for name in first:last`, `for name in first:step:last`, `for name in eachindex(values)` ([below](#the-places-of-an-array)), `for name in values`, `for character in text`, `while condition`. `for name in object` with a struct of the program calls its [`iterate`](#a-loop-over-a-value-of-the-program-iterate). |
 | the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value. `return print(…)` and `return println(…)` are the print and then a plain `return`. |
@@ -224,13 +224,14 @@ place of an open type is an address also, and a number there gets a box
 | a text with more than one line | `"""…"""`, as in Julia: a new line right after the first quotes is no part of the text, and the lines after the first one lose the spaces and the tabs that all of them start with. A `"` needs no `\` there. It holds no value yet, so a `$` needs its `\`. |
 | a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, such as `'\x41'` and `'\u00e9'`, or `\'`. `'''` is the quote too, as in Julia. |
 | a symbol | `:name`, where the name is no keyword, and `Symbol(text)`. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
-| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>`; `f ∘ g` and `x \|> f`, which need a method of the program ([below](#the-signs-without-a-meaning)) |
+| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>`; `f ∘ g`, `x \|> f` and `item in items`, which need a method of the program ([below](#the-signs-without-a-meaning)) |
 | the order of two values | `isless(a, b)` of two numbers, where a `Bool` counts as a number, or of two characters. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
 | a key | `isequal(a, b)` says whether two values are one key, and `hash(x)` and `hash(x, seed)` give a `UInt64` that two equal keys share ([below](#a-key-isequal-and-hash)) |
 | a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number of the same size |
 | a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
 | a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
+| a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
@@ -612,7 +613,7 @@ end
 | an index | `getindex(object, parts...)` for `object[parts...]`, and `setindex!(object, value, parts...)` for `object[parts...] = value`. A program writes only the brackets. |
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>>`, with as many arguments as the operator |
 | a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` with one argument, for a call such as `==(x)` |
-| a sign without a meaning | `∘` and `\|>` with two arguments |
+| a sign without a meaning | `∘`, `\|>` and `in` with two arguments |
 | a key | `isequal(a, b)`, and `hash(value, seed::UInt64)`, which `hash(value)` calls ([below](#a-key-isequal-and-hash)) |
 | a loop | `iterate(items)` and `iterate(items, state)`, which `for item in items` calls ([below](#a-loop-over-a-value-of-the-program-iterate)) |
 | a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write` |
@@ -621,7 +622,7 @@ end
 - **A method needs a type of the program.** At one place or more, it takes only structs and abstract types of the program. So no edit changes what
   `1 + 2` or `values[1]` means. `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, Color})` are refused.
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
-- **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘` and `|>`
+- **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>` and `in`
   ([the signs without a meaning](#the-signs-without-a-meaning)).
 - **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
   text and for bytes.
@@ -775,8 +776,9 @@ end
 
 ### The signs without a meaning
 
-The language gives `f ∘ g` and `x |> f` no meaning. Each one is a call of a method of the program or of the library
-([decision 189](../../design/architecture-decisions.md#189-two-signs-are-operators-without-a-meaning-in-the-language)):
+The language gives `f ∘ g`, `x |> f` and `item in items` no meaning. Each one is a call of a method of the program or of the library
+([decision 189](../../design/architecture-decisions.md#189-two-signs-are-operators-without-a-meaning-in-the-language),
+[decision 204](../../design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language)):
 
 ```julia
 function Base.:(∘)(first::Turn, second::Turn)    # a method for a struct of the program
@@ -789,15 +791,39 @@ function show_size(name::String, log::Vector{Int})
     name |> ncodeunits |> size -> push!(log, size)
     return
 end
+function Base.in(number::Int, span::Span)
+    return span.first <= number && number <= span.last
+end
 ```
 
-- **The ranks are those of Julia.** `∘` binds as `*`. `|>` binds less than `:` and more than `==`. Both join from the left.
+- **The ranks are those of Julia.** `∘` binds as `*`. `|>` binds less than `:` and more than `==`. Both join from the left. `in` has the rank of `==`, so `!(item in items)` needs its parentheses, and `a in b in c` is an error.
 - **A method can take each type,** because no edit can change what the language means here. A method for fewer types wins, as in each other call.
 - **`f ∘ g` with exact types is a direct call** of its method, and the compiler knows the type of the result. `x |> f` with the method of the library has the type `Any`, because only the run finds the code of `f`. `f(x)` is
   faster, and the compiler knows its type.
 - **`x |> f` can be a statement,** also behind `&&` and `||`, because it calls `f`. `f ∘ g` alone is an error, as `a + b` is.
-- **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)` and `∘(f, g, h)` are errors. Julia has them.
+- **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)`, `∘(f, g, h)` and `in(items)` are errors. Julia has them.
+- **`in(item, items)` is the same call** as `item in items`, and the printer writes the second form. The name in a definition is `Base.in`. The method of the library takes an array
+  ([library.md](../library/library.md#the-functions-for-arrays)).
 - **Without a method,** a call is an error that names the method and the text without the sign. When only the run knows that no method takes the values, the run ends as at each operation that only Julia has.
+
+### The places of an array
+
+`eachindex(items)` stands only behind the `in` of a `for`. The loop goes through the places from 1 to the number of elements:
+
+```julia
+function add_places(items::Vector{Int})
+    total = 0
+    for place in eachindex(items)
+        total = total + place * items[place]
+    end
+    return total
+end
+```
+
+- **The loop is the one of `1:length(items)`,** also in its time. It computes the array one time, before the first pass. When the body makes the array longer or shorter, the places stay the same, as in Julia.
+- **The compiler must know that the value is an array.** A text and a tuple are refused. Julia has a meaning for both.
+- **There is no other use,** because a range is no value yet: `places = eachindex(items)`, `eachindex(items, others)`, `map(eachindex, lists)` and `for place in reverse(eachindex(items))` are errors.
+- **A program has no method of its own for it.** `function Base.eachindex(grid::Grid)` is refused, so no program gets another meaning in silence. Julia takes such a method.
 
 ## Operations with open types
 
@@ -1304,6 +1330,30 @@ end
   compiler knows the struct, the use has an error.
 - **`x.size` with `x::Union{Nothing,Label}`** means the field of `Label`, because no other member of the union has fields. With `nothing`, the run throws a `FieldError`.
 
+## The two questions about the type of a value
+
+`ismutable(value)` and `isbits(value)` give a `Bool`, as in Julia ([decision 203](../../design/architecture-decisions.md#203-ismutable-and-isbits-ask-for-the-type-of-a-value-and-give-the-answer-of-julia)):
+
+```julia
+function keep(scope)
+    if ismutable(scope)
+        return WeakRef(scope)
+    end
+    return scope
+end
+```
+
+| Function | It is `true` for |
+| --- | --- |
+| `ismutable(value)` | a `mutable struct`, an array, a text, a symbol, a type, a `WeakRef`, an `IOBuffer` and a `Task` |
+| `isbits(value)` | a number, a `Bool`, a character, an address, `nothing`, a function, and a struct, a tuple or a closure whose parts are all of these kinds |
+
+- **A field of a struct counts with its written type.** So `isbits(WithOpen(1))` is `false` for a field without a type or with a union, also when the value in it is a number.
+- **A part of a tuple and a variable of a closure count with the type of their value,** because Julia gives a tuple and a closure this type: `isbits((get_open(1), 2))` is `true`. A tuple with a written type of its parts, such as
+  `@NamedTuple{a}((1,))`, counts as a struct.
+- **For an exact type, the answer is a constant** in the code. For a value of an open type, the run process reads the type of the value, and such a use makes the fact `exact_types` a no.
+- **Neither is a value:** `any(isbits, values)` needs a closure, such as `any(value -> isbits(value), values)`. A program can not write a method of them.
+
 ## The functions that find a field by its name
 
 A name of a field is a symbol. These functions take one, as in Julia ([decision 54](../../design/architecture-decisions.md#54-a-field-as-a-value-is-its-name)):
@@ -1612,7 +1662,7 @@ reach the method.
 | ``` `for` needs `nothing` or a tuple with the element and the state from `iterate`, which gives Int``` | an own `iterate` that a loop calls and that can give another value, such as `1`, `(1,)`, or a value of the type `Any` |
 | ``` `iterate` needs an array, a text or a tuple, or a method of the program, …``` | `iterate(5)` |
 | ``the state of `iterate` needs Int, the value gives String`` | `iterate([1], "a")` |
-| ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>` | one of the two signs without a method of the program for its values |
+| ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>` and `in` | one of the three signs without a method of the program for its values |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
 | ``write `object[index]` for `getindex`, …`` | a call of `getindex` or `setindex!` by its name |
@@ -1656,6 +1706,7 @@ reach the method.
 | ``wait needs a Task or a Base.Condition, x gives Int`` | a `wait` for another value; `fetch`, `errormonitor` and `Base._wait2` need a task, `notify` and `Base.isempty` a condition |
 | ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
+| ``` `eachindex(items)` with one array stands only behind the `in` of a `for`, …``` | another use of `eachindex`, such as `places = eachindex(items)` |
 | ``` write a list in a tuple with a `,`, …``` | `(items...)`, which has no `,` |
 | ``` `...` in a tuple needs a tuple or an array, …``` | `(name..., 1)`, where `name` is a text or a number |
 | ``` `...` before the `=` is not in the language yet; …``` | `a, rest... = items` |
@@ -1768,7 +1819,8 @@ Each of them has a plan:
   `Vector{Any}` in Julia.
 - `^` takes only a whole number as the exponent, `Bool(x)` of a number is not in the language, and the two ends of a range `first:last` are of the type `Int`.
 - `exception.val` of a `DomainError` is an `Int` for each type of a whole number. Julia keeps the type, such as `Int8`.
-- `isless` has no method for two texts, two symbols or two arrays. Julia has them.
+- `isless` has no method for two texts, two symbols or two arrays. Julia has them. So `sort!(texts)` of the library stops with a `LimitError`, and `sort!(texts; by = ncodeunits)` works.
+- `eachindex(items)` is only the list of a `for`, and takes no method of a program ([the places of an array](#the-places-of-an-array)).
 - `a <= b` of two values of one type below `Real` needs an own method, also when `<` and `==` have one. Julia then takes `(a == b) | (a < b)`.
 - An own method for a struct below a type such as `Number` takes no union. In Julia, such a method can win over the one of Julia.
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.

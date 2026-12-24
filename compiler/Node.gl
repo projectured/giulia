@@ -116,6 +116,11 @@ function has_part_names(argument::Node)
     return argument.kind == NODE_TYPED_NAME && length(argument.children) == 3
 end
 
+# Whether the values of a loop are the numbers of a range: `first:last`, `first:step:last`, or `eachindex(items)` for `1:length(items)`.
+function is_range(values::Node)
+    return values.kind == NODE_CALL && (values.name == NAME_COLON || values.name == NAME_EACHINDEX)
+end
+
 # The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
 function list_given_places(node::Node)
     if node.kind == NODE_FOR
@@ -317,6 +322,11 @@ end
 # Whether a name is `parse` or `tryparse`.
 function is_parse_name(name::Int)
     return name == NAME_PARSE || name == NAME_TRYPARSE
+end
+
+# Whether a name is a function of the language that tests the type of its value: `ismutable` or `isbits`.
+function tests_type(name::Int)
+    return name == NAME_ISMUTABLE || name == NAME_ISBITS
 end
 
 # Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `fieldnames`.

@@ -2015,6 +2015,8 @@ function check_for!(checker::FunctionChecker, node::Node)
         for value in values.children
             check_type_of!(checker, value, NAME_INT, "`for`")
         end
+    elseif is_range(values)
+        find_element_type!(checker, values.children[1], "`eachindex`", false)
     else
         found = get_checked_type(checker, values, find_value_type!(checker, values))
         if calls_iterate(checker.program, found)
@@ -2452,6 +2454,9 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " is no value; write a closure with an index, such as `(object, index) -> object[index]`"]))
         return 0
+    elseif node.name == NAME_EACHINDEX
+        add_check_error!(checker, node, EACHINDEX_FORM)
+        return 0
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)
         add_check_error!(checker, node, combine_texts([name, " is a function of the language, which is no value; write a closure that calls it, such as `value -> ",
@@ -2705,7 +2710,7 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g` and `x |> f` are always calls of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f` and `item in items` are always calls of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
@@ -3070,6 +3075,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `f ∘ g` needs a method of the program, such as `function Base.:(∘)(f, g)`, or a closure `x -> f(g(x))`"
     elseif node.name == NAME_PIPE
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
+    elseif node.name == NAME_IN
+        other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end
@@ -3210,6 +3217,21 @@ function find_identity_type!(checker::FunctionChecker, node::Node)
     end
     check_comparable!(checker, node, [left, right])
     return NAME_BOOL
+end
+
+# Whether only the run process knows what `ismutable` or `isbits` says about a value of a type.
+function needs_type_of_run(checker::FunctionChecker, name::Int, type::Int)::Bool
+    if is_open_type(checker.program, type)
+        return true
+    elseif name == NAME_ISMUTABLE || !has_value_types(checker.program.names, type)
+        return false
+    end
+    for field_type in get_layout!(checker, type).field_types
+        if needs_type_of_run(checker, name, field_type)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the code can compare two values of an exact type: each field of a struct that can not change has an exact type too.
@@ -3837,6 +3859,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     if node.name == NAME_OBJECTID
         find_value_type!(checker, first)
         return NAME_UINT64
+    elseif tests_type(node.name)
+        find_value_type!(checker, first)
+        return NAME_BOOL
     elseif node.name == NAME_TYPEOF
         type = check_known_type!(checker, first, user)
         if type != 0 && (type == NAME_NAMED_TUPLE || is_open_tuple_type(checker.program.names, type))

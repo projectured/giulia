@@ -1640,13 +1640,12 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     type = get_pass_type(checker, values)
     loop = 0
     is_repeated = facts.is_repeated
-    if values.kind == NODE_CALL && values.name == NAME_COLON
+    if is_range(values)
         for value in values.children
             add_value_steps!(facts, checker, value)
         end
         facts.is_repeated = true
-        step = values.children[2]
-        if length(values.children) == 3 && (step.kind != NODE_INTEGER || step.name == 0)
+        if length(values.children) == 3 && (values.children[2].kind != NODE_INTEGER || values.children[2].name == 0)
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, values)
         end
         add_pass_steps!(facts, checker, 0, type, node.target, node)
@@ -1707,7 +1706,7 @@ end
 # The type of the value that each pass of a loop over some values gets, or 0 when an error hides it.
 function get_pass_type(checker::FunctionChecker, values::Node)
     names = checker.program.names
-    if values.kind == NODE_CALL && values.name == NAME_COLON
+    if is_range(values)
         return NAME_INT
     elseif values.type == NAME_STRING
         return NAME_CHAR
@@ -2380,7 +2379,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # Each C function can write its memory between two reads.
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
-    if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0
+    if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
+       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)

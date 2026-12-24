@@ -47,6 +47,7 @@ const OPERATION_IS_LESS = 38
 const OPERATION_IS_EQUAL = 39                 # `isequal`
 const OPERATION_HASH = 40                     # compares nothing, but `test_operation` says who computes it, as for a comparison
 const OPERATION_LAST_INDEX = 41               # `end` in an index, which is no call, so no method of the program takes its value
+const OPERATION_IN = 42                       # `item in items` needs a method of the program, as `f ∘ g`
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -165,8 +166,8 @@ function can_have_methods(program::Program, types::Vector{Int})
     return false
 end
 
-# Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g` and `x |> f` no
-# meaning, so there a method can take a value of each type.
+# Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g`,
+# `x |> f` and `item in items` no meaning, so there a method can take a value of each type.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
     return can_have_methods(program, types) || needs_program_method(find_function_name(program, call), length(types))
@@ -870,6 +871,8 @@ function find_usual_operation(name::Int)
         return OPERATION_COMPOSE
     elseif name == NAME_PIPE
         return OPERATION_PIPE
+    elseif name == NAME_IN
+        return OPERATION_IN
     end
     return find_open_operation(name, 2)
 end

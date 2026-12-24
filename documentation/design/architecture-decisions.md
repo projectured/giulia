@@ -4807,6 +4807,52 @@ end
 - **Shown by:** [TestInputTest.jl](../../test/TestInputTest.jl): 14 steps with changes of functions, of files and of the agent, in both servers; and the random comparison `repeats`, in which each run of a test gives the same values in the same
   order.
 
+## 203. `ismutable` and `isbits` ask for the type of a value, and give the answer of Julia
+
+**Built** on 2026-12-24, before step 6 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types), because the cells of the editor use both functions
+([Checker.gl](../../compiler/Checker.gl), [Description.gl](../../compiler/Description.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [ShownValue.h](../../runtime/ShownValue.h)). **The owner** ordered the two functions
+on 2026-12-24. The points below are proposals of the assistant. [language.md](../package/compiler/language.md#the-two-questions-about-the-type-of-a-value) has the rules for a program.
+
+- **They are functions of the language and not of the library,** because only the compiler and the run process know the type of a value.
+- **The answer is the one of Julia, also where the value of Giulia has another form.** A text is a value that can not change, and `ismutable("a")` is `true`, as in Julia. The cells need this answer: they keep a scope
+  in a `WeakRef` when it is `true`.
+- **The code has a constant for an exact type.** For a value of an open type, it asks `describe_value` of the run process, which has the kind and the fields of each type for the print. So the two functions need no new
+  entry of the run process.
+- **`Base.Condition` and `IOContext` are structs that can change only here,** and `ismutable` is `false` for both, as in Julia. The description of a type has a word for the start of `objectid`, which a struct that can change does not
+  use. It is 1 for these two types.
+- **A tuple and a closure are walked by their values,** because Julia makes the type of a tuple and of a closure from the types of its values. The code tests each part whose type only the run knows.
+- **An open value makes the fact `exact_types` a no,** as in `objectid`, because the answer costs a call of the run process. No other fact changes: the functions read no field that can change, make no value and throw nothing.
+- **Rejected:** the answer from the form of the value in Giulia. Then `ismutable("a")` is `false`, and the same program takes another way in Julia.
+- **Shown by:** [ValueTypeTest.jl](../../test/ValueTypeTest.jl), which compares each kind of value with stock Julia: in the function that makes it, in a method with a type parameter, and in the place of an open type;
+  and the comparison `prints`, which asks both questions about values of random types.
+
+## 204. The functions for arrays are code of the library, and two forms of the language
+
+**Built** on 2026-12-24, as a part of [part 5.2](../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) of the plan of the values, before the ranges and the lists from a rule
+([array.gl](../../library/library/array.gl), [function.gl](../../library/library/function.gl), [order.gl](../../library/library/order.gl), [Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl),
+[OpenOperation.gl](../../compiler/OpenOperation.gl)). **The owner** ordered the functions of the cells for arrays with an exact type of the items on 2026-12-24. The points below are proposals of the assistant.
+[library.md](../package/library/library.md#the-functions-for-arrays) and [language.md](../package/compiler/language.md#the-places-of-an-array) have the rules for a program.
+
+- **`isempty`, `any`, `foreach`, `findfirst`, `resize!`, `empty!` and `sort!` are ordinary code of the library** with type parameters, so the compiler has no rule for them. A program that does not call them pays nothing.
+- **`item in items` is a call of a method of the program,** with the rule of `x |> f` in [decision 189](#189-two-signs-are-operators-without-a-meaning-in-the-language). The library has the method for an array. So a set of the program
+  gets its own `Base.in`, as in Julia, and a value of an open type finds the method when the program runs. It is the open operation 42.
+- **`in` asks `other == item`,** in this order, as `any(==(item), items)` of Julia does. Two values without an own `==` are equal when `===` says it. In Julia, a comparison with `missing` can give `missing`. The language has no
+  `missing`, so the method gives a `Bool`.
+- **`eachindex(items)` is a form of a `for`,** as `first:last` is, because a range is no value yet. The compiler writes the loop of `1:length(items)`, with one read of the array. Each other use is an error that names the way that works.
+- **A program can write no method of `eachindex`.** The reader refuses `function Base.eachindex(grid::Grid)`, so the loop of a program never gets another meaning in silence. The editor has three such methods. They come with the ranges as
+  values, or the converter writes these loops in another way.
+- **The types of the item and of the array are exact.** A call with an open value can not reach a method with type parameters yet ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). A method `in(item::Any, items::Vector{T})` does not
+  help, because the rule asks all values of the call.
+- **`findfirst` takes only a `Function`,** as the one of Julia. `any` and `foreach` take each value that can be called.
+- **`resize!` to a longer array is an error,** because the language has no array with places without a value that grows. Each of the six calls in the editor makes an array shorter.
+- **The keywords `lt` and `by` of `sort!` are open values,** because the value of a keyword gives a type parameter no type. So each comparison puts its items into boxes. 200,000 items take 75 ms, where Julia takes 4 to 6 ms, and 150 ms with
+  `by`, where Julia takes 15 ms. The cells sort a few dependencies at a time. The type parameters of keywords make this better, and not a second sort.
+- **Rejected:** `eachindex(items)` as an array of the places. It makes an array for each loop, and `eachindex(items) == 1:length(items)` is `true` in Julia. Also rejected: `in` as a function of the language with a rule for arrays, because then a program can
+  not add a method for its own set without one more rule.
+- **Cost:** the numbers of the names behind `isbits` moved by one.
+- **Shown by:** [ArrayLibraryTest.jl](../../test/ArrayLibraryTest.jl), which compares each function with the one of stock Julia for random arrays, with the calls of the cells, and with functions that change the array during the walk;
+  [OpenOperationTest.jl](../../test/OpenOperationTest.jl); and the comparisons `reader`, `printer`, `operations` and `language`, whose random programs have own methods of `in`.
+
 ## 205. A loop over a value of the program calls `iterate`, and each other loop stays as it is
 
 **Built in [Iteration.gl](../../compiler/Iteration.gl)** by part 3 of step 4 of the [plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#loops-pairs-and-hash). **That `for item in items` calls the `iterate` of the program:

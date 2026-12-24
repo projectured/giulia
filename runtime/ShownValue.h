@@ -1,14 +1,16 @@
-// What the print of a value in Giulia asks about a value of an open type. `Machine.c` holds this file, and `compiler/LanguagePrint.gl` has the print. The
+// What the print of a value in Giulia, `ismutable` and `isbits` ask about a value of an open type. `Machine.c` holds this file, and `compiler/LanguagePrint.gl` has the print. The
 // functions read the type of the value in its description, as `Print.c` does for an answer to an agent. They write no text but that of a plain value.
 
-// The questions of `describe_value`. `compiler/LanguagePrint.gl` has the same numbers.
+// The questions of `describe_value`. `compiler/LanguagePrint.gl` has the same numbers, and `compiler/LlvmOperation.gl` those of the last two.
 enum ValueQuestion {
     ASK_FORM = 1,                       // an `enum ValueForm`
     ASK_PART_COUNT,                     // the fields of a struct that a print shows, or the parts of a tuple
     ASK_IS_ASSIGNED,                    // whether an array has a value at the index
     ASK_IS_PRINTABLE,                   // whether a print shows the character with the code point `index`; the value counts for nothing
     ASK_IS_IMPLICIT,                    // whether an array does not show the type of its elements
-    ASK_IS_INSTANCE                     // whether the type whose description is at the address `index` is that of the tuple, or above it
+    ASK_IS_INSTANCE,                    // whether the type whose description is at the address `index` is that of the tuple, or above it
+    ASK_HAS_IDENTITY,                   // `ismutable(value)`
+    ASK_IS_BITS                         // `isbits(value)`
 };
 enum ValueForm {
     FORM_PLAIN = 1,                     // `shown(value)` is its whole print
@@ -73,6 +75,53 @@ static bool is_tuple_instance(char **table, const TypeDescription *description, 
     return (description->kind == DESCRIPTION_REPEATED || is_inline_tuple_kind(type->kind)) && can_hold_value(table, type->type, value);
 }
 
+// `ismutable` of Julia for a value of a type.
+static bool has_identity(const JuliaPart *part) {
+    if (part->kind == VALUE_MUTABLE_STRUCT) return !part->seed;
+    return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE;
+}
+
+// Whether each value of a type is only bits, as `is_bits_type` of the compiler says.
+static bool is_bits_type(char **table, int64_t type) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const JuliaPart *part = find_julia_part(description);
+    mark_type(table, type);
+    // The places of the pointers also have those of a field that no print shows.
+    if (description->place_count || is_address_kind(part->kind) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_OPEN) return false;
+    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE) return true;
+    for (int64_t index = 0; index < part->count; index++)
+        if (!is_bits_type(table, part->fields[2 * index + 1])) return false;
+    return true;
+}
+
+static bool is_bits_value(char **table, const char *value);
+
+// `isbits` of the value in a place with a type. A part of a tuple and a variable of a closure have in Julia the type of their value, also in a place of an open type.
+static bool is_bits_part(char **table, int64_t type, const char *place) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return is_bits_value(table, *(const char *const *)place);
+    bool has_value_types = part->kind == VALUE_FUNCTION || part->kind == VALUE_TUPLE || (part->kind == VALUE_NAMED_TUPLE && has_parts_limit(part));
+    if (!has_value_types) return is_bits_type(table, type);
+    mark_type(table, type);
+    for (int64_t index = 0; index < part->count; index++)
+        if (!is_bits_part(table, part->fields[2 * index + 1], place + part->fields[2 * index])) return false;
+    return true;
+}
+
+// `isbits` of a value of an open type.
+static bool is_bits_value(char **table, const char *value) {
+    check_stack();
+    int64_t type = get_type(value);
+    if (!is_tuple(table, value)) return is_bits_part(table, type, value);
+    TuplePart part = {.tuple = (const Tuple *)value};
+    bool has_names = has_part_names(find_julia_part((const TypeDescription *)table[type]));
+    if (has_names) find_next_part(table, &part);
+    // A part with names has an open type only when the program wrote this type.
+    while (find_next_part(table, &part))
+        if (find_julia_part(part.description)->kind == VALUE_OPEN || !is_bits_part(table, part.type, part.value)) return false;
+    return true;
+}
+
 static int64_t describe_value(char **table, int64_t question, const char *value, int64_t index) {
     if (question == ASK_IS_PRINTABLE) return is_printable((uint32_t)index);
     int64_t type = get_type(value);
@@ -85,6 +134,8 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     case ASK_IS_ASSIGNED: return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
     case ASK_IS_IMPLICIT: return is_implicit_type(table, part->count);
     case ASK_IS_INSTANCE: return is_tuple_instance(table, (const TypeDescription *)index, value);
+    case ASK_HAS_IDENTITY: return has_identity(part);
+    case ASK_IS_BITS: return is_bits_value(table, value);
     default: fail("the code asks an unknown question about a value");
     }
 }

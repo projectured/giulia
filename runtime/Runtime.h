@@ -93,7 +93,7 @@ static inline bool is_address_kind(int64_t kind) {
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
-    int64_t seed;                       // the number with which `objectid` starts for the type
+    int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
     int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
