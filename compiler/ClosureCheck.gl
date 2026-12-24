@@ -177,7 +177,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
         end
         closure_count = length(checker.closures)
         before = describe_closures(checker, closure_count)
-        inner = check_closure_once!(checker, node, values, slot, own_type, inner.variable_types)
+        inner = check_closure_once!(checker, node, values, slot, own_type, list_named_types(inner))
     end
     argument_count = length(node.children[1].children)
     for index in 1:length(values)

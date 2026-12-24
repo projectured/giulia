@@ -19,7 +19,9 @@ mutable struct FunctionChecker
     argument_types::Vector{Int}              # the type of each argument in the signature; the arguments are the first variables
     variable_types::Vector{Int}              # the whole type of each variable: the type of all its values; 0 when an error hides it
     now_types::Vector{Int}                   # the type of each variable now, or 0 when it is its whole type
-    known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables start with
+    known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables with a name start with
+    named_variables::Vector{Int}             # the place of each variable with a name. Each pass makes the same ones in the same order, also for code that never runs. The
+                                             # others belong to a value or to a loop, and a pass that finds that the code runs makes more of them.
     whole_reads::Vector{Int}                 # the whole type of a variable when the check first read it, or 0
     box_scopes::Vector{Int}                  # who makes the box of each variable: `NO_BOX`, `GIVEN_BOX`, or the number of its scope, which is `base_scope` for
                                              # the function
@@ -534,7 +536,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types.
         closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
-    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Layout[], Int[], Int[],
+    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,
                            CheckedClosure[], Int[], has_unknown_types, Node[], false, StructStep[], Node[], Int[])
 end
@@ -581,11 +583,20 @@ function check_passes!(first::FunctionChecker)
         shared_count = length(checker.shared_names)
         before = describe_closures(checker, closure_count)
         last = checker
-        checker = make_checker(first.program, first.slot, first.tree, first.is_request, first.has_unknown_types, last.variable_types)
+        checker = make_checker(first.program, first.slot, first.tree, first.is_request, first.has_unknown_types, list_named_types(last))
         use_closures!(checker, last)
         check_tree_once!(checker)
     end
     return checker
+end
+
+# The whole type of each variable with a name, for the next pass.
+function list_named_types(checker::FunctionChecker)
+    types = Int[]
+    for variable in checker.named_variables
+        push!(types, checker.variable_types[variable])
+    end
+    return types
 end
 
 # Whether the whole type of a variable grew after the check read it.
@@ -755,8 +766,12 @@ end
 function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     index = length(checker.variables) + 1
     whole = type
-    if index <= length(checker.known_types) && checker.known_types[index] != 0
-        whole = checker.known_types[index]
+    if name != 0
+        push!(checker.named_variables, index)
+        place = length(checker.named_variables)
+        if place <= length(checker.known_types) && checker.known_types[place] != 0
+            whole = checker.known_types[place]
+        end
     end
     push!(checker.variables, name)
     push!(checker.variable_depths, length(checker.open_scopes))

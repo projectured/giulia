@@ -859,6 +859,36 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 end
                 return sum
             end
+            function grows_before_index(x::Box)
+                y = nothing
+                sum = 0
+                for number in 1:3
+                    if y isa Box
+                        sum = sum + [y.size, 2][end]
+                    end
+                    y = x
+                end
+                whole = 1
+                text = "text"
+                real = 2.5
+                return string(sum, whole, text, real)
+            end
+            function grows_in_closure(x::Box)
+                add = function (first::Int)
+                    y = nothing
+                    sum = first
+                    for number in 1:3
+                        if y isa Box
+                            sum = sum + [y.size, 2][end]
+                        end
+                        y = x
+                    end
+                    whole = 1
+                    text = "text"
+                    return string(sum, whole, text)
+                end
+                return add(1)
+            end
             function narrows_to_member(x::Union{Int,Shape})
                 x isa Union{Int,Box} || return 0
                 x isa Int && return x
