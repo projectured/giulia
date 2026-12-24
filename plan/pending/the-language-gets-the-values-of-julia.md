@@ -961,7 +961,7 @@ the branch of the type parameters, as its session says.
 - [x] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers. The test of the exceptions is
   `ExceptionFieldTest`, which compares 24 calls with stock Julia and uses 1.0 % of the budget. The comparison of two runs gives each type of a tuple of each length the kind of `Tuple`, because a value of it has the same
   form. The update of an instance walks over the types in the braces of such a type, and `Tuple` can hold each struct, as `NamedTuple` can.
-- [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100. Work of 2026-12-24:
+- [x] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100. Work of 2026-12-24:
   - [x] **The documents:** the section "Tuples of each length" of [language.md](../../documentation/package/compiler/language.md), and the decisions 194, 195 and 196.
   - [x] **The generator of random programs** has these types in 35 % of the programs, with random numbers of its own. So a program without them stays as it was. It found two faults of the steps 2 and 3:
     `steps[2]` with a written index had the fact "makes nothing", although its code can make a value; and `(steps..., walk)` with a `Walk <: Step` had the type `Tuple` in place of `Tuple{Vararg{Step}}`.
@@ -990,8 +990,31 @@ the branch of the type parameters, as its session says.
     - A type parameter that stands two times in the limit of another one takes one exact type in Julia: `pick(x::T) where {S, T<:Tuple{S,S}}` does not take `(1, "a")`. Giulia takes it. The rule is in
       `put_limit!` of `TypeParameter.gl`, and in `fit_tuple!` and `make_general_call` of `TypeMatch.gl`.
     - With `struct Box{T<:Union{Int,String}}`, `take(::Box{<:Union{Int,Float64}})` is not narrower than `take(::Box)` in Julia, because Julia does not use the limit of the struct there. Giulia uses it.
-  - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it. The owner approved on
-    2026-12-24 one common land of this part with the bounds of the calls and `Ref`, when all checks pass and no measure is more than 2 % worse.
+  - [x] **The seed and the checks of the common land,** 2026-12-24, at 64e8056f, with the bounds of the calls, `Ref`, the two owners, the caught broken values, the files of a test and the own `show` methods. The seed has
+    4,461 functions in 4,258,239 bytes. All 90 test files pass, with about 36,600 checks. The comparisons `again`, `language`, `operations`, `servers`, `type-parameters` and `conditions` have no difference from
+    the seed 1000, in 72 rounds. The last of three runs with 3 processes used 136.1 % of the budget. The owner allowed up to 150 % for this entry on 2026-12-24, in the session of the coordinator. In this run, `FaultsTest` failed one
+    time: the job was at its limit of 8 GB, and the system ended processes of it. The file passes alone.
+  - [x] **The exact measures of 64e8056f,** beside own-show 1dfbeea0 and beside 6bd9a4b8, which has own-show and the files and the inputs of a test. The entry has these parts more: the tuples of each length,
+    the bounds of the calls, `Ref`, the two owners and the caught broken values:
+
+    | measure | own-show | 6bd9a4b8 | entry | beside 6bd9a4b8 |
+    | --- | --- | --- | --- | --- |
+    | `CompilerRounds`, instructions of a round | 12,682 M | 12,741 M | 13,525 M | +6.2 % |
+    | the compiler as a file compiles its source, instructions | 12,547 M | 12,543 M | 13,257 M | +5.7 % |
+    | the first build of the compiler, instructions | 169,170 M | 169,244 M | 176,250 M | +4.1 % |
+    | a build without an edit, instructions | 874 M | 874 M | 910 M | +4.1 % |
+    | a build after an edit, instructions | 970 M | 971 M | 1,007 M | +3.7 % |
+    | functions that the first build compiles | 2,479 | 2,480 | 2,573 | +3.8 % |
+    | the compiler as a file, bytes | 2,547,745 | 2,558,945 | 2,645,281 | +3.4 % |
+    | the machine code of the compiler as a file, bytes | 2,269,201 | 2,272,209 | 2,350,353 | +3.4 % |
+    | the seed, bytes | 4,114,919 | 4,124,321 | 4,258,239 | +3.2 % |
+    | `giulia`, bytes | 590,680 | 636,040 | 657,528 | +3.4 % |
+    | the small run process, bytes | 221,856 | 227,504 | 236,624 | +4.0 % |
+    | the `set` of one edit, instructions | 12.86 M | 12.88 M | 13.13 M | +2.0 % |
+
+    The files of small programs are two or three pages of 4,096 bytes larger, 3.5 % to 5.2 %. The instructions of the compiled programs changed by at most 1.9 %, in `TextWork`.
+    `CompilerRounds` as a file has 1,152 bytes more than the compiler as a file, so it grew by the same share, and the memory of its work grew by 0.4 %, or 2.2 % beside own-show.
+    **The owner, 2026-12-24:** "Yes", to the question about these rows and the files of small programs, for the common land and push, and "Yes" to a second question about the two rows of `CompilerRounds`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
