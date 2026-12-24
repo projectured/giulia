@@ -347,9 +347,10 @@ end
             # The compiler makes no more lines than fit: a definition counts for 28 letters, and its lines for their letters.
             Giulia.use_things(Giulia.get_branch_state!(server, "main").checked) do bound
                 wrap = only(thing for thing in Compiler.find_things(bound, "wrap(Int)"))
+                box_size = only(Compiler.find_field_references(bound, "Box.size"))
                 for (find, total, letter_count) in ((limit -> Compiler.find_definitions(bound, "ÿ", Int[], limit), 500, length("# The comment of ÿ.")),
                                                     (limit -> Compiler.find_uses(bound, wrap, Int[], limit), 500, length("return wrap(LIMIT)")),
-                                                    (limit -> Compiler.find_open_uses(bound, "Box.size", Int[], limit), 50, length("return wrap(Box()) + guess().size")))
+                                                    (limit -> Compiler.find_open_field_uses(bound, box_size, Int[], limit).unbound, 50, length("return wrap(Box()) + guess().size")))
                     count_texts(limit) = (texts = collect(find(limit)); @test length(texts) == total; count(text -> !isempty(text.lines), texts))
                     @test count_texts(20 * (28 + letter_count) - 1) == 20
                     @test count_texts(20 * (28 + letter_count)) == 21

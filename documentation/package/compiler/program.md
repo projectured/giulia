@@ -42,7 +42,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   `keeps(area, Algorithm)`. The compiler has the line in a slot of its own, `keeps area`, so a caller that only reads the name `area` does not read the set.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
   the field. The number stays when the object gets another type, and then the use has an error. A use whose object can be of more than one struct keeps its name:
-  it is an *open use*. It gets its number when the compiler knows the struct of its object after a later edit.
+  it is an *open use*. It gets its number when the compiler knows the struct of its object after a later edit. The binder keeps the definitions with an open use by the name of the field, so
+  `giulia uses main Label.size` finds those that can mean this field ([decision 184](../../design/architecture-decisions.md#184-a-check-says-which-open-uses-can-mean-a-field)).
 - **What an agent sees** has names. A name has its number, as in `wrap₄₁₂`, only when the name alone does not lead back to the same thing: more than one
   thing has it, a variable hides it, the object of a field has another type, or the thing is deleted. An agent can always write the number. No long number
   is in an answer.

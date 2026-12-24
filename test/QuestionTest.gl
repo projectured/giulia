@@ -1227,6 +1227,16 @@ function make_value_throw_cases()::Vector{ThrowCase}
         # The run finds the part, and Julia throws for a name that no part has.
         make_value_case("read_chosen_part(size::@NamedTuple{width::Int,height::Int}, name::Symbol)", "getfield(size, name)", "FieldError", STEP_THROW),
         make_value_case("read_option(options::NamedTuple)", "options.width === 1", "FieldError", STEP_THROW),
+        # Each `new` of `Slot` fills only its first field.
+        make_value_case("read_filled(slot::Slot)", "slot.size", "", 0),
+        make_value_case("read_empty(slot::Slot)", "slot.text", "UndefRefError", STEP_THROW),
+        make_value_case("read_empty_number(slot::Slot)", "slot.count", "", 0),
+        make_value_case("read_by_symbol(slot::Slot)", "getfield(slot, :text)", "UndefRefError", STEP_THROW),
+        make_value_case("ask_empty(slot::Slot)", "isdefined(slot, :text)", "", 0),
+        make_value_case("read_open_empty(value)", "value.text === 1", "FieldError, UndefRefError", STEP_THROW),
+        make_value_case("read_open_filled(value)", "value.size === 1", "FieldError", STEP_THROW),
+        make_value_case("read_by_name(slot::Slot, name::Symbol)", "getfield(slot, name) === 1", "FieldError, UndefRefError", STEP_THROW),
+        make_value_case("read_box_by_name(box::Box, name::Symbol)", "getfield(box, name) === 1", "FieldError", STEP_THROW),
         make_value_case("is_number(value)", "typeof(value) === Int", "ErrorException", STEP_THROW),
         make_value_case("is_box(kind::Kind)", "typeof(kind) === Box", "", 0),
         make_value_case("select(kind::Kind)", "describe(kind)", "Any", STEP_CALL),
@@ -1281,7 +1291,8 @@ end
 function make_throw_program_text()::String
     parts = ["const LIBC = \"libc.so.6\"\nabstract type Kind end\nstruct Box <: Kind\n size::Int\nend\nstruct Circle <: Kind\n size::Int\nend\n",
              "struct NotFound <: Exception\n place::Int\nend\nfunction describe(kind::Box)\n return 1\nend\n",
-             "function describe(kind::Circle)\n return 2\nend\n"]
+             "function describe(kind::Circle)\n return 2\nend\n",
+             "mutable struct Slot\n size::Int\n text::String\n count::Int\nend\nfunction Slot(size::Int)\n return new(size)\nend\n"]
     for entry in make_throw_cases()
         push!(parts, combine_texts(["function ", entry.head, "\n", entry.body, "\nend\n"]))
     end

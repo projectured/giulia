@@ -423,6 +423,23 @@ end
             @test (caller, count("walk(Any) calls itself", answer), contains(answer, message)) == (caller, 1, true)
             @test (caller, contains(ask("explain", "test_walk()"), "test_walk() can not run, because walk(Any) where {Box{Int}} has an error")) == (caller, true)
         end
+        # The circle goes through a call that selects its method when the program runs. `climb(value)` calls itself with a larger type each time.
+        answer = ask("set"; input = """
+            function descend(value::Any)
+                return climb(1)
+            end
+            function climb(value::T) where {T}
+                if value isa Nothing
+                    descend(open_value(value))
+                end
+                return climb(Box(value))
+            end
+            """)
+        @test contains(answer, "{\"slot\": \"descend(Any)\", \"line\": 2, \"message\": \"descend(Any) calls itself through climb(Any), and none of them has a written result type\"}")
+        @test contains(ask("show", "climb"), "\"blocked_by\": \"descend(Any)\"")
+        # The edit takes the type parameter away, and the program before has a call of `climb` with 6 types inside each other.
+        @test !contains(ask("set"; input = "function climb(value)\n    return 1\nend\n"), "\"error\":")
+        @test contains(ask("show", "climb"), "\"errors\": [], \"blocked_by\": null")
     end
 end
 

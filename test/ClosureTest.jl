@@ -1349,3 +1349,64 @@ end
     through(name) = threw("call_through(Int, Bool)", "throws, NotFound", name)
     @test list_results("rethrow") == list_results("finally") == ["a number", through("DivideError"), "caught", "another value", through("MethodError")]
 end
+
+# A struct or a tuple that holds a closure of the method. While the body of the method is checked, only the checker knows the variables of the closure, so no question
+# about the struct can wait for them.
+const HELD_CLOSURE_HEAD = TEXT_FUNCTIONS * """
+    struct Holder{F}
+        action::F
+    end
+    mutable struct Slot{F}
+        action::F
+        count::Int
+    end
+    struct Chain{F}
+        action::F
+        next::Union{Nothing,Chain{F}}
+    end
+    @noinline function get_open(value)
+        return value
+    end
+    function make_holder(count::Int)
+        if count > 5
+            return nothing
+        end
+        return Holder(() -> count)
+    end
+    function run_result(text::String)
+        return string(make_holder(ncodeunits(text)) === nothing, make_holder(7) === nothing)
+    end
+    """
+
+const HELD_CLOSURES = [
+    "holder" => "Holder(read)", "slot" => "Slot(read, 2)", "chain" => "Chain(read, Chain(read, nothing))", "tuple" => "(Holder(read), 1)", "named" => "(action = Holder(read), size = 2)",
+    "vector" => "[Slot(read, 1)]", "nested" => "Holder((Holder(read), [read]))"]
+
+const USES_OF_HELD = [
+    "open" => "held = Any[made]\nresult = length(held)",
+    "same" => "if get_open(made) === made\n    result = 3\nend",
+    "maybe" => "held = nothing\nif count > 0\n    held = made\nend\nif held !== nothing\n    result = 4\nend",
+    "type" => "if ismutable(made)\n    result = 5\nend\nif isbits(made)\n    result = result + 1\nend",
+    "names" => "result = length(fieldnames(typeof(made)))",
+    "field" => "name = Symbol(\"action\")\nheld = getfield(made, name)\nif hasfield(typeof(made), name)\n    result = 6\nend",
+    "task" => "task = @async made\nheld = fetch(task)\nresult = 7"]
+
+@testset "a struct that holds a closure of the method goes to each place, beside a call of the closure" begin
+    # `===` compares no struct with a field of an open type, and a tuple and an array have no names of fields.
+    is_refused(held, use) = (held, use) == ("chain", "same") || held in ("tuple", "vector") && use in ("names", "field")
+    cases = [(held, use) for held in HELD_CLOSURES for use in USES_OF_HELD if !is_refused(first(held), first(use))]
+    text = HELD_CLOSURE_HEAD * join("""
+        function use_$(held)_$(use)(count::Int)::Int
+            read = () -> count
+            made = $made
+            result = 0
+            $statements
+            return result + read()
+        end
+        function run_$(held)_$(use)(text::String)
+            return string(use_$(held)_$(use)(ncodeunits(text)))
+        end
+        """ for ((held, made), (use, statements)) in cases)
+    calls = ["run_result" => "a"; ["run_$(held)_$(use)" => "ab" for ((held, _), (use, _)) in cases]]
+    @test find_differences(compile_program(text), text, calls) == []
+end
