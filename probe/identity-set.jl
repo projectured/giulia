@@ -4,14 +4,16 @@
 #   sh runtime/compile.sh giulia
 #   julia --startup-file=no probe/identity-set.jl <folder for the store>
 #
-# The probe has two forms of the set. In the first one, the table and the methods have type parameters. In the second one, the table holds each key as a
-# value of the type `Any`, and no method has a type parameter. Each test runs in stock Julia, with the `IdSet` of Julia and with each form, and then in
-# Giulia with each form. The first start compiles the server from the seed, which takes about 100 s. Each later start takes a moment.
+# The probe has three forms of the set. In the first one, the table and the methods have type parameters. In the second one, the table holds each key as a
+# value of the type `Any`, and no method has a type parameter. In the third one, the set holds its keys, and the hashes and the places stand in an index
+# without type parameters. Each test runs in stock Julia, with the `IdSet` of Julia and with each form, and then in Giulia with each form. The first start
+# compiles the server from the seed, which takes about 100 s. Each later start takes a moment.
 #
-# A time is the difference of two commands, one with 300 rounds more than the other. So it is right to a few ns.
+# A time is the difference of two commands, one with 100 rounds more than the other, and each one is the least of 6. So it is right to a few ns. More
+# rounds end at the limit of the time of a test.
 include(joinpath(dirname(@__DIR__), "test", "InstanceUse.jl"))        # read_json_answer
 
-"What both forms share: the table of the places, and the hash of 31 bits. The highest bit is always 1, so 0 can say that a place is empty."
+"What the forms share: the table of the places, and the hash of 31 bits. The highest bit is always 1, so 0 can say that a place is empty."
 const SHARED_CODE = """
 abstract type AbstractSet{T} end
 
@@ -212,6 +214,122 @@ function Base.push!(set::IdSet, key)
         add_key!(set.table, key, hash)
     end
     return set
+end
+"""
+
+const FORM_WITH_INDEX = """
+mutable struct KeyIndex
+    hashes::Vector{UInt32}
+    places::Vector{UInt32}
+    count::Int
+    added::Int
+
+    function KeyIndex()
+        return new(UInt32[], make_places(8), 0, 0)
+    end
+end
+
+function find_number(index::KeyIndex, hash::UInt32, skipped::Int)::Int
+    places = index.places
+    mask = length(places) - 1
+    place = (Int(hash) & mask) + 1
+    number = Int(places[place])
+    left = skipped
+    while number != 0
+        if index.hashes[number] == hash
+            if left == 0
+                return number
+            end
+            left = left - 1
+        end
+        place = (place & mask) + 1
+        number = Int(places[place])
+    end
+    return 0
+end
+
+function add_hash!(index::KeyIndex, hash::UInt32)
+    if 3 * (length(index.hashes) + 1) > 2 * length(index.places)
+        places = make_places(2 * length(index.places))
+        for number in 1:length(index.hashes)
+            put_place!(places, index.hashes[number], number)
+        end
+        index.places = places
+    end
+    push!(index.hashes, hash)
+    put_place!(index.places, hash, length(index.hashes))
+    index.count = index.count + 1
+    index.added = index.added + 1
+    return
+end
+
+mutable struct IdSet{T} <: AbstractSet{T}
+    keys::Vector{T}
+    index::KeyIndex
+
+    function IdSet{T}() where {T}
+        return new(T[], KeyIndex())
+    end
+end
+
+function Base.length(set::IdSet{T})::Int where {T}
+    return set.index.count
+end
+
+function isempty(set::IdSet{T})::Bool where {T}
+    return set.index.count == 0
+end
+
+function Base.in(key::S, set::IdSet{T})::Bool where {T, S}
+    hash = mix_identity(objectid(key))
+    skipped = 0
+    number = find_number(set.index, hash, 0)
+    while number != 0
+        if set.keys[number] === key
+            return true
+        end
+        skipped = skipped + 1
+        number = find_number(set.index, hash, skipped)
+    end
+    return false
+end
+
+function Base.push!(set::IdSet{T}, key::S) where {T, S}
+    if !(key isa T)
+        throw(ArgumentError("the key has another type than the set"))
+    end
+    hash = mix_identity(objectid(key))
+    skipped = 0
+    number = find_number(set.index, hash, 0)
+    while number != 0
+        if set.keys[number] === key
+            return set
+        end
+        skipped = skipped + 1
+        number = find_number(set.index, hash, skipped)
+    end
+    push!(set.keys, key)
+    add_hash!(set.index, hash)
+    return set
+end
+
+function Base.iterate(set::IdSet{T}, place::Int = 1) where {T}
+    if place > length(set.keys)
+        return nothing
+    end
+    return (set.keys[place], place + 1)
+end
+
+function Base.:(==)(a::IdSet{S}, b::IdSet{T})::Bool where {S, T}
+    if length(a) != length(b)
+        return false
+    end
+    for key in a.keys
+        if !(key in b)
+            return false
+        end
+    end
+    return true
 end
 """
 
@@ -478,7 +596,8 @@ function test_check()
 end
 """, "KIND" => kind, "ROUNDS" => string(rounds))
 
-const FORMS = ["type parameters" => FORM_WITH_PARAMETERS, "keys of the type Any" => FORM_WITH_OPEN_KEYS]
+const FORMS = ["a table with type parameters" => FORM_WITH_PARAMETERS, "a table with keys of the type Any" => FORM_WITH_OPEN_KEYS,
+               "an index without type parameters" => FORM_WITH_INDEX]
 
 "The result of a test in stock Julia, with a form of the set, or with the `IdSet` of Julia."
 function run_in_julia(form, test)
@@ -515,20 +634,16 @@ function run_probe(send)
         end
     end
     for (kind, title) in ("Node" => "keys of an exact type", "Thing" => "keys of an abstract type")
-        test_in(rounds) = write_time_test(kind, rounds)
         space = Module(:Times); Core.eval(space, :(using Base: IdSet))
-        Base.include_string(space, THINGS * test_in(300))
+        Base.include_string(space, THINGS * write_time_test(kind, 100))
         action = Base.invokelatest(getglobal, space, :test_check)
         Base.invokelatest(action)
-        println(title, ", ns for each `push!` or `in`\n    Julia, the `IdSet` of Julia: ", round(Int, 1e9 * minimum(@elapsed(Base.invokelatest(action)) for _ in 1:3) / 6e6))
+        println(title, ", ns for each `push!` or `in`\n    Julia, the `IdSet` of Julia: ", round(Int, 1e9 * minimum(@elapsed(Base.invokelatest(action)) for _ in 1:6) / 2e6))
         for (form_title, form) in FORMS
-            answers = [run_in_giulia(send, form, test_in(rounds), number += 1) for rounds in (1, 301, 1, 301, 1, 301)]
-            if all(answer -> answer[1] == "true", answers)
-                times = map(last, answers)
-                println("    ", form_title, ": ", round(Int, 1e9 * (minimum(times[2:2:6]) - minimum(times[1:2:5])) / 6e6))
-            else
-                println("    ", form_title, ": ", answers[1][1])
-            end
+            answers = [run_in_giulia(send, form, write_time_test(kind, rounds), number += 1) for _ in 1:6 for rounds in (1, 101)]
+            place = findfirst(answer -> answer[1] != "true", answers)
+            times = map(last, answers)
+            println("    ", form_title, ": ", place === nothing ? round(Int, 1e9 * (minimum(times[2:2:end]) - minimum(times[1:2:end])) / 2e6) : answers[place][1])
         end
     end
 end

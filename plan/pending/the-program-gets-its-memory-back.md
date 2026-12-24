@@ -1262,7 +1262,7 @@ end
 `IdSet` is in part 4 with `Dict`, `IdDict` and `Set`. This part is large, and it waits for `Pair`. **Can `IdSet` come first and alone, in a form that the three others keep?**
 
 **The answer: yes, as plain code of the library, with no change of the compiler.** It needs `===`, `objectid` and own methods of `push!` and `in`, which exist. For the cells, it also needs part 3 of
-[the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the measures below show.
+[the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the probe below shows.
 
 **The table of keys** is the one form that all four share. It is the form of section 9 without the values:
 
@@ -1314,20 +1314,43 @@ end
 
 After 2^31 objects, the numbers start again. This does no harm, because the set also compares with `===`.
 
-**What the probe showed.** [identity-set.jl](../../probe/identity-set.jl) ran 14 tests on a6d062ec. The `IdSet` of Julia passes each one but the control, which must fail.
+**What the probe showed.** [identity-set.jl](../../probe/identity-set.jl) has 14 tests. The `IdSet` of Julia passes each one but the control, which must fail. The probe ran on a6d062ec, and on 0f91af28 of the branch
+`general-codes`, which has the most of part 3 of the type parameters. That branch has no operator `in` and no own `iterate` yet. So `item in set` was the call of a plain function there, and the test with a loop did not run.
 
-| | Type parameters, as above | A table with keys of the type `Any` |
-|---|---|---|
-| numbers, texts, both kinds of structs, 10,000 objects with searches of the memory between | pass | pass |
-| the cells: keys of an abstract type | **refused** until part 3 of the type parameters | pass |
-| a key of another type; two equal sets | the first one is refused until then, and sets with exact keys pass | wrong |
-| one `push!` or `in`, exact keys; Julia needs 33 to 38 ns | 13 to 19 ns | 39 to 44 ns |
-| the same with keys of an abstract type; Julia needs 36 to 51 ns | not known yet | 47 to 70 ns |
+| | A table with type parameters, as above | A table with keys of the type `Any` | An index without type parameters, as below |
+|---|---|---|---|
+| exact keys: numbers, texts, both kinds of structs, 10,000 objects with searches of the memory between | pass | pass | pass |
+| keys of an abstract type, as in the cells, without part 3 | refused | pass | refused |
+| the same with part 3 | pass | pass | pass |
+| a key of another type; two equal sets | pass | **wrong** | pass |
+| one `push!` or `in` with exact keys, three runs; Julia needs 27 to 31 ns | 5 to 14 ns | 39 to 44 ns | 7 to 16 ns |
+| the same with keys of an abstract type; Julia needs 30 to 32 ns | **132 to 135 ns** | 53 to 58 ns | 64 to 72 ns |
 
-- **The type parameters have one more fault in the way.** On their branch `general-codes` (a7090dcd), the run selects the method, and then it stops at the field `set.table`: "the use holds the field table of one struct". The smallest program has 17 lines, and the
-  session of the type parameters has it.
+**A proposal after the approval, which waits for the owner: an index in place of the table.** With keys of an abstract type, the approved form needs about 4 times the time of Julia. Its own condition says at most two times. The run selects
+the method, and its general code then does each step of the search with open types. An index without the keys has only exact types, so its search is exact code, and only the comparison of two keys has open types:
+
+```julia
+mutable struct KeyIndex             # the table of the keys without its keys, so it has no type parameter
+    hashes::Vector{UInt32}
+    places::Vector{UInt32}
+    count::Int
+    added::Int
+end
+
+mutable struct IdSet{T} <: AbstractSet{T}
+    keys::Vector{T}
+    index::KeyIndex
+end
+```
+
+- **The gain:** 64 to 72 ns in place of 132 to 135 ns with open keys, and the code of the index is made one time and not for each type of the keys.
+- **The cost:** `in` and `push!` have the loop over the keys with one hash in their own text. With a function for this loop they need 82 ns, because one more call with an open key costs about 18 ns. And the keys stand beside the index, so a
+  remove must change both.
+- **It needs 2.0 to 2.3 times the time of Julia with open keys,** so it does not always keep the condition of part 4.1 either. With this form, the condition would be: at most the time of Julia with exact keys, and at most 2.5 times with open keys.
+- **For the cells alone, the difference is small:** they use the set only for a cell with more than 32 dependencies. `Dict` and `Set` would keep the same form, and the editor uses them more often.
+
 - **The cells wait for part 3 in any case.** They also need a field with the type `Type{T}`, which is part 4 of the type parameters. So `IdSet` makes them wait for nothing new.
-- **If part 3 comes late,** the second form can run the cells before it. It gives up the check of the type of a key, and `==` with it, and `Dict` can not keep its table. So this plan does not take it, unless the owner says that the cells
+- **If part 3 comes late,** the table with keys of the type `Any` can run the cells before it. It gives up the check of the type of a key, and `==` with it, and `Dict` can not keep it. So this plan does not take it, unless the owner says that the cells
   can not wait.
 
 **Limits:**
