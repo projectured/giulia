@@ -1,6 +1,7 @@
 # The compiler makes less garbage
 
-> **Status (2026-12-24):** a proposal of the assistant, **not approved**. The measure is done, which the owner asked for on 2026-12-24. The probe of section 4 is done too. No step starts before the owner approves this plan.
+> **Status (2026-12-24):** the owner approved step 1 on 2026-12-24, together with the land of the later search, and only when all checks pass. Step 1 is built. Steps 2 and 3 are a proposal of the assistant, **not approved**:
+> they do not start before the owner approves them. The measure of section 2 is done, which the owner asked for, and the probe of section 4 too.
 
 ## 1. The goal
 
@@ -78,8 +79,11 @@ Each copy of the compiler as a file wrote the same bytes for the two sources.
 
 ## 5. The steps
 
-- [ ] **Step 1: the two functions of section 4.** `make_bytes` with `Vector{UInt8}(undef, count)`, and a reader of the slots for the four callers of `read_code`. The same answers and the same stores in the comparisons `servers`, `store` and
+- [x] **Step 1: the two functions of section 4.** `make_bytes` with `Vector{UInt8}(undef, count)`, and a reader of the slots for the four callers of `read_code`. The same answers and the same stores in the comparisons `servers`, `store` and
   `builds`. **When a build without an edit needs less than 35 % fewer instructions, the step stops for a decision of the owner.** This step does not depend on the others.
+  - `collect` had a reader of the slots already. It is now `read_code_slots` beside `read_code`, and all callers use this one. So the step adds no reader.
+  - An array from `undef` has only zeros in Giulia, because the run process clears a page before its first use. So no caller of `make_bytes` can read a byte without a value. `SmallFormTest` checks the zeros in memory that a search made
+    free, with a search at each value, with the searches of the tests, and with a memory limit of 1 MB.
 - [ ] **Step 2: a probe.** The five changes of section 3 in a copy, and the time and the memory of a `set` of 2,300 and of 9,197 functions before and after, one after the other on the same processors. **When the `set` of 9,197
   functions gets less than 5 % faster, the plan stops for a decision of the owner.**
 - [ ] **Step 3: the five changes,** one commit for each place, with the same answers and the same stores in the comparisons `store`, `servers`, `loads` and `builds`.

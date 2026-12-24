@@ -137,7 +137,7 @@ end
 # keyword `q`.
 function check_made_slot(program::Program, slot::String)::SlotCheck
     number = get_number!(program.names, slot)
-    names = read_code(program, get_answer_of(program, ASK_CODE, slot)).slots
+    names = read_code_slots(program, get_answer_of(program, ASK_CODE, slot))
     errors = LineMessage[]
     warnings = LineMessage[]
     answer = ""
