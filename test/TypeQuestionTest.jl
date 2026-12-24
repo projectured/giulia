@@ -224,6 +224,12 @@ const TYPE_PARAMETER_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     @noinline function count_subtypes(box::Box{T})::Int where {T}
         return length(subtypes(T))
     end
+    # A type parameter is a part of a tuple type, before and in the part that repeats, and of a named tuple type.
+    @noinline function compare_tuples(x::S, y::T)::String where {S,T}
+        test = () -> string(Tuple{S,Vararg{T}} <: Tuple{Vararg{T}}, Tuple{S,T} <: Tuple{S,Vararg{T}}, Tuple{Vararg{S}} <: Tuple{Vararg{T}}, @NamedTuple{a::S,b::T} <: @NamedTuple{a::T,b::S})
+        shown = string(test(), @NamedTuple{a::Tuple{Vararg{S}}} <: @NamedTuple{a::Tuple{Vararg{T}}}, @NamedTuple{a::S} <: NamedTuple, isconcretetype(Tuple{Vararg{S}}))
+        return string(shown, nameof(@NamedTuple{a::S}), supertype(Tuple{S,Vararg{T}}) === Any, " ")
+    end
     function run_open_types(text::String)
         shown = ""
         for value in Any[1, 1.5, text, Label(1), Sheet(1), Held(2), Box(text), nothing, 'a', Slot(Slot(1)), Box{Any}(1), Box(Sheet(1))]
@@ -233,6 +239,15 @@ const TYPE_PARAMETER_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
             end
         end
         return string(shown, count_subtypes(get_open(Box{Item}(Label(1)))))
+    end
+    function run_tuple_types(text::String)
+        shown = string(compare_tuples(1, 2), compare_tuples(1, text), compare_tuples((1, 2), (3, 4)), compare_tuples((a = 1,), Label(1)))
+        for value in Any[1, text, Label(1), Box{Any}(1)]
+            for other in Any[1, text, Box{Any}(text)]
+                shown = string(shown, compare_tuples(value, other))
+            end
+        end
+        return shown
     end
     function run_open_branches(text::String)
         shown = ""
@@ -245,7 +260,7 @@ const TYPE_PARAMETER_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "each exact code and the general code of a method with type parameters has the answers for its types" begin
     program = compile_program(TYPE_PARAMETER_QUESTION_PROGRAM)
-    calls = ["run_types" => "ab", "run_below" => "", "run_branches" => "abc", "run_open_types" => "ab", "run_open_branches" => "abc"]
+    calls = ["run_types" => "ab", "run_below" => "", "run_branches" => "abc", "run_open_types" => "ab", "run_tuple_types" => "ab", "run_open_branches" => "abc"]
     @test find_differences(program, TYPE_PARAMETER_QUESTION_PROGRAM, calls) == []
     @test only(run_calls(program, ["run_branches" => "abc"])).text == "22.53057-1"
 end
