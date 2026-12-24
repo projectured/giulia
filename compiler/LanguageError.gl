@@ -6,6 +6,7 @@
 # each call. `ASK_BODY` can not do that: an own `show` that prints a value of an open type would wait for itself.
 
 # Whether the methods that the language has of a function call methods of the program without the types of their values.
+# `==`, `isequal` and `hash` are not here, because the result type of `select f(T)` already gives their errors to each caller.
 function calls_own_methods(name::Int)
     return is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR
 end
