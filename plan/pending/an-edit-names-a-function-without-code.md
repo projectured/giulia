@@ -30,7 +30,7 @@ maintains(Cell, cell -> cell.size < 100)
 
 | Command | Today | Expected |
 |---|---|---|
-| `giulia set main` | the edit is accepted, and the answer has no error | the edit is accepted, and `errors` has `Cell(Int)`, line 6, "the compiler makes no code for this closure; this is a fault of Giulia" |
+| `giulia set main` | the edit is accepted, and the list `errors` is empty. The results of the tests name the function when a test reaches it, and else nothing does. | the edit is accepted, and `errors` has `Cell(Int)`, line 6, "the compiler makes no code for this closure; this is a fault of Giulia" |
 | `giulia test main` | `blocked`, and the field `error` says "the machine code of … has no function" | `blocked`, with `error_in` `Cell(Int)`, as for each other error of the program |
 
 Commit 939d7550 repairs the cause of this example, on the branch `fields-without-a-value`. The rule is for the next fault of this kind, which nobody knows yet. It helps in two places:
