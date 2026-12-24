@@ -465,8 +465,8 @@ end
 # The random programs of this check. Their values are objects of a few types, and their functions put them into each other, so many calls let an object of an
 # argument hold one of another argument. Each function `k1` to `k6` can call each other one, with a smaller `depth`, so there are cycles of calls too. They also call
 # the functions of this text, each of which needs one rule of the summaries: a write into one argument that a read of another argument sees, a part of a part of an
-# argument, a new value that a result or an argument holds and that holds an argument, a write into a part of an argument, and a closure that puts a value into
-# an argument or into a shared variable, or that a result or an argument holds.
+# argument, a new value that a result or an argument holds and that holds an argument, a write into a part of an argument, a closure that puts a value into
+# an argument or into a shared variable, or that a result or an argument holds, and a call of a struct without the braces of its type parameters.
 const OBJECT_PROGRAM = """
     mutable struct Item
         name::String
@@ -476,6 +476,12 @@ const OBJECT_PROGRAM = """
     struct Both
         item::Item
         items::Vector{Item}
+    end
+    struct Box{T}
+        value::T
+    end
+    mutable struct Cell{T}
+        value::T
     end
     function get_item(items::Vector{Item}, item::Item)::Item
         if length(items) > 0
@@ -538,13 +544,17 @@ const OBJECT_PROGRAM = """
         end
         return read
     end
+    function read_box(item::Item)::Item
+        cell = Cell(Box(item))
+        return cell.value.value
+    end
     """
 # The functions of this text with the types of their arguments and of their result. They have no `depth`.
 const OBJECT_FUNCTIONS = [("read_other", ["Item", "Item", "Item"], "Any"), ("get_deep", ["Item"], "Item"), ("make_holder", ["Item"], "Item"),
                           ("read_holder", ["Item"], "Item"), ("read_held", ["Item"], "Vector{Item}"), ("keep_new", ["Item", "Item"], ""),
                           ("read_kept", ["Item", "Item"], "Vector{Item}"), ("keep_in_part", ["Vector{Item}", "Item", "Item"], ""),
                           ("keep_by_closure", ["Item", "Item"], ""), ("keep_closure", ["Item", "Item"], ""), ("read_shared", ["Item", "Item"], "Item"),
-                          ("make_reader", ["Item", "Item"], "Any")]
+                          ("make_reader", ["Item", "Item"], "Any"), ("read_box", ["Item"], "Item")]
 const OBJECT_TYPES = ("Item", "Item", "Item", "Item", "Vector{Item}", "Vector{Item}", "Any", "Any", "Both", "String", "Vector{Any}")
 
 "The functions of a program that can be called, each with the types of its arguments and of its result, and the calls that the text of a function can still get."

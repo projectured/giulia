@@ -2291,6 +2291,17 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **Six faults by hand,** five in `runtime/Machine.c` and one in the search of `compiler/Bound.gl`. The tests find all six, but at first four of them had no test that could find them:
     - The tests start a search after each 100 values, and with this setting no array grows in its place. LanguageTest now also has the settings of a normal start.
     - `explain` runs a test again only when it failed. So the test of a run that keeps its history has a wrong test now, whose methods make exactly the bytes that they declare.
+  - **A fault that the session of the SDL2 work found in this step, repaired in 2bb2207b:** `explain` gave no first difference when only one of the two programs dropped the first elements of an array. A traced run now gives an array the same
+    room as another run, and this room depends on the number of the dropped elements. So after a changed call, the comparison of the two runs gives both arrays the smaller number of them, as it does for the room. ExplanationTest has
+    the check, and nobody ran this file after the change of the machine. **Rejected: a room that does not depend on the dropped elements in a traced run,** because an array then grows at other calls than in another run, and its method counts
+    other bytes also when no changed function used the array. One limit remains: an array that a changed function left with another room can grow earlier in the report.
+  - **A fault that an adversarial test found, older than this step:** a call of a struct without the braces of its type parameters, such as `Box(counter)`, gave no step to the summary, because the question was about the name in the
+    text, and `Box` alone has no layout. So a method that writes through the new value kept `reads_only`, a condition could change the program, and the bytes of a new object that can change were 0. Now `makes_struct` in
+    `compiler/Selection.gl` asks for the type of the call, as the writer of the machine code does, and the steps of a function and the checks of a `maintains` both use it.
+    - **The machine code of step 9 was wrong too.** At level 2, a function that gives the array of a struct to a method checks its `maintains` only when the facts say that the method can change the array. The run missed the check when the method changed the
+      array through `Boxed(items)`. StructCheckTest has this case. The machine code of step 10 reads no computed fact.
+    - The random programs of the held objects had no struct with type parameters, so `language` could not find this. They have one now, and LanguageTest finds the fault.
+    - **Rejected: a question about the type family of the name.** A name can also be a constant such as `const Other = Box`, or a slot in a made tree.
 
 **The proof.**
 

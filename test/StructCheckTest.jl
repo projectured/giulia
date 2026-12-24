@@ -79,6 +79,19 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
         drop_items!(list.items)
         return list.count
     end
+    # The method changes the array through a new value, whose type parameter comes from the array.
+    struct Boxed{T}
+        value::T
+    end
+    function drop_boxed_items!(items::Vector{Int})
+        boxed = Boxed(items)
+        pop!(boxed.value)
+        return
+    end
+    function give_boxed_drop!(list::List)
+        drop_boxed_items!(list.items)
+        return list.count
+    end
     function give_read(list::List)
         return read_first(list.items)
     end
@@ -319,6 +332,8 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
             return give_push!(list)
         elseif name == "give_drop"
             return give_drop!(list)
+        elseif name == "give_boxed_drop"
+            return give_boxed_drop!(list)
         elseif name == "give_read"
             return give_read(list)
         elseif name == "stack"
@@ -489,7 +504,8 @@ broken_named(method, value) = broken(method, "named.count == length(named.items)
 # Each step, with its result, or with the reason and the type of the exception.
 const STEPS = [
     "add" => "3", "drop" => broken_list("drop!(List)", "[1], 2"), "add_wrong" => broken_list("add_wrong!(List, Int)", "[1, 2], 3"),
-    "give_push" => "2", "give_drop" => broken_list("give_drop!(List)", "[1], 2"), "give_read" => "1", "stack" => broken_stack("drop_stack(Stack)", "[1], 2"),
+    "give_push" => "2", "give_drop" => broken_list("give_drop!(List)", "[1], 2"),
+    "give_boxed_drop" => broken_list("give_boxed_drop!(List)", "[1], 2"), "give_read" => "1", "stack" => broken_stack("drop_stack(Stack)", "[1], 2"),
     "make" => broken_list("do_step(String)", "[1], 2"), "make_stack" => broken_stack("do_step(String)", "[1], 2"),
     "pair" => broken_list("drop_pair!(List)", "[1], 2"), "each" => "2", "later" => broken_list("Closure {1, drop_later!(List)}()", "[1], 2"),
     "chosen" => "3", "chosen_wrong" => broken_list("drop_chosen!(List, List, Bool)", "[1], 2"),
