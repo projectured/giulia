@@ -391,6 +391,85 @@ const EMPTY_CONDITION_PROGRAM = TEXT_FUNCTIONS * """
     withenv(() -> (@test find_differences(program, EMPTY_CONDITION_PROGRAM, holds) == []), SEARCH_AT_EACH_VALUE...)
 end
 
+# The inner methods call closures of their own beside a `new` that leaves a field empty, and the struct has a condition.
+const EMPTY_CLOSURE_PROGRAM = TEXT_FUNCTIONS * """
+    mutable struct Cell
+        size::Int
+        text::String
+        other::Union{Nothing,Cell}
+        function Cell(size::Int)
+            count = () -> size + 1
+            cell = new(count())
+            cell.text = "a"
+            return cell
+        end
+        function Cell(size::Int, texts::Vector{String})
+            cell = new(size)
+            action = () -> push!(texts, "b")
+            for index in 1:2
+                action()
+            end
+            cell.text = texts[1]
+            return cell
+        end
+        function Cell(size::Int, text::String)
+            function count_down(rest::Int)::Int
+                if rest == 0
+                    return 0
+                end
+                return count_down(rest - 1) + 1
+            end
+            cell = new(count_down(size))
+            cell.text = text
+            return cell
+        end
+        function Cell(text::String)
+            texts = String[]
+            read = () -> texts[1]
+            cell = new(1)
+            try
+                cell.text = read()
+            catch exception
+                cell.text = string("caught ", exception isa BoundsError, read === read, text)
+            end
+            return cell
+        end
+        function Cell(first::String, second::String)
+            join = () -> string(first, second)
+            cell = new(1)
+            other = new(2)
+            cell.text = join()
+            other.text = string(join(), cell.text)
+            cell.other = other
+            return cell
+        end
+    end
+    maintains(Cell, cell -> cell.size < 100)
+    function describe(cell::Cell)
+        return string(cell.size, " ", cell.text, " ", isdefined(cell, :other))
+    end
+    function use_cells(text::String)
+        texts = String[]
+        pair = Cell(text, "z")
+        other = pair.other
+        shown = ""
+        if other !== nothing
+            shown = describe(other)
+        end
+        return string(describe(Cell(1)), ", ", describe(Cell(1, texts)), length(texts), ", ", describe(Cell(3, text)), ", ", describe(Cell(text)), ", ", describe(pair), ", ", shown)
+    end
+    function use_broken(text::String)
+        return string(Cell(99).size)
+    end
+    """
+
+@testset "an inner method with a `new` that leaves a field empty calls a closure of its own beside a condition" begin
+    program = compile_program(EMPTY_CLOSURE_PROGRAM)
+    @test find_differences(program, EMPTY_CLOSURE_PROGRAM, ["use_cells" => "x"]) == []
+    withenv(() -> (@test find_differences(program, EMPTY_CLOSURE_PROGRAM, ["use_cells" => "x"]) == []), SEARCH_AT_EACH_VALUE...)
+    @test startswith(only(run_calls(program, ["use_broken" => ""])).text, "`Cell(Int)` broke `cell.size < 100` of `Cell`, with cell = Cell(100, ")
+end
+
 @testset "a condition reads no field of another object, also not by `isdefined`" begin
     find_messages(condition) = [message for (slot, _, message) in find_errors(ask_about("""
         mutable struct Other

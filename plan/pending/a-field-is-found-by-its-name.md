@@ -689,6 +689,10 @@ Written on 2026-12-24, with parts 1 to 3.
 - **A `mutable struct` that holds itself stays an error.** `mutable struct Node; next::Node; Node() = (node = new(); node.next = node); end` is possible in Julia, because `new()` leaves `next` empty. The language still gives the error
   `Node holds itself`. The design did not speak of it. The owner approved on 2026-12-24 that it stays an error in this step: `Union{Nothing,Node}` works, and the editor has no such struct with an empty field that this step must accept.
 
+- **A closure without code was an older fault.** Before each call, a method with a change that needs a condition asks whether an argument can hold the changed object. For a closure of its own, this question asked the program for the
+  variables of the closure, and the answer about them comes from the check of the same method, which runs at that moment. The engine saw a circle, so the closure got no code. The edit gave no error, and each test of the program stopped with
+  `the machine code has no function …`. The fault is also on `main` in the commit `cd7c4db4`, for each method that changes a value with a condition and calls a closure of its own. This step only made it more frequent, because a `new` with an
+  empty field is such a change. `can_hold_touched` now asks the checker, which knows the variables. `StructCheckTest` has 31 forms of such a method, and `EmptyFieldTest` has the forms with `new`.
 - **Measure 1:** both compilers got one source, that of the compiler in the commit `b22aff8c`, from which the branch starts. The hash of the LLVM text of each method and of each description of a type is the same, 3,017 of 3,017. A control
   program shows that the hash changes when a struct gets a `new()`.
 - **Measure 2** reads `cell.value.total` and `cell.state` of 1,000 cells in a loop, with `Cell{Counter}`. Stock Julia needs 12.034 instructions against 10.034 for the same text, so both systems pay 2 instructions. A first look at the time,
