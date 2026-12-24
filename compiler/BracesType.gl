@@ -38,6 +38,14 @@ function get_type_parts(names::TextTable, type::Int)
     return Int[]
 end
 
+# What stands in the braces of a type, for a comparison with other braces: `Vararg{Any}` for `Tuple`, which is one type with `Tuple{Vararg{Any}}`.
+function list_compared_parts(names::TextTable, type::Int)
+    if type == NAME_TUPLE
+        return [make_repeated_part(names, NAME_ANY)]
+    end
+    return get_type_parts(names, type)
+end
+
 # Whether the text of the tree of a struct or of an abstract type has type parameters. They are the last child, so the text ends with the ends of four nodes: a
 # limit, its type parameter, the list and the definition. Without them, at most the type of a field, the field and the definition end there.
 function ends_with_type_parameters(text::String)
@@ -74,7 +82,7 @@ function leaves_part_open(program::Program, type::Int)
     names = program.names
     if !has_braces(names, type)
         return type == NAME_VECTOR || (type < FIRST_TYPE || type > LAST_TYPE) && !is_unknown_type(names, type) && takes_type_parts(program, type)
-    elseif is_union_type(names, type) || is_tuple_type(names, type) || is_vector_type(names, type)
+    elseif is_union_type(names, type) || holds_tuples(names, type) || is_vector_type(names, type)
         return false
     end
     parts = get_type_arguments(names, type)
@@ -166,7 +174,7 @@ function find_type_above(program::Program, type::Int, name::Int)::Int
             return current
         elseif is_function_type(names, current)
             return find_type_above(program, NAME_FUNCTION_TYPE, name)
-        elseif is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) || is_tuple_type(names, current)
+        elseif is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) || holds_tuples(names, current)
             return 0
         end
         push!(visited, current)
@@ -214,7 +222,7 @@ function find_shared_type(program::Program, type::Int, other::Int)::Int
         return find_unknown_share(program, type, other)
     elseif is_unknown_type(names, other)
         return find_unknown_share(program, other, type)
-    elseif is_tuple_type(names, type)
+    elseif holds_tuples(names, type)
         return narrow_tuple_type(program, type, other)
     elseif !is_abstract_type(program, type) || !is_abstract_type(program, other)
         return find_filled_share(program, type, other)
@@ -304,11 +312,11 @@ function share_part!(open_parts::OpenParts, part::Int, other::Int)::Bool
         return false
     elseif is_union_type(names, part) || is_union_type(names, other)
         return true
-    elseif !has_braces(names, other) || get_type_family(names, part) != get_type_family(names, other)
+    elseif get_type_name(names, part) != get_type_name(names, other)
         return false
     end
-    parts = get_type_arguments(names, part)
-    other_parts = get_type_arguments(names, other)
+    parts = list_compared_parts(names, part)
+    other_parts = list_compared_parts(names, other)
     if length(parts) != length(other_parts)
         return false
     end
@@ -337,7 +345,7 @@ function share_limit!(open_parts::OpenParts, part::Int, limit::Int)::Bool
             open_parts.found = copy(found)
         end
         return can_fit
-    elseif is_union_type(names, part) || is_tuple_type(names, part)
+    elseif is_union_type(names, part) || holds_tuples(names, part)
         return can_meet(program, part, limit)
     end
     above = find_type_above(program, part, get_type_name(names, limit))
@@ -412,8 +420,8 @@ end
 # a type compare the types in them.
 function describe_inner_union(program::Program, type::Int)::String
     names = program.names
-    if is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    if holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             fault = describe_inner_union(program, part)
             if fault != ""
                 return fault

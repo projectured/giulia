@@ -29,7 +29,8 @@ const NODE_INDEX = 21                        # the array, and the index; or a ty
                                              # The checker makes `name` the variable that holds the array for each `end`, when it needs one.
 const NODE_WHILE = 22                        # the condition, and the block
 const NODE_FOR = 23                          # the array, or a call of `:` with the first number, the step when it is written, and the last number;
-                                             # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0
+                                             # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0.
+                                             # In a checked loop that calls `iterate`, the first child is a `NODE_LIST` with the parts of `Iteration.gl` and the values.
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
@@ -69,6 +70,10 @@ const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements
 const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
 const NODE_STOP = 55                         # a place where a code stops because of its types; only `Stop.gl` makes one, in the tree of a checked function
 const NODE_BRACES = 56                       # the types in braces behind the name of a method, such as `T` of `function Box{T}(value) where {T}`
+const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
+                                             # `NODE_FIELD`
+const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
+const NODE_SPLAT = 60                        # `steps...`: its child is the list
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -98,9 +103,9 @@ function count_nodes(node::Node)::Int
     return count
 end
 
-# The typed name of an argument of a function: the argument itself, or the typed name in a keyword.
+# The typed name of an argument of a function: the argument itself, or the typed name in a keyword. For a part of a tuple, its value or its list.
 function get_argument(node::Node)::Node
-    if node.kind == NODE_KEYWORD
+    if node.kind == NODE_KEYWORD || node.kind == NODE_SPLAT
         return node.children[1]
     end
     return node
@@ -109,6 +114,11 @@ end
 # Whether an argument of a closure is taken apart into names, as in `((a, b),) -> a + b`.
 function has_part_names(argument::Node)
     return argument.kind == NODE_TYPED_NAME && length(argument.children) == 3
+end
+
+# Whether the values of a loop are the numbers of a range: `first:last`, `first:step:last`, or `eachindex(items)` for `1:length(items)`.
+function is_range(values::Node)
+    return values.kind == NODE_CALL && (values.name == NAME_COLON || values.name == NAME_EACHINDEX)
 end
 
 # The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
@@ -296,11 +306,17 @@ function get_guarded_statement(node::Node)
     return block.children[1]
 end
 
+# Whether the call of a function is only a value and no statement, because its name is an operator. `x |> f` calls `f`, so it can be a statement as `f(x)`.
+function is_value_operator(name::Int)
+    return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
+end
+
 # Whether a language call gives no value, so that it is only a statement.
 function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
-                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || is_print_name(name))
+                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || name == NAME_SHOWERROR ||
+                                      is_print_name(name))
 end
 
 # Whether a name is `parse` or `tryparse`.
@@ -308,9 +324,34 @@ function is_parse_name(name::Int)
     return name == NAME_PARSE || name == NAME_TRYPARSE
 end
 
+# Whether a name is a function of the language that tests the type of its value: `ismutable` or `isbits`.
+function tests_type(name::Int)
+    return name == NAME_ISMUTABLE || name == NAME_ISBITS
+end
+
+# Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `fieldnames`.
+function finds_fields(name::Int)
+    return name >= NAME_GETFIELD && name <= NAME_FIELDCOUNT
+end
+
+# Whether the second value of such a function names a field, as in `hasfield(Label, :size)`.
+function takes_field_name(name::Int)
+    return name >= NAME_GETFIELD && name <= NAME_FIELDTYPE
+end
+
 # Whether a name is `print` or `println`.
 function is_print_name(name::Int)
     return name == NAME_PRINT || name == NAME_PRINTLN
+end
+
+# Whether a `return` gives no value: it stands alone, or before a print, as in `return print(io, name)` and `return show(io, name)`. The checker puts a
+# `NAME_DROP` in the place of a print with an `IO`.
+function returns_nothing(node::Node)
+    if length(node.children) == 0
+        return true
+    end
+    value = node.children[1]
+    return value.kind == NODE_CALL && (is_print_name(value.name) || value.name == NAME_SHOW || value.name == NAME_SHOWERROR || value.name == NAME_DROP)
 end
 
 # Whether a statement throws an exception and does nothing else.
@@ -453,7 +494,7 @@ end
 # Whether a block returns a value somewhere. A `return` in a closure is that of the closure.
 function has_result(node::Node)::Bool
     if node.kind == NODE_RETURN
-        return length(node.children) > 0
+        return !returns_nothing(node)
     elseif node.kind == NODE_CLOSURE
         return false
     end

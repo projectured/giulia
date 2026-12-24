@@ -66,18 +66,6 @@ function split_words(text::String)::Vector{String}
     return words
 end
 
-# A text that comes before another one when their bytes are compared one after the other.
-function is_text_before(left::String, right::String)::Bool
-    index = 1
-    while index <= ncodeunits(left) && index <= ncodeunits(right)
-        if get_byte(left, index) != get_byte(right, index)
-            return get_byte(left, index) < get_byte(right, index)
-        end
-        index = index + 1
-    end
-    return ncodeunits(left) < ncodeunits(right)
-end
-
 function test_names_have_their_texts()
     return find_wrong_name_text([
         NamedText(NAME_BAREMODULE, "baremodule"),
@@ -172,6 +160,9 @@ function test_names_have_their_texts()
         NamedText(NAME_IS_EMPTY, "Base.isempty"),
         NamedText(NAME_ADD_WAITER, "Base._wait2"),
         NamedText(NAME_ASYNC, "@async"),
+        NamedText(NAME_IO, "IO"),
+        NamedText(NAME_IO_BUFFER, "IOBuffer"),
+        NamedText(NAME_IO_CONTEXT, "IOContext"),
         NamedText(NAME_INF, "Inf"),
         NamedText(NAME_NAN, "NaN"),
         NamedText(NAME_INF32, "Inf32"),
@@ -200,9 +191,18 @@ function test_names_have_their_texts()
         NamedText(NAME_FREE_ADDRESS, "free_address!"),
         NamedText(NAME_GC, "GC.gc"),
         NamedText(NAME_OBJECTID, "objectid"),
+        NamedText(NAME_ISMUTABLE, "ismutable"),
+        NamedText(NAME_ISBITS, "isbits"),
+        NamedText(NAME_EACHINDEX, "eachindex"),
         NamedText(NAME_HASMETHOD, "hasmethod"),
         NamedText(NAME_INVOKE, "invoke"),
         NamedText(NAME_GETFIELD, "getfield"),
+        NamedText(NAME_SETFIELD, "setfield!"),
+        NamedText(NAME_ISDEFINED, "isdefined"),
+        NamedText(NAME_HASFIELD, "hasfield"),
+        NamedText(NAME_FIELDTYPE, "fieldtype"),
+        NamedText(NAME_FIELDNAMES, "fieldnames"),
+        NamedText(NAME_FIELDCOUNT, "fieldcount"),
         NamedText(NAME_REINTERPRET, "reinterpret"),
         NamedText(NAME_SQRT, "sqrt"),
         NamedText(NAME_ROUND, "round"),
@@ -217,6 +217,12 @@ function test_names_have_their_texts()
         NamedText(NAME_WITH, "with"),
         NamedText(NAME_SCOPED_VALUE, "ScopedValue"),
         NamedText(NAME_SEED, "Random.seed!"),
+        NamedText(NAME_WRITE, "write"),
+        NamedText(NAME_TAKE, "Base.take!"),
+        NamedText(NAME_GET, "Base.get"),
+        NamedText(NAME_SHOW, "show"),
+        NamedText(NAME_REPR, "repr"),
+        NamedText(NAME_SHOWERROR, "showerror"),
         NamedText(NAME_MUTABLE, "mutable"),
         NamedText(NAME_ABSTRACT, "abstract"),
         NamedText(NAME_PRIMITIVE, "primitive"),
@@ -245,12 +251,16 @@ function test_names_have_their_texts()
         NamedText(NAME_SUPERTYPE, ">:"),
         NamedText(NAME_IN, "in"),
         NamedText(NAME_ISA, "isa"),
+        NamedText(NAME_PIPE, "|>"),
         NamedText(NAME_COLON, ":"),
         NamedText(NAME_PLUS, "+"),
         NamedText(NAME_MINUS, "-"),
         NamedText(NAME_BAR, "|"),
         NamedText(NAME_TIMES, "*"),
         NamedText(NAME_DIVIDE, "/"),
+        NamedText(NAME_REST_SIGN, "%"),
+        NamedText(NAME_QUOTIENT_SIGN, "÷"),
+        NamedText(NAME_COMPOSE, "∘"),
         NamedText(NAME_AMPERSAND, "&"),
         NamedText(NAME_RATIONAL, "//"),
         NamedText(NAME_SHIFT_LEFT, "<<"),
@@ -273,6 +283,22 @@ function test_names_have_their_texts()
         NamedText(NAME_COMMA, ","),
         NamedText(NAME_SEMICOLON, ";"),
         NamedText(NAME_WHERE, "where")]) == ""
+end
+
+# A name that only the compiler has starts with a `%`, so no program can write it.
+function test_names_of_the_compiler_have_their_texts()
+    return find_wrong_name_text([
+        NamedText(NAME_APPEND_TEXT, "%append_text"),
+        NamedText(NAME_DROP, "%drop"),
+        NamedText(NAME_SHOWN, "%shown"),
+        NamedText(NAME_TEXT, "%text"),
+        NamedText(NAME_TYPE_NAME, "%type_name"),
+        NamedText(NAME_CALL_NAME, "%call_name"),
+        NamedText(NAME_END_TEXT, "%end_text"),
+        NamedText(NAME_ASK, "%ask"),
+        NamedText(NAME_PART, "%part"),
+        NamedText(NAME_PART_NAME, "%part_name"),
+        NamedText(NAME_PART_TYPE, "%part_type")]) == ""
 end
 
 # The names that no function can have are in the order of their bytes, each one time, and hold the two functions of each module of Julia.
@@ -302,6 +328,7 @@ function test_names_give_the_operators_the_order_of_julia()
         RankedSign("\\=", 1),
         RankedSign("^=", 1),
         RankedSign("%=", 1),
+        RankedSign("÷=", 1),
         RankedSign("|=", 1),
         RankedSign("&=", 1),
         RankedSign("\$=", 1),
@@ -339,6 +366,8 @@ function test_names_give_the_operators_the_order_of_julia()
         RankedSign("*", 12),
         RankedSign("/", 12),
         RankedSign("%", 12),
+        RankedSign("÷", 12),
+        RankedSign("∘", 12),
         RankedSign("&", 12),
         RankedSign("\\", 12),
         RankedSign("//", 13),

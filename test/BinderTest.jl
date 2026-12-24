@@ -415,6 +415,34 @@ const MOTION = """
         @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
     end
 
+    @testset "a field of two structs is an error in both" begin
+        start = start_program("struct Box\n size::Int\nend\nstruct Bag\n size::String\nend\nstruct Can\n size::Int\nend\nfunction read(value)\n return value.size\nend\n" *
+                              "function test_read()\n return read(Box(1)) == 1\nend")
+        describe(names...) = "size is a field of $(names[2]) too; define $(names[1]) or $(names[2]) again, and it gets a field of its own"
+        get_shared_errors(checked) = filter(message -> contains(message, "is a field of"), get_errors(checked))
+        pair = [describe("Box", "Bag"), describe("Bag", "Box")]
+        @test isempty(get_errors(start))
+        shared = share_field(start, "Bag", "size", "Box.size")
+        @test get_shared_errors(shared) == pair
+        # The field has one name in both, and the structs keep their errors.
+        checked, _ = change(shared, "rename", "Box.size", "width")
+        @test get_shared_errors(checked) == replace.(pair, "size" => "width") && contains(show_thing(checked, "Bag"), "width::String")
+        # A new definition of one of them, also with the same text, gives it a field of its own.
+        for name in ("Box", "Bag")
+            checked = set(shared, show_thing(start, name))
+            @test isempty(get_errors(checked)) && all(other -> show_thing(checked, other) == show_thing(start, other), ("Box", "Bag"))
+            @test is_same(checked, make_checked_program(checked.program))
+            checked, _ = change(shared, "delete", name)
+            @test isempty(get_shared_errors(checked))
+        end
+        # Each of three structs names the other two.
+        shared = share_field(shared, "Can", "size", "Box.size")
+        @test get_shared_errors(shared) == sort!([describe(names...) for names in Iterators.product(("Box", "Bag", "Can"), ("Box", "Bag", "Can")) if !allequal(names)])
+        @test is_same(shared, make_checked_program(shared.program))
+        checked = set(shared, show_thing(start, "Can"))
+        @test get_shared_errors(checked) == pair && is_same(checked, make_checked_program(checked.program))
+    end
+
     @testset "a struct behind an address of C" begin
         # Its name stands in the type of a field, an argument, a variable, an array, a conversion and a call of C, and as a value.
         text = """
@@ -608,7 +636,7 @@ end
         function get_share(part::Int, whole::Int)
             requires(0 <= part && part <= whole)
             provides(share -> 0 <= share && share <= LIMIT)
-            return div(part * LIMIT, whole)
+            return part * LIMIT ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
     start = start_program("const LIMIT = 100\n\n" * method)
@@ -684,7 +712,7 @@ end
             requires(0 <= part && part <= whole)
             # the part gets small
             declares(terminates, decreases = part + LIMIT)
-            return div(part * LIMIT, whole)
+            return part * LIMIT ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
     start = start_program("const LIMIT = 100\n\n" * method)
@@ -742,7 +770,7 @@ end
             declares(ends, measure = part)
             # the smaller language
             keeps(Algorithm, reads_only)
-            return div(part * 100, whole)
+            return part * 100 ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
     start = start_program("const Algorithm = restrictions(no_outside_effect)\n\n" * method)

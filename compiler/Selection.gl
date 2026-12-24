@@ -13,6 +13,11 @@ function compute_selection(program::Program, slot::Int)
     names = program.names
     if has_slot_start(names, slot, SELECT_SLOT_START)
         problem = describe_form_problem(program, get_inner_slot(names, slot))
+        for equality in list_called_equalities(program, get_inner_slot(names, slot))
+            if problem == ""
+                problem = describe_form_problem(program, equality)
+            end
+        end
         if problem != ""
             return make_call_error([problem])
         end
@@ -23,6 +28,8 @@ function compute_selection(program::Program, slot::Int)
         return get_text(names, list)
     elseif has_keyword_part(names, slot)
         return compute_keyword_selection(program, slot)
+    elseif is_shown_name(find_function_name(program, slot))
+        return compute_print_selection(program, slot)
     end
     texts = String[]
     types = get_slot_types(names, slot)
@@ -143,9 +150,21 @@ function is_made_in_place(names::TextTable, method::Int)
     return has_slot_start(names, method, NEW_SLOT_START) && !has_keyword_part(names, method)
 end
 
-# The methods of a name: those of `ASK_METHODS`, and the default constructor of a struct.
+# Whether the code of a checked call makes a struct in place from its fields, by `new` or by the default constructor. The type of the call says which struct it is. The
+# name can not say it: `Box(3)` makes a `Box{Int}`, and the call in a made tree has the name of a slot, as `new Row(String, Int)`.
+function makes_struct(program::Program, node::Node)
+    if node.kind != NODE_CALL || node.target != 0 || node.type == 0
+        return false
+    end
+    return is_name_of_new(program.names, node.name) || (node.name < FIRST_FUNCTION || node.name > LAST_FUNCTION) && has_layout(program, node.type)
+end
+
+# The methods of a name: those of `ASK_METHODS`, those that the language has of it as code, and the default constructor of a struct.
 function list_methods(program::Program, name::Int)
     methods = ask_methods(program, name)
+    for method in list_language_methods(program.names, name)
+        push!(methods, method)
+    end
     constructor = find_default_constructor(program, name)
     if constructor != 0
         push!(methods, constructor)
@@ -273,7 +292,7 @@ end
 const DEFAULT_SLOT_START = "default "
 
 # The methods that a call with `count` values can call: those of `ASK_METHODS` with as many arguments, a method of default values for each
-# one with more arguments whose arguments after the first `count` all have a default value, and the default constructor of a struct. Only the
+# one with more arguments whose arguments after the first `count` all have a default value, those of the language, and the default constructor of a struct. Only the
 # trees of the methods with more arguments are read, so an edit of another method changes no selection.
 function list_call_methods(program::Program, name::Int, count::Int)
     names = program.names
@@ -284,6 +303,11 @@ function list_call_methods(program::Program, name::Int, count::Int)
             push!(methods, method)
         elseif length(types) > count && count_required_arguments(ask_tree(program, method)) <= count
             push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count))))
+        end
+    end
+    for method in list_language_methods(names, name)
+        if length(get_slot_types(names, method)) == count
+            push!(methods, method)
         end
     end
     constructor = find_default_constructor(program, name)
@@ -395,6 +419,34 @@ const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
 
+# The slot that the code of `%call_name(…)` reaches. Only a run of a program that reaches it gets the names of its methods.
+const CALL_NAMES_SLOT = "names of calls"
+
+# The slot of the function of the print that writes a list of calls. The traced code of a run for an explanation has no table of its calls, so its lists are empty.
+const SHOW_CALLS_SLOT = "language %show_calls(IO, Vector{Int})"
+
+# The slot of a type whose value can be in the reason of the end of a run, such as `ended NoLabel`. The code that throws such a value names it and never reads it. So
+# `giulia build` finds the types, and puts the functions for their texts into the executable. Each other run prints such a value in C.
+const ENDED_SLOT_START = "ended "
+
+# The slot for a value whose type is written, or 0 when the run process writes each value of the type itself: a number, a `Bool`, a character,
+# `nothing`, and an `ErrorException`, whose text is its message. A value of an open
+# type can be of each type, and a tuple does not have the type that is written.
+function find_ended_slot(program::Program, type::Int)
+    names = program.names
+    if is_real_type(type) || type == NAME_CHAR || type == NAME_NOTHING_TYPE || type == NAME_NOTHING || type == NAME_ERROR_EXCEPTION
+        return 0
+    elseif is_open_type(program, type) || is_tuple_type(names, type)
+        return make_selection_slot(names, ENDED_SLOT_START, NAME_ANY)
+    end
+    return make_selection_slot(names, ENDED_SLOT_START, type)
+end
+
+# The slot of the function that gives the text of a value whose type a slot `ended NoLabel` has. It gets the value as one of an open type.
+function get_end_text_slot(names::TextTable, slot::Int)
+    return get_number!(names, combine_texts([OPEN_SLOT_START, LANGUAGE_SLOT_START, get_text(names, NAME_END_TEXT), "(", get_text(names, get_inner_slot(names, slot)), ")"]))
+end
+
 # The number of the types in a slot that are those of a called value and not of an argument: 1 for `::(AtLeast, Int)` and for `default ::(AtLeast)`, and 0 for
 # a slot of another function.
 function count_called_values(names::TextTable, slot::Int)
@@ -406,12 +458,20 @@ function count_called_values(names::TextTable, slot::Int)
     return 0
 end
 
-# Whether a slot stands behind a call with values of open types, or behind the use of a field that the run process finds by its name.
+# Whether the row of a slot in the record of a test stands for the name of this slot in a text of the run: that of a type, of a method or of a block `methods f(T)`.
+# Each other row is a selection of a method or a field that the run found. A call of a value, whose slot is `called f(Any)`, selects a method too.
+function is_shown_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START) && !starts_with(text, CALLED_SLOT_START)
+end
+
+# Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, behind the names of calls, or
+# behind the end of a run.
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
-        starts_with(text, FIELD_SLOT_START)
+        starts_with(text, FIELD_SLOT_START) || starts_with(text, ENDED_SLOT_START) || text == CALL_NAMES_SLOT
 end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.
@@ -435,24 +495,35 @@ end
 
 # The record of a test names what its run found, beside the functions that ran:
 #   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
-#     `has f(T)` when it ran, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
+#     `has f(T)` when it ran, as `find_selected_type` gives it, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
 #     it wins.
-#   - `found size(Item)` for a field that the run found by its name in a value of a type. Its key is the answer of `ASK_FIELD` for `size(Item)`.
+#   - `found size(Item)` for a name that the run looked for in a type, also when the type does not have the field. Its key is the answer of `ASK_FIELD` for
+#     `size(Item)`. `found (Item)` stands for all names of the fields of the type.
 #   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
+#   - `name Box` for a type or a function whose name is in a text of the run. Its key is the name of now.
 const SELECTED_NAME_START = "selected "
 const FOUND_NAME_START = "found "
+const SHOWN_NAME_START = "name "
 
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     call = get_text(names, get_inner_slot(names, select))
-    if has_slot_start(names, select, FIELD_SLOT_START)
-        return get_number!(names, combine_texts([FOUND_NAME_START, call, "(", get_text(names, get_slot_type(names, types[1])), ")"]))
+    if get_text(names, select) == VALUE_FIELD_SLOT
+        # The slot names no field, so all names of the type count.
+        return make_found_name(names, "", types[1])
+    elseif has_slot_start(names, select, FIELD_SLOT_START)
+        return make_found_name(names, call, types[1])
     end
     texts = [SELECTED_NAME_START, get_text_part(call, 1, find_slot_byte(call, 40))]
+    call_types = get_slot_types(names, get_inner_slot(names, select))
     for index in 1:length(types)
         if index > 1
             push!(texts, ", ")
         end
-        push!(texts, get_text(names, get_slot_type(names, types[index])))
+        type = get_slot_type(names, types[index])
+        if index <= length(call_types)
+            type = find_selected_type(names, type, call_types[index])
+        end
+        push!(texts, get_text(names, type))
     end
     keywords = find_slot_byte(call, 59)
     if keywords == 0
@@ -463,8 +534,34 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     return get_number!(names, combine_texts(texts))
 end
 
+# The type of a place in the name of a selection. The type that the run found for a tuple is only `Tuple` or `NamedTuple`, and the type of the call can say which
+# tuples stand there: `Tuple{Vararg{Int}}` for a value of the type `Union{Nothing,Tuple{Vararg{Int}}}`. A method takes each of them or none, because a call selects no
+# method by the types that only the run finds in a tuple.
+function find_selected_type(names::TextTable, found::Int, call_type::Int)
+    if found != NAME_TUPLE && found != NAME_NAMED_TUPLE
+        return found
+    end
+    types = Int[]
+    for member in get_member_types(names, call_type)
+        has_names = member == NAME_NAMED_TUPLE || is_named_tuple_type(names, member)
+        if found == NAME_NAMED_TUPLE && has_names || found == NAME_TUPLE && !has_names && holds_tuples(names, member)
+            push!(types, member)
+        end
+    end
+    if length(types) == 0
+        return found                         # the type of the call is `Any`
+    end
+    return make_union_type(names, types)
+end
+
+# The name of a row whose name was a value of the run, as `size` in `getfield(item, name)`. For `fieldnames` and `fieldcount`, the name is "".
+function make_found_name(names::TextTable, name::String, type::Int)
+    return get_number!(names, combine_texts([FOUND_NAME_START, name, "(", get_text(names, get_slot_type(names, type)), ")"]))
+end
+
 function is_selected_name(names::TextTable, name::Int)
-    return has_slot_start(names, name, SELECTED_NAME_START) || has_slot_start(names, name, FOUND_NAME_START) || is_type_slot(names, name)
+    return has_slot_start(names, name, SELECTED_NAME_START) || has_slot_start(names, name, FOUND_NAME_START) || has_slot_start(names, name, SHOWN_NAME_START) ||
+           is_type_slot(names, name)
 end
 
 # The question whose answer is the key of a name in the record of a test, and the name of this question. The key of a slot is its code.
@@ -473,6 +570,8 @@ function get_key_kind(names::TextTable, name::Int)
         return ASK_SELECTION
     elseif has_slot_start(names, name, FOUND_NAME_START)
         return ASK_FIELD
+    elseif has_slot_start(names, name, SHOWN_NAME_START)
+        return ASK_NAME
     end
     return ASK_CODE
 end
@@ -513,8 +612,8 @@ function can_meet(program::Program, type::Int, other::Int)::Bool
             end
         end
         return false
-    elseif (is_tuple_type(names, type) || is_tuple_type(names, other)) && !is_unknown_type(names, type) && !is_unknown_type(names, other)
-        return is_tuple_type(names, type) && is_tuple_type(names, other) && can_tuples_meet(program, type, other)
+    elseif (holds_tuples(names, type) || holds_tuples(names, other)) && !is_unknown_type(names, type) && !is_unknown_type(names, other)
+        return holds_tuples(names, type) && holds_tuples(names, other) && can_tuples_meet(program, type, other)
     end
     return find_shared_type(program, type, other) != 0
 end
@@ -649,16 +748,30 @@ function describe_form_problem(program::Program, call::Int)
     types = get_slot_types(names, get_positional_slot(names, call))
     for method in find_possible_methods(program, call)
         method = get_positional_slot(names, method)
-        method_types = get_method_types(program, method)
-        has_parameters = length(ask_signature(program, method).parameters) > 0
-        for index in 1:length(types)
-            if !is_exact_type(program, types[index]) && (has_parameters || !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index]))
-                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[index]),
-                    NOT_IN_RUN_YET])
-            end
+        place = find_form_place(program, types, method)
+        if place != 0
+            return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]),
+                NOT_IN_RUN_YET])
         end
     end
     return ""
+end
+
+# The place of the value for which the run process can not select a method, or 0. It is one that the method does not always take, when the call has such a value.
+function find_form_place(program::Program, types::Vector{Int}, method::Int)
+    method_types = get_method_types(program, method)
+    has_parameters = length(ask_signature(program, method).parameters) > 0
+    place = 0
+    for index in 1:length(types)
+        if is_exact_type(program, types[index])
+            continue
+        elseif !is_subtype(program, types[index], method_types[index]) && (has_parameters || needs_type_form(program, method_types[index]))
+            return index
+        elseif has_parameters && place == 0
+            place = index
+        end
+    end
+    return place
 end
 
 # The slot `f(M)` of the first list of types `M` that a call with values of open types can have, where two methods or more fit and none of them
@@ -781,6 +894,18 @@ function compute_select_result_type(program::Program, slot::Int)
             return text
         end
         joined = join_results(program, joined, get_number!(names, text))
+    end
+    equality = find_called_equality(program, call)
+    if equality != 0
+        text = ask(program, ASK_RESULT_TYPE, equality)
+        if program.needed != 0 || text == "" || is_call_error(text)
+            return text
+        elseif text == get_text(names, NAME_NOTHING)
+            return make_call_error([combine_texts(["`isequal` needs the value of ", get_text(names, get_inner_slot(names, equality)), ", and a method of `==` can come back without one"])])
+        end
+    end
+    if find_hash_obstacle(program, call) != 0
+        return ""
     end
     errors = String[]
     for method in methods

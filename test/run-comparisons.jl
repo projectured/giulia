@@ -15,18 +15,25 @@
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
-#              of stock Julia gives; each method that makes no value declares it, and a run ends when the method made one; and in these programs and
-#              in 20 programs of objects, the result and the arguments hold after each call only what the summary of the method says
+#              of stock Julia gives; each method that makes no value declares it, and each other one the bytes that the compiler knows, and a run ends when
+#              the method made more; and in these programs and in 20 programs of objects, the result and the arguments hold after each call only what the
+#              summary of the method says
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
+#   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
+#              `ismutable` and `isbits` its answers
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names
 #   tasks      10 programs with tasks, locks, conditions, channels and stops give the results and the order of stock Julia; and the report of a random edit of
 #              each of 3 other ones names the changed function
+#   repeats    10 programs with tasks, timers and files run 10 times each with the clock and the files of a test, half of them while other work takes all
+#              processors: each run gives the same values in the same order
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
+#   files      20 series of 40 calls that make, change, read and ask for files and folders with random paths: Giulia, stock Julia with the code of the library, and
+#              the functions of stock Julia give the same results, the same exceptions and the same files
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   queues     2,100 series of changes of an array, 100 for each of 21 types of an element, in the settings of `memory`: each array holds what it holds in
@@ -67,7 +74,8 @@
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both;
 #              and a method that keeps its set never breaks it in a run that checks each word
-#   again      50 edits as `conditions`: a new run of each test with `test --again` gives the kept outcome, and finds each wrong one in the store
+#   again      50 edits as `conditions`, and of the methods of functions that are values or that get tuples: a new run of each test with `test --again` gives the
+#              kept outcome, and finds each wrong one in the store
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. `--time <number>` says after how many seconds the comparison ends, also when it did not make
@@ -91,10 +99,13 @@ const COMPARISONS = Dict(
     "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
+    "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "structs" => (; helper = "StructCheckComparison", short = 16, night = 900, compare = random -> compare_struct_programs(random, 40)),
     "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
+    "repeats" => (; helper = "RepeatComparison", short = 8, night = 300, compare = random -> compare_repeated_runs(random, 10)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
+    "files" => (; helper = "FileComparison", short = 24, night = 1000, compare = random -> compare_files(random, 20, 40)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),

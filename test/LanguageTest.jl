@@ -1,17 +1,18 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
+load_helpers("CallDepths", "KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
                              "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch",
                              "run_catch_argument", "run_catch_scopes", "run_without_dead_code"]
 
-# The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
-# language yet.
+# The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because the field `f` of a `MethodError` holds the
+# text of the reason here.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
-                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "null", "count", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
-const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
+                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "null", "count", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last",
+                "index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus"]
+const FAULTS_WITH_MISSING_FIELD = ["method", "two"]
 const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "field", "error"]
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
@@ -53,19 +54,12 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
     end
 end
 
-# Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
 @testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
     @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
 end
 
 @testset "the print of an exception with a field that is not in the language" begin
-    prints = Dict(
-        "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
-        "UInt64" => "InexactError(:convert, -1)", "Int32" => "InexactError(:convert, 4294967045)", "half" => "InexactError(:Int64, 4.5)",
-        "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\")")
-    calls = ["fail_caught" => fault for fault in keys(prints)]
-    results = run_calls(get_language_program(), calls)
-    @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []
+    @test only(run_calls(get_language_program(), ["fail_caught" => "method"])).text == "Caught(MethodError((Wheel(6), Wheel(6))))"
 end
 
 @testset "a search for free memory at each new value keeps the exception that a `catch` takes" begin
@@ -1897,6 +1891,30 @@ end
     end
 end
 
+# LLVM knows that a check which fails ends the run, so it takes the check of `same_result` out of the loop.
+@testset "at level 2, a loop that reads the memory of C has vector instructions" begin
+    if Sys.which("objdump") === nothing
+        @test_skip "objdump is not on this machine"
+    else
+        program = ask_about("""
+            function sum_numbers(numbers::Ptr{Int32}, count::Int)
+                sum = 0
+                for index in 1:count
+                    sum = sum + Int(unsafe_load(numbers, index))
+                end
+                return sum
+            end
+            """)
+        code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, "sum_numbers(Ptr{Int32}, Int)"))
+        @test contains(code.text, "call void @check_read(")
+        mktemp() do path, file
+            write(file, make_block(Compiler.fill_slot_numbers(code.text, collect(1:length(code.slots)))))
+            close(file)
+            @test contains(read(`objdump -D -b binary -m i386:x86-64 $path`, String), "paddq")
+        end
+    end
+end
+
 @testset "a run at level 2 counts the text of `unsafe_string` as a new value, and no struct that it reads from the memory of C" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
@@ -2390,6 +2408,154 @@ end
     @test find_differences(text, kept) == []
 end
 
+@testset "a run at level 2 ends when a call of a method makes more bytes than the method declares" begin
+    # The program whose declarations have the exact bytes and `change`. An array has 32 bytes for its count and its room, and 16 before its elements.
+    write_text(change) = TEXT_FUNCTIONS * """
+        struct Refused <: Exception
+            numbers::Vector{Int}
+        end
+        function copy_numbers(numbers::Vector{Int})::Vector{Int}
+            declares(makes, bytes = 8 * length(numbers) + $(48 + change))
+            return copy(numbers)
+        end
+        # The array gets room for 8, 16 and 32 elements. The run computes the bytes before the body changes the length.
+        function add_numbers!(numbers::Vector{Int}, count::Int)::Int
+            declares(makes, bytes = $(80 + 144 + 272) * length(numbers) + $change)
+            for number in 1:count
+                push!(numbers, number)
+            end
+            return length(numbers)
+        end
+        # The array gets room for 14 elements one time. After this, it uses the places of the elements that it dropped.
+        function turn_numbers!(numbers::Vector{Int}, count::Int)::Int
+            declares(makes, bytes = $(16 + 14 * 8 + change))
+            for number in 1:count
+                push!(numbers, popfirst!(numbers))
+            end
+            return numbers[1]
+        end
+        # The variable that a closure shares has a box, which the run makes before the first statement.
+        function share_total(number::Int)::Int
+            declares(makes, bytes = $(16 + change))
+            total = 0
+            add = () -> (total = total + number)
+            add()
+            add()
+            return total
+        end
+        # A condition is a part of the run of its method.
+        function read_first(numbers::Vector{Int})::Int
+            requires(length(copy(numbers)) > 0)
+            declares(makes, bytes = 8 * length(numbers) + $(48 + change))
+            return numbers[1]
+        end
+        function copy_twice(numbers::Vector{Int})::Int
+            declares(makes, bytes = 16 * length(numbers) + $(96 + change))
+            return length(copy(numbers)) + length(copy(numbers))
+        end
+        # An exception leaves the method, so the declaration says nothing about what the method made.
+        function refuse(numbers::Vector{Int})::Int
+            declares(makes, bytes = 1)
+            throw(Refused(copy(numbers)))
+        end
+        function make_numbers(count::Int)::Vector{Int}
+            numbers = Int[]
+            for number in 1:count
+                push!(numbers, number)
+            end
+            return numbers
+        end
+        function run_copy(text::String)
+            return make_number_text(length(copy_numbers(make_numbers(ncodeunits(text)))))
+        end
+        # The array is the last value, so it can grow in its place.
+        function run_in_place(text::String)
+            return make_number_text(add_numbers!([1], 19))
+        end
+        # Another value stands after the array, so the array moves. The run counts the same bytes.
+        function run_moved(text::String)
+            numbers = [1]
+            other = [2]
+            return make_number_text(add_numbers!(numbers, 19) + other[1])
+        end
+        function run_turned(text::String)
+            return make_number_text(turn_numbers!([1, 2, 3, 4, 5, 6, 7, 8], 100))
+        end
+        function run_shared(text::String)
+            return make_number_text(share_total(4))
+        end
+        function run_condition(text::String)
+            return make_number_text(read_first([7, 8]))
+        end
+        function run_twice(text::String)
+            return make_number_text(copy_twice([7, 8, 9]))
+        end
+        function run_caught(text::String)
+            try
+                return make_number_text(refuse([1, 2]))
+            catch exception
+                if exception isa Refused
+                    return make_number_text(length(exception.numbers))
+                end
+                return "other"
+            end
+        end
+        """
+    calls = ["run_copy" => "", "run_copy" => "abc", "run_in_place" => "", "run_moved" => "", "run_turned" => "", "run_shared" => "", "run_condition" => "", "run_twice" => "", "run_caught" => ""]
+    values = [(Giulia.passed, text) for text in ("0", "3", "20", "22", "5", "8", "7", "6", "2")]
+    broken(method, bytes) = (Giulia.stopped, "`$method` declares `makes`, and its run made more bytes than `$bytes`")
+    # With one byte less, each call that makes the bytes ends its run.
+    refused = [broken("copy_numbers(Vector{Int})", "8 * length(numbers) + 47"), broken("copy_numbers(Vector{Int})", "8 * length(numbers) + 47"),
+               broken("add_numbers!(Vector{Int}, Int)", "496 * length(numbers) + -1"), broken("add_numbers!(Vector{Int}, Int)", "496 * length(numbers) + -1"),
+               broken("turn_numbers!(Vector{Int}, Int)", "127"), broken("share_total(Int)", "15"), broken("read_first(Vector{Int})", "8 * length(numbers) + 47"),
+               broken("copy_twice(Vector{Int})", "16 * length(numbers) + 95"), (Giulia.passed, "2")]
+    get_outcomes(program) = [(result.outcome, result.text) for result in run_calls(program, calls)]
+    # An array grows in its place only in a run that does not count the values between two searches.
+    normal_start = Tuple(name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+    searches = (("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1"), (), normal_start)
+    for copy_limit in (100, 0), (change, outcomes) in (0 => values, -1 => refused)
+        program = compile_program(write_text(change); copy_limit)
+        for settings in searches
+            withenv(() -> (@test get_outcomes(program) == outcomes), settings...)
+        end
+    end
+    # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
+    text = write_text(-1)
+    plain = replace(text, r"    declares\(makes, [^\n]*\n" => "")
+    slots = ["copy_numbers(Vector{Int})", "add_numbers!(Vector{Int}, Int)", "share_total(Int)"]
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    for safety_level in (1, 0)
+        @test get_outcomes(compile_program(text; safety_level)) == values
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    @test all(contains("@count_memory"), get_codes(text, 2))
+    # Stock Julia has no check.
+    @test find_differences(write_text(0), calls; safety_level = 2) == []
+end
+
+@testset "a run finds a method that makes more bytes than the compiler says" begin
+    text = TEXT_FUNCTIONS * """
+        mutable struct Counter
+            total::Int
+            is_open::Bool
+        end
+        function make_two(number::Int)::Int
+            first = Counter(number, true)
+            second = Counter(number + 1, false)
+            return first.total + second.total
+        end
+        function run_two(text::String)
+            return make_number_text(make_two(ncodeunits(text)))
+        end
+        """
+    program = ask_about(text)
+    for (change, is_same) in (identity => true, (bytes -> bytes - 1) => false)
+        declared_text, nothing_made, with_bytes = declare_made_bytes(program, text; change)
+        @test contains(declared_text, "declares(makes, bytes = $(change(48)))") && with_bytes == 1
+        @test isempty(find_differences(declared_text, ["run_two" => "a"]; safety_level = 2)) == is_same
+    end
+end
+
 # A small round. The comparison `language` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "the result and the arguments hold after a call only what the summary of the method says" begin
     counts = compare_kept_objects(MersenneTwister(1), 6)
@@ -2401,6 +2567,100 @@ end
     @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> foreach(empty!, (summary.keepers, summary.kept_objects))).different > 0
     # It also finds a result that is not fresh.
     @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES).different > 0
+end
+
+# A small round of the same comparison.
+@testset "the calls that wait inside a call are never more than its depth, also when the depth of a method ends the run" begin
+    counts = compare_call_depths(MersenneTwister(1), 10)
+    @test counts.different == 0
+    @test counts.exact >= 20 && counts.refused >= 5
+    # The check finds a depth that is too small.
+    @test compare_call_depths(MersenneTwister(1), 2; change = depth -> max(depth - 1, 0)).different > 0
+end
+
+@testset "a run at level 2 ends when more calls of a method wait inside each other than its depth" begin
+    text = TEXT_FUNCTIONS * """
+        const MOST_CALLS = 3
+        function climb(number::Int, divisor::Int)::Int
+            declares(ends, depth = MOST_CALLS)
+            if number > 1
+                return climb(number - 1, divisor) + 1
+            end
+            return div(6, divisor)
+        end
+        # The calls one after the other start with the whole depth again.
+        function run_fitting(text::String)
+            return make_number_text(climb(3, 1) + climb(3, 1) + climb(2, 1))
+        end
+        function run_deeper(text::String)
+            return make_number_text(climb(4, 1))
+        end
+        # An exception leaves the calls, so they do not count any more.
+        function run_caught(text::String)
+            sum = 0
+            for pass in 1:3
+                try
+                    sum = sum + climb(3, 0)
+                catch
+                    sum = sum + pass
+                end
+            end
+            return make_number_text(sum + climb(3, 1))
+        end
+        # A task has a stack of its own, so its first call starts with the whole depth.
+        function climb_apart(number::Int)::Int
+            declares(ends, depth = 2)
+            if number == 0
+                return 0
+            end
+            return fetch(@async climb_apart(number - 1))::Int + 1
+        end
+        function run_apart(text::String)
+            return make_number_text(climb_apart(5))
+        end
+        # Only the calls of the method with the depth count, and not those of the other method of the cycle.
+        function go_first(number::Int)::Int
+            declares(ends, depth = 2)
+            if number == 0
+                return 0
+            end
+            return go_second(number)
+        end
+        function go_second(number::Int)::Int
+            return go_first(number - 1) + 1
+        end
+        function run_pair(text::String)
+            return make_number_text(go_second(2))
+        end
+        function run_pair_deeper(text::String)
+            return make_number_text(go_first(2))
+        end
+        # With the depth 1, the method never runs inside itself.
+        function call_once(number::Int)::Int
+            declares(ends, depth = 1)
+            if number == 0
+                return 5
+            end
+            return call_once(number - 1)
+        end
+        function run_once(text::String)
+            return make_number_text(call_once(0))
+        end
+        function run_twice(text::String)
+            return make_number_text(call_once(1))
+        end
+        """
+    describe(method, depth) = "`$method` declares `ends`, and more calls of it than its depth `$depth` wait inside each other"
+    calls = [name => "" for name in ("run_fitting", "run_caught", "run_apart", "run_pair", "run_once", "run_deeper", "run_pair_deeper", "run_twice")]
+    texts = ["23", "14", "5", "2", "5"]
+    for safety_level in (2, 1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        # The levels 1 and 0 have no check, and each call ends there too.
+        stopped = safety_level == 2 ? [(Giulia.stopped, describe("climb(Int, Int)", "MOST_CALLS")), (Giulia.stopped, describe("go_first(Int)", "2")),
+                                       (Giulia.stopped, describe("call_once(Int)", "1"))] : [(Giulia.passed, "9"), (Giulia.passed, "2"), (Giulia.passed, "5")]
+        @test [(result.outcome, result.text) for result in results] == [[(Giulia.passed, text) for text in texts]; stopped]
+    end
+    @test find_differences(text, calls; safety_level = 2) == []
 end
 
 @testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin
@@ -2866,11 +3126,11 @@ end
 end
 
 @testset "the measures of more methods than the machine has groups stay apart" begin
-    # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the methods share a word,
+    # 70 methods in one cycle of calls, one with a depth and each other one with a measure. The machine has 64 words for the records of the measures, so some of the methods share a word,
     # and the walk to the record of a method passes the records of the others.
     make_method(index) = """
         function m$index(number::Int, step::Int, factor::Int)::Int
-            declares(ends, measure = $(index == 35 ? "number * factor" : "number"))
+            declares(ends, $(index == 20 ? "depth = 3" : index == 35 ? "measure = number * factor" : "measure = number"))
             if number <= 0
                 return 0
             end
@@ -2891,12 +3151,16 @@ end
         function run_same_measure(text::String)
             return make_number_text(m1(3, 1, 0))
         end
+        function run_deeper(text::String)
+            return make_number_text(m1(4, 1, 1))
+        end
         """
     describe(name) = "`$name(Int, Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `$name(Int, Int, Int)` that it runs in"
-    results = run_calls(compile_program(text; safety_level = 2), [name => "" for name in ("run_right", "run_same_number", "run_same_measure")])
-    # The method in the middle of the cycle finds its record behind those of the 69 others.
+    results = run_calls(compile_program(text; safety_level = 2), [name => "" for name in ("run_right", "run_same_number", "run_same_measure", "run_deeper")])
+    # The methods in the middle of the cycle find their records behind those of the 69 others.
+    deeper = "`m20(Int, Int, Int)` declares `ends`, and more calls of it than its depth `3` wait inside each other"
     @test [(result.outcome, result.text) for result in results] ==
-          [(Giulia.passed, "207"), (Giulia.stopped, describe("m1")), (Giulia.stopped, describe("m35"))]
+          [(Giulia.passed, "207"), (Giulia.stopped, describe("m1")), (Giulia.stopped, describe("m35")), (Giulia.stopped, deeper)]
 end
 
 @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
@@ -3227,4 +3491,30 @@ end
         @test [(result.outcome, result.text) for result in results] == expected
     end
     @test find_differences(text, calls) == []
+end
+
+@testset "the comparison knows a call for which only Julia finds a winner" begin
+    program_module = define_in_julia("""
+        abstract type Shape end
+        struct Box <: Shape
+            value::Int
+        end
+        function pick(shape::Shape, options::Any)::Int
+            return 1
+        end
+        function pick(shape::Union{Nothing,Box}, options::NamedTuple)::Int
+            return 2
+        end
+        function join(first::Box, second::Shape)::Int
+            return 1
+        end
+        function join(first::Shape, second::Box)::Int
+            return 2
+        end
+        """)
+    write_reason(call, first, second) = "the call $call fits $first and $second with the types of its values, and none of them accepts fewer types"
+    # `(;)` is a value of the type `NamedTuple`, and each other tuple with names is one of an exact type.
+    @test is_no_winner(program_module, write_reason("pick(Union{Nothing,Box}, NamedTuple)", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test is_no_winner(program_module, write_reason("pick(Box, @NamedTuple{size::Int})", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test !is_no_winner(program_module, write_reason("join(Box, Box)", "join(Box, Shape)", "join(Shape, Box)"))
 end

@@ -121,13 +121,16 @@ const COMPILER_PARTS = [
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "InstanceTest"]),
-    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest"]),
+    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageText", "LanguageMethod", "Condition", "Checker", "Iteration", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest", "IterateTest", "OwnComparisonTest"]),
+    "the print of a value" => (["LanguagePrint", "LanguageError", "CharacterClass"], ["TestProgramTest", "ShowTest", "OwnPrintTest"]),
+    "the names of the fields" => (["FieldName"], ["TestProgramTest", "FieldNameTest", "OpenFieldTest", "NamedTupleTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest"]),
     "the scoped values" => (["ScopedValue"], ["TestProgramTest", "ScopedValueTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
+    "the files" => (["File"], ["TestProgramTest", "FileTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TestProgramTest", "TupleTest", "NamedTupleTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
@@ -190,6 +193,7 @@ find_server(file, project) = project == PROJECT && loads_helper(get_test_path(fi
 
 # The tests in Giulia.
 
+# This name stands for all tests in Giulia, also for those of `ReaderProgramTest.jl`.
 const GIULIA_TESTS = "TestProgramTest"
 
 # The most memory that the servers and the processes of their tests use for one fault.
@@ -231,7 +235,7 @@ const get_giulia_server = OncePerProcess() do
     errormonitor(@async watch_server_processes())
     send(arguments...; options...) = send_command(folder, arguments...; options...)
     # The edit with the whole server is a large one, and other work on the machine can slow it down.
-    problems = [give_files(send, "server", list_files("server/groups"); limit = 120); give_files(send, program.branch, list_files(program.list))]
+    problems = [give_files(send, "server", list_files("server/groups"); limit = 120); give_files(send, program.branch, program.files)]
     answer = find_wrong_answer(send, program.branch, program)
     answer === nothing || push!(problems, answer)
     isempty(problems) || stop_command("$GIULIA_TESTS does not pass without a fault: $(first(problems))")
@@ -303,7 +307,7 @@ find_first_problem(program, server) = mktempdir() do folder
     try
         with_new_server(folder; server, errors = devnull, search_each = string(program.search_each)) do send
             try
-                problems = give_files(send, program.branch, list_files(program.list))
+                problems = give_files(send, program.branch, program.files)
                 return isempty(problems) ? find_wrong_answer(send, program.branch, program) : first(problems)
             finally
                 # A process that loops without an end does not see that its server ended.

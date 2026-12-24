@@ -52,6 +52,7 @@ function split_struct(definition)
     check(all(methods) do part
         method = something(find_noinline_method(part), part)
         signature = Meta.isexpr(method, :function, 2) ? first(split_where(method.args[1])) : nothing
+        signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
         Meta.isexpr(signature, :call) && first(split_braces(signature.args[1])) === name
     end)
     return [Expr(:struct, is_mutable, head, Expr(:block, fields...)); methods]
@@ -163,7 +164,7 @@ end
 function describe_function_name(name)
     name isa Symbol && return describe_name(name)
     check(Meta.isexpr(name, :., 2) && name.args[1] === :Base && is_symbol(name.args[2]))
-    text = string(name.args[2].value)
+    text = string(get_sign_function(name.args[2].value))
     return Base.isidentifier(text) ? "Base.$text" : "Base.:($text)"
 end
 
@@ -240,7 +241,7 @@ describe_part_name(name) = all(==('_'), string(name)) ? string(name) : describe_
 
 "A place that an assignment gives a value."
 function describe_place(place)
-    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
+    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, place)) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
     return describe_value(place)
 end
 
@@ -287,14 +288,29 @@ function describe_named_tuple_type(type)
     return string("NamedTuple{", names..., "Tuple{", join(map(last, parts), ","), "}}")
 end
 
+is_repeated(part) = part === :Vararg || Meta.isexpr(part, :curly) && part.args[1] === :Vararg
+
+"`Tuple{A,Vararg{B}}`, whose last part can repeat. `Vararg` is `Vararg{Any}`, `Vararg{Int,2}` is two parts, and `Tuple{Vararg{Any}}` is `Tuple`."
+function describe_tuple_type(parts)
+    check(!any(is_repeated, parts[1:end-1]))
+    names = mapreduce(vcat, parts; init = String[]) do part
+        is_repeated(part) || return [describe_type(part)]
+        part === :Vararg && return ["Vararg{Any}"]
+        length(part.args) == 2 && return [string("Vararg{", describe_type(part.args[2]), "}")]
+        check(length(part.args) == 3 && part.args[3] isa Int && 0 <= part.args[3] <= 100 && !is_repeated(part.args[2]))
+        return fill(describe_type(part.args[2]), part.args[3])
+    end
+    return names == ["Vararg{Any}"] ? "Tuple" : string("Tuple{", join(names, ","), "}")
+end
+
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
-    type isa Symbol && return (check(!(type in (:Ptr, :Union, :Tuple, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
+    type isa Symbol && return (check(!(type in (:Ptr, :Union, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
-    type.args[1] === :Tuple && return string("Tuple{", join(map(describe_type, type.args[2:end]), ","), "}")
+    type.args[1] === :Tuple && return describe_tuple_type(type.args[2:end])
     if type.args[1] === :NTuple
-        check(length(type.args) == 3 && type.args[2] isa Int && 0 <= type.args[2] <= 100)
+        check(length(type.args) == 3 && type.args[2] isa Int && 0 <= type.args[2] <= 100 && !is_repeated(type.args[3]))
         return string("Tuple{", join(fill(describe_type(type.args[3]), type.args[2]), ","), "}")
     end
     check(length(type.args) > 1)
@@ -408,7 +424,7 @@ function describe_statement(statement)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
         check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)) || is_async(guarded))
-        check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS))
+        check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS) || guarded.args[1] === :|>)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
@@ -421,10 +437,14 @@ is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@a
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
-const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>, :∘, :|>, :in]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa)), OPERATORS)
+
+"The operators that are another name of a function. The tree of the language has the name of the function."
+const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)
+get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
 
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
@@ -445,8 +465,8 @@ function describe_value(value)
     is_symbol(value) && return repr(value.value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
-    value in (:Vector, :Type, :Val) && return describe_name(value)
-    value in VALUE_OPERATORS && return string(value)
+    value in (:Vector, :Tuple, :Type, :Val) && return describe_name(value)
+    (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
     (; head, args) = value
@@ -471,8 +491,8 @@ function describe_value(value)
     elseif head === :tuple && (length(args) == 1 && Meta.isexpr(args[1], :parameters) || any(part -> Meta.isexpr(part, (:(=), :kw)), args))
         return join_parts("named", describe_named_parts(args)...)
     elseif head === :tuple
-        check(!any(part -> Meta.isexpr(part, (:parameters, :(=), :kw, :...)), args))
-        return join_parts("tuple", map(describe_value, args)...)
+        check(!any(part -> Meta.isexpr(part, (:parameters, :(=), :kw)), args))
+        return join_parts("tuple", map(part -> Meta.isexpr(part, :..., 1) ? join_parts("...", describe_value(only(part.args))) : describe_value(part), args)...)
     elseif head === :-> || head === :function
         check(length(args) == 2)
         signature = args[1]
@@ -494,6 +514,7 @@ function describe_value(value)
         return join_parts("@async", describe_closure("-", [], nothing, Meta.isexpr(args[3], :block) ? args[3] : Expr(:block, args[3])))
     end
     check(head === :call)
+    args = [get_sign_function(args[1]); args[2:end]]
     is_condition_type(args[1]) && return describe_call("Base.Condition", args[2:end]; has_keywords = false)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
     args[1] in (:(Base.isempty), :(Base._wait2), :(Random.seed!)) && return describe_call(string(args[1]), args[2:end]; has_keywords = false)
@@ -658,7 +679,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
-    kind == Compiler.NODE_SYMBOL && return ":" * name
+    (kind == Compiler.NODE_SYMBOL || kind == Compiler.NODE_FIELD_NAME) && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     if kind == Compiler.NODE_JOINED_TEXT
@@ -688,7 +709,8 @@ function describe_node(names, node)
     kind == Compiler.NODE_VALUE_CALL && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
     kind == Compiler.NODE_NAMED_TUPLE && return join_parts("named", parts...)
-    kind == Compiler.NODE_TUPLE && return join_parts("tuple", parts...)
+    kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts("tuple", parts...)
+    kind == Compiler.NODE_SPLAT && return join_parts("...", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")

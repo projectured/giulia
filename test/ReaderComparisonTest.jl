@@ -19,7 +19,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # A number directly before `true` is a product, and not a condition with a statement after it.
     @test compare_readers(["function f(a::Int)\n if a == $value || f(a)\n end\nend" for value in ("0true", "0 true", "0;true")]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
     # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`, with the call of `==` with one value.
-    signs = ("+", "-", "*", "/", "\\", "^", "%", "&", "|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
+    signs = ("+", "-", "*", "/", "\\", "÷", "∘", "^", "%", "&", "|", "|>", "<|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
     @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
     # The sign of a comparison before a `(` with one value starts a call, and each suffix belongs to the call. Behind another sign, both are one operator.
     calls = ["$sign$gap($value)$suffix" for sign in ("==", "!=", "<", "<=", ">", ">=") for gap in ("", " ") for value in ("b", "b,", "b, a", "", "b; a", "(b, a)") for suffix in ("", "(a)", ".a", "[a]", "::Function", "::Function == a", " ^ a", " + a", "(a) && b")]
@@ -68,6 +68,36 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
+    # A wrong part of a tuple type can be each value, and it gets an error as other wrong types do. Only the last part repeats.
+    parts = ["Vararg", "Vararg{Int}", "Vararg{Int,2}", "Vararg{Int,x}", "Vararg{}", "Vararg{false}", "false", "x.f(1)", "\"a\$b\"", "Vector{Int}[]", "continue", " x -> Int", "return Int", "x.y = Int", "(a, b)", ":a"]
+    texts = ["struct Line\n first::$(replace(place, "|" => part))\nend" for part in parts for place in ("Tuple{|}", "Tuple{|,Int}", "Tuple{Int,|}", "Vector{Tuple{String,|}}", "NTuple{|,Int}", "NTuple{1,|}")]
+    @test compare_readers(texts) == (; accepted = 9, rejected = 87, stricter = 0, different = 0)
+    # Julia calls a symbol with the name of a keyword or of an operator, which the language does not have.
+    texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
+    @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = 12, different = 0)
+    # An inner method can have the type of its result.
+    inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
+    @test compare_readers(inner) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    # A value directly after a bracket is a product in Julia, and the assignment of a constant stands in no parentheses there.
+    statements = ["if $sign(x, a)$(gap)g(x)\n end" for sign in ("+", "==", "<", "f") for gap in ("", " ")]
+    @test compare_statements(statements).different == 0
+    @test compare_readers(["const(LIMIT = 1)", "const (LIMIT = 1)\nconst A = 2", "const (LIMIT) = 1", "const LIMIT = (1)"]).different == 0
+    # Only Julia reads the index of a number with a `-`, and an operator as the name of a field.
+    @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
+    # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.
+    write_task(gap) = "function f(x)\n return @async$gap\"a\$x\"\nend"
+    @test compare_readers(map(write_task, ("", " "))) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
+    write_loop(value) = "function f(x)\n for letter in$value\n  g(letter)\n end\nend"
+    values = ["\"a\$x\"", "\"a\\nb\"", "\"\"\"a\\nb\"\"\"", "\"ab\""]
+    @test compare_readers(map(write_loop, values)) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    @test compare_readers([[write_loop(" $value") for value in values]; write_loop("'a'")]) == (; accepted = 5, rejected = 0, stricter = 0, different = 0)
+    # The parser of Julia reads a function without a name after three new lines. When the last test fails, Julia has a repair, and `has_misread_method` can go.
+    write_method(gap) = "function (limit::AtLeast$gap)(value::Int)\n return value\nend"
+    @test compare_readers(write_method(gap) for gap in ("", "\n", "\n\n", "\n # c\n", " # c\n", " #= c\n\n\n =#")) == (; accepted = 6, rejected = 0, stricter = 0, different = 0)
+    misread = [write_method(gap) for gap in ("\n\n\n", "\n # c\n # d\n", " # c\n\n\n", "\n\n\n\n ")]
+    @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
+    @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
+    @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
     # A small round. The comparison `reader` of `run-comparisons.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0

@@ -81,6 +81,76 @@ end
     end
 end
 
+# A call that selects its method has the type above the results of all methods. Two tuples of one size join part by part, so each part that all methods agree on keeps its type.
+@testset "the results of the methods of an open call are tuples" begin
+    text = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Line <: Shape end
+        struct Dot <: Shape end
+        function get_pair(box::Box)
+            return (box.size, "box")
+        end
+        function get_pair(line::Line)
+            return (2, 1.5)
+        end
+        function get_pair(dot::Dot)
+            return (3, (dot, 'a'))
+        end
+        function find_pair(box::Box)::Union{Nothing,Tuple{Int,Tuple{Int,String}}}
+            if box.size > 1
+                return nothing
+            end
+            return (4, (5, "a"))
+        end
+        function find_pair(line::Line)
+            return (6, (7, 'b'))
+        end
+        function find_pair(dot::Dot)
+            return nothing
+        end
+        # Two sizes, and one of them has no part.
+        function get_parts(shape::Shape)
+            return ()
+        end
+        function get_parts(box::Box)
+            return (box.size, box.size)
+        end
+        function describe(value)
+            if value isa String
+                return value
+            elseif value isa Float64
+                return "real"
+            end
+            return string(value isa Tuple{Dot,Char}, value isa Char)
+        end
+        function run(argument::String)
+            count, all, texts = 0, 0, ""
+            for shape in Shape[Box(1), Line(), Dot(), Box(2)]
+                pair = get_pair(shape)
+                count = count + pair[1]
+                size, note = pair
+                all = all * 10 + size
+                texts = string(texts, describe(note), ";")
+                found = find_pair(shape)
+                if found !== nothing
+                    texts = string(texts, found[1] + found[2][1], describe(found[2][2]), ";")
+                end
+                parts = get_parts(shape)
+                if parts isa Tuple{Int,Int}
+                    texts = string(texts, parts[1] + parts[2], ";")
+                end
+            end
+            return string(count, ";", all, ";", texts)
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["run" => "a"]; is_direct) == []
+    end
+end
+
 # The object of an index can be a variable or a call. A call runs one time, also when the index has an `end`.
 @testset "an `end` in an index of a value of an open type is the last index of this value" begin
     text = """
@@ -272,4 +342,51 @@ end
     @test [(result.outcome, result.text) for result in run_calls(compile_program(text), ["run_own_text" => "", "run_number" => ""])] ==
           [(Giulia.stopped, "Giulia has no `lastindex` of `Word` yet, and Julia has one"),
            (Giulia.stopped, "Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one")]
+end
+
+# Only an own method takes two indexes. The place of an `end` among them says which dimension it is in, and an array has one element in each dimension after the first.
+@testset "an `end` in the second index of an array is 1, as in Julia" begin
+    text = """
+        struct Own
+            value::Int
+        end
+        function Base.getindex(items::Vector{Int}, own::Own, index::Int)
+            return index * 10 + own.value
+        end
+        function Base.getindex(items::Vector{Int}, index::Int, own::Own)
+            return index * 100 + own.value
+        end
+        function Base.getindex(items::Vector{Int}, own::Own, index::Int, other::Int)
+            return index * 1000 + other
+        end
+        function Base.setindex!(items::Vector{Int}, value::Int, own::Own, index::Int)
+            items[index] = value
+            return
+        end
+        function make_list(calls::Vector{Int})::Vector{Int}
+            push!(calls, 1)
+            return calls
+        end
+        function run_variable(argument::String)
+            items = [5, 6, 7]
+            return string(items[Own(1), end], " ", items[end, Own(2)], " ", items[Own(3), end + 1], " ", items[Own(4), end, end + items[end]])
+        end
+        function run_call(argument::String)
+            calls = [5, 6]
+            return string(make_list(calls)[Own(1), end], " ", make_list(calls)[end, Own(2)], " ", length(calls))
+        end
+        function run_write(argument::String)
+            calls = [5, 6]
+            make_list(calls)[Own(1), end] = 9
+            return string(calls[1], calls[2], calls[3], length(calls))
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["run_variable" => "", "run_call" => "", "run_write" => ""]; is_direct) == []
+    end
+    for object in ("hide([1, 2])", "\"ab\"", "(1, 2)")
+        type = object == "\"ab\"" ? "String" : object == "(1, 2)" ? "Tuple{Int,Int}" : "Any"
+        wrong = text * "function hide(value::Any)::Any\n    return value\nend\nfunction run_wrong(argument::String)\n    return $object[Own(1), end]\nend\n"
+        @test_throws "an `end` with two or more indexes needs an array, $(startswith(object, "hide") ? "hide(Any)" : "the value") gives $type" compile_program(wrong)
+    end
 end

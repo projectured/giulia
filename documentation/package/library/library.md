@@ -21,6 +21,15 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven` | `Int` |
+| [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
+| | `get` | an output, a key and the value for an output without the key |
+| | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
+| [library/array.gl](../../../library/library/array.gl) | `isempty`, `item in items`, `resize!`, `empty!` | a `Vector` |
+| [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
+| | `any`, `foreach`, `findfirst` | a function and a `Vector` |
+| | `identity` | each value |
+| [library/order.gl](../../../library/library/order.gl) | `sort!` | a `Vector`, with the keywords `lt`, `by` and `rev` |
+| [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
@@ -29,6 +38,14 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
 | [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
 | | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
+
+| [library/path.gl](../../../library/library/path.gl) | `joinpath` | two to six names, or a `Vector{String}` |
+| | `dirname`, `basename`, `splitdir`, `splitext`, `splitpath`, `normpath`, `isabspath`, `isdirpath` | the name of a file or a folder |
+| [library/file.gl](../../../library/library/file.gl) | `isfile`, `isdir`, `islink`, `ispath`, `filesize`, `filemode`, `mtime`, `ctime`, `stat`, `lstat`, `samefile` | a path, or a `StatStruct` that `stat` gives |
+| | `readdir`, `walkdir`, `realpath`, `readlink`, `pwd`, `abspath`, `relpath` | a path |
+| | `read(path)`, `read(path, String)`, `readlines`, `eachline`, `write(path, text)`, `write(path, bytes)` | a whole file |
+| | `mkdir`, `mkpath`, `rm`, `cp`, `mv`, `rename`, `touch`, `chmod`, `symlink` | the changes of files and folders, with the keywords of Julia |
+| | `tempdir`, `tempname`, `mktempdir` | a file or a folder that nobody needs later |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -44,6 +61,44 @@ constants of `library/character.gl`, which are texts of 18 KB together. [make-ch
 - **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
+
+## The functions for arrays
+
+The groups `library/array.gl`, `library/function.gl` and `library/order.gl` have the functions for arrays that the cells of the editor call:
+
+```julia
+function drop_reader!(readers::Vector{WeakRef}, reader)
+    place = findfirst(entry -> entry.value === reader, readers)
+    place === nothing && return false
+    readers[place] = readers[length(readers)]
+    resize!(readers, length(readers) - 1)
+    return true
+end
+```
+
+- **The compiler must know the type of the array,** because each function has a type parameter for the items. The type of the items can be open: `isempty(items::Vector{Any})` works, and `isempty(value)` with a `value::Any` is an error.
+- **`item in items` compares with `other == item`,** as Julia does. So it calls the `==` of the program for its structs, two values without such a method are equal when `===` says it, `1 in [1.0]` is `true`, and a `NaN` is
+  in no array. The language has no `missing`, so the answer is always a `Bool`. The compiler must know the type of `item` too. When it does not, `any(other -> other === item, items)` works.
+- **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
+- **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
+- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; the order of two texts, which [the language](../compiler/language.md#limits-of-today) does not have; `any(items)` without a function; `in(items)`; and all these functions for a tuple, a range, a set or a dictionary.
+
+## `Ref`
+
+A `Ref{T}` holds one value of the type `T`, which can change. A program uses it for a value that a closure or another method changes, and for a value that C reads or writes:
+
+```julia
+width = Ref{Cint}(0)
+height = Ref{Cint}(0)
+ccall((:SDL_GetWindowSize, SDL), Cvoid, (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cint}), window, width, height)
+width[] + height[]                           # what C wrote
+```
+
+- **It is ordinary code:** a struct with one field and three methods. Only the call of C is a rule of the compiler ([language.md](../compiler/language.md)), and it knows the struct by its name and its form.
+  So a rename of `Ref` gives an error at each call of C that takes one.
+- **`Ref{T}()` starts with zeros** when `T` is a type of numbers, an address, or a struct with only such fields. In Julia its bytes can be of any value. For another type, such as `String`,
+  the call throws an `UndefRefError`. Julia throws it at the first read.
+- **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
 
 ## The tasks
 
@@ -71,6 +126,74 @@ end
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
+
+## Files
+
+The groups `library/path.gl` and `library/file.gl` have the functions of Julia for the names of files and for files. Each one that reaches a file is ordinary code on [`call_system`](../compiler/language.md#a-call-of-the-system):
+
+```julia
+function copy_results(from::String, to::String)
+    mkpath(to)
+    for name in readdir(from)
+        if endswith(name, ".txt") && isfile(joinpath(from, name))
+            cp(joinpath(from, name), joinpath(to, name); force = true)
+        end
+    end
+end
+```
+
+- **An error is the exception of Julia with its text:** `SystemError` for a file that does not open, `IOError` for the other calls, and `ArgumentError` for a name with a byte 0, for a wrong mode, and for a copy onto itself.
+  `IOError` is the `Base.IOError` of Julia. In the text of an error, a byte 0 in a name is `\0`, and another
+  byte that Julia writes as `\x` or `\u` stays as it is.
+- **`readdir` always gives the names in their order,** also with `sort = false`.
+- **`walkdir` and `eachline` give an array** with all values. Julia finds the values while the loop runs, so a program that changes the files in the loop can see another result there.
+  An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
+- **`read(path, String)`** takes no other type than `String`.
+- **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
+- **What is missing:** a file that stays open (`open`, `eof`, `seek`), `cd`, `homedir`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
+  questions with more than one name.
+
+### The files of a test
+
+A test can use files without a statement. It has a folder of its own, and `tempdir()` gives its name, `/tmp/giulia-test`:
+
+```julia
+function test_copy()
+    from = mktempdir()                               # "/tmp/giulia-test/jl_1", in each run
+    to = mktempdir()                                 # "/tmp/giulia-test/jl_2"
+    write(joinpath(from, "a.txt"), "text")
+    copy_results(from, to)
+    return read(joinpath(to, "a.txt"), String) == "text"
+end
+```
+
+- **The folder is empty at the start of the test,** and all in it goes away at the end, however the test ends. Two tests that run at the same time have two folders with one name.
+- **All that a test sees is the same in each run:** the names of `mktempdir` and `tempname`, and what `stat` gives. The times come from [the clock of the test](../runtime/tasks.md#the-line), the inodes are 1, 2 and 3 in the order in
+  which the test asks for them, a folder has 4,096 bytes, and the rights of a new file do not depend on the `umask` of the agent.
+- **A change of another place ends the test,** with a reason that names the function of the system and the path: ``a test has no effect outside of the program unless it declares `outside_effect`, and its run called `mkdir` with the path /home/agent/results``.
+  No `catch` takes this end. A link and a `..` can name another place too.
+- **The folders above,** `/tmp` and `/`, exist for `stat` and its questions, such as `isdir`, and for `realpath`, so that `mkpath` and `cp` work.
+- **A test can write 1 GB,** and the write that comes above it ends the test. The folder can lie in the memory of the machine.
+- **A test that declares `outside_effect`** uses the files of the machine. It runs each time.
+
+### The files of the machine in a test
+
+A test can read each file of the machine, also without a statement:
+
+```julia
+function test_person()
+    return find_name("person.json") == "Ada"         # it runs again when the bytes of person.json change
+end
+```
+
+- **What a test asks about a file is an input of its result,** as the code that ran is. The store keeps each question and a hash of its answer. An old result holds as long as each question has the same answer. So an edit of
+  `person.json` runs `test_person` again, and no other test.
+- **Ask only for what the test needs.** `isfile`, `isdir`, `ispath`, `filesize`, `filemode` and `read` ask for one thing each. `stat` and `mtime` also ask for the time of the file, so such a test runs again after each write of the file, also of
+  the same bytes. `readdir` asks for the names in a folder.
+- **A path that does not start with `/` starts at the folder in which the agent gave the command `giulia`.** Two agents with equal files in two folders share the results. A test that asks for the folder itself, with `pwd()`, `abspath` or
+  `realpath`, has a result for one folder.
+- **A read gives a copy of the file** at the time of its `open`. When another process changes the file while the test runs, the result has two answers for one question, and it holds for no later request.
+- **What ends the test:** a file in `/proc`, `/sys` or `/dev`, a pipe and a socket, because they give something else at each read, and more than 1 GB from all files that it reads.
 
 ## A program takes the library
 
@@ -117,15 +240,20 @@ Each kind of call of a text or of a number gets the same random arguments in thr
 - **The short comparison** before a land gives each kind of call 20,000 random arguments ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 [LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) makes 100 calls of each kind in the three ways, without the random programs. It compares each character with Julia. It also loads the folder into a new store, writes it
-again and compares the files, and merges the library into a program that has a `max` of its own.
+again and compares the files, and merges the library into a program that has a `max` of its own. A program with each use of a `Ref`, also in calls of C, gives what it gives with the `Ref` of Julia.
+
+[ArrayLibraryTest.jl](../../../test/ArrayLibraryTest.jl) runs the functions for arrays with random arrays of numbers, texts, symbols, tuples, structs, arrays and open values, in Giulia and in stock Julia with its own functions. It has the
+calls that the cells of the editor make, and functions that change the array while the library reads it.
+
+[FileTest.jl](../../../test/FileTest.jl) compares the group `library/file.gl` in the three ways: random actions change and read a small tree of files in a new folder, and the three logs must be equal, also the texts of the exceptions.
 
 [TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.
 
 ## Limits of today
 
-- **No functions for arrays, functions that take a function, and the order.** Their text is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the closures, the type
-  parameters and the ranges ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
+- **Only the functions for arrays that the cells call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
+  ranges, `AbstractVector{T}` and the lists from a rule ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
 - **Functions that wait for the language:** `strip`, `rstrip` and `split` give a part of a text, `replace` takes `a => b`, and `divrem` gives a tuple. The language has none of these three.
 - **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor(Int, number)` and `ceil(Int, number)`,
   `join` of a list that has other values than texts, and `lpad` and `rpad` of a number or a character. The compiler names the methods that exist.

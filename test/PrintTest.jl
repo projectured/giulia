@@ -90,20 +90,43 @@ const PRINT_PROGRAM = """
     function test_lines()
         return show_lines(1, 3) == 3
     end
+
+    mutable struct Tally
+        total::Int
+    end
+
+    # Its `show` prints a line of its own.
+    struct Talker
+        tally::Tally
+    end
+
+    function Base.show(io::IO, talker::Talker)
+        println("shown")
+        return print(io, "talker ", talker.tally.total)
+    end
+
+    function add!(tally::Tally)
+        tally.total = tally.total + 1
+        return tally.total
+    end
+
+    function show_changes()
+        tally = Tally(0)
+        print(tally, " ", add!(tally), "\n")
+        println("\$tally ", tally, " ", add!(tally), "|", string(tally, add!(tally)))
+        println(Talker(tally), " ", add!(tally))
+        return tally.total
+    end
     """
 
 @testset "print" begin
-    @testset "a print takes the values whose text holds no name of the program, and gives no value" begin
+    @testset "a print takes each value, and gives no value" begin
         errors_of(statement) = [(line, message) for (_, line, message) in
                                 find_errors(ask_about("struct State\n x::Int\nend\nfunction f(x::Int, state::State, y::Union{Nothing,Int})\n $statement\n return x\nend"))]
         for name in ("print", "println")
-            for values in ("", "x", "UInt8(x), Int8(x)", "1.5, 1.5f0", "'a', :a, x < 1, \"a\", nothing", "\"\$x\", string(x)", "state.x")
+            for values in ("", "x", "UInt8(x), Int8(x)", "1.5, 1.5f0", "'a', :a, x < 1, \"a\", nothing", "\"\$x\", string(x)", "state.x", "1, state", "1, [x]", "1, (x, x)", "y")
                 @test (values, errors_of("$name($values)")) == (values, [])
             end
-            for (value, shown, type) in (("state", "state", "State"), ("[x]", "the value", "Vector{Int}"), ("(x, x)", "the value", "Tuple{Int,Int}"))
-                @test errors_of("$name(1, $value)") == [(2, "`$name` takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, $shown gives $type")]
-            end
-            @test errors_of("$name(y)") == [(2, "`$name` needs a value of an exact type, y gives Union{Nothing,Int}; test it with `isa` first")]
             @test_throws "line 5: `$name(x)`: this call gives no value" errors_of("z = $name(x)")
         end
     end
@@ -233,6 +256,9 @@ const PRINT_PROGRAM = """
                 evaluate(code, options...) = ask("evaluate", "first", code, options...)
                 answer = evaluate("show_lines(1, 2)")
                 @test (answer["outcome"], answer["value"], answer["output"]) == ("passed", "2", "line 1\nline 2\n")
+                # All values of a print come first, and then their texts. An own `show` that prints a line itself does so before the text of the call goes out.
+                answer = evaluate("show_changes()")
+                @test (answer["value"], answer["output"]) == ("4", "Tally(1) 1\nTally(1) Tally(3) 2|Tally(3)3\nshown\ntalker 4 4\n")
                 @test !haskey(evaluate("1 + 1"), "output")                                                  # the text is that of one request
                 @test evaluate("test_lines()")["output"] == "line 1\nline 2\nline 3\n"
                 @test evaluate("print(1, \"é\\t\", 'x', 2.0, :a, true, nothing, 1.5f0)\nprintln()\nprint()")["output"] == "1é\tx2.0atruenothing1.5\n"

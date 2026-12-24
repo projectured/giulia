@@ -89,7 +89,7 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   is a changed call: one with an `isa`, or one with a `declares(throws)`. A call that selects its method and a function that asks `hasmethod` are changed when
   one of their methods names `Shape`. The report then names, for example, `read_shape(Box(2))`.
 - **A function that finds a field by its name** is a changed call when the name finds another field in one of the types that both runs can have, although its
-  code is the same. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
+  code is the same. For a name that is a value, as in `getfield(item, name)`, each other list of the names of a type makes it a changed call. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a
@@ -130,7 +130,25 @@ the task:
 
 - **A task that a changed function makes** starts with normal code. The comparison of the task has its function with the variables of the closure, so a wrong variable is a difference of the call that made
   the task: `a Task in the memory.code.amount`.
-- **When each task waits,** the field `ended` has the calls of the first task, because its wait holds the test.
+- **When each task waits,** the field `ended` has the calls of the first task, because its wait holds the test. It also has them when the run ends in a task that has no call, before its function starts
+  or after it ended.
+- **A function that only one of the two runs reaches** has its normal code there, also when no changed function calls it. A changed value in the memory can lead to it, such as to the function of a task
+  that the old run did not start.
+
+## A test with files
+
+Each of the two runs has [files of its own](runtime.md#the-files-of-a-test). They belong to what a call did, as the written places do. So the report names the call that wrote something else, and not the call that reads it later:
+
+```json
+{"call": "save_names(\"/tmp/giulia-test/jl_1\", [\"Ann\", \"Bob Smith\"])", "place": "/tmp/giulia-test/jl_1/names.txt, at byte 4",
+ "before": "b\"Ann\\nBob Smith\"", "now": "b\"Ann;Bob Smith\""}
+```
+
+- **What the comparison looks at:** the names in each folder, the kind of each name, its rights, the bytes of a file and the text of a link. The first path in the order of the names that differs is the place. When only one run has it, the
+  values are `a file`, `a folder` or `a link` for this run, and `nothing` for the other one.
+- **What it leaves out:** the names in a folder that nobody can read, a name that nobody can open in both runs, and a path of 4,096 bytes or more, which no call of a test can name either.
+- **It looks only when a run changed a file** since the last look, so a test that only reads pays nothing.
+- **The time of a file is no difference.** It comes from the clock of the test, which moves with each read. The place in an open file is none either. The report then names the first call that gives another value because of it.
 
 ## Calls of functions that have no text in the program
 
@@ -164,7 +182,8 @@ value of each keyword, and its expressions are those of the definition.
 | File | What it does |
 | --- | --- |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h) | the two runs, each with a stack, a program table and memory of its own, the switch between them at the start and at the end of a changed call and where it gives way to another task, and the fault of a stopped run as data |
-| [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call and the tasks that can run in both runs, and writes the way to the first place that differs |
+| [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call, the tasks that can run and the files in both runs, and writes the way to the first place that differs |
+| [TestFolder.c](../../../runtime/TestFolder.c) | finds the first path whose file differs between the two runs |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the traced code |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the traced code of `select f(T)`, `open f(M)` and `boxed f(M)` |
 | [Explanation.gl](../../../server/Explanation.gl), [Explanation.jl](../../../src/Explanation.jl) | the command `explain` in each server: the search for the last program where the test passed, the request of the comparison, and the JSON |
@@ -180,5 +199,6 @@ value of each keyword, and its expressions are those of the definition.
 - A throw that a `catch` takes leaves each traced call between the throw and the `catch` without a comparison at its end. So the report can name the call with the `catch` in place of the one that threw. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
   find the `try` of a function that did not change, and the traced run then ends with this exception. Part 5 of step 3 of [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md)
   ends each call that a throw leaves.
+- A new name of a type or of a function changes no function. When a test wrote the name into a text and compares it, `first_difference` is `null` and the `note` says which name changed, such as `Point is now Label`.
 - The two runs of a test have a clock each, which starts at the same time and moves with each read. The clock is no part of the comparison: the report names the first call that gives another value because of it.
 - Two times of a `sleep` are no difference for the comparison. When an edit changes the time of a `sleep` and so the order of the tasks, the report can say only that the two runs differ.

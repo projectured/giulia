@@ -195,7 +195,7 @@ end
 # The names that a part of the code assigns outside the scopes in it. The values of a `for` and the test of a `while` belong to the scope around the loop.
 function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_FOR || node.kind == NODE_WHILE
-        collect_scope_names!(found, names, node.children[1])
+        collect_scope_names!(found, names, get_loop_values(node))
         return
     elseif node.kind == NODE_TRY
         return
@@ -298,7 +298,7 @@ function scan_loop!(scan::ClosureScan, node::Node)
     count = length(scan.visible)
     scope = scan.scope
     if node.kind == NODE_FOR
-        scan_node!(scan, node.children[1])
+        scan_node!(scan, get_loop_values(node))
     end
     scan.step = scan.step + 1
     push!(scan.loop_steps, scan.step)
@@ -488,7 +488,7 @@ function mark_short_result!(closure::Node)
     if closure.children[2].kind == NODE_NONE && length(statements) == 1 && statements[1].kind == NODE_RETURN && length(statements[1].children) == 1
         call = statements[1].children[1]
         if call.kind == NODE_VALUE_CALL ||
-           call.kind == NODE_CALL && (!is_language_name(call.name) || calls_first_value(call.name) || call.name < FIRST_SIGN && takes_methods(call.name))
+           call.kind == NODE_CALL && (!is_language_name(call.name) || calls_first_value(call.name) || !is_value_operator(call.name) && takes_methods(call.name))
             statements[1].name = NAME_NOTHING
         end
     end
