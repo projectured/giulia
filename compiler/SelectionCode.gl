@@ -7,12 +7,13 @@
 # result in the same form, or a null address when the function gives none. They test the types of the arguments, or select the method.
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, the
-# number of the places of the call, and the place in bytes of the names from the start of the block. Then for each method: the slot of its entry, or in the block `has f(T)` the place of
-# the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it accepts each
-# value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method has other numbers after its entry: how many
-# type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at each place. Then for each method a row of bits, one number for each 64 methods: the bit of
-# another method says that this method accepts fewer types than that one. The names are those of the call and of each method, with a line end
-# between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
+# number of the places of the call, and the place in bytes of the names from the start of the block. Then for each method: the slot of its entry, or in the
+# block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
+# accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each
+# method has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form
+# of the type at each place. Then for each method a row of bits, one number for each 64 methods: the bit of another method says that this method accepts fewer
+# types than that one. The names are those of the call and of each method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads
+# the block.
 #
 # `field X` is the slot of a name of a field that the run process looks for. No code reads its entry: the run process keeps the name for its number.
 #
@@ -163,7 +164,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     # The memory for the types lies in the start block, so LLVM knows its place in the frame.
     keys = ""
     if !is_operation || can_select_method(program, call)
-        keys = write_key_memory!(writer, length(get_selecting_types(names, call)))
+        keys = write_key_memory!(writer, length(list_key_types(program, call)))
     end
     direct = DirectCalls(Int[], Int[], 0)
     if is_direct
@@ -183,7 +184,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
         write_direct_calls!(writer, call, direct, result)
         methods = make_number_text(add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call)))
         write_selection_keys!(writer, call, keys)
-        value = write_entry_result!(writer, write_selected_entry!(writer, methods, keys, length(get_selecting_types(names, call))), length(types), result, is_boxed)
+        value = write_entry_result!(writer, write_selected_entry!(writer, methods, keys, length(list_key_types(program, call))), length(types), result, is_boxed)
     end
     if is_traced && llvm_result != "void"
         add_line!(writer, ["store ", llvm_result, " ", value, ", ptr %result"])
@@ -197,6 +198,22 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     return write_slot_module(program, slot, checker, writer, llvm_result, pointers, write_slot_callers(checker), is_traced)
 end
 
+# The types that select the method of a call: those of the values before its `;`, and for a call of a type in braces, such as `Held{Int}(Any)`, the type `Vector{Held{Int}}` behind
+# them, as in a signature. This type gives the type parameters that the call names. It is not there when no method that can fit has type parameters, because the call then has only
+# the methods of its type.
+function list_key_types(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    if !has_type_key(program, call)
+        return types
+    end
+    return add_called_type(program.names, types, find_function_name(program, call))
+end
+
+function has_type_key(program::Program, call::Int)
+    name = find_function_name(program, call)
+    return has_braces(program.names, name) && (names_unknown_type(program.names, name) || has_parameter_method(program, find_possible_methods(program, call)))
+end
+
 # The memory for the types of the values of a call, which select the method.
 function write_key_memory!(writer::LlvmWriter, count::Int)
     return add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
@@ -206,14 +223,19 @@ end
 function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
     checker = writer.checker
     names = checker.program.names
-    selecting_types = get_selecting_types(names, call)
+    key_types = list_key_types(checker.program, call)
+    count = length(get_selecting_types(names, call))
     written = list_written_places(names, call)
-    for index in 1:length(selecting_types)
+    for index in 1:length(key_types)
         type = ""
-        if is_open_type(checker.program, selecting_types[index]) && !has_number(written, index)
+        if index > count && names_unknown_type(names, key_types[index])
+            # The caller gives the number of this type in the place of the selected types.
+            use_selected_types!(writer)
+            type = add_value!(writer, ["ptrtoint ptr %selected to i64"])
+        elseif index <= count && is_open_type(checker.program, key_types[index]) && !has_number(written, index)
             type = write_value_type_number!(writer, combine_texts(["%a", make_number_text(index)]))
         else
-            type = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, selecting_types[index])))])
+            type = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, key_types[index])))])
         end
         key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store i64 ", type, ", ptr ", key])
@@ -279,7 +301,7 @@ function find_direct_calls(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
     possible = find_possible_methods(program, call)
-    if length(possible) > DIRECT_CALL_LIMIT || has_parameter_method(program, possible)
+    if length(possible) > DIRECT_CALL_LIMIT || has_parameter_method(program, possible) || has_type_key(program, call)
         return DirectCalls(Int[], Int[], 0)
     end
     slots = Int[]
@@ -548,8 +570,8 @@ function write_missing_box!(writer::LlvmWriter, result::Int)
 end
 
 # The code of `called f(Any)` or of `called Closure {1, f(Int)}(Any)`. A closure and the only method for this count of arguments get a test of the types of
-# the arguments. With more methods, the run process selects one, as for `select f(T)`. The code tells the machine nothing about its call, because it
-# is the same call of the program as the call of the method.
+# the arguments. With more methods, and for a method with type parameters, the run process selects one, as for `select f(T)`. The code tells the machine
+# nothing about its call, because it is the same call of the program as the call of the method.
 function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     call = get_inner_slot(names, slot)
@@ -557,17 +579,12 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         return compute_tested_code(program, slot, call, is_traced)
     end
     methods = find_possible_methods(program, call)
-    for method in methods
-        if length(ask_signature(program, method).parameters) > 0
-            return compute_refused_code(program, slot, method, is_traced)
-        end
-    end
     if find_call_operation(program, call) != 0
         return compute_called_operation_code(program, slot, call, is_traced)
     elseif length(methods) == 0
         return ""
     end
-    if length(methods) == 1
+    if length(methods) == 1 && !has_parameter_method(program, methods)
         return compute_tested_code(program, slot, methods[1], is_traced)
     end
     result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
@@ -581,7 +598,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     skipped = 1 - count_called_values(names, call)
     write_slot_mark!(writer)
     if result == 0
-        write_wrong_methods!(writer, methods)
+        write_wrong_methods!(writer, find_possible_codes(program, call))
         return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
     end
     block = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
@@ -611,21 +628,6 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         add_line!(writer, ["ret ptr ", write_box!(writer, value, result)])
     end
     return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
-end
-
-# The code of `called f(Any)` when a method with type parameters can take the values. The run process can not find its exact code, so the run stops.
-function compute_refused_code(program::Program, slot::Int, method::Int, is_traced::Bool)
-    names = program.names
-    checker = make_slot_checker(program, slot)
-    writer = make_slot_writer(checker, false)
-    call = get_inner_slot(names, slot)
-    write_slot_mark!(writer)
-    message = combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a call from code that does not know the called value", NOT_IN_RUN_YET])
-    text = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, message), " to i64"])
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", text, ", i64 0)"])
-    add_line!(writer, ["unreachable"])
-    count = length(get_slot_types(names, call)) + 1 - count_called_values(names, call)
-    return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count), String[], is_traced)
 end
 
 # Stop the run when the call of a value has a tuple where a method needs one. The run process selects a method by the type number of a value, and all tuples have
@@ -846,7 +848,7 @@ end
 
 # The names of a block of methods: those of the call and of each method, with a line end between two. A method has its name without the keywords.
 function join_selection_names(names::TextTable, call::Int, methods::Vector{Int})
-    texts = [get_text(names, get_shown_call(names, call))]
+    texts = [show_unknown_types(get_text(names, get_shown_call(names, call)))]
     for method in methods
         push!(texts, get_text(names, get_shown_method(names, get_positional_slot(names, method))))
     end
@@ -876,11 +878,11 @@ function compute_methods_block(program::Program, slot::Int)
         end
     end
     methods = find_possible_methods(program, call)
-    types = get_selecting_types(names, call)
+    types = list_key_types(program, call)
     place_count = length(types)
     checker = make_slot_checker(program, slot)
     count = length(methods)
-    has_forms = has_parameter_method(program, methods)
+    has_forms = has_parameter_method(program, methods) || has_type_key(program, call)
     if !is_question && find_call_operation(program, call) != 0
         count = count + LANGUAGE_MARK
     end
@@ -893,7 +895,7 @@ function compute_methods_block(program::Program, slot::Int)
         if is_question
             push!(words, make_number_text(index))
         else
-            push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, find_run_code(program, method))))]))
+            push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, find_call_code(program, method, call))))]))
         end
         if has_forms
             add_method_forms!(checker, words, get_positional_slot(names, method), types)

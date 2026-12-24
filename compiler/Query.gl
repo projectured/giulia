@@ -230,7 +230,7 @@ function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
             end
         end
         for step in calls.steps
-            if step.node == number && has_number(slots, get_condition_slot(bound.program.names, step.type))
+            if step.node == number && has_number(slots, find_condition_slot(bound.program, step.type))
                 add_number!(nodes, number)
             end
         end

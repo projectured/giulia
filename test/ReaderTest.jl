@@ -736,7 +736,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for type in ("Int", "Vector{Int}", "Any", "String")
             @test is_rejected("maintains($type, value -> true)", 1, "a `maintains` names a struct of the program")
         end
-        @test is_rejected("maintains(Box{Int}, value -> true)", 1, "a `maintains` of a struct with type parameters is not in the language yet")
+        @test get_slot.(read_definitions("maintains(Box{Int}, box -> box.size > 0)\nmaintains(Box, box -> box.size > 0)")) == ["maintains(Box{Int})", "maintains(Box)"]
         @test is_rejected("maintains(List, list -> list.count > 0)\nmaintains(List, list -> list.count < 9)", 2,
                           "the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions")
         @test is_rejected("maintains(List, list -> has_all(item -> item > 0, list))", 1, "a condition and a `declares` hold no closure")

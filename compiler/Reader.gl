@@ -510,14 +510,10 @@ end
 
 const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
-const NO_TYPED_CONDITION = "a `maintains` of a struct with type parameters is not in the language yet"
-
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
     type = node.children[1].children[1].children[1]
-    if type.kind == NODE_PARAMETERS && is_own_type(reading.names, type.name)
-        add_error!(reading, node.line, NO_TYPED_CONDITION)
-    elseif type.kind != NODE_NAME || !is_own_type(reading.names, type.name)
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || !is_own_type(reading.names, type.name)
         add_error!(reading, node.line, "a `maintains` names a struct of the program")
     end
 end

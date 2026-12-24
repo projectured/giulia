@@ -336,14 +336,11 @@ const VALUE_CALLS = ["use_shape(2, 3)", "use_shape(\"x\", 3)", "use_shape(2, \"y
                      "call_with([1], measure)", "call_with(\"a\", measure_single)", "call_with(\"a\", measure)", "call_known(1, (value::Int) -> measure(value))",
                      "call_open(measure_plain)", "call_open(value -> \"closure\")", "call_open(value -> measure(1))", "call_open(Label(1))", "read_field(Box{Int}(1))", "read_field(3)",
                      "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((other = 3,))",
-                     "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "get_at([1], 1)", "copy_box(1)", "copy_box(\"x\")"]
+                     "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "get_at([1], 1)", "copy_box(1)", "copy_box(\"x\")",
+                     "call_open(measure)", "call_open(measure_single)", "call_open(Shape{Int}(2))", "run_job(1)", "run_job(\"x\")"]
 
 # What Julia does and the language does not have yet.
-const STOPPED_CALLS = ["call_open(measure)" => "the selection of measure(Vector) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "call_open(measure_single)" => "the selection of measure_single(Any) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "call_open(Shape{Int}(2))" => "the selection of ::(Shape, Int) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "call_open(copy)" => "the selection of copy(Box) for a call from code that does not know the called value$NOT_IN_RUN",
-                       "run_job(1)" => "the selection of ::(Job) for a call from code that does not know the called value$NOT_IN_RUN",
+const STOPPED_CALLS = ["call_open(copy)" => "Giulia has no `copy` of `Int64` yet, and Julia has one",
                        "read_field((1, 2))" => "a value of Tuple{Int64, Int64} has no field other", "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
                        "count_array(Tuple{Any,Int}[(1, 2)], Tuple{Any,Int}[(3, 4)])" =>
                            "a part with the type Tuple{Any,Int} in the type of a tuple with names is not in the language yet; write `Any`"]

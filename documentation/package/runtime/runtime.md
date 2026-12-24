@@ -146,12 +146,12 @@ not in its type number. When only these types say whether a method fits, the run
 
 `Box{T}(value)` in the general code of a method makes a value of a type that no text of the program can name. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the
 form of the type, and the list of the types that the selection found for the type parameters. `select_method` leaves the address of this list in the machine, and the code of the method reads it before its
-first instruction.
+first instruction. The process has one list for the same types and keeps it until it ends. So two closures that hold the address of their list are the same value for `===` when their types are the same.
 
 The process keeps a table of the types that it knows, by the name before the braces and the types in them. So a type of the program keeps its own number: the `Vector{T}` of a call with an `Int` is the
 `Vector{Int}` of the program. A type that the table does not have gets the next number above those of all slots, a description and a name. The description has the words that
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
-with the name `Box` looks: the limits of the type parameters, the types above it, and the types of the fields.
+with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
 - **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
 - **A type parameter outside of its limit** stops the run with "not in the language yet", where Julia throws a `TypeError`.

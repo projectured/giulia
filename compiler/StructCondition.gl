@@ -1,25 +1,74 @@
 # The condition of a struct, as `maintains(List, list -> list.count <= length(list.items))`: what each value of the struct keeps. It is a method of the
 # function `maintains` of the language, whose argument is the value and whose result is the condition.
+#
+# The condition of a struct with type parameters, as `maintains(Box, box -> length(box.items) < 9)`, is that of each type of the struct. It is a method with the
+# type parameters of the struct, `maintains(box::Box{T}) where {T}`, so it has an exact code for each type and a general code. `maintains(Box{Int}, box -> …)`
+# is the condition of one type.
+
+# Give the condition of a struct with type parameters these type parameters. The other nodes keep their numbers, because the new ones come after them. The text of the
+# condition has no type parameter, so each one gets a name such as `T'`, which no text can have, and a `T` in the condition is a name of the program.
+function add_condition_parameters!(program::Program, tree::Node)
+    if !is_maintained_condition(tree)
+        return
+    end
+    names = program.names
+    type = tree.children[1].children[1].children[1]
+    kind = ask_tree_kind(program, type.name)
+    if has_braces(names, type.name) || kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || !takes_type_parts(program, type.name)
+        return
+    end
+    parameters = list_type_parameters(program, type.name)
+    parts = Int[]
+    for parameter in parameters
+        push!(parts, get_number!(names, combine_texts([get_text(names, parameter.name), "'"])))
+    end
+    # A limit can name another type parameter.
+    for parameter in parameters
+        replace_tree_parameters!(names, parameter, parameters, parts)
+    end
+    for index in 1:length(parameters)
+        parameters[index].name = parts[index]
+    end
+    type.name = make_braces_type(names, type.name, parts)
+    push!(tree.children, make_node(NODE_TYPE_PARAMETERS, 0, parameters))
+end
 
 # The condition names a struct of the program, and it gives a `Bool`.
 function check_maintained_condition!(checker::FunctionChecker)
     program = checker.program
     tree = checker.tree
     type = tree.children[1].children[1].children[1]
-    if checker.argument_types[1] != 0 && has_type_parameters(ask_tree(program, type.name))
-        add_check_error!(checker, type, NO_TYPED_CONDITION)
-        skip_field_uses!(checker, tree)
-        return
-    elseif checker.argument_types[1] != 0 && !has_layout(program, type.name)
-        add_check_error!(checker, type, combine_texts(["a `maintains` names a struct, ", get_text(program.names, type.name), " is an abstract type"]))
-        skip_field_uses!(checker, tree)
-        return
+    if checker.argument_types[1] != 0
+        message = describe_condition_type(program, checker.slot, type.name)
+        if message != ""
+            add_check_error!(checker, type, message)
+            skip_field_uses!(checker, tree)
+            return
+        end
     end
     checker.result_type = NAME_BOOL
     check_type_of!(checker, tree.children[3].children[1].children[1], NAME_BOOL, MAINTAINS_TEXT)
 end
 
 const MAINTAINS_TEXT = "`maintains`"
+
+# Why a type can not have the condition in a slot, or "".
+function describe_condition_type(program::Program, slot::Int, type::Int)
+    names = program.names
+    text = get_text(names, type)
+    family = type
+    if has_braces(names, type)
+        family = get_type_family(names, type)
+    end
+    if ask_tree_kind(program, family) == NODE_ABSTRACT_TYPE
+        return combine_texts(["a `maintains` names a struct, ", text, " is an abstract type"])
+    elseif family != type && leaves_part_open(program, type)
+        return combine_texts(["a `maintains` names each type in the braces or none, as `maintains(", get_text(names, family), ", …)`"])
+    elseif family != type && slot == get_slot!(names, NAME_MAINTAINS, [type]) && ask_tree_kind(program, get_slot!(names, NAME_MAINTAINS, [family])) == NODE_FUNCTION
+        return combine_texts(["a value has one condition, and `maintains(", get_text(names, family), ", …)` is that of each value of ", text])
+    end
+    return ""
+end
 
 # ------------------------------------------------------------------------------------------------------------------- what the condition reads
 

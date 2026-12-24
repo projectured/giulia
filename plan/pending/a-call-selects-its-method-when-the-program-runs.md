@@ -2349,6 +2349,9 @@ makes one seed of its own, after its last merge and before its exact run.
 
 Eight rounds of `language` then had no difference.
 
+**A known point, not repaired** (seen on 2026-12-24, also on `main` and for a struct without type parameters): when another definition stands between a struct and its method in the order of a group, `load`, or the whole
+text put back, gives these definitions other places in the order. The text stays equal, so this is not urgent.
+
 **The merge of `d0061adb`** (the repair of the conditions and the setting `tests` of a branch), on 2026-12-23, brought the callers of the condition of a struct. `show` and `uses` find the steps of each exact code of a method
 (`steps` of `CodeCalls` and `DefinitionCalls`). The 18 test files that the merge reaches pass (11,352 checks).
 
@@ -2587,7 +2590,7 @@ What the language has for open values then does the work: a field by its name, a
   - *A test that makes a type* is not kept until part 5, so it runs at each request. The record of a run can hold only the slots of the program. This replaces the text of the type in the record, which "What part 3 does not do"
     names. The branch `own-show` writes a row for the name of a type that a test prints, and this row has no slot for a made type either.
   - *The uses that have code:* `T[]`, `T[a, b]`, `Vector{T}(undef, count)`, `Box{T}(value)`, `new{T}(value)` and `new(value)`, `value isa Box{T}`, `value::Box{T}`, `T === Int`, and a written type of the result.
-    Each other use of a type parameter stays a stop: `T(value)`, a text or a comparison with `==` of the type itself, a closure that names one, and the type of a keyword. Step 3.5 has the closures and the keywords.
+    Each other use of a type parameter stays a stop: `T(value)`, the text of the type itself, a closure that names one, and the type of a keyword. Step 3.5 has the closures and the keywords.
   - *For the checker, a value of such a type has the open type of all values that it can be:* `Vector{<:Item}` for `Vector{T}` with `T<:Item`. So each rule for open values holds without a change. `isa` narrows a
     variable to this type where the test holds, and it narrows nothing where the test does not hold.
   - *A value changes in the run process* when it goes into a new array, a new struct or the result, with `convert_value`, which the places of open types use already. The facts say each exception that such a change can throw.
@@ -2627,9 +2630,29 @@ What the language has for open values then does the work: a field by its name, a
     compiler takes the type parameters from the definition of the struct, at the place where a tree gets the meaning of its type names. So the signature, the exact codes and the general code need no other rule.
   - *`maintains(Box{Int}, …)` is the condition of one type.* It names a type with each type parameter written. A struct with a condition for all its types and one for `Box{Int}` gets an error, because the
     language has one condition for a value.
+  - *Open, a question for the owner:* a condition (`requires`, `provides`, `maintains`) only reads and it ends, and the compiler checks both. In a general code, a condition such as `length(values) > 0` selects its
+    method in the run, so the compiler can not check it, and the condition has an error now. The proposal of the assistant: each exact code keeps the check, and the general code runs the condition without it. The
+    alternative: such a condition stops the run.
   - *Agreed with the session of the tuples (2026-12-24):* the branch that comes to `main` first brings the function for the elements of an open value, and the other one uses it. `(values..., x)` of part 6.2a takes a
     tuple, a tuple with names and an array, but no text and no number, so its caller looks at the kind of the value first. The last part that repeats goes into `FORM_TUPLE` and `FORM_MADE_TUPLE` after part 3 is on `main`.
-- [ ] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
+- [x] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
+  Done on 2026-12-24: 945 calls of 15 functions, with 23 kinds of values, give the results of stock Julia. `invoke` stays a stop.
+  The decisions below are those of the assistant.
+  - *A general code gives its types to another part of itself* with the word of the machine that the selection uses: the small code of a method with keywords writes the address of the list there, directly before it
+    calls the body. So no signature of a function changes.
+  - *A keyword whose type names a type parameter* keeps this type in the small code, which tests the value with the type of the run and throws the `TypeError` of Julia. The slot of the body has the type as the text
+    of the method writes it, `keep(T; other::T) where {*}`. No value has the type `T`, so a call never reaches the body without the test.
+  - *A default value of a keyword without the declared type is a stop.* In an exact code it is an error of the method, and Julia throws a `MethodError` that names the hidden function of the body.
+  - *`T` as a value* is the type of the run: `type = T`, `return T`, `T == Int`, and an argument of a call. `T(value)`, `string(T)` and `sizeof(T)` stay a stop.
+  - *A closure that names a type parameter* has one more field, behind its variables: the address of the list of the types. The closure can run after the method, so the word of the machine does not have its types any
+    more. The same types have one list, so two such closures are the same value for `===` where their variables are. A closure that names a type parameter in its arguments or in its written result stays a stop,
+    because these types stand in its slot.
+  - *`Box(value)` with an open value* runs the general code `new Box(Any) where {*}`, whose tree is `return new{T}(value)`. It takes the types from the selection, as a written method does.
+  - *A function as a value* that has methods with type parameters selects in the run at each call, also when it has one method, because the selection finds the types.
+  - *A struct whose type only the run makes* takes the calls of its name: the block `forms Box` has the list of the calls, and the run process copies this list into the description that it writes.
+  - *A method of a type in braces,* such as `Held{T}(value, 1)`, selects with one more type behind those of the values: `Vector{Held{T}}`, as the signature of such a method has it. When only the run knows this type, the
+    caller gives its number to `select Held{T}(Any, Int)` in the word of the machine. A call that both a method and the default constructor can take stays a stop.
+  - *`hasmethod(f, Tuple{T})`* gives the number of the type to the question of the run process. *`invoke(f, Tuple{T}, value)`* stays a stop.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
   measures and the documents follow.
   - *The cost of a build that part 2 left,* measured on 2026-12-24 with `perf` on `aa2bcbf3` and `cfcf3a96`: a build of the compiler without an edit needs 1,285 million instructions, and 1,093 million before. The same program

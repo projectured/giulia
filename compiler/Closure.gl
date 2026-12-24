@@ -39,6 +39,20 @@ function ask_function_layout(program::Program, type::Int)
     return read_layout_part!(reader, program)
 end
 
+# The name of the last field of a closure in a general code that names a type parameter: the address of the list of the types that the selection of the method found. The closure
+# can run after the method, so it keeps this address. No variable can have this name.
+const SELECTED_TYPES_FIELD = "types of the call"
+
+# Whether the closure with a slot has this field. The text of the closure says it, so the check of the method and the code of the closure agree.
+function keeps_selected_types(program::Program, slot::Int)
+    names = program.names
+    if !is_general_code(names, get_closure_method(names, find_function_name(program, slot)))
+        return false
+    end
+    tree = make_closure_tree(program, slot)
+    return tree.kind == NODE_FUNCTION && find_unknown_use(names, tree.children[3]) != 0
+end
+
 # The layout of a function without a used value. A function with a name has it, and a closure adds its variables.
 function make_function_layout()
     layout = make_layout(false)

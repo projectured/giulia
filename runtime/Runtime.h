@@ -276,7 +276,8 @@ typedef struct {
 typedef struct {
     int32_t method, condition;          // the slot of the method, or 0 for a request, and that of the condition, as `maintains(List)`
     int64_t entry;                      // the slot `open maintains(List)`, whose code gets the address of the value
-    int64_t type, size;                 // the number of the struct, and the bytes of a value of a struct that can not change, else 0
+    int64_t type;                       // the number of the struct, or 0 for each type of a struct such as `Box`: the value then has the number before it
+    int64_t size;                       // the bytes of a value of a struct that can not change, or -1 when its type says them, else 0
 } TouchedCondition;
 
 // A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark. A mark is two words in

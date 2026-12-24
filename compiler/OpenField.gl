@@ -128,11 +128,13 @@ function compute_field(program::Program, name::Int)
 end
 
 # The structs with a condition that reads the field with this name, among those that a value of a type can be. Their order does not depend on that of the
-# definitions. A struct with type parameters has no condition.
+# definitions. A struct with type parameters is an open type, such as `Box`, or it gives each type with a condition of its own, such as `Box{Int}`.
 function list_condition_structs(program::Program, field::Int, type::Int)
     texts = String[]
     for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
-        if !takes_type_parts(program, struct_type) && is_subtype(program, struct_type, type) &&
+        if takes_type_parts(program, struct_type)
+            add_form_conditions!(texts, program, struct_type, field, type)
+        elseif is_subtype(program, struct_type, type) &&
            is_condition_field(program, struct_type, ask_field(program, field, struct_type).field)
             add_sorted_text!(texts, get_text(program.names, struct_type))
         end
@@ -142,6 +144,24 @@ function list_condition_structs(program::Program, field::Int, type::Int)
         push!(found, get_number!(program.names, text))
     end
     return found
+end
+
+# Add the types of a struct with type parameters whose condition reads a field, among those that a value of `type` can be. The question about a field of the struct
+# itself asks for this list, so the layout gives the field.
+function add_form_conditions!(texts::Vector{String}, program::Program, struct_type::Int, field::Int, type::Int)
+    names = program.names
+    own_field = find_struct_field(program, ask_shown_name(program, field), struct_type).field
+    if can_meet(program, struct_type, type) && is_condition_field(program, struct_type, own_field)
+        add_sorted_text!(texts, get_text(names, struct_type))
+    end
+    for method in list_methods(program, NAME_MAINTAINS)
+        for exact_type in get_slot_types(names, method)
+            if has_braces(names, exact_type) && get_type_family(names, exact_type) == struct_type && is_subtype(program, exact_type, type) &&
+               is_condition_field(program, exact_type, own_field)
+                add_sorted_text!(texts, get_text(names, exact_type))
+            end
+        end
+    end
 end
 
 # The field of a struct with a name of now. A struct with an error has no value, and a program can not read some fields of an exception. After a new name or a
@@ -253,7 +273,11 @@ function make_field_names(program::Program, type::Int)
     elseif is_closure_type(names, type)
         # In Julia, each variable from outside that a closure uses is a field of it.
         for variable in ask_layout(program, type).field_names
-            push!(texts, combine_texts([JULIA_FIELD_MARK, ask_shown_name(program, variable)]))
+            if get_text(names, variable) == SELECTED_TYPES_FIELD
+                push!(texts, JULIA_FIELD_MARK)
+            else
+                push!(texts, combine_texts([JULIA_FIELD_MARK, ask_shown_name(program, variable)]))
+            end
         end
     end
     for name in list_julia_fields(names, type)

@@ -595,7 +595,7 @@ function add_condition_steps!(facts::LocalFacts, checker::FunctionChecker)
         if found.kind == BREAK_MAKE
             kind = STEP_CONDITION
         end
-        start_step!(facts, kind, array, call, get_condition_slot(names, found.type), found.node)
+        start_step!(facts, kind, array, call, find_condition_slot(checker.program, found.type), found.node)
         facts.fields[length(facts.fields)] = get_text(names, NAME_CONDITION_ERROR)
     end
 end

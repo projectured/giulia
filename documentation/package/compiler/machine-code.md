@@ -175,13 +175,21 @@ The body of a general code can use a type parameter as a type. The code holds th
 | `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
 | `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
-| `T === Int` | gives the address of the description of the type |
+| `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
+| `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
+| `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values |
+| `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
 | a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
 
 For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
 
-A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `T(value)`, at a closure that names one, and at a form that needs a value of an
-exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
+The general code reads the list of its types from a word of the machine in its first instructions, because the next selection writes this word again. Two other codes get the list too:
+
+- **The body of a method with keywords.** The code that computes the default values and tests the keywords writes the list into the word again, directly before it calls the body.
+- **A closure that names a type parameter in its body.** Its value has one more field behind its variables, with the address of the list, because the closure can run after the method.
+
+A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `T(value)`, at a closure that names one in its arguments or in its result, at
+`invoke`, and at a form that needs a value of an exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
 result.
 
 ## The machine

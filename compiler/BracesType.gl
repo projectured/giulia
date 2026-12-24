@@ -593,8 +593,12 @@ function get_method_types(program::Program, method::Int)::Vector{Int}
             return types
         end
         if is_general_code(program.names, method)
-            for index in 1:count_arguments(program, method, signature)
-                types[index] = open_parameter_type(program.names, signature.types[index], signature.parameters)
+            count = count_arguments(program, method, signature)
+            for index in 1:length(types)
+                if index <= count
+                    types[index] = signature.types[index]
+                end
+                types[index] = open_parameter_type(program.names, types[index], signature.parameters)
             end
             return types
         end

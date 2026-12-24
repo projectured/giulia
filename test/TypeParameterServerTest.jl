@@ -290,6 +290,51 @@ end
     end
 end
 
+@testset "the facts of a struct with type parameters name each condition and the exact codes that can break it" begin
+    text = """
+        struct Box{T}
+            items::Vector{T}
+            count::Int
+        end
+        maintains(Box, box -> box.count <= length(box.items))
+        struct Pile{T}
+            items::Vector{T}
+        end
+        maintains(Pile{Int}, pile -> length(pile.items) < 9)
+        maintains(Pile{String}, pile -> length(pile.items) < 5)
+        function add!(box::Box{T}, item::T) where {T}
+            push!(box.items, item)
+            return box
+        end
+        function grow!(pile::Pile{T}, item::T) where {T}
+            push!(pile.items, item)
+            return nothing
+        end
+        function use()
+            add!(Box([1], 0), 2)
+            add!(Box(["a"], 0), "b")
+            grow!(Pile([1]), 2)
+            grow!(Pile(["a"]), "b")
+            grow!(Pile([1.5]), 2.5)
+            return 1
+        end
+        """
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = text)
+        ask(arguments...) = last(send(first(arguments), "main", Base.tail(arguments)...))
+        step(method, type, name) = "{\"method\": \"$method where {$type}\", \"line\": 2, \"step\": \"`push!` changes an array of $name\"}"
+        make(line, name) = "{\"method\": \"use()\", \"line\": $line, \"step\": \"makes a value of the type $name\"}"
+        condition(slot, steps...) = "{\"condition\": \"$slot\", \"can_break\": [$(join(steps, ", "))]}"
+        add, grow = "add!(Box{#1}, #1)", "grow!(Pile{#1}, #1)"
+        @test contains(ask("explain", "Box", "--facts"), "\"conditions\": [" * condition("maintains(Box)", step(add, "Int", "Box"), step(add, "String", "Box"), make(2, "Box"), make(3, "Box")) * "]")
+        numbers = condition("maintains(Pile{Int})", step(grow, "Int", "Pile{Int}"), make(4, "Pile{Int}"))
+        texts = condition("maintains(Pile{String})", step(grow, "String", "Pile{String}"), make(5, "Pile{String}"))
+        @test contains(ask("explain", "Pile", "--facts"), "\"conditions\": [$numbers, $texts]")
+        @test contains(ask("show", "maintains(Pile{Int})"), "\"text\": \"maintains(Pile{Int}, pile -> length(pile.items) < 9)\"")
+        @test contains(ask("uses", "maintains(Box)"), "{\"slot\": \"$add\", \"lines\": [\"push!(box.items, item)\"]}")
+    end
+end
+
 @testset "a method with type parameters that calls itself in both servers" begin
     with_both_servers() do ask
         answer = ask("set"; input = """

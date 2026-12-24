@@ -2521,6 +2521,7 @@ function write_call_of!(writer::LlvmWriter, node::Node, arguments::Vector{String
     if !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
         write_given_check!(writer, get_called_types(writer.checker, writer.checker.called_slots[node.target]), arguments)
     end
+    pass_types!(writer, writer.checker.called_slots[node.target])
     return add_call_line!(writer, node, make_text(call))
 end
 
@@ -2566,7 +2567,7 @@ function write_argument_test!(writer::LlvmWriter, value::String, found::Int, typ
     add_label!(writer, "fits", number)
 end
 
-# A closure is the values of the variables that it uses, as a value of a struct that can not change.
+# A closure is the values of the variables that it uses, as a value of a struct that can not change. A closure with a `SELECTED_TYPES_FIELD` gets the types of this call too.
 function write_closure!(writer::LlvmWriter, node::Node)
     layout = get_layout!(writer.checker, node.type)
     value = "zeroinitializer"
@@ -2575,6 +2576,11 @@ function write_closure!(writer::LlvmWriter, node::Node)
         used_value = write_value!(writer, used[index])
         value = add_value!(writer, ["insertvalue ", layout.fields_type, " ", value, ", ", get_value_type(writer, used[index]), " ", used_value, ", ",
             make_number_text(index - 1)])
+    end
+    if length(layout.field_names) > length(used)
+        use_selected_types!(writer)
+        types = add_value!(writer, ["ptrtoint ptr %selected to i64"])
+        value = add_value!(writer, ["insertvalue ", layout.fields_type, " ", value, ", i64 ", types, ", ", make_number_text(length(used))])
     end
     return value
 end

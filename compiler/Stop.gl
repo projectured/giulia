@@ -220,8 +220,8 @@ end
 # ------------------------------------------------------------------------------------------------------------------ the stops of a general code
 
 # Only the selection in the run finds the types of the type parameters of a general code. The code asks the run process for the type at each place where `names_run_type` says
-# so, and this function puts a stop at each other place that names a type parameter. A closure that names one stops as a whole, and so does the code of a method whose
-# keywords or whose `declares` name one. When the written type of the result names one, the value of each `return` changes into it.
+# so, and this function puts a stop at each other place that names a type parameter. A closure with such a place stops as a whole, and so does the code of a method whose
+# `declares` names one. When the written type of the result names one, the value of each `return` changes into it.
 function place_parameter_stops!(checker::FunctionChecker)
     program = checker.program
     names = program.names
@@ -234,13 +234,6 @@ function place_parameter_stops!(checker::FunctionChecker)
     end
     parameters = get_type_parameters(method)
     block = checker.tree.children[3]
-    for keyword in list_keywords(method)
-        used = find_used_parameter(names, keyword.children[1].name, parameters)
-        if used != 0
-            block.children = [make_parameter_stop(names, block, used, " as the type of a keyword")]
-            return
-        end
-    end
     for argument in checker.tree.children[1].children
         typed = get_argument(argument)
         if length(typed.children) == 2 && find_unknown_use(names, typed.children[2]) != 0
@@ -269,7 +262,9 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
     node = path[length(path)]
     used = 0
     if node.kind == NODE_CLOSURE
-        used = find_unknown_use(names, node)
+        used = find_use_without_code(names, node)
+    elseif node.kind == NODE_INVOKE
+        used = find_unknown_use(names, node.children[2])
     elseif names_type_in_tree(node) && !(length(path) > 1 && names_run_type(names, path[length(path) - 1], node))
         used = find_unknown_part(names, node.name)
     end
@@ -299,14 +294,41 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
     return true
 end
 
+# The first unknown type at a place in a closure where the code can not ask the run process for it, or 0. The slot of a closure has the types of its arguments, so these types and
+# the written type of its result are such places.
+function find_use_without_code(names::TextTable, node::Node)::Int
+    for child in node.children
+        used = 0
+        if node.kind == NODE_CLOSURE && child.kind != NODE_BLOCK || node.kind == NODE_INVOKE && child.kind == NODE_PARAMETERS
+            used = find_unknown_use(names, child)
+        elseif names_type_in_tree(child) && !names_run_type(names, node, child)
+            used = find_unknown_part(names, child.name)
+        end
+        if used == 0
+            used = find_use_without_code(names, child)
+        end
+        if used != 0
+            return used
+        end
+    end
+    return 0
+end
+
 # Whether the code asks the run process for the type that a node names. `parent` is the node around it.
 function names_run_type(names::TextTable, parent::Node, node::Node)
     if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_INDEX)
         return parent.children[1] === node
     elseif node.kind == NODE_NAME && (parent.kind == NODE_TYPED_VALUE || parent.kind == NODE_CALL && parent.name == NAME_ISA)
         return parent.children[2] === node
+    elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
+        return parent.children[2] === node
+    elseif node.kind == NODE_NAME && parent.kind == NODE_PARAMETERS
+        return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
+    elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
+        # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
+        return parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
-        return parent.kind == NODE_CALL && (parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL)
+        return parent.kind == NODE_RETURN
     end
     return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name))
 end
@@ -325,14 +347,12 @@ function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place
     return stop
 end
 
-# The first type parameter that a type names, or 0.
-function find_used_parameter(names::TextTable, type::Int, parameters::Vector{Node})
-    for parameter in parameters
-        if count_uses(names, type, parameter.name, USE_AT_EACH_PLACE) != 0
-            return parameter.name
-        end
-    end
-    return 0
+# The stop of a general code for the default value of a keyword that does not have the declared type.
+function make_default_stop(names::TextTable, keyword::Node)
+    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the keyword ", get_text(names, keyword.name), " needs ",
+        show_unknown_types(get_text(names, keyword.children[1].name)), ", and its default value has another type"])), Node[])
+    stop.target = STOP_NOT_YET
+    return stop
 end
 
 # The first unknown type that a node or a node in it names, or 0.

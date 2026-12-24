@@ -37,6 +37,7 @@ typedef struct {
     int64_t seed;                       // the first number of `objectid`: of a tuple the type number of `Tuple` or of `NamedTuple`
     int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
     int64_t forms_slot;                 // the slot of the block `forms Box`, or 0
+    const int64_t *calls;               // the list of the calls of a value in this block, or NULL
     const int64_t *limits;              // the forms of the limits of the type parameters in this block, or NULL
     const JuliaPart *names;             // the part for Julia of a tuple type with the same names, or NULL
     bool has_open_part;                 // of a tuple with names, as `has_parts_limit` says
@@ -319,12 +320,12 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     mark_type(table, forms_slot);
     const int64_t *word = (const int64_t *)table[forms_slot];
     int64_t kind = *word++;
-    bool can_be_called = *word++;
+    const int64_t *calls = word;
+    word += 1 + 2 * calls[0];
     // The limits stand behind the number of the type parameters.
-    MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .limits = word + 1, .parts = *parts};
+    MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .calls = calls, .limits = word + 1, .parts = *parts};
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
-    if (can_be_called) stop_match(table, "a struct with a method of its call, whose type only the run makes,");
     // The list of the made types can move while the parts get their numbers, so they go to the type at the end.
     read_type_parts(table, &made, type);
     made_types[type - SLOT_LIMIT - 1] = made;
@@ -667,8 +668,12 @@ static void write_description_words(char **table, int64_t number, const MadeType
             add_word(words, word);
         }
     }
+    if (type->kind != VALUE_OPEN && type->calls && type->calls[0] > 0) {
+        words->words[2] = 8 * words->count;
+        for (int64_t index = 0; index <= 2 * type->calls[0]; index++) add_word(words, type->calls[index]);
+    }
     if (type->parts.count > 0) {
-        words->words[2] = 8 * words->count << 32;
+        words->words[2] |= 8 * words->count << 32;
         add_word(words, type->family);
         add_word(words, type->parts.count);
         for (int64_t index = 0; index < type->parts.count; index++) {
@@ -700,9 +705,12 @@ static void check_program_type(char **table, MadeType *type, int64_t number) {
     TypeKey words = {0};
     write_description_words(table, number, type, &words);
     const int64_t *known = (const int64_t *)table[number];
+    int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] : 0;
     char reason[500];
     for (int64_t index = 0; index < words.count; index++) {
-        if (words.words[index] == known[index]) continue;
+        // The compiler names the call for the type itself, and a made type has the one for all types with its name.
+        bool is_call_slot = index > calls_place && index <= calls_end && (index - calls_place) % 2 == 0;
+        if (words.words[index] == known[index] || is_call_slot) continue;
         snprintf(reason, sizeof reason, "the type %s, whose word %lld is %lld and not the %lld of the compiler,", run->names[number]->bytes, (long long)index,
                  (long long)words.words[index], (long long)known[index]);
         stop_match(table, reason);
@@ -785,19 +793,34 @@ static int64_t make_type(char **table, const int64_t *form, const int64_t *types
     return type;
 }
 
+typedef struct KeptTypes {
+    struct KeptTypes *next;
+    int64_t types[PARAMETER_LIMIT];
+} KeptTypes;
+
+static KeptTypes *kept_types;
+
 // The types that a selection found for the type parameters of the method that wins: 0 for one without a type. The code of the method reads the list as long as
-// it runs, so the list stays until the process ends. `method` is the word after the entry of the method.
+// it runs, and a closure of the method can live longer, so the list stays until the process ends. The same types have one list, because two closures with other lists
+// are not the same value for `===`. `method` is the word after the entry of the method.
 static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count) {
     TypeSet found[PARAMETER_LIMIT] = {0};
     fits_method(table, method, types, count, NULL, found);
-    int64_t *selected = allocate(PARAMETER_LIMIT, sizeof *selected);
+    int64_t selected[PARAMETER_LIMIT] = {0};
     for (int64_t index = 0; index < method[0]; index++) {
         FormTypes members = {0};
         for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, found[index].types[place]);
         if (members.count) selected[index] = find_union(table, &members);
     }
     if (ready_count < made_count) complete_new_types(table);
-    return selected;
+    for (const KeptTypes *kept = kept_types; kept; kept = kept->next) {
+        if (memcmp(kept->types, selected, sizeof selected) == 0) return kept->types;
+    }
+    KeptTypes *kept = allocate(1, sizeof *kept);
+    kept->next = kept_types;
+    memcpy(kept->types, selected, sizeof selected);
+    kept_types = kept;
+    return kept->types;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the values of a made type

@@ -272,6 +272,9 @@ Four steps can break a condition:
   array of a struct that can not change belong to the value too.
 - **A call that gets such an array and can change it.** The summary of the called method says whether it can. The called method itself has no such step, because it does not know the list.
 
+For a struct with type parameters, the answer has `maintains(Box)`, or one entry for each type that has a condition of its own, as `maintains(Box{Int})`. A method with type parameters has its steps in each exact
+code, as `add!(Box, Any) where {Int}`.
+
 The compiler does not follow an array that another method gives as its result, nor an array that a tuple, a closure or another struct holds. So the list of the steps can miss one that
 goes through such a value. The facts of a method count the condition: a method with such a step calls the condition, and `throws_nothing` has a `ConditionError` in its `types`. A run at the
 safety level 2 checks the values of these steps ([language.md](../compiler/language.md#the-check-of-the-condition-of-a-struct)).

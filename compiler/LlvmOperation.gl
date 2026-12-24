@@ -765,8 +765,12 @@ function write_question!(writer::LlvmWriter, node::Node)::String
         elseif member.kind == NODE_CALL
             push!(types, get_type_number!(writer, member.children[1].type))
         else
-            push!(types, get_type_number!(writer, member.name))
+            push!(types, write_type_number!(writer, member.name))
         end
+    end
+    call = get_inner_slot(program.names, writer.checker.called_slots[node.target])
+    if has_type_key(program, call)
+        push!(types, get_type_number!(writer, get_vector_type(program.names, find_function_name(program, call))))
     end
     for index in 1:length(types)
         place = add_value!(writer, ["getelementptr i64, ptr %question, i64 ", make_number_text(index - 1)])

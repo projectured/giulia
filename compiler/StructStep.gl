@@ -3,11 +3,37 @@
 # such a step.
 #
 # An array belongs to the value that the method read it from, directly as `list.items` or through a variable, as after `items = list.items`. The compiler
-# does not follow an array that another method gives as its result, nor one that a tuple, a closure or another struct holds.
+# does not follow an array that another method gives as its result, nor one that a tuple, a closure, another struct or a value of an abstract type holds.
 
-# The slot of the condition of a struct, as `maintains(List)`.
-function get_condition_slot(names::TextTable, type::Int)
-    return get_slot!(names, NAME_MAINTAINS, [type])
+# The method with the condition of a type, as `maintains(List)`, or 0. The condition of `Box{Int}` is `maintains(Box{Int})`, or `maintains(Box)`, which is that
+# of each type of the struct.
+function find_condition_method(program::Program, type::Int)
+    names = program.names
+    method = get_slot!(names, NAME_MAINTAINS, [type])
+    if ask_tree_kind(program, method) == NODE_FUNCTION
+        return method
+    elseif has_braces(names, type)
+        method = get_slot!(names, NAME_MAINTAINS, [get_type_family(names, type)])
+        if ask_tree_kind(program, method) == NODE_FUNCTION
+            return method
+        end
+    end
+    return 0
+end
+
+# The slot of the code that tests the condition of a type, or 0: `maintains(List)`, `maintains(Box) where {Int}` for `Box{Int}`, and for the open type `Box`
+# the general code, which takes a value of each type of the struct.
+function find_condition_slot(program::Program, type::Int)
+    names = program.names
+    method = find_condition_method(program, type)
+    if method == 0
+        return 0
+    elseif !has_braces(names, type)
+        return find_run_code(program, method)
+    elseif method == get_slot!(names, NAME_MAINTAINS, [type])
+        return method
+    end
+    return make_exact_slot(names, method, get_type_arguments(names, type))
 end
 
 # Whether a type is a struct with a condition.
@@ -39,11 +65,12 @@ end
 
 # Whether the condition of a struct reads a field of it. The value of the condition goes to no method, so each read of it names its field.
 function is_condition_field(program::Program, type::Int, field::Int)
-    if field == 0 || !ask_layout(program, type).has_condition
+    method = find_condition_method(program, type)
+    if field == 0 || method == 0
         return false
     end
-    tree = ask_tree(program, get_condition_slot(program.names, type))
-    return tree.kind == NODE_FUNCTION && reads_field(tree.children[3], tree.children[1].children[1].name, field)
+    tree = ask_tree(program, method)
+    return reads_field(tree.children[3], tree.children[1].children[1].name, field)
 end
 
 # Whether a tree reads a field of the variable with a name.
@@ -76,7 +103,7 @@ function find_struct_steps!(checker::FunctionChecker)
     checker.shared_reads = list_shared_reads(held)
     add_struct_steps!(checker, held, body)
     for step in checker.struct_steps
-        condition = get_condition_slot(checker.program.names, step.type)
+        condition = find_condition_slot(checker.program, step.type)
         # As each caller, the function asks for the type of what it calls, so the condition finds its callers.
         ask(checker.program, ASK_RESULT_TYPE, condition)
         add_slot!(checker, condition)
@@ -130,9 +157,22 @@ function find_struct_read!(checker::FunctionChecker, node::Node)
     return length(checker.struct_reads)
 end
 
-# Whether a value of a type can be an array of a struct, or a struct that can not change and that holds the array.
-function can_give_array(program::Program, type::Int)
-    return type != 0 && can_change(program, type) && !is_other_object(program, type)
+# Whether a value of a type can be an array of a struct, or a struct that can not change and that holds the array. A value of an open type can be one when the type
+# has arrays, as `Any`, `Vector` and `Union{Nothing,Vector{Int}}`, or when it is a struct with type parameters that can not change, as `Box`.
+function can_give_array(program::Program, type::Int)::Bool
+    if type == 0 || !can_change(program, type)
+        return false
+    elseif is_union_type(program.names, type)
+        for member in get_member_types(program.names, type)
+            if can_give_array(program, member)
+                return true
+            end
+        end
+        return false
+    elseif !is_open_type(program, type)
+        return !is_other_object(program, type)
+    end
+    return can_meet(program, type, NAME_VECTOR) || ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT
 end
 
 # Give each variable of a tree the reads of the arrays that it gets. Return whether a variable has a new read. The block of a closure has variables of its own.
@@ -209,7 +249,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         end
     elseif node.kind == NODE_CALL && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST)
         add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[1]), 0)
-    elseif node.kind == NODE_CALL && node.type != 0 && (node.name == NAME_NEW || has_layout(checker.program, node.name)) && has_struct_condition(checker, node.type)
+    elseif node.kind == NODE_CALL && node.type != 0 && makes_struct(checker.program, node) && has_struct_condition(checker, node.type)
         push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
     elseif node.kind == NODE_C_CALL
         for index in 4:length(node.children)
@@ -219,6 +259,11 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
     for child in node.children
         add_struct_steps!(checker, held, child)
     end
+end
+
+# Whether a call that calls no method makes a value of a struct from its fields: `new(…)`, `List(…)`, `Box{Int}(…)`, and `Box(…)` of a struct with type parameters.
+function makes_struct(program::Program, node::Node)
+    return node.name == NAME_NEW || node.name == get_type_name(program.names, node.type) || has_layout(program, node.name)
 end
 
 # An assignment gives a value to a place: a field, or an element of an array. The method of a struct for `stack[index] = value` gets the value as its second

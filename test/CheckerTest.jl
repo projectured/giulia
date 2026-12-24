@@ -2185,8 +2185,19 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                                       ("struct Box\n size::Gone\nend\n", "Box", Dict("Box" => [(2, "there is no type Gone")], "maintains(Box)" => "Box")))
             @test find_check_errors(start * "maintains($name, value -> value.size > 0)") == errors
         end
-        @test find_check_errors("struct Box{T}\n size::T\nend\nmaintains(Box, box -> true)") ==
-              Dict("maintains(Box)" => [(1, "a `maintains` of a struct with type parameters is not in the language yet")])
+        # A struct with type parameters has one condition for all its types, or one for each type that needs it.
+        box = "struct Box{T}\n items::Vector{T}\n size::Int\nend\n"
+        for conditions in ("maintains(Box, box -> 0 <= box.size)", "maintains(Box{Int}, box -> box.items[1] > 0)\nmaintains(Box{String}, box -> box.items[1] != \"\")")
+            @test find_check_errors(box * conditions) == Dict()
+        end
+        own = "maintains(Box{Int}, box -> 0 <= box.size)"
+        for (conditions, slot, message) in (("maintains(Box{<:Real}, box -> 0 <= box.size)", "maintains(Box{<:Real})", "a `maintains` names each type in the braces or none, as `maintains(Box, …)`"),
+                                            ("maintains(Box, box -> 0 <= box.size)\n$own", "maintains(Box{Int})", "a value has one condition, and `maintains(Box, …)` is that of each value of Box{Int}"),
+                                            ("maintains(Box, box -> box.items isa Vector{T})", "maintains(Box)", "there is no type T"),
+                                            ("maintains(Box{Gone}, box -> 0 <= box.size)", "maintains(Box{Gone})", "there is no type Gone"),
+                                            ("maintains(Box{Int,Int}, box -> 0 <= box.size)", "maintains(Box{Int,Int})", "Box takes 1 type in its braces, and not 2"))
+            @test (conditions, find_check_errors(box * conditions)) == (conditions, Dict(slot => [(1, message)]))
+        end
         # Two structs, where one holds the other one: each value has its own condition.
         shelf = list * "struct Shelf\n list::List\n limit::Int\nend\nmaintains(List, list -> 0 <= list.count)\nmaintains(Shelf, shelf -> 0 < shelf.limit)"
         @test find_check_errors(shelf) == Dict()

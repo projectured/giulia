@@ -153,12 +153,15 @@ function put_exact_types!(names::TextTable, slot::Int, tree::Node)
     replace_tree_parameters!(names, tree, parameters, list_found_types(parameters, slot_types))
 end
 
-# Put the types of a general code into the tree of its method. The arguments and the result have open types. In the body, a type parameter is an unknown type, and the
+# Put the types of a general code into the tree of its method. The arguments and the result have open types. A keyword keeps its type with unknown types, because the code tests the
+# value of the keyword (`make_small_code_tree`). In the body, a type parameter is an unknown type, and the
 # check refuses each use of it there.
 function put_open_types!(names::TextTable, tree::Node, parameters::Vector{Node})
     for argument in tree.children[1].children
-        type = get_argument(argument).children[1]
-        type.name = open_parameter_type(names, type.name, parameters)
+        if argument.kind != NODE_KEYWORD
+            type = argument.children[1]
+            type.name = open_parameter_type(names, type.name, parameters)
+        end
     end
     if tree.children[2].kind != NODE_NONE
         tree.children[2].name = open_parameter_type(names, tree.children[2].name, parameters)

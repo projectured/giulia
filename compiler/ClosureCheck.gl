@@ -124,6 +124,12 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
             push!(llvm_types, get_llvm_type!(checker, value_type))
         end
     end
+    if !checker.has_unknown_types && keeps_selected_types(program, slot)
+        push!(layout.field_names, get_number!(names, SELECTED_TYPES_FIELD))
+        push!(layout.field_types, NAME_INT)
+        push!(llvm_types, get_llvm_type!(checker, NAME_INT))
+        layout.has_data = true
+    end
     layout.fields_type = combine_texts(["{ ", join_texts(llvm_types, ", "), " }"])
     own_type = 0
     closure = find_checked_closure(checker, type)

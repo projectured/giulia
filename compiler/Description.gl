@@ -311,7 +311,8 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         end
     end
     for method in ask_methods(program, name)
-        types = get_method_types(program, method)
+        # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
+        types = find_widest_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
             for count in count_required_arguments(ask_tree(program, method)):length(types)
                 if !has_number(counts, count)

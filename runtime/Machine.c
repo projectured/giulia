@@ -182,8 +182,8 @@ static bool is_value_of(const TouchedValue *entry, int64_t type, const char *val
     return entry->size ? memcmp(entry->value, value, entry->size) == 0 : entry->value == value;
 }
 
-static bool is_same_touch(const TouchedValue *entry, const char *mark, const TouchedCondition *condition, const char *value) {
-    return entry->mark == mark && entry->condition == condition && is_value_of(entry, condition->type, value);
+static bool is_same_touch(const TouchedValue *entry, const char *mark, const TouchedCondition *condition, int64_t type, const char *value) {
+    return entry->mark == mark && entry->condition == condition && is_value_of(entry, type, value);
 }
 
 static uint64_t hash_touch(const TouchedValue *entry) {
@@ -206,7 +206,7 @@ static RARE void drop_equal_touches(TouchedList *list) {
     TouchedValue **found = map_memory(room * sizeof *found, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     for (; list->newest->number && list->newest->condition; list->newest = list->newest->before) {
         size_t index = hash_touch(list->newest) & (room - 1);
-        while (found[index] && !is_same_touch(found[index], list->newest->mark, list->newest->condition, list->newest->value)) index = (index + 1) & (room - 1);
+        while (found[index] && !is_same_touch(found[index], list->newest->mark, list->newest->condition, list->newest->header, list->newest->value)) index = (index + 1) & (room - 1);
         if (found[index]) list->newest->condition = NULL;
         else found[index] = list->newest;
     }
@@ -225,14 +225,19 @@ static RARE void drop_equal_touches(TouchedList *list) {
     munmap(found, room * sizeof *found);
 }
 
+static int32_t get_type(const void *object);
+static const TypeDescription *find_description(char **table, int32_t type, const char *value);
+
 // Puts a value into the list, or finds its entry there, and gives the number of the entry. The value needs a check before the next call, also when the last check
 // read its entry: the second word of the mark goes back before it.
 static int64_t touch_value(char **table, int64_t *mark, const TouchedCondition *condition, char *value) {
     TouchedValues *touched = get_machine(table)->touched_values;
     TouchedList *list = &touched->list;
+    const int64_t type = condition->type ? condition->type : get_type(value);
+    const int64_t value_size = condition->size < 0 ? find_description(table, (int32_t)type, value)->size : condition->size;
     const TouchedValue *other = list->newest;
     for (int count = 0; other->number && count < TOUCH_SEARCH_COUNT; count++, other = other->before) {
-        if (!is_same_touch(other, (const char *)mark, condition, value)) continue;
+        if (!is_same_touch(other, (const char *)mark, condition, type, value)) continue;
         if (mark[1] >= other->number) mark[1] = other->number - 1;
         return other->number;
     }
@@ -240,7 +245,7 @@ static int64_t touch_value(char **table, int64_t *mark, const TouchedCondition *
         list->memory = map_memory(TOUCHED_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
         list->limit = TOUCHED_LIMIT;
     }
-    int64_t size = sizeof(TouchedValue) + ((condition->size + 7) & -8);
+    int64_t size = sizeof(TouchedValue) + ((value_size + 7) & -8);
     if (get_touched_end(list, list->newest) + size > list->memory + list->limit) {
         drop_equal_touches(list);
         int64_t used = get_touched_end(list, list->newest) - list->memory;
@@ -248,8 +253,8 @@ static int64_t touch_value(char **table, int64_t *mark, const TouchedCondition *
         if (used + size > list->limit) stop(table, FAULT_MEMORY, 0, 0);
     }
     TouchedValue *entry = (TouchedValue *)get_touched_end(list, list->newest);
-    *entry = (TouchedValue){list->newest, (const char *)mark, condition, value, condition->size, ++touched->last_number, condition->type};
-    if (condition->size) entry->value = memcpy(entry + 1, value, condition->size);
+    *entry = (TouchedValue){list->newest, (const char *)mark, condition, value, value_size, ++touched->last_number, type};
+    if (value_size) entry->value = memcpy(entry + 1, value, value_size);
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
     list->newest = entry;
     return entry->number;
@@ -1234,8 +1239,6 @@ static const Text *find_symbol(char **table, const Text *text) {
 }
 
 // ------------------------------------------------------------------------------------------------------- tuples in the place of an open type
-
-static const TypeDescription *find_description(char **table, int32_t type, const char *value);
 
 // Makes the walk go to a part of the type `type` after the part where it is.
 static void add_part(char **table, TuplePart *part, int64_t type) {

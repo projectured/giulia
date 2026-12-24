@@ -3369,9 +3369,6 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
             add_slot!(checker, obstacle)
         end
     end
-    if add_form_error!(checker, node, call)
-        return 0
-    end
     add_winner_warning!(checker, node, call, "the call ")
     if result == ""
         return 0
@@ -3388,24 +3385,13 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     return find_type!(checker, type, node)
 end
 
-# Refuse a call, or a `hasmethod`, whose method the run process can not select. Return whether the call is one.
-function add_form_error!(checker::FunctionChecker, node::Node, call::Int)
-    program = checker.program
-    found = ask(program, ASK_SELECTION, make_selection_slot(program.names, SELECT_SLOT_START, call))
-    if !is_call_error(found)
-        return false
-    end
-    add_check_error!(checker, node, get_call_error(found))
-    return true
-end
-
 # A warning at a call with values of open types, or at a `hasmethod` that the run process answers, when a list of types that its values can have fits
 # two methods and none of them accepts fewer types. The run stops for such values, so the agent reads the warning before a test runs into it.
 function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, start::String)
     program = checker.program
     names = program.names
     found = ask(program, ASK_SELECTION, make_selection_slot(names, SELECT_SLOT_START, call))
-    if found == "" || is_call_error(found)
+    if found == ""
         return
     end
     slot = get_number!(names, found)
@@ -3802,6 +3788,9 @@ function find_question_type!(checker::FunctionChecker, node::Node)
     if asks_unknown_type(checker, node)
         return NAME_BOOL
     end
+    for index in 1:length(types)
+        types[index] = open_code_type(checker, types[index])
+    end
     slot = get_slot!(program.names, name, types)
     for method in find_possible_methods(program, slot)
         if has_unchecked_type(program, method)
@@ -3810,14 +3799,15 @@ function find_question_type!(checker::FunctionChecker, node::Node)
         end
     end
     if is_run_question(program, node)
-        if !check_tuple_selection!(checker, node, slot) || add_form_error!(checker, node, slot)
+        if !check_tuple_selection!(checker, node, slot)
             return NAME_BOOL
         end
         check_no_written_union!(checker, node, "a hasmethod", "ask for each member of ")
         node.target = add_slot!(checker, make_selection_slot(program.names, HAS_SLOT_START, slot))
         add_winner_warning!(checker, node, slot, "the question for ")
-        if length(types) > checker.question_size
-            checker.question_size = length(types)
+        count = length(list_key_types(program, slot))
+        if count > checker.question_size
+            checker.question_size = count
         end
         return NAME_BOOL
     end
@@ -3975,10 +3965,10 @@ function list_question_types(node::Node)
     return types
 end
 
-# Whether the run process answers a `hasmethod` or selects the method of an `invoke`: a value of `typeof(x)` has an open type.
+# Whether the run process answers a `hasmethod` or selects the method of an `invoke`: a value of `typeof(x)` has an open type, or only the run knows a written type.
 function is_run_question(program::Program, node::Node)
     for member in node.children[2].children
-        if member.kind == NODE_CALL && is_open_type(program, member.children[1].type)
+        if member.kind == NODE_CALL && is_open_type(program, member.children[1].type) || member.kind == NODE_NAME && names_unknown_type(program.names, member.name)
             return true
         end
     end
