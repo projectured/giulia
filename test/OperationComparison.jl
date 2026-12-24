@@ -23,7 +23,7 @@ const KNOWN_ACTIONS = ["a < Color(2)", "Color(2) >= a", "a <= Color(2)", "Color(
     "a + 1", "1.5 * a", "2 < a", "a >= 1.5", "a == [1, 2]", "a[1]", "[1, 2][a]"]
 
 "The operations on `a`, `b` and `c`. After one that changes `a`, the result is `a`."
-const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "a ÷ b", "a % b", "a ∘ b", "a |> b", "a == b", "a != b", "a < b",
+const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "a ÷ b", "a % b", "a ∘ b", "a |> b", "a in b", "a == b", "a != b", "a < b",
     "a <= b", "a > b", "a >= b", "isless(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
     "-a", "!a", "a ^ 2", "a ^ 3", "sqrt(a)", "round(a)", "length(a)", "copy(a)", "ncodeunits(a)", "pop!(a)", "popfirst!(a)", "Int(a)", "UInt8(a)", "Int32(a)", "UInt32(a)", "UInt64(a)", "Int8(a)",
     "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "ismutable(a)", "isbits(a)", "a[c] = b", "==(a)", "!=(a)", "<(a)", ">=(a)", KNOWN_ACTIONS..., PLACE_ACTIONS...]
@@ -126,7 +126,7 @@ const OPEN_PROGRAM = """
     function Base.:(!=)(a::UInt16)::Int
         return a + 800
     end
-    # `∘` and `|>` have no meaning in the language either.
+    # `∘`, `|>` and `in` have no meaning in the language either.
     function Base.:∘(a::Color, b)::Int
         return a.red + 300
     end
@@ -138,6 +138,12 @@ const OPEN_PROGRAM = """
     end
     function Base.:|>(a::Int, b::Int)::Int
         return b - a
+    end
+    function Base.in(a, b::Color)::Int
+        return b.red + 500
+    end
+    function Base.in(a::Pen, b::Union{Int,String})::Int
+        return b + 500
     end
     # The operations on functions. The language has none for them but `==`.
     function Base.:(>=)(a::Function)::Int

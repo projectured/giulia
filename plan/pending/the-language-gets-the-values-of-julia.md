@@ -1250,7 +1250,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 5.1: the folder, the branch and the two comparisons, with the texts and the numbers.** *Done when* `giulia load` brings the library into a new store, and each function of `text.gl` and `number.gl` that Giulia accepts now is
   in it, with both comparisons. *Needs* nothing that is open. Done on 2026-12-22 ([what it found](#what-part-51-found)).
 - [ ] **Part 5.2: arrays, functions that take a function, and the order.** *Done when* the functions of these groups that the cells and the thin chain call have both comparisons. *Needs* parts 4.2 and 4.3 for the second comparison, and
-  nothing for the first one. The first comparison is done on 2026-12-22 ([what it found](#what-the-first-half-of-part-52-found)). The second one, in Giulia, waits.
+  nothing for the first one. The first comparison is done on 2026-12-22 ([what it found](#what-the-first-half-of-part-52-found)). The functions of the cells for arrays came into the library on 2026-12-24, with the second comparison: `isempty`, `in`, `any`, `foreach`, `findfirst`,
+  `resize!`, `empty!`, `sort!`, and `eachindex` as the list of a `for` ([decision 204](../../documentation/design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language)). The other functions wait for the ranges and `AbstractVector{T}`.
 - [ ] **Part 5.3: the list is complete.** *Done when* the converter finds no missing function in the methods of the cells and of the thin chain. *Needs* part 2 of the converter, and the parts above.
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
@@ -1856,7 +1857,7 @@ mutable structs. Below 16 floats and for whole numbers, no order makes a differe
 | It waits for | Which functions |
 |---|---|
 | part 3 of the type parameters, and part 4.2 for `AbstractVector{T}` | all |
-| part 4.2: a range as a value, and a part of a list or of a text | `eachindex`, `first` and `last` with a count, `reverse` of a range |
+| part 4.2: a range as a value, and a part of a list or of a text | `eachindex` as a value, and own methods of it; `first` and `last` with a count, `reverse` of a range |
 | part 4.3: a list from a rule | `map`, `collect` of a collection that is no array |
 | part 2 of the closures | the groups `function.gl` and `order.gl`, `in(items)` |
 | part 4 of the type parameters: a type as an argument | `collect(Any, items)`, `zeros(Int, count)`, `vcat` |

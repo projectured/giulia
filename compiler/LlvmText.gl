@@ -1951,7 +1951,7 @@ end
 
 function write_for!(writer::LlvmWriter, node::Node)
     values = node.children[1]
-    if values.kind == NODE_CALL && values.name == NAME_COLON
+    if is_range(values)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
@@ -1971,12 +1971,18 @@ end
 # before the last pass, as a number without a sign.
 function write_range_loop!(writer::LlvmWriter, node::Node)
     values = node.children[1]
-    first = write_value!(writer, values.children[1])
+    first = "1"
     step = ""
-    if length(values.children) == 3
-        step = write_value!(writer, values.children[2])
+    last = ""
+    if values.name == NAME_EACHINDEX
+        last = write_length!(writer, write_value!(writer, values.children[1]))
+    else
+        first = write_value!(writer, values.children[1])
+        if length(values.children) == 3
+            step = write_value!(writer, values.children[2])
+        end
+        last = write_value!(writer, values.children[length(values.children)])
     end
-    last = write_value!(writer, values.children[length(values.children)])
     start = first
     has_pass = ""
     if step == ""

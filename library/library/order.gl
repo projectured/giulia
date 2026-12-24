@@ -1,0 +1,57 @@
+# Functions for the order of items, with the names and the results of Julia.
+
+# Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
+function sort!₅₈₀₇(items::Vector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
+    if rev
+        return sort_part!(items, copy(items), 1, length(items), (a, b) -> lt(by(b), by(a))::Bool)
+    end
+    return sort_part!(items, copy(items), 1, length(items), (a, b) -> lt(by(a), by(b))::Bool)
+end
+
+const SHORT_PART₅₈₀₈ = 20
+
+# Sort a part of an array: a short one by a move of each item to its place, and a long one in two halves. `spare` has room for each item.
+function sort_part!₅₈₀₉(items::Vector{T}, spare::Vector{T}, first::Int, last::Int,
+                        is_less::F)::Vector{T} where {T, F}
+    if last - first < SHORT_PART
+        for index in (first + 1):last
+            item = items[index]
+            place = index
+            while place > first && is_less(item, items[place - 1])
+                items[place] = items[place - 1]
+                place = place - 1
+            end
+            items[place] = item
+        end
+        return items
+    end
+    middle = first + (last - first) ÷ 2
+    sort_part!(items, spare, first, middle, is_less)
+    sort_part!(items, spare, middle + 1, last, is_less)
+    if is_less(items[middle + 1], items[middle])
+        merge_halves!(items, spare, first, middle, last, is_less)
+    end
+    return items
+end
+
+# Merge two sorted parts of an array that stand one after the other. The items of the first part move to `spare` before.
+function merge_halves!₅₈₁₀(items::Vector{T}, spare::Vector{T}, first::Int, middle::Int, last::Int,
+                           is_less::F) where {T, F}
+    for place in first:middle
+        spare[place] = items[place]
+    end
+    left = first
+    right = middle + 1
+    place = first
+    while left <= middle
+        if right <= last && is_less(items[right], spare[left])
+            items[place] = items[right]
+            right = right + 1
+        else
+            items[place] = spare[left]
+            left = left + 1
+        end
+        place = place + 1
+    end
+    return nothing
+end

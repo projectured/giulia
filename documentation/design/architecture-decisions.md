@@ -4617,6 +4617,33 @@ on 2026-12-24. The points below are proposals of the assistant. [language.md](..
 - **Shown by:** [ValueTypeTest.jl](../../test/ValueTypeTest.jl), which compares each kind of value with stock Julia: in the function that makes it, in a method with a type parameter, and in the place of an open type;
   and the comparison `prints`, which asks both questions about values of random types.
 
+## 204. The functions for arrays are code of the library, and two forms of the language
+
+**Built** on 2026-12-24, as a part of [part 5.2](../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) of the plan of the values, before the ranges and the lists from a rule
+([array.gl](../../library/library/array.gl), [function.gl](../../library/library/function.gl), [order.gl](../../library/library/order.gl), [Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl),
+[OpenOperation.gl](../../compiler/OpenOperation.gl)). **The owner** ordered the functions of the cells for arrays with an exact type of the items on 2026-12-24. The points below are proposals of the assistant.
+[library.md](../package/library/library.md#the-functions-for-arrays) and [language.md](../package/compiler/language.md#the-places-of-an-array) have the rules for a program.
+
+- **`isempty`, `any`, `foreach`, `findfirst`, `resize!`, `empty!` and `sort!` are ordinary code of the library** with type parameters, so the compiler has no rule for them. A program that does not call them pays nothing.
+- **`item in items` is a call of a method of the program,** with the rule of `x |> f` in [decision 189](#189-two-signs-are-operators-without-a-meaning-in-the-language). The library has the method for an array. So a set of the program
+  gets its own `Base.in`, as in Julia, and a value of an open type finds the method when the program runs. It is the open operation 40.
+- **`in` asks `other == item`,** in this order, as `any(==(item), items)` of Julia does. Two values without an own `==` are equal when `===` says it. In Julia, a comparison with `missing` can give `missing`. The language has no
+  `missing`, so the method gives a `Bool`.
+- **`eachindex(items)` is a form of a `for`,** as `first:last` is, because a range is no value yet. The compiler writes the loop of `1:length(items)`, with one read of the array. Each other use is an error that names the way that works.
+- **A program can write no method of `eachindex`.** The reader refuses `function Base.eachindex(grid::Grid)`, so the loop of a program never gets another meaning in silence. The editor has three such methods. They come with the ranges as
+  values, or the converter writes these loops in another way.
+- **The types of the item and of the array are exact.** A call with an open value can not reach a method with type parameters yet ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). A method `in(item::Any, items::Vector{T})` does not
+  help, because the rule asks all values of the call.
+- **`findfirst` takes only a `Function`,** as the one of Julia. `any` and `foreach` take each value that can be called.
+- **`resize!` to a longer array is an error,** because the language has no array with places without a value that grows. Each of the six calls in the editor makes an array shorter.
+- **The keywords `lt` and `by` of `sort!` are open values,** because the value of a keyword gives a type parameter no type. So each comparison puts its items into boxes. 200,000 items take 75 ms, where Julia takes 4 to 6 ms, and 150 ms with
+  `by`, where Julia takes 15 ms. The cells sort a few dependencies at a time. The type parameters of keywords make this better, and not a second sort.
+- **Rejected:** `eachindex(items)` as an array of the places. It makes an array for each loop, and `eachindex(items) == 1:length(items)` is `true` in Julia. Also rejected: `in` as a function of the language with a rule for arrays, because then a program can
+  not add a method for its own set without one more rule.
+- **Cost:** the numbers of the names behind `isbits` moved by one.
+- **Shown by:** [ArrayLibraryTest.jl](../../test/ArrayLibraryTest.jl), which compares each function with the one of stock Julia for random arrays, with the calls of the cells, and with functions that change the array during the walk;
+  [OpenOperationTest.jl](../../test/OpenOperationTest.jl); and the comparisons `reader`, `printer`, `operations` and `language`, whose random programs have own methods of `in`.
+
 ## Open decisions
 
 | Question | Used now |
