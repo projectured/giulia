@@ -1541,6 +1541,13 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 **For the merge with the type parameters** ([the plan](a-call-selects-its-method-when-the-program-runs.md)): a method that a slot of its own calls, as `f(M)`, gets its code with `find_run_code(program, method)`. A type that only the run makes has a number above
 `SLOT_LIMIT` and its name in `names[type]`, so `record_slot_name` of `Machine.c`, which writes the number of a type as a slot, needs a form for such a type. The one that merges second does this.
 
+**For the merge too: the name of a thrown tuple.** The night run found it with `instances`, seed 202612400200. A run that `throw((nothing, "a"))` ends has the exception `Tuple` in the answer, and Julia names the type `Tuple{Nothing, String}`. This step does
+not change it: `get_exception_name` of `compiler/Condition.gl` reads the name from the slot of the type, and the slot of a tuple in the place of an open type is only `Tuple`. The document of the language names this limit, but `is_same_exception` of
+`test/InstanceComparison.jl` does not know it. There are two ways, and the merge selects one:
+
+- [ ] The run gives the exact name. `make_type_mark` of `runtime/Print.c` makes it already for the text of a `MethodError`. The fault then needs one more text, from the run process to both servers, and the limit goes out of the document.
+- [ ] If this is not small, `is_same_exception` accepts `Tuple` for a type below `Tuple`, and `NamedTuple` for a type below `NamedTuple`, and for nothing else.
+
 **The trial merges, in the night to 2026-12-24.** The local branch `own-show-merge-buffer` holds this step, `exact-types` and `buffer-and-native`. The decisions are of the assistant, and the real merge takes them over:
 
 - **The selection of a print knows the type parameters.** `list_own_prints` gives the own methods for a slot, and `is_print_decided` says if the compiler can select one. An own `show` can have type parameters, and it takes the values that it takes in Julia.
