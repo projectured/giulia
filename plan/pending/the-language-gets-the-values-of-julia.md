@@ -1548,6 +1548,8 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 - **The header of an executable has two new numbers,** one of each branch: first the count of the end texts, then the instruction sets.
 - **The buffer of the output is empty before a text goes to the standard error,** so the lines stay in the order of the program.
 - **Two more tests had a helper with the name `show`,** which is now `tell`.
+- **`SelfCompileTest` needs less memory.** It went over its limit of 3,500 MB, because each branch adds methods to the compiler, and the summaries need about 250 kB for each method. `own-show` alone needs up to 3,196 MB, `exact-types` up to 3,461 MB,
+  and all three together 3,617 MB. The second test now makes a program of its own without machine code. Then the file needs up to 3,390 MB, for 0.3 % more of the budget.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
