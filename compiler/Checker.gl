@@ -2433,7 +2433,13 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     for index in 2:length(node.children)
         has_end = has_end || has_last_index(node.children[index])
     end
-    if has_end && types[1] != 0 && is_tuple_type(names, types[1])
+    if has_end && types[1] != 0 && is_vector_type(names, types[1])
+        # Only an own method takes two or more indexes. As in Julia, a vector has one element in each dimension after the first.
+        for index in 3:length(node.children)
+            set_last_index!(node.children[index], make_node(NODE_INTEGER, 1, Node[]))
+        end
+    end
+    if has_end && types[1] != 0 && is_tuple_type(names, types[1]) && length(node.children) == 2
         for index in 2:length(node.children)
             set_last_index!(node.children[index], make_node(NODE_INTEGER, length(get_part_types(names, types[1])), Node[]))
         end
@@ -2449,6 +2455,10 @@ function find_index_types!(checker::FunctionChecker, node::Node)
         end
         if types[1] != 0 && is_own_type(names, types[1])
             add_check_error!(checker, node, combine_texts(["an `end` in an index needs an array or a text, ", describe_value(checker, object), " gives ",
+                get_text(names, types[1])]))
+            types[1] = 0
+        elseif types[1] != 0 && length(node.children) > 2 && !is_vector_type(names, types[1])
+            add_check_error!(checker, node, combine_texts(["an `end` with two or more indexes needs an array, ", describe_value(checker, object), " gives ",
                 get_text(names, types[1])]))
             types[1] = 0
         end

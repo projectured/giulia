@@ -1296,6 +1296,8 @@ Each of them has a plan:
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
 - `end` in an index needs an array or a text. For a struct with a method of `Base.getindex`, Julia calls `lastindex`, which is not in the language.
+- `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
+  element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - `end` in an index in a closure in the same index is not in the language. `first:last` is only in a `for`, so `values[2:end]` is not in the language.
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
