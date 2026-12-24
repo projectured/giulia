@@ -127,3 +127,16 @@ Each step has a test that fails before the repair, and the documents in the same
 3. [x] Fault 3, in both servers.
 4. [x] Fault 4.
 5. [ ] The seed, the exact measures, all test files and the random comparisons.
+
+Step 5 is one run for the whole entry, so it waits for the parts of other branches:
+
+- `union-check`: each type of a union is checked, so the errors do not depend on the random numbers of the types. It is merged.
+- `print-repair-on-tuples`: a call of `print` as a value that only Julia takes ends the run, and a stronger comparison `collect`. It is merged.
+- `missing-errors`: it waits for the word of its owner.
+
+## 7. What stays open
+
+- **The edit says nothing about a function without machine code.** The first word comes at `test`. An example is a method that writes a field of a struct with `maintains` and then calls a closure of its own. The
+  check gives this closure no error, and the engine gives it no code. The rule "a function that a method calls and that has no code is an error at the edit" would show it. It is a new rule, so the owner decides it.
+- **An update of a program of `giulia run` beside a `collect`** can get a refusal with a fault, and nobody tries it again until the branch moves.
+- **A wrong `# group` line in the middle of a text** becomes the comment of the definition below it, without an error.
