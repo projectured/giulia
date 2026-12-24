@@ -1343,7 +1343,11 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **Fault 48, also on `main`:** the reader accepted a bracket in the line of a `do`, after its arguments, as in `do box (f(x))`. Julia refuses it, and the reader does so now.
     - **Fault 35, also on `main`:** the types of a shown union can have another order than in Julia. The comparison `instances` accepts that now, as the comparison `language` does. The fault stays open.
     - **Fault 49, only on this branch:** the obstacle of an exact code whose method has an error depended on earlier questions. The session of the type parameters repaired it.
-    - **Two limits of the machine:** a test with 300,000 exceptions probably needed more than its second of processor time on the slow machine, and it needs only 17,000 now. The comparison `harmless` used more than its 7,000 MB.
+    - **Fault 53, only on this branch,** found after the entry: a circle of a method with a type parameter and another method had no error, and its tests were blocked without a reason. The session of the type parameters repaired it.
+    - **Two limits of the machine:** a test with 300,000 exceptions probably needed more than its second of processor time on the slow machine, and it needs only 17,000 now. The comparison `harmless` used more than its 7,000 MB. The session of the
+      facts made it smaller, and it needs 4,884 MB here.
+    - **One cost of the repairs:** the compiler compiles its own source with 9 searches for free memory in place of 8, because the source is 0.2 % larger and passes a step. This costs 4.4 % more instructions, and the largest memory is
+      5.1 % smaller. A fixed source costs the same as before.
   - **The local test files need 159.2 % of the budget** at the commit `befe816a`, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
   - **The costs** are in the reasons of [record.tsv](../../measure/record.tsv). For a fixed source, the compiler needs 0.1 % more. The rows grow with the source of the compiler, and each executable has one or two pages more. The two rows of the memory of
     16 programs move by up to 50 kB from run to run, because they are the maximum of 16 processes. Three rounds show no increase from these two parts, so their records stay.
