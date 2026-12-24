@@ -505,7 +505,14 @@ function compare_runs(random, program_count, edit_count)
             first(send("set", "main"; input = text)) == 0 || error("the program is not correct:\n$text")
             send("branch", "other", "main")
             send("set", "other"; input = "function test_steps()\n return advance(make_state()).count == 1\nend")
-            with_run(server, "main") do process
+            with_run(server, "main"; seconds = 300) do process
+                "The next line of the program. Each line has a limit of its own, because a slow machine can need more than 30 s for all edits together."
+                function read_line()
+                    time = @elapsed line = with_time_limit(() -> readline(process), process)
+                    isempty(line) || return line
+                    wait(process)
+                    error(time >= 30 ? "the program gave no line in 30 s" : "the program ended, with the exit code $(process.exitcode) and the signal $(process.termsignal)")
+                end
                 state = nothing
                 steps = load_steps(get_checked_program(server.store, "main"))
                 first_type = steps.type                                    # the process prints the names of its first fields
@@ -538,7 +545,7 @@ function compare_runs(random, program_count, edit_count)
                         push!(versions, get_program(server.store, "main"))
                         send("set", "other"; input = last(send("show", "main"))), send("test", "other"), send("collect")
                     end
-                    while is_state((line = readline(process);))
+                    while is_state((line = read_line();))
                         state = steps.advance(state)
                         compare_state(line, state)
                     end
@@ -550,9 +557,9 @@ function compare_runs(random, program_count, edit_count)
                     counts[can_take ? :taken : :refused] += 1
                     can_take && (steps = new_steps)
                     state = edit_index == 0 ? steps.make_state() : convert_state(steps.type, state)
-                    edit_index == 0 && compare_state(readline(process), state)
+                    edit_index == 0 && compare_state(read_line(), state)
                     # One step or more after each edit, so that an edit does not hide the one before it.
-                    next_state, line = find_next_state(), readline(process)
+                    next_state, line = find_next_state(), read_line()
                     if next_state === nothing
                         counts[compare_results("$place: is the stack full? $line", is_stack_full(line), true) ? :stack_full : :different] += 1
                         break

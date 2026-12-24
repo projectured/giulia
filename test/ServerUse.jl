@@ -113,11 +113,14 @@ function with_open_server(action, folder...; options...)
     end
 end
 
-"Run the program of a branch with the command `giulia run`. Each `readline` of the process gives a line, or \"\" after its end."
-function with_run(action, server, branch, pause = 1)
+"""
+Run the program of a branch with the command `giulia run`. Each `readline` of the process gives a line, or "" after its end. The process ends after
+`seconds`, so `action` must be done before.
+"""
+function with_run(action, server, branch, pause = 1; seconds = 30)
     process = open(ignorestatus(`$(server.runtime_path) run $branch $pause`))
     try
-        with_time_limit(() -> action(process), process)
+        with_time_limit(() -> action(process), process, seconds)
     finally
         kill(process, Base.SIGKILL)
         wait(process)
