@@ -18,7 +18,7 @@ are those of `Outcome` in `runtime/Runtime.h`.
 Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
 of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no other
-kind describes has the slot of its type. A run that did not stop has the kind 0 and no text.
+kind describes has the slot of its type, and for a tuple, the place is the number of the bytes at the start of the text that name the type. A run that did not stop has the kind 0 and no text.
 """
 struct RunFault
     kind::Int
@@ -45,7 +45,7 @@ Why a run stopped, with the long numbers of things that `show_names` turns into 
 broken declaration names the method that declares.
 """
 function describe_run_fault(checked::CheckedProgram, fault::RunFault)
-    Compiler.has_fault_method(fault.kind) || return fault.text
+    Compiler.has_fault_method(fault.kind) || return Compiler.get_fault_reason(fault.kind, fault.place, fault.text)
     return @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound) = questions
@@ -64,7 +64,7 @@ numbers of things.
 function describe_stop(checked::CheckedProgram, fault::RunFault, reason::String = describe_run_fault(checked, fault))
     exception = @lock COMPILER_LOCK begin
         (; names) = use_questions!(checked).program
-        Compiler.get_exception_name(names, fault.kind, Compiler.get_number!(names, fault.slot))
+        Compiler.get_exception_name(names, fault.kind, Compiler.get_number!(names, fault.slot), fault.place, fault.text)
     end
     return isempty(exception) ? (; reason) : (; exception, reason)
 end

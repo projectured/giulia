@@ -10,7 +10,7 @@ const KIND_OPEN = 20                         # `Any`, an abstract type and a uni
 const KIND_DATA_TYPE = 21
 const KIND_FUNCTION = 22                     # a struct with the variables of a closure, whose print is only its name
 const KIND_TUPLE = 23                        # a struct with the parts of a tuple, whose names are 1, 2 and so on
-const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple in a place of an open type
+const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple in a place of an open type, and a type such as `Tuple{Vararg{Int}}`
 const KIND_NAMED_TUPLE = 25                  # a struct with the parts of a tuple with names
 const KIND_OPEN_NAMED_TUPLE = 26             # `NamedTuple`, the type of each tuple with names in a place of an open type
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
@@ -95,7 +95,7 @@ function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestRes
     write_text_field!(writer, "outcome", get_outcome_name(result.outcome))
     if result.outcome == OUTCOME_STOPPED
         fault = result.fault
-        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot), describe_run_fault(bound, fault))
+        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot, fault.place, fault.text), describe_run_fault(bound, fault))
     elseif result.outcome == OUTCOME_CRASHED
         write_number_field!(writer, "signal", result.signal)
     end
@@ -685,7 +685,11 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
         text = get_text(names, type)
         append_word!(bytes, get_type_slot_number!(program, type))
         append_sized_text!(bytes, write_plain_names(programs, text))
-        if is_open_type(program, type) && type != NAME_NAMED_TUPLE
+        if is_open_tuple_type(names, type)
+            append_word!(bytes, KIND_OPEN_TUPLE)
+            append_word!(bytes, 0)
+            append_word!(bytes, 0)
+        elseif is_open_type(program, type) && type != NAME_NAMED_TUPLE
             append_word!(bytes, KIND_OPEN)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
@@ -795,8 +799,6 @@ function get_type_kind(type::String)
         return 1
     elseif type == "DataType"
         return KIND_DATA_TYPE
-    elseif type == "Tuple"
-        return KIND_OPEN_TUPLE
     elseif type == "NamedTuple"
         return KIND_OPEN_NAMED_TUPLE
     end
@@ -1064,7 +1066,7 @@ function write_run!(writer::JsonWriter, bound::BoundProgram, report::RunReport)
         write_key!(writer, "ended")
         open_object!(writer)
         fault = report.fault
-        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot), describe_end_of_run(bound, fault, call))
+        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot, fault.place, fault.text), describe_end_of_run(bound, fault, call))
         write_text_field!(writer, "call", describe_call(bound, call))
         write_open_field!(writer, "expression", get_expression(bound, call))
         write_callers!(writer, bound, report.fault_calls, last)

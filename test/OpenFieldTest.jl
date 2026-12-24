@@ -91,7 +91,7 @@ const FIELD_LIMIT_PROGRAM = """
     """
 
 @testset "the use of a field that only Julia has, and a write that Julia converts" begin
-    @test find_differences(TEXT_FUNCTIONS * FIELD_LIMIT_PROGRAM, ["run_field" => text for text in ("number", "text", "union", "abstract")]) == []
+    @test find_differences(TEXT_FUNCTIONS * FIELD_LIMIT_PROGRAM, ["run_field" => text for text in ("number", "text", "union", "abstract", "exception", "exception with a size", "good")]) == []
     ends = ["array" => "the language does not have the field size of Vector{Int64}", "type" => "the language does not have the field hash of DataType",
             "card" => "Card is no `mutable struct`, so its field size can not change"]
     program = compile_program(TEXT_FUNCTIONS * FIELD_LIMIT_PROGRAM)
@@ -99,8 +99,6 @@ const FIELD_LIMIT_PROGRAM = """
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     # The `catch` of `run_field` took none of them.
     @test all(result -> result.outcome == Giulia.stopped, results)
-    results = run_calls(program, ["run_field" => "exception", "run_field" => "exception with a size", "run_field" => "good"])
-    @test [result.text for result in results] == ["the language does not have the field i of BoundsError", "a catch", "11"]
 end
 
 # A field that the run finds can hold a tuple, a function or a `WeakRef`. In a field with a tuple type, the parts lie in the struct, and in a place of

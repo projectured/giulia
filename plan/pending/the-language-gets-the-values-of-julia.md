@@ -926,7 +926,15 @@ with `where {T}` needs the type parameters.
 - **A method `f(steps::Tuple)` selects by the type number,** as `f(options::NamedTuple)` does. A call whose value can fit two tuple types stays refused until 6.2b.
 - **`==` of two such tuples** needs the operations with values of open types, step 5 of [the operations](an-operation-is-a-call-of-a-function.md). Until then it works when all parts have one exact type.
 - **The exceptions** get the fields of Julia: `i` of a `BoundsError` is `(5,)` for an array, and `5` for a tuple or a text. `args` of an `InexactError` is `(Int8, 300)`, and `args` of a `MethodError` has the values of the call.
-- **A thrown tuple that nothing catches** gets the name of Julia in the answer, such as `Tuple{Int64, String}`, and not `Tuple`.
+- **`args` of a `MethodError` has the values of the call,** in the order of Julia: `a > b` gives `(b, a)`, because Julia calls `isless(b, a)`, and a value that does not change into the type of its place gives
+  `(Int64, "a")`, because Julia calls `convert(Int64, "a")`. Julia adds values of its own in two cases, and the language gives only those of the program: a call with keywords, which is `Core.kwcall((size = 2,), draw, 1)`
+  in Julia; and `round`, `div`, `fld` and `cld`, which get a `RoundingMode`. The field `f` of a `MethodError` stays refused.
+- **The call itself gives these values to the run process.** `select_method` gives the entry of the method that the code calls. When no method fits, it gives a function of the run process in place of a method. The code
+  calls it with the values, and the function throws the exception. So a call that finds its method runs no new instruction, and the code of a selection gets no new text. The function `refuse_call`, with the entry 180
+  of the machine, gives the same function for the call of a value that is no function, for a stop in an exact code, and for a keyword that a method does not have. This is a decision of the assistant from 2026-12-24.
+- **`BoundsError(items, (5,))`** is a value that a program can make now, because the language has all of its fields. `InexactError(…)` stays refused, because its method takes each number of values.
+- **A thrown tuple that nothing catches** gets the name of Julia in the answer, such as `Tuple{Int64, String}`, and not `Tuple`. The run process writes the name before the print in the text of the fault, and the
+  size of the name stands beside the number of the type. So the numbers between the processes stay the same.
 
 **The rules of 6.2b.**
 
@@ -950,7 +958,9 @@ the branch of the type parameters, as its session says.
 - [x] **6.2a, step 2:** the checker, the code and the run process. *Done when* each rule above has a test that compares with stock Julia, also with a search for free memory at each check of the code. The test is
   `OpenTupleTest`, which uses 0.6 % of the budget. In `typeof` and in a print, `Tuple{Int,Vararg}` has the name of Julia, `Tuple{Int64, Vararg}`. A place such as a field of the type `Tuple{Vararg{Int}}` converts
   nothing: for `(1, 2.0)`, which Julia changes into `(1, 2)`, the run ends and no `catch` takes this end.
-- [ ] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers.
+- [x] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers. The test of the exceptions is
+  `ExceptionFieldTest`, which compares 24 calls with stock Julia and uses 1.0 % of the budget. The comparison of two runs gives each type of a tuple of each length the kind of `Tuple`, because a value of it has the same
+  form. The update of an instance walks over the types in the braces of such a type, and `Tuple` can hold each struct, as `NamedTuple` can.
 - [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.

@@ -2997,6 +2997,20 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 end
                 return true
             end
+            function read_counters(counters::Tuple{Vararg{Source}}, others::Tuple)
+                declares(writes, others)
+                return length(others) + read_total(counters[1])
+            end
+            function test_counters()
+                return read_counters((Counter(1), Counter(2)), (Counter(3), 1)) == 4
+            end
+            function test_thrown()
+                items = make_items(1)
+                if length(items) == 1
+                    throw(items[1])
+                end
+                return true
+            end
             """
         added_text = "function swap(pair::Tuple{Counter,Int})::Tuple{Int,Counter}\n    return (pair[2], pair[1])\nend\nfunction test_swap()\n    return swap((Counter(1), 3))[1] == 3\nend"
         # The same program with names of the parts. An argument converts nothing, so a function gives the tuple with a part of the type `Source`.
@@ -3071,7 +3085,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             ask("set", "main"; input = program)
             ask("test", "main")
             foreach(thing -> ask("uses", "main", thing), ("Counter", "Counter.total"))
-            foreach(test -> ask("explain", "main", test), ("test_limit", "test_pair", "test_items", "test_throw"))
+            foreach(test -> ask("explain", "main", test), [test for test in ("test_limit", "test_pair", "test_items", "test_throw", "test_counters", "test_thrown") if contains(program, "function $test()")])
             # One branch gives the struct another name, and the other one uses it in a new tuple type.
             ask("branch", "agent", "main")
             ask("rename", "main", "Counter", "Tally")
@@ -3102,6 +3116,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                       """"reason": "`read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""",
                       """its run changed the argument `items` at a place that the declaration does not name", "call": "read_items([(Counter(2), 2)], (Counter(4), 1))\"""",
                       """"reason": "Problem((1, (Counter(1), 2), ()))\"""", """"reason": "Problem((1, (Tally(1), 2), ()))\"""",
+                      """its run changed the argument `counters` at a place that the declaration does not name", "call": "read_counters((Counter(2), Counter(2)), (Counter(3), 1))\"""",
+                      """"exception": "Tuple{Counter, Int64}", "reason": "(Counter(1), 2)\"""", """"exception": "Tuple{Tally, Int64}", "reason": "(Tally(1), 2)\"""",
                       # A new name compiles nothing, and the merge gives it to the types in the tuple types.
                       "function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}"]),
                  (named_tuple_program, added_named_text, [

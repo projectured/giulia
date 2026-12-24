@@ -650,6 +650,11 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
     elseif is_shared_type(old.names, old_type)
         find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, get_shared_content(old.names, old_type)), way)
         return
+    elseif is_open_tuple_type(old.names, old_type)
+        for part in list_tuple_types(old.names, old_type)
+            find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, part), combine_texts([way, "[...]"]))
+        end
+        return
     elseif is_open_type(old, old_type)
         if is_place_of_functions(old, old_type)
             for function_type in functions.types
@@ -931,6 +936,12 @@ function add_open_places!(places::OpenPlaces, bound::BoundProgram, type::Int)
     parts = Int[]
     if is_vector_type(program.names, type)
         parts = [get_element_type(program.names, type)]
+    elseif is_open_tuple_type(program.names, type)
+        # The tuple itself says the type of each part, so each part is in a place of an open type.
+        parts = list_tuple_types(program.names, type)
+        for part in parts
+            push!(places.types, part)
+        end
     elseif is_open_type(program, type)
         push!(places.types, type)
         if is_place_of_functions(program, type)

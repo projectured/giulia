@@ -1071,7 +1071,7 @@ function test_reader_refuses_a_bad_ntuple()
     end
     return are_unread(texts) && are_refused([
         make_refused_signature("f(x::NTuple{101,Int})", "a number from 0 to 100"),
-        make_refused_signature("f(x::Tuple)", "a type is"), make_refused_signature("f(x::Tuple{Int,1})", "a type is")])
+        make_refused_signature("f(x::Tuple{Int,1})", "a type is")])
 end
 
 function test_reader_takes_an_ntuple_of_0_to_100_values()

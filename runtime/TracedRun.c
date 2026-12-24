@@ -403,7 +403,9 @@ static void describe_end(const Side *side, const Call *call, Description *descri
     static const char WAIT_TEXT[] = "the call gives way to another task", THROW_TEXT[] = "the call ended with an exception";
     *description = (Description){0};
     if (side->event == EVENT_FAULT) {
-        if (!has_fault_method(side)) add_bytes(description, side->fault, strlen(side->fault));
+        // The text of a thrown tuple starts with the name of its type.
+        const char *text = side->fault + (side->fault_numbers[0] == FAULT_THROWN ? side->fault_numbers[1] / CONDITION_PLACE_UNIT : 0);
+        if (!has_fault_method(side)) add_bytes(description, text, strlen(text));
     } else if (side->event == EVENT_WAIT) add_bytes(description, WAIT_TEXT, strlen(WAIT_TEXT));
     else if (side->event == EVENT_COMPLETE) add_bytes(description, THROW_TEXT, strlen(THROW_TEXT));
     else describe_value(description, side->input, side->input->signatures[call->slot].result, call->result);

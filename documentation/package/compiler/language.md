@@ -642,8 +642,9 @@ A tuple has a known number of parts, and each part has its own type
   type stops the run when the value is a tuple.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
   program runs, and throw a `TypeError` for another value.
-- **Four small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
-  `Union{Tuple{Int},Tuple{Nothing}}`. A run that `throw((1, "a"))` ends has the exception `Tuple` in the answer, and Julia names the type `Tuple{Int64, String}`. A thrown tuple with names has the exception `NamedTuple`.
+- **Three small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
+  `Union{Tuple{Int},Tuple{Nothing}}`.
+- **A program can throw a tuple.** A run that `throw((1, "a"))` ends has the exception `Tuple{Int64, String}` in the answer, and `throw((width = 1,))` gives `@NamedTuple{width::Int64}`.
 
 ## Tuples with names
 
@@ -916,17 +917,18 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 
 | Fault | Exception | Fields |
 | --- | --- | --- |
-| an index outside of an array or of a text | `BoundsError` | `a` is the array or the text |
+| an index outside of an array, of a tuple or of a text | `BoundsError` | `a` is the array, the tuple or the text; `i` is `(6,)` for an array, and `6` for a tuple or a text |
 | an index in the middle of a character | `StringIndexError` | `string`, `index` |
 | a division by zero, and the smallest number divided by -1 | `DivideError` | |
-| a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8` |
+| a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8`; `args`: the type and the number, such as `(Int8, 300)` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
 | `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0, a loop with the step 0, a new array with a negative count | `ArgumentError` | `msg` |
 | a read of an element without a value, in an array that `Vector{T}(undef, count)` made | `UndefRefError` | |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
-| a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | |
-| a call of a value that is no function, or of a function that does not take these values | `MethodError` | |
+| a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | `args`: the values of the call |
+| a call of a value that is no function, or of a function that does not take these values | `MethodError` | `args`: the values of the call |
+| a value that does not change into the type of its place | `MethodError` | `args`: the type of the place and the value, such as `(Int64, "a")` |
 | `value::Type` with a value of another type | `TypeError` | `func` is `:typeassert`, `context` is `""` |
 | a value of a keyword that does not fit the type of the keyword | `TypeError` | `func` is `Symbol("keyword argument")`, `context` is the name of the keyword |
 | a value of an `invoke` that has not the written type | `TypeError` | `func` is `Symbol("invoke: argument type error")`, `context` is `""` |
@@ -938,10 +940,15 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a call that needs more than the stack of 8 MB | `StackOverflowError` | |
 | a broken `requires` or `provides`, or a value of a struct that breaks its `maintains` | `ConditionError`, a type of the language that stock Julia does not have | `kind`: `:requires` when the caller is wrong, `:provides` when the method is wrong, `:maintains` when a method leaves a broken value; `value`: what the method gave when the condition names it, the broken value for `:maintains`, else `nothing` |
 
-- **Some fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, `f` of a
-  `MethodError` can be a type, which is no value of its own yet, and `expected` and `got` of a `TypeError` hold tuples for an `invoke`. The compiler refuses to
-  read them and names the plan that gives them. A program can not make a value of the first three types itself. The print of such an exception shows what the
-  field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
+- **`i` and `args` hold the values of the program with their types:** `Int8(UInt32(300))` gives `(Int8, 0x0000012c)`. `a > b` gives `(b, a)`, because Julia calls `isless(b, a)`. So does `a >= b`.
+- **Where `i` and `args` differ from Julia:**
+  - The index of a text is always an `Int`. `text[0x09]` gives `9`, and Julia gives `0x09`.
+  - A call with keywords gives the values before the `;`. `draw(1; size = 2)` gives `(1,)`, and Julia gives `((size = 2,), draw, 1)`.
+  - `round`, `div`, `fld` and `cld` give the values of the program. Julia adds a `RoundingMode`.
+  - A value of an open type for a place of the type `Union{Nothing,Int,String}` gives this type, and Julia gives `Union{Int64, String}`. A place of the type `Union{Nothing,Int}` gives `Int64`, as in Julia.
+- **Some fields are not in the language yet:** `f` and `world` of a `MethodError`, because the exception does not hold the called function, and `expected` and `got` of a `TypeError`, which hold tuples for an
+  `invoke`. The compiler refuses to read them. The print of a `MethodError` shows the reason in the place of the function: `MethodError("no method fits the call …", (1, "a"))`.
+- **A program can make a `BoundsError`,** such as `BoundsError(items, (5,))`. It can not make an `InexactError`, whose method takes any number of values, or a `MethodError`.
 - **The print of a `TypeError` can name the types of a `Union` in another order than Julia,** and it keeps a type below another one of them. The order of Julia depends on the names and the
   fields of the types, and a server shows a kept result with the names of now.
 - **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, a use
@@ -1124,8 +1131,8 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``` `catch_backtrace()` is only in a `catch` block``` | `catch_backtrace()` outside of a `catch`, where Julia gives an empty vector |
 | ``` `catch_backtrace` takes no value``` | `catch_backtrace(value)` |
 | ``ErrorException is a type of the language`` | a definition with the name of a type of the language, such as `Exception`, `Int` or `Cint`, and a variable with a name of C such as `Cint` |
-| ``the field i of BoundsError is not in the language yet, because …`` | a read of a field of an exception that needs a tuple or a function as a value |
-| ``BoundsError takes no values yet: the field i …`` | `BoundsError(…)`, `InexactError(…)` or `MethodError(…)`, whose values need these fields |
+| ``the field f of MethodError is not in the language yet, because …`` | a read of a field of an exception that the language does not have |
+| ``InexactError takes no values yet: …`` | `InexactError(…)` and `MethodError(…)` |
 | ``the operators are `+`, `-`, …`` | another operator |
 | ``length is a function of the language; a method of it for a struct has the name `Base.length` `` | a definition with the name of a function, an operator or a type of the language, without `Base.` |
 | ``write a method of a function of the language as `function Base.length(argument::Type)`, …`` | another form after `function Base.`, such as `Base.:==`, which Julia does not read either, or a function without a method |

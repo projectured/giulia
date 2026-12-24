@@ -556,20 +556,25 @@ function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, 
     end
     wide = write_wide!(writer, from, value, is_signed(from))
     if to == NAME_BOOL
-        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, "2")
+        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, make_number_fault_text(2, from, to))
     elseif from == NAME_BOOL || holds_each_number(to, from)
         return write_narrow!(writer, to, wide)
     elseif is_signed(from) && is_signed(to)
         # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
         half = make_number_text(1 << (count_number_bits(to) - 1))
         moved = add_value!(writer, ["add i64 ", wide, ", ", half])
-        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, make_number_fault_text(0, from, to))
     elseif count_number_bits(from) == count_number_bits(to)
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "1")
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, make_number_fault_text(1, from, to))
     else
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, make_number_fault_text(0, from, to))
     end
     return write_narrow!(writer, to, wide)
+end
+
+# The second number of a `FAULT_NUMBER`, from which the run process makes the fields of the `InexactError`: which function of Julia throws it, and the two types.
+function make_number_fault_text(kind::Int, from::Int, to::Int)
+    return make_number_text(kind + 4 * (to - FIRST_TYPE + 16 * (from - FIRST_TYPE)))
 end
 
 # A number, or a `Bool`, as a float of the type `to`: the float nearest to its value, as in Julia.

@@ -1400,7 +1400,7 @@ end
 
 # A program can not read the fields `args` and `condition` of the exceptions.
 function test_checker_refuses_a_field_that_no_exception_has_for_a_program()
-    return find_wrong_field_refusals([FieldRefusal("Exception", "size", ""), FieldRefusal("Exception", "args", ""),
+    return find_wrong_field_refusals([FieldRefusal("Exception", "size", ""), FieldRefusal("Exception", "f", ""),
                                       FieldRefusal("Exception", "condition", "")]) == ""
 end
 
@@ -4241,12 +4241,8 @@ function make_field_read_text(exception::String, field::String)::String
     return combine_texts(["function f(x::Any)\n x isa ", exception, " || return 0\n y = x.", field, "\n return 1\nend"])
 end
 
-function make_tuple_reason()::String
-    return "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-end
-
-function make_value_reason()::String
-    return "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it together with `args`"
+function make_function_reason()::String
+    return "is not in the language yet, because the exception does not hold the called function"
 end
 
 function make_condition_reason()::String
@@ -4267,10 +4263,8 @@ struct ExceptionField
 end
 
 function test_checker_refuses_a_field_of_an_exception_that_the_language_does_not_have()
-    tuple = make_tuple_reason()
-    value = make_value_reason()
-    missing_fields = [MissingField("BoundsError", "i", tuple), MissingField("InexactError", "args", tuple), MissingField("MethodError", "args", tuple),
-               MissingField("MethodError", "f", value), MissingField("MethodError", "world", value)]
+    reason = make_function_reason()
+    missing_fields = [MissingField("MethodError", "f", reason), MissingField("MethodError", "world", reason)]
     cases = CheckCase[]
     for entry in missing_fields
         push!(cases, make_error_case(make_field_read_text(entry.exception, entry.field), "f(Any)", 3,
@@ -4284,7 +4278,8 @@ function test_checker_refuses_a_field_of_an_exception_that_the_language_does_not
 end
 
 function test_checker_takes_the_fields_of_exceptions_that_the_language_has()
-    fields = [ExceptionField("BoundsError", "a"), ExceptionField("InexactError", "func"), ExceptionField("StringIndexError", "index"),
+    fields = [ExceptionField("BoundsError", "a"), ExceptionField("BoundsError", "i"), ExceptionField("InexactError", "func"),
+              ExceptionField("InexactError", "args"), ExceptionField("MethodError", "args"), ExceptionField("StringIndexError", "index"),
               ExceptionField("DomainError", "val"), ExceptionField("DomainError", "msg"), ExceptionField("ArgumentError", "msg"),
               ExceptionField("UndefKeywordError", "var"), ExceptionField("ConditionError", "kind"), ExceptionField("ConditionError", "value")]
     cases = CheckCase[]
@@ -4294,23 +4289,20 @@ function test_checker_takes_the_fields_of_exceptions_that_the_language_has()
     return find_first_wrong_case(cases) == ""
 end
 
-# A call of a constructor of an exception, the name of the exception, and the field that takes no value.
+# A call of a constructor of an exception, and why it takes no values.
 struct ExceptionCall
     call::String
-    exception::String
-    field::String
-    reason::String
+    message::String
 end
 
 function test_checker_refuses_a_value_of_an_exception_that_takes_none()
-    tuple = make_tuple_reason()
-    calls = [ExceptionCall("BoundsError([1], 2)", "BoundsError", "i", tuple), ExceptionCall("InexactError(:Int8, 300)", "InexactError", "args", tuple),
-             ExceptionCall("MethodError(1, 2)", "MethodError", "f", make_value_reason())]
-    cases = [make_error_case("function f()\n throw(ConditionError(:requires, 1))\nend", "f()", 2,
-                             combine_texts(["ConditionError takes no values yet: the field condition ", make_condition_reason()]))]
+    calls = [ExceptionCall("ConditionError(:requires, 1)", combine_texts(["ConditionError takes no values yet: the field condition ", make_condition_reason()])),
+             ExceptionCall("InexactError(:Int8, 300)",
+                           "InexactError takes no values yet: Julia takes any number of values for the field args, and such a method is not in the language yet"),
+             ExceptionCall("MethodError(1, 2)", combine_texts(["MethodError takes no values yet: the field f ", make_function_reason()]))]
+    cases = [make_valid_case("function f()\n throw(BoundsError([1], (2,)))\nend")]
     for entry in calls
-        push!(cases, make_error_case(combine_texts(["function f()\n throw(", entry.call, ")\nend"]), "f()", 2,
-                                     combine_texts([entry.exception, " takes no values yet: the field ", entry.field, " ", entry.reason])))
+        push!(cases, make_error_case(combine_texts(["function f()\n throw(", entry.call, ")\nend"]), "f()", 2, entry.message))
     end
     return find_first_wrong_case(cases) == ""
 end

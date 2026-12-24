@@ -922,17 +922,18 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
                    "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")\n" *
-                   "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)])\noptions = NamedTuple[]\npush!(options, (point = Point(6),))\noption = options[1]"
+                   "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)])\noptions = NamedTuple[]\npush!(options, (point = Point(6),))\noption = options[1]\n" *
+                   "marks = (points..., Point(7))\ntuples = Tuple[]\npush!(tuples, (Point(8), 1))"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
             newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
-                  [("box", "box.point", "Point"), ("option", "option", "Point"), ("options", "options[...]", "Point"), ("pair", "pair[2][1]", "Point"),
-                   ("place", "place.at[...].point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
-            @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
-            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf", "pair", "place", "options", "option")["forgotten"]) ==
-                  ["box", "option", "options", "pair", "place", "point", "points", "shelf"]
+                  [("box", "box.point", "Point"), ("marks", "marks[...]", "Point"), ("option", "option", "Point"), ("options", "options[...]", "Point"), ("pair", "pair[2][1]", "Point"),
+                   ("place", "place.at[...].point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point"), ("tuples", "tuples[...][...]", "Point")]
+            @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points) + marks[2].x")["value"] == "15"
+            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf", "pair", "place", "options", "option", "marks", "tuples")["forgotten"]) ==
+                  ["box", "marks", "option", "options", "pair", "place", "point", "points", "shelf", "tuples"]
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"

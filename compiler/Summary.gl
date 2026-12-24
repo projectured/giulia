@@ -1625,7 +1625,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for part in node.children
             add_value_steps!(facts, checker, part)
         end
-        if node.target == STOP_METHOD
+        if is_method_stop(node.target)
             add_throw!(facts, checker, NAME_METHOD_ERROR, node)
         elseif node.target == STOP_TYPE
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)

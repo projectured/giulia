@@ -7,11 +7,12 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
                              "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch",
                              "run_catch_argument", "run_catch_scopes", "run_without_dead_code"]
 
-# The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
-# language yet.
+# The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because the field `f` of a `MethodError` holds the
+# text of the reason here.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
-                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "null", "count", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
-const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
+                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "null", "count", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last",
+                "index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus"]
+const FAULTS_WITH_MISSING_FIELD = ["method", "two"]
 const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "field", "error"]
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
@@ -53,19 +54,13 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
     end
 end
 
-# Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
 @testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
     @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
 end
 
 @testset "the print of an exception with a field that is not in the language" begin
-    prints = Dict(
-        "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
-        "UInt64" => "InexactError(:convert, -1)", "Int32" => "InexactError(:convert, 4294967045)", "half" => "InexactError(:Int64, 4.5)",
-        "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\")")
-    calls = ["fail_caught" => fault for fault in keys(prints)]
-    results = run_calls(get_language_program(), calls)
-    @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []
+    @test only(run_calls(get_language_program(), ["fail_caught" => "method"])).text ==
+          "Caught(MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\", (Wheel(6), Wheel(6))))"
 end
 
 @testset "a search for free memory at each new value keeps the exception that a `catch` takes" begin

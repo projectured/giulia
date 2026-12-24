@@ -1323,10 +1323,12 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         write_stop!(writer, node)
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
+        values = String[]
+        for value in node.children[1].children
+            push!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
+        end
         note_node!(writer, node)
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_METHOD), ", i64 0, i64 \$",
-            make_number_text(node.children[1].target), ")"])
-        add_line!(writer, ["unreachable"])
+        write_refused_call!(writer, REFUSED_SELECTION, combine_texts(["\$", make_number_text(node.children[1].target)]), length(values), values)
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL
         value = write_value!(writer, node.children[1])
@@ -1350,7 +1352,21 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     return true
 end
 
-# Whether a value in a made tree is the exception of a call that no method fits. The machine makes it, with the names of the block `methods f(T)`.
+# Throw the `MethodError` of a call that no method takes. The run process gives the function that throws it, and the call of this function gives the values, each one as a
+# value of an open type. `kind` says what the number `first` is. A `count` below 0 is -1 minus the count of the values, and says that a value has a wrong type.
+function write_refused_call!(writer::LlvmWriter, kind::Int, first::String, count::Int, values::Vector{String})
+    refused = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(kind), ", i64 ", first, ", i64 ",
+        make_number_text(count), ")"])
+    arguments = ["ptr %table"]
+    for value in values
+        push!(arguments, combine_texts(["ptr ", value]))
+    end
+    add_line!(writer, ["call void ", refused, "(", join_texts(arguments, ", "), ")"])
+    add_line!(writer, ["unreachable"])
+end
+
+# Whether a value in a made tree is the exception of a call that no method fits. Its children are the values of the call before the `;`. The machine makes it, with the
+# names of the block `methods f(T)`.
 function is_missing_method(checker::FunctionChecker, node::Node)
     return node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], METHODS_SLOT_START)
 end
@@ -1853,7 +1869,12 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
         push!(numbers, get_type_number!(writer, type))
     end
-    for type in [NAME_STRING, NAME_INT, NAME_FLOAT64, NAME_FLOAT32, NAME_NOTHING_TYPE]
+    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_TUPLE]
+    for type in FIRST_TYPE:LAST_NUMBER_TYPE
+        push!(types, type)
+    end
+    push!(types, NAME_BOOL)
+    for type in types
         push!(numbers, get_type_number!(writer, type))
     end
     for type in others

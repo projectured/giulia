@@ -241,6 +241,23 @@ const TUPLE_TEST_PROGRAM = """
         add_open!(items, 4)
         return counter.total == 4
     end
+    function add_counter(counters::Tuple{Vararg{Counter}}, counter::Counter)::Tuple{Vararg{Counter}}
+        return (counters..., counter)
+    end
+    function test_counters()
+        return add_counter((Counter(1), Counter(2)), Counter(3))[3].total == 3
+    end
+    function catch_index(numbers::Vector{Int}, index::Int)
+        try
+            return numbers[index]
+        catch exception
+            return exception
+        end
+    end
+    function test_index()
+        exception = catch_index([1, 2], 3)
+        return exception isa BoundsError && exception.i === (3,)
+    end
     """
 
 # Tuples with names whose types the code knows, and tuples with names in places of `NamedTuple` and of `Any`.
@@ -369,6 +386,10 @@ const OPEN_VALUE_CASES = [
     ("test_items()", change_tuples("text, (2, 3.5)))\n" => "text))\n"),
      ("make_items(\\\"a\\\")", "result[1]", "(UInt8(1), \\\"a\\\", (2, 3.5))", "(UInt8(1), \\\"a\\\")")),
     ("test_open()", change_tuples("total = number" => "total = number + 1"), ("add_open!([(5, Counter(1))], 4)", "items[1][2].total", "4", "5")),
+    # A tuple whose count of parts only the run knows, the tuple in a field of an exception, and a tuple that the run throws.
+    ("test_counters()", change_tuples("(counters..., counter)" => "(counters..., Counter(4))"), ("add_counter((Counter(1), Counter(2)), Counter(3))", "result[3]", "Counter(3)", "Counter(4)")),
+    ("test_index()", change_tuples("numbers[index]" => "numbers[index + 1]"), ("catch_index([1, 2], 3)", "result.i[1]", "3", "4")),
+    ("test_split()", change_tuples("return (div(number, 10)" => "if number > 40\n throw((number, \"a\"))\n end\n return (div(number, 10)"), ("split_number(47)", nothing, "(4, 7)", "(47, \\\"a\\\")")),
     # The same for tuples with names. A tuple with other names, a tuple without parts and a tuple with another written type of a part are other values.
     ("test_size()", change_named_tuples("height = 2 * number" => "height = 3 * number"), ("make_size(3)", "result.height", "6", "9")),
     ("test_steps()", change_named_tuples("+ row.step" => "+ 1"), ("add_steps!([(counter = Counter(1), step = 2)])", "rows[1].counter.total", "3", "2")),

@@ -6,7 +6,8 @@
 # `called f(Any)` and `called Closure {1, f(Int)}(Any)` get the called value and then each argument as a pointer to a value of an open type, and give the
 # result in the same form, or a null address when the function gives none. They test the types of the arguments, or select the method.
 #
-# The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, the
+# The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute and with
+# `CALLED_MARK` for a call whose first value is the called struct, the
 # number of the places of the call, and the place in bytes of the names from the start of the block. Then for each method: the slot of its entry, or in the block `has f(T)` the place of
 # the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it accepts each
 # value that the call can have there, and their type numbers. Then for each method a row of bits, one number for each 64 methods: the bit of
@@ -20,6 +21,8 @@
 
 # The bit in the number of the methods in a block, when the language computes the call for values that no method takes.
 const LANGUAGE_MARK = 4294967296
+# The bit there, when the first value of the call is the called struct. Julia does not count it among the values of a `MethodError`.
+const CALLED_MARK = 17179869184
 
 function compute_selection_code(program::Program, slot::Int)
     names = program.names
@@ -672,8 +675,10 @@ end
 
 # End the run in the code of `called …` for a call that no method takes, with a count of values that only Julia has, such as `+(x)`.
 function write_count_refusal!(writer::LlvmWriter, name::Int, count::Int)
-    add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_OTHER_COUNT + OPERATION_WITHOUT_METHOD),
-        ", ptr %a2, ptr ", write_number_address(find_usual_operation(name)), ", ptr ", write_number_address(count), ", ptr ", write_language_types!(writer), ")"])
+    refused = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ",
+        make_number_text(OPERATION_OTHER_COUNT + OPERATION_WITHOUT_METHOD), ", ptr %a2, ptr ", write_number_address(find_usual_operation(name)), ", ptr ",
+        write_number_address(count), ", ptr ", write_language_types!(writer), ")"])
+    add_line!(writer, ["call void ", refused, "(ptr %table, ptr ", join_texts(list_pointer_names(2, count + 1), ", ptr "), ")"])
     add_line!(writer, ["unreachable"])
 end
 
@@ -711,11 +716,19 @@ function write_wrong_methods!(writer::LlvmWriter, methods::Vector{Int})
     add_line!(writer, ["unreachable"])
 end
 
-# Stop the run at the call of a value that takes no such values.
+# Stop the run at the call of a value with `count` values, one of which has a type that the function does not take.
 function write_call_stop!(writer::LlvmWriter, count::Int)
     called = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_CALL), ", i64 ", called, ", i64 ",
-        make_number_text(count), ")"])
+    write_refused_call!(writer, REFUSED_VALUE, called, -1 - count, list_pointer_names(1, count + 1))
+end
+
+# The arguments of a slot from `first` to `last`, which are pointers.
+function list_pointer_names(first::Int, last::Int)
+    pointers = String[]
+    for index in first:last
+        push!(pointers, combine_texts(["%a", make_number_text(index)]))
+    end
+    return pointers
 end
 
 # The code of `called …` for the code of a closure or for one method. The called value is the first pointer. A closure and a method of a struct get it. The type of a
@@ -756,8 +769,7 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     if is_good != "true"
         add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
         add_label!(writer, "wrong", number)
-        write_call_stop!(writer, 0 - count)
-        add_line!(writer, ["unreachable"])
+        write_call_stop!(writer, count)
         add_label!(writer, "fits", number)
     end
     llvm_types = String[]
@@ -856,6 +868,9 @@ function compute_methods_block(program::Program, slot::Int)
     count = length(methods)
     if !is_question && find_call_operation(program, call) != 0
         count = count + LANGUAGE_MARK
+    end
+    if count_called_values(names, call) > 0
+        count = count + CALLED_MARK
     end
     words = [make_number_text(count), make_number_text(place_count), ""]
     for index in 1:length(methods)

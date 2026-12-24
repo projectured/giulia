@@ -279,7 +279,7 @@ function list_julia_fields(names::TextTable, type::Int)
     elseif type == NAME_DATA_TYPE
         return ["name", "super", "parameters", "types", "instance", "layout", "hash", "flags"]
     elseif type == NAME_METHOD_ERROR
-        return ["args", "world"]
+        return ["world"]
     elseif type == NAME_TASK
         return ["next", "queue", "storage", "donenotify", "scope", "code", "backtrace", "sticky", "priority", "_state", "_isexception", "rngState0", "rngState1",
                 "rngState2", "rngState3", "rngState4", "metrics_enabled", "first_enqueued_at", "last_started_running_at", "running_time_ns", "finished_at", "invoked"]

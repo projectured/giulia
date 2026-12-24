@@ -101,6 +101,26 @@ static bool is_exception(int64_t kind) {
     }
 }
 
+static int32_t get_type(const void *object) { return *(const int32_t *)((const char *)object - HEADER_SIZE); }
+
+// The call of the last `MethodError`: the values that `make_exception` puts into its `args`, after the type `type` when it is not 0. The text of the reason is
+// in `fault_text`.
+static struct {
+    int64_t type, count, room;
+    const char **values;
+    char **table;                       // that of the code which gives the values to `throw_refused_call`
+    bool has_called;                    // whether the first value that the code gives is the called one
+} refused_call;
+
+static void note_refused_call(int64_t type, int64_t count) {
+    if (count > refused_call.room) {
+        refused_call.room = 2 * count + 8;
+        refused_call.values = reallocate(refused_call.values, refused_call.room * sizeof *refused_call.values);
+    }
+    refused_call.type = type;
+    refused_call.count = count;
+}
+
 // Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
 // handler, an exception leaves each call.
 static bool is_left(const void *record, const Handler *handler) { return !handler || (uintptr_t)record < (uintptr_t)handler->registers[2]; }
@@ -378,7 +398,6 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
     }
 }
 
-_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second);
 
 // The name of the type of a value of an open type, as the program shows it, in a text that lives until the next call.
 static const char *get_type_name(char **table, int64_t value) {
@@ -396,12 +415,12 @@ static bool has_julia_count(const char *type_name, int64_t count) {
     return false;
 }
 
-// Writes the reason of the call of a value that takes no such values, and returns the kind of the fault.
-static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
+// Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
+static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
     int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
     const char *name = get_type_name(table, called);
-    if (kind == VALUE_FUNCTION && has_julia_count(name, count)) {
+    if (kind == VALUE_FUNCTION && fits_count && has_julia_count(name, count)) {
         snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with %" PRId64 " %s yet, and Julia has one", name, count, count == 1 ? "value" : "values");
         return FAULT_LANGUAGE_LIMIT;
     }
@@ -409,7 +428,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
     else if (kind != VALUE_FUNCTION)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value of the type %s, which is no function", name);
-    else if (count < 0)
+    else if (!fits_count)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with the types of its values", name);
     else
         snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with %" PRId64 " %s", name, count, count == 1 ? "value" : "values");
@@ -418,7 +437,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
 
 // Whether an address is that of a tuple in the place of an open type. In the machine code of the compiler, each value has the type number 0.
 static bool is_tuple(char **table, const char *value) {
-    int32_t type = *(const int32_t *)(value - HEADER_SIZE);
+    int32_t type = get_type(value);
     return type != 0 && ((const TypeDescription *)table[type])->kind == DESCRIPTION_TUPLE;
 }
 
@@ -468,6 +487,9 @@ static RARE void list_waiting_tasks(const TaskLine *tasks, WaitingTasks *list) {
 static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "InterruptException";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
+
+// The bytes that the name of the type of a thrown tuple can have in the text of a fault.
+enum { TUPLE_NAME_LIMIT = 200 };
 
 // Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
 // place of the condition for a broken condition, whose text is the value of the method or "". A broken condition of a struct has the value of the struct
@@ -554,7 +576,6 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     }
     case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
-    case FAULT_CALL: break;             // it is a `FAULT_METHOD` now
     case FAULT_TYPE: {
         Text *const *names = get_machine(table)->names;
         const Text *type = names && second > 0 ? names[second] : NULL;
@@ -585,10 +606,22 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
             break;
         }
         size_t size;
-        print_open_value(table, (const char *)&first, &printed_value, &size);
+        const char *exception = (const char *)first;
+        print_open_value(table, (const char *)&exception, &printed_value, &size);
+        fault.first = get_type(exception);
+        // All tuples have one number of the type, so the text starts with the name of the type. A longer name would fill the text of a traced run.
+        char *name = is_tuple(table, exception) ? make_type_name(table, exception) : NULL;
+        size_t name_size = name ? strlen(name) : 0;
+        if (name_size > 0 && name_size <= TUPLE_NAME_LIMIT) {
+            printed_value = reallocate(printed_value, name_size + size + 1);
+            memmove(printed_value + name_size, printed_value, size);
+            memcpy(printed_value, name, name_size);
+            size += name_size;
+            fault.first += (int64_t)name_size * CONDITION_PLACE_UNIT;
+        }
+        free(name);
         fault.text = printed_value;
         fault.size = (int64_t)size;
-        fault.first = *(const int32_t *)((const char *)first - HEADER_SIZE);
         break;
     }
     }
@@ -605,15 +638,6 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     if (kind == FAULT_DECLARES && first < 0) first = -first;            // the word of a test
-    if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
-    if (kind == FAULT_METHOD && first) {
-        copy_reason((const Text *)first);
-        first = 0;
-    }
-    if (kind == FAULT_CALL) {
-        kind = write_call_reason(table, first, second);
-        first = second = 0;
-    }
     if (kind == FAULT_LANGUAGE_LIMIT && first) {
         snprintf(fault_text, sizeof fault_text, "the call of a value of the type %s would select its method by the types in a tuple, which is not in the language yet", get_type_name(table, first));
         first = 0;
@@ -630,6 +654,13 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         jump_to_handler(machine);
     }
     end_run(table, kind, first, second);
+}
+
+// Throws the `MethodError` of a call with the values `values`, whose reason is in `fault_text`. When `type` is not 0, this type is the first value of the call.
+_Noreturn static RARE void refuse_values(char **table, int64_t type, int64_t count, const char *const *values) {
+    note_refused_call(type, count);
+    if (count > 0) memcpy(refused_call.values, values, count * sizeof *values);
+    stop(table, FAULT_METHOD, 0, 0);
 }
 
 _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
@@ -741,6 +772,8 @@ static void write_exponent_message(char *message, int64_t n) {
              n, n, n, n, n, -(uint64_t)n, n, n, n);
 }
 
+static const char *find_typed_part(char **table, const char *tuple, int64_t index, int64_t *type);
+
 // Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
 // again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
 _Noreturn static void stop_at_exception(char **table, char *exception) {
@@ -755,9 +788,15 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     if (has_type_name(table, exception, "ErrorException")) {
         end_run(table, FAULT_ERROR, fields[0], 0);
     } else if (has_type_name(table, exception, "BoundsError")) {
-        const Text *type = get_machine(table)->names[*(const int32_t *)((const char *)fields[0] - HEADER_SIZE)];
-        bool has_elements = is_tuple(table, (const char *)fields[0]) || (type && strncmp(type->bytes, "Vector{", 7) == 0);
-        end_run(table, has_elements ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
+        // A program can make this exception with each two values.
+        const char *values = (const char *)fields[0], *index = (const char *)fields[1];
+        const Text *type = get_machine(table)->names[get_type(values)];
+        bool is_text = has_type_name(table, values, "String"), is_array = type && strncmp(type->bytes, "Vector{", 7) == 0;
+        int64_t index_type = get_type(index);
+        if (is_array && is_tuple(table, index) && ((const Tuple *)index)->count == 1) index = find_typed_part(table, index, 1, &index_type);
+        const Text *index_name = get_machine(table)->names[index_type];
+        if (index_name && has_text(index_name, "Int64") && (is_text || is_array || is_tuple(table, values)))
+            end_run(table, is_text ? FAULT_TEXT_BOUNDS : FAULT_INDEX, *(const int64_t *)index, fields[0]);
     } else if (has_type_name(table, exception, "StringIndexError")) {
         end_run(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "DivideError")) {
@@ -765,10 +804,16 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     } else if (has_type_name(table, exception, FULL_STACK_TYPE)) {
         end_run(table, FAULT_STACK, 0, 0);
     } else if (has_type_name(table, exception, "InexactError")) {
-        const char *number = (const char *)fields[1];
-        if (has_type_name(table, number, "Float64")) end_run(table, FAULT_FLOAT, *(const int64_t *)number, 0);
-        if (has_type_name(table, number, "Float32")) end_run(table, FAULT_FLOAT, read_bits(*(const float *)number), 1);
-        end_run(table, FAULT_NUMBER, *(const int64_t *)number, 0);
+        int64_t type;
+        const char *place = find_typed_part(table, (const char *)fields[1], 2, &type);
+        const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+        if (part->kind == VALUE_FLOAT32) end_run(table, FAULT_FLOAT, read_bits(*(const float *)place), 1);
+        int64_t number = 0;                                         // a part of a small type has only its own bytes
+        memcpy(&number, place, ((const TypeDescription *)table[type])->size);
+        if (part->kind == VALUE_FLOAT64) end_run(table, FAULT_FLOAT, number, 0);
+        int unused = 64 - 8 * (int)((const TypeDescription *)table[type])->size;
+        bool is_signed = part->kind == VALUE_INT || part->kind == VALUE_INT8 || part->kind == VALUE_INT16 || part->kind == VALUE_INT32;
+        end_run(table, FAULT_NUMBER, is_signed ? (int64_t)((uint64_t)number << unused) >> unused : number, 0);
     } else if (has_type_name(table, exception, "DomainError")) {
         const char *value = (const char *)fields[0];
         const Text *message = (const Text *)fields[1];
@@ -897,8 +942,6 @@ static char *make_object(char **table, int64_t type, int64_t size) {
     *(int64_t *)memory = type;
     return memory + HEADER_SIZE;
 }
-
-static int32_t get_type(const void *object) { return *(const int32_t *)((const char *)object - HEADER_SIZE); }
 
 // Gives memory for the elements of an array, after the 16 bytes that `Runtime.h` describes.
 static char *make_elements(char **table, int32_t array_type, int64_t room, int64_t size) {
@@ -1307,6 +1350,13 @@ static TuplePart walk_to_part(char **table, const Tuple *tuple, int64_t index) {
 
 static const char *find_part(char **table, const Tuple *tuple, int64_t index) { return walk_to_part(table, tuple, index).value; }
 
+// The same with the number of the type of the part.
+static const char *find_typed_part(char **table, const char *tuple, int64_t index, int64_t *type) {
+    TuplePart part = walk_to_part(table, (const Tuple *)tuple, index);
+    *type = part.type;
+    return part.value;
+}
+
 // This function still has the place of the part, so a search for free memory does not move the tuple.
 static char *make_part_value(char **table, const TuplePart *part) {
     if (part->is_address) return *(char *const *)part->value;
@@ -1335,10 +1385,11 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 }
 
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
-// the values in them.
+// the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, TUPLE_TYPE, INT_TYPE,
+                     FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
@@ -1411,6 +1462,26 @@ static char *make_float(char **table, const int64_t *types, int64_t bits, bool i
     return make_half_word(table, types[FLOAT32_TYPE], word);
 }
 
+// The type of numbers at a place of `enum LanguageType`, or `Bool`, which stands at the place 12 there.
+static int64_t get_number_type(const int64_t *types, int64_t place) { return types[place == 12 ? BOOL_TYPE : INT_TYPE + place]; }
+
+// The exception of a number that does not fit into the type at the place `target`. Its field `args` has this type and the number.
+static char *make_number_error(char **table, const int64_t *types, const char *function, int64_t target, char *number) {
+    char *values[] = {make_word(table, types[DATA_TYPE], (int64_t)table[get_number_type(types, target)]), number};
+    int64_t arguments = (int64_t)make_tuple(table, types[TUPLE_TYPE], 2, values);
+    return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, function), arguments);
+}
+
+// The exception of the last refused call. The first field has the text of the reason.
+static char *make_method_error(char **table, const int64_t *types) {
+    int64_t skipped = refused_call.type != 0, count = refused_call.count + skipped;
+    char *values[count + 1];
+    memcpy(values + skipped, refused_call.values, refused_call.count * sizeof *values);
+    if (skipped) values[0] = make_word(table, types[DATA_TYPE], (int64_t)table[refused_call.type]);
+    int64_t arguments = (int64_t)make_tuple(table, types[TUPLE_TYPE], count, values);
+    return make_two_words(table, types[METHOD_ERROR], copy_message(table, types, fault_text), arguments);
+}
+
 // The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
 static char *make_exception(char **table, const int64_t *types) {
     static const char *const types_of_floats[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", [12] = "Bool"};   // as from `FIRST_TYPE` on
@@ -1418,13 +1489,19 @@ static char *make_exception(char **table, const int64_t *types) {
     int64_t first = thrown.first, second = thrown.second;
     switch ((enum FaultKind)thrown.kind) {
     case FAULT_INDEX:
-    case FAULT_TEXT_BOUNDS: return make_two_words(table, types[BOUNDS_ERROR], second, first);
+    case FAULT_TEXT_BOUNDS: {
+        char *index = make_word(table, types[INT_TYPE], first);
+        // Julia calls a function with a variable number of indexes for an array.
+        if (thrown.kind == FAULT_INDEX && !is_tuple(table, (const char *)second)) index = make_tuple(table, types[TUPLE_TYPE], 1, &index);
+        return make_two_words(table, types[BOUNDS_ERROR], second, (int64_t)index);
+    }
     case FAULT_TEXT_INDEX: return make_two_words(table, types[STRING_INDEX_ERROR], second, first);
     case FAULT_DIVISION: return make_object(table, types[DIVIDE_ERROR], 0);
     case FAULT_NUMBER:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, functions_of_numbers[second]), (int64_t)make_word(table, types[INT_TYPE], first));
+        return make_number_error(table, types, functions_of_numbers[second % NUMBER_PLACE_UNIT], second / NUMBER_PLACE_UNIT % NUMBER_PLACE_COUNT,
+                                 make_word(table, get_number_type(types, second / NUMBER_PLACE_UNIT / NUMBER_PLACE_COUNT), first));
     case FAULT_FLOAT:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, types_of_floats[second / 2]), (int64_t)make_float(table, types, first, second % 2));
+        return make_number_error(table, types, types_of_floats[second / 2], second / 2, make_float(table, types, first, second % 2));
     case FAULT_SQRT: {
         int64_t number = (int64_t)make_float(table, types, first, second);
         return make_two_words(table, types[DOMAIN_ERROR], number, copy_message(table, types, SQRT_MESSAGE));
@@ -1444,7 +1521,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_OVERFLOW: return make_word(table, types[OVERFLOW_ERROR], copy_message(table, types, number_message->bytes));
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
-    case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
+    case FAULT_METHOD: return make_method_error(table, types);
     case FAULT_TYPE: return make_type_error(table, types, first, second);
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
     case FAULT_FIELD: return make_two_words(table, types[FIELD_ERROR], (int64_t)table[first], second);
@@ -1599,7 +1676,8 @@ char *call_function_value(char **table, char *function) {
             if (calls[1 + 2 * index] == 0) return ((char *(*)(char **, char *))table[calls[2 + 2 * index]])(table, function);
     }
     ((char *)table)[-type] = 1;
-    stop(table, FAULT_CALL, (int64_t)function, 0);
+    if (write_call_reason(table, (int64_t)function, 0, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    refuse_values(table, 0, 0, NULL);
 }
 
 static void fix_address(char **table, char *value) {
@@ -1681,6 +1759,8 @@ static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 // The bit in the number of the methods of a block, when the language computes the call for values that no method of the program takes, such as `a + b`.
 // `select_method` then gives NULL for such values, and the code of the call computes them.
 static const int64_t LANGUAGE_MARK = (int64_t)1 << 32;
+// The bit for the call of a struct, whose first value is this struct and no argument.
+static const int64_t CALLED_MARK = (int64_t)1 << 34;
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -1772,10 +1852,10 @@ static const char *find_selection_name(const char *names, int64_t number, int *s
     return name;
 }
 
-// Throws a `MethodError` when no method fits the types, or when two fit and none of them accepts fewer types than the other. The names are those
+// Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
-_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second) {
+static RARE void write_selection_reason(char **table, int64_t methods_slot, int64_t first, int64_t second) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     Text *const *kept = get_machine(table)->names;
     const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
@@ -1789,7 +1869,48 @@ _Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t
         snprintf(fault_text, sizeof fault_text, "the call %.*s fits %.*s and %.*s with the types of its values, and none of them accepts fewer types",
                  call_size, call, first_size, first_name, second_size, second_name);
     }
+}
+
+// Throws the `MethodError` of a call that no method takes. The code of the call calls this function in place of a method, so the values of the call are its
+// arguments. A result of many words comes back at an address, which stands before the arguments then.
+static char *throw_refused_call(char **first, ...) {
+    va_list rest;
+    va_start(rest, first);
+    char **table = refused_call.table;
+    if (first != table) va_arg(rest, char **);
+    if (refused_call.has_called) va_arg(rest, char *);
+    for (int64_t index = 0; index < refused_call.count; index++) refused_call.values[index] = va_arg(rest, const char *);
+    va_end(rest);
     stop(table, FAULT_METHOD, 0, 0);
+}
+
+__attribute__((visibility("hidden"))) extern __typeof__(throw_refused_call) enter_throw_refused_call;
+
+// Gives this function for a call with `count` arguments, whose reason is in `fault_text`.
+static RARE char *take_refused_call(char **table, int64_t count, bool has_called) {
+    note_refused_call(0, count);
+    refused_call.table = table;
+    refused_call.has_called = has_called;
+    return (char *)enter_throw_refused_call;
+}
+
+// The same for a call that selects its method. `count` is the count of the values that select it.
+static char *take_refused_selection(char **table, int64_t methods_slot, int64_t count) {
+    bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
+    return take_refused_call(table, count - has_called, has_called);
+}
+
+// The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
+static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count) {
+    bool fits_count = count >= 0;
+    if (!fits_count) count = -1 - count;
+    if (kind == REFUSED_VALUE && write_call_reason(table, first, count, fits_count) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    if (kind == REFUSED_TEXT) copy_reason((const Text *)first);
+    if (kind == REFUSED_SELECTION) {
+        write_selection_reason(table, first, -1, -1);
+        return take_refused_selection(table, first, count);
+    }
+    return take_refused_call(table, count, kind == REFUSED_VALUE);
 }
 
 _Noreturn static void stop_full_record(char **table) {
@@ -1809,11 +1930,11 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
 }
 
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
-// gives -1 when no method fits, and it ends the run when two fit and none of them wins. The text then names the first two methods that fit
+// gives -1 when no method fits, and -2 with the text of the reason when two fit and none of them wins. The text then names the first two methods that fit
 // and that no other method that fits beats, as the compiler names them for exact types.
 static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    int64_t method_count = methods[0] & ~LANGUAGE_MARK;
+    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
     int64_t row_size = (method_count + 63) / 64;
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
@@ -1846,7 +1967,8 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         else if (second < 0) second = method;
     }
     if (first < 0) return -1;
-    stop_selection(table, methods_slot, first, second);
+    write_selection_reason(table, methods_slot, first, second);
+    return -2;
 }
 
 // Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
@@ -2010,7 +2132,7 @@ static void add_selection_row(const int64_t *methods, const int64_t *key, int64_
     selection_count++;
 }
 
-// The slot of the entry of the method that wins for the types, or 0 when no method fits. A new row goes into the table and into the record of
+// The slot of the entry of the method that wins for the types, 0 when no method fits, or -1 when two fit and none wins. A new row goes into the table and into the record of
 // a test. `select` is the slot of `select f(T)` or of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a
 // method is its place in the block.
 static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
@@ -2022,7 +2144,7 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
         if (row->methods) return row->entry;
     }
     int64_t entry = 0;
-    find_winner(table, methods_slot, types, count, &entry);
+    if (find_winner(table, methods_slot, types, count, &entry) == -2) return -1;
     if (selection_record) add_to_record(table, select_slot, types, count);
     add_selection_row(methods, key, count, entry);
     return entry;
@@ -2030,13 +2152,16 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
 
 static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
-    if (entry) return table[entry];
-    if (((const int64_t *)table[methods_slot])[0] & LANGUAGE_MARK) return NULL;
-    stop_selection(table, methods_slot, -1, -1);
+    if (entry > 0) return table[entry];
+    if (entry == 0 && ((const int64_t *)table[methods_slot])[0] & LANGUAGE_MARK) return NULL;
+    if (entry == 0) write_selection_reason(table, methods_slot, -1, -1);
+    return take_refused_selection(table, methods_slot, count);
 }
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
-    return find_entry(table, select_slot, methods_slot, types, count) != 0;
+    int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
+    if (entry < 0) refuse_values(table, 0, 0, NULL);
+    return entry != 0;
 }
 // ---------------------------------------------------------------------------------------------- the fields that a run finds by their names
 //
@@ -2648,6 +2773,8 @@ MAKE_ENTRY(test_operation, "");
 MAKE_ENTRY(convert_value, "");
 MAKE_ENTRY(holds_value, "");
 MAKE_ENTRY(collect_tuple, "");
+MAKE_ENTRY(refuse_call, "");
+MAKE_ENTRY(throw_refused_call, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
 MAKE_ENTRY(touch_value, "");
@@ -2698,7 +2825,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
-                     .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple,
+                     .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple, .refuse_call = enter_refuse_call,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 

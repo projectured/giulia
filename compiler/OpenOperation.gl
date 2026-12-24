@@ -668,6 +668,10 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
             ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
+        if rem(operation, OPERATION_WITHOUT_METHOD) == OPERATION_OTHER_COUNT
+            # The run process gives a function that takes the values and throws the `MethodError`.
+            value = add_value!(writer, ["call ptr ", value, write_pointer_arguments(count)])
+        end
         if has_method
             is_missing = add_value!(writer, ["icmp eq ptr ", value, ", null"])
             add_line!(writer, ["br i1 ", is_missing, ", label %method", number, ", label %", known, number])

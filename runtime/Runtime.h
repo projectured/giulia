@@ -542,6 +542,9 @@ typedef struct {
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
     // `are_lists` has a 1 gives its elements, and each other value is one part.
     char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists);
+    // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
+    // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
+    char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -556,16 +559,16 @@ typedef struct {
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
 // `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT` and for `FAULT_UNDEFINED`. The code and the machine give these numbers to `stop`:
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
-//   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
+//   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type, or 2 for a `Bool`. The
+//                                                      place of the other type after `FIRST_TYPE` is added times `NUMBER_PLACE_UNIT`, and the
+//                                                      place of its own type times `NUMBER_PLACE_UNIT` times `NUMBER_PLACE_COUNT`
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
 //                                                      `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
-//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it; then the slot of
-//                                                      the block of a call that no method fits, or 0
-//   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
-//                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
+//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it. The code does not give it to
+//                                                      `stop`, but calls the function that `refuse_call` gives
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
@@ -582,14 +585,20 @@ typedef struct {
 // called: a C function, or a function of the language that changes the memory of the run. For a method that an exception left which its
 // declaration does not name, the second number is the address of the name of the type of the exception. For a `same_result`, 0 as the second number
 // says that the run read the value of a `WeakRef`. `FAULT_THROWN` has the address of an exception that no
-// `catch` took, whose print is the reason. The fault that a run gives has the number of its type in place of the address.
+// `catch` took, whose print is the reason. The fault that a run gives has the number of its type in place of the address. All tuples have one number, so
+// for a tuple the text starts with the name of its type, and the size of this name times `CONDITION_PLACE_UNIT` is added to the number.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
+             FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW };
 // The step 0 of a loop, a count of elements that is negative or too large, and an index of an array that is no whole number, whose text the machine has.
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX };
+// The number `first` of `refuse_call`: the address of the called value, which is the first value then, the address of the text of the reason, or the slot of the block
+// of a call that no method fits. `compiler/LlvmHelper.gl` has the same numbers.
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION };
+// `compiler/LlvmOperation.gl` has the same two numbers.
+enum { NUMBER_PLACE_UNIT = 4, NUMBER_PLACE_COUNT = 16 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and

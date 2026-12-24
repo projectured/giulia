@@ -172,6 +172,11 @@ static bool holds_each_whole(int64_t kind, int64_t other) {
     return to->is_signed ? to->bits > from->bits : to->bits >= from->bits;
 }
 
+// Throws the `InexactError` of a whole number that does not fit into another type.
+_Noreturn static RARE void stop_at_number(char **table, Number number, const NumberKind *to, int64_t function) {
+    stop(table, FAULT_NUMBER, number.whole, function + NUMBER_PLACE_UNIT * (to->type + NUMBER_PLACE_COUNT * (int64_t)number_kinds[number.kind].type));
+}
+
 // The number as one of another kind, as `convert` of Julia, or an `InexactError`.
 static Number convert_number(char **table, Number number, int64_t kind) {
     if (number.kind == kind) return number;
@@ -186,11 +191,11 @@ static Number convert_number(char **table, Number number, int64_t kind) {
         stop(table, FAULT_FLOAT, write_bits(number.real), 2 * to->type + (number.kind == VALUE_FLOAT32));
     }
     if (kind == VALUE_BOOL) {
-        if ((uint64_t)number.whole >= 2) stop(table, FAULT_NUMBER, number.whole, 2);
+        if ((uint64_t)number.whole >= 2) stop_at_number(table, number, to, 2);
     } else if (!holds_each_whole(kind, number.kind)) {
         // A number of the other sign fits when it is below the half of the range of the wider kind.
         bool fits = make_whole(kind, number.whole).whole == number.whole && is_negative(number) == (to->is_signed && number.whole < 0);
-        if (!fits) stop(table, FAULT_NUMBER, number.whole, from->is_signed != to->is_signed && from->bits == to->bits);
+        if (!fits) stop_at_number(table, number, to, from->is_signed != to->is_signed && from->bits == to->bits);
     }
     return make_whole(kind, number.whole);
 }
@@ -242,13 +247,20 @@ _Noreturn static RARE void stop_operation(char **table, int64_t operation, const
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
-// Throws the `MethodError` of a list of types that Julia does not take either.
-_Noreturn static RARE void throw_missing_method(char **table, int64_t operation, const Operand *first, const Operand *second) {
+// Writes the reason of a `MethodError` for a list of types that Julia does not take either.
+static void write_missing_method(char **table, int64_t operation, const Operand *first, const Operand *second) {
     char name[TYPE_NAME_ROOM], other[TYPE_NAME_ROOM];
     write_type_name(table, name, first);
     if (second) write_type_name(table, other, second);
     snprintf(fault_text, sizeof fault_text, second ? "no method fits the call %s(%s, %s)" : "no method fits the call %s(%s)", operation_names[operation], name, other);
-    stop(table, FAULT_METHOD, 0, 0);
+}
+
+// Throws this `MethodError`. For `a > b` and `a >= b`, Julia calls `isless(b, a)`.
+_Noreturn static RARE void throw_missing_method(char **table, int64_t operation, const Operand *first, const Operand *second) {
+    write_missing_method(table, operation, first, second);
+    bool is_swapped = operation == OPERATION_GREATER || operation == OPERATION_GREATER_EQUAL;
+    const char *values[] = {is_swapped ? second->value : first->value, is_swapped ? first->value : second ? second->value : NULL};
+    refuse_values(table, 0, second ? 2 : 1, values);
 }
 
 // Whether the type `type` is below an abstract type.
@@ -666,7 +678,8 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
 }
 
 // A value of an open type as a value for a place of the type `type`, as `convert` of Julia does. A number and a character change into a type of numbers and
-// into a character. The code or the caller then takes the value out of its box.
+// into a character. The code or the caller then takes the value out of its box. The `MethodError` of a value that does not change has the type which
+// Julia takes for the place: the other type of a union with `Nothing`.
 static char *convert_value(char **table, int64_t type, char *value, const int64_t *types) {
     if (can_hold_value(table, type, value)) return value;
     int64_t needed = find_needed_type(table, type);
@@ -685,7 +698,7 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, &operand);
     snprintf(fault_text, sizeof fault_text, "no method changes a value of %s into %s", name, name_type(table, type));
-    stop(table, FAULT_METHOD, 0, 0);
+    refuse_values(table, needed ? needed : type, 1, (const char *const *)&value);
 }
 
 // ------------------------------------------------------------------------------------------------------------------- arrays, texts and tuples
@@ -896,7 +909,10 @@ static char *compute_read(char **table, const Operand *object, const Operand *in
 
 // Julia changes the value into the type of the elements before it looks at the index, and it looks at the type of the index before both.
 static void compute_write(char **table, const Operand *array, const Operand *index, char *value, const int64_t *types) {
-    if (array->kind != VALUE_ARRAY) throw_missing_method(table, OPERATION_WRITE, array, index);
+    if (array->kind != VALUE_ARRAY) {
+        write_missing_method(table, OPERATION_WRITE, array, index);
+        refuse_values(table, 0, 3, (const char *const[]){array->value, value, index->value});
+    }
     int64_t place = read_index(table, OPERATION_WRITE, array, index, types);
     value = convert_value(table, array->part->count, value, types);
     place = check_place(table, array, place);
@@ -1003,7 +1019,8 @@ _Noreturn static RARE void refuse_change(char **table, int64_t type, const Opera
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, operand);
     snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` yet, and Julia has one" : "no method fits the call %s(%s)", name_type(table, type), name);
-    stop(table, takes_value ? FAULT_LANGUAGE_LIMIT : FAULT_METHOD, 0, 0);
+    if (takes_value) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    refuse_values(table, 0, 1, (const char *const *)&operand->value);
 }
 
 // `T(x)` for a type of numbers, for `Bool`, `Char`, `Symbol` and `String`. `place` is the place of the type in `types`.
@@ -1042,8 +1059,9 @@ static char *compute_round_to(char **table, const Operand *first, const Operand 
     return box_number(table, types[place], convert_number(table, number, find_julia_part((const TypeDescription *)table[types[place]])->kind));
 }
 
-// Ends the run for a call with another count of values than the language has, such as `items[1, 1]`. Julia has some of these methods.
-_Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t count, const Operand *first, const int64_t *types) {
+// Refuses a call with another count of values than the language has, such as `items[1, 1]`. Julia has some of these methods. For each other call, it gives the
+// function that takes the values.
+static RARE char *refuse_count(char **table, int64_t operation, int64_t count, const Operand *first, const int64_t *types) {
     int64_t kind = first->kind;
     bool takes_value = false;
     switch (operation) {
@@ -1063,19 +1081,20 @@ _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t
     const char *function = operation == OPERATION_CHANGE ? "Symbol" : operation_names[operation];
     snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` with %d %s yet, and Julia has one" :
              "no method fits the call %s(%s, ...) with %d %s", function, name, (int)count, count == 1 ? "value" : "values");
-    stop(table, takes_value ? FAULT_LANGUAGE_LIMIT : FAULT_METHOD, 0, 0);
+    if (takes_value) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    return take_refused_call(table, count, false);
 }
 
 // An operation that gives a value of an open type, or NULL when the code must look for an own method. An operation that gives no value returns its first
 // value. `third` is the index of a write. For a change of a type, `second` is the place of the type in `types`. For another count of values, `second` is the
-// operation with the count of the language, and `third` is the count.
+// operation with the count of the language, `third` is the count, and the result is the function that the code calls with the values.
 static char *compute_operation(char **table, int64_t operation, char *first_value, char *second_value, char *third_value, const int64_t *types) {
     bool has_method = operation < OPERATION_WITHOUT_METHOD;
     operation %= OPERATION_WITHOUT_METHOD;
     Operand first = read_operand(table, first_value);
     if (has_method && can_have_method(&first)) return NULL;
     if (operation == OPERATION_CHANGE) return compute_change(table, &first, (int64_t)second_value, types);
-    if (operation == OPERATION_OTHER_COUNT) refuse_count(table, (int64_t)second_value, (int64_t)third_value, &first, types);
+    if (operation == OPERATION_OTHER_COUNT) return refuse_count(table, (int64_t)second_value, (int64_t)third_value, &first, types);
     if (!second_value) return compute_one_value(table, operation, &first, types);
     Operand second = read_operand(table, second_value);
     if (has_method && can_have_method(&second)) return NULL;

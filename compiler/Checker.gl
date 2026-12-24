@@ -3217,13 +3217,12 @@ function find_call_type!(checker::FunctionChecker, node::Node)
     end
     has_error = has_error || names_unknown_type(program.names, node.name) && !uses_default_constructor(program, node.name, types)
     message = describe_unchecked_type(program.names, node.name)
-    missing = get_missing_field(node.name)
+    missing = describe_missing_constructor(node.name)
     if message != ""
         add_check_error!(checker, node, message)
         return 0
     elseif missing != ""
-        add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " takes no values yet: the field ", missing, " ",
-            describe_missing_field(node.name, missing)]))
+        add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " ", missing]))
         return 0
     end
     is_open = !has_error && has_open_type(program, types)

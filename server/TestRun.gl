@@ -18,7 +18,8 @@ end
 # Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 # the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
 # of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no
-# other kind describes has the slot of its type. A broken condition of a struct has the slot of the method that broke it, or 0 for a request, and its place is
+# other kind describes has the slot of its type, and for a tuple, the place is the number of the bytes at the start of the text that name the type. A
+# broken condition of a struct has the slot of the method that broke it, or 0 for a request, and its place is
 # the slot of the condition. A run that did not stop has the kind 0 and no text. The slot is a name in the memory.
 struct RunFault
     kind::Int
@@ -51,7 +52,7 @@ end
 # text of the condition, and a broken declaration names the method that declares.
 function describe_run_fault(bound::BoundProgram, fault::RunFault)
     if !has_fault_method(fault.kind)
-        return fault.text
+        return get_fault_reason(fault.kind, fault.place, fault.text)
     end
     if fault.kind == FAULT_MAINTAINS
         return describe_struct_fault(bound, fault)
@@ -89,7 +90,7 @@ end
 
 # The same with the names that the program shows.
 function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunFault)
-    exception = get_exception_name(bound.program.names, fault.kind, fault.slot)
+    exception = get_exception_name(bound.program.names, fault.kind, fault.slot, fault.place, fault.text)
     write_run_fault!(writer, show_names(bound, exception), show_names(bound, describe_run_fault(bound, fault)))
 end
 
