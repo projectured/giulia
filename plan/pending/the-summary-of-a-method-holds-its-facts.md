@@ -2003,7 +2003,10 @@ make_list() = List(Int[], 0)                      # it makes a value
 - **An entry has a number of its own for the whole run.** Before this part, a new entry got the number of the newest entry plus 1. After the run took equal entries out, a called method could then give its value a number that its
   own check did not read.
 - **A `ConditionError` can hold a broken value,** and the walk does not look into it. The random programs showed the need: `describe(exception)` in a `catch` got the same fault again.
-- **After a `catch` in the method itself, the value waits for its check again.** The method can go on, so its end checks the value a second time.
+- **After a `catch` in the method itself, the value waits for its check again.** The method can go on, so its end checks the value a second time. This changed on 2026-12-24. When a called method broke the value and
+  the `catch` took its error, the end of the calling method named the value again and gave itself the fault. The owner decided that a `catch` ends the error about its value, for each method that waits ([decision
+  175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). The model of the comparison `structs` has the same rule: 16 rounds
+  give no difference, and the model from before finds the change in 200 programs.
 - **The run writes each touched value into a list of the machine,** before the step. An entry has the value, the slot of its condition, the method, and an address in the frame of the method. The frames of the methods that
   a method called lie below this address, so the end of a method takes its own entries and those that such a call left. **Rejected:** one hidden variable for each step in the text. A loop can touch many lists, one after another, and all of
   them must keep the condition only at the end. **Rejected:** a check directly after each step, because `push!` and the new count are two steps.

@@ -831,12 +831,15 @@ end
 const CHECK_PASSES = 1024
 
 # Check the condition of each touched value that is newer than the entry with the number `%old`, and that has a mark below `%limit`. The run ends at the first one
-# that is false. The entry of a value stays in the list while its condition runs, without its condition, so a `catch` that takes an exception of the check does not
-# check it again. The condition can call a method that touches values of its own, whose entries come and go behind the newest one, and the entry itself stays at
-# its place. At the end, each entry that needs no check goes out of the list, up to the newest one that does.
+# that is false. The entry of a value stays in the list while its condition runs, without its condition and with a mark in the frame of the check. So the machine
+# knows the check that an exception ends, and no `catch` checks the value again. The condition can call a method that touches values of its own, whose entries come
+# and go behind the newest one, and the entry itself stays at its place. At the end, each entry that needs no check goes out of the list, up to the newest one that
+# does. The end of a method looks only at its own entries. A `catch` looks at all of them, because the exception can end the check of a value for each method, and a
+# loop with a `catch` would make the list longer in each pass.
 function write_check_touched_helper()
-    return combine_texts(["define internal void @check_touched(ptr %table, ptr %limit, i64 %old) #0 {
+    return combine_texts(["define internal void @check_touched(ptr %table, ptr %limit, i64 %old) noinline #0 {
 start:
+  %frame = alloca i64
 ", read_machine(TOUCHED_VALUES_PLACE), "  %newest = load ptr, ptr %f
   br label %loop
 loop:
@@ -856,6 +859,7 @@ read:
   br i1 %is_taken, label %check, label %next
 check:
   store ptr null, ptr %condition_address
+  store ptr %frame, ptr %mark_address
   %slot_address = getelementptr ", TOUCHED_CONDITION_TYPE, ", ptr %condition, i32 0, i32 2
   %slot = load i64, ptr %slot_address
   %code_address = getelementptr ptr, ptr %table, i64 %slot
@@ -876,20 +880,28 @@ next:
   %before = load ptr, ptr %entry
   br label %loop
 clean:
+  %is_end = icmp eq ptr %limit, inttoptr (i64 -1 to ptr)
+  %lowest = select i1 %is_end, i64 %old, i64 0
+  br label %take
+take:
   %last = load ptr, ptr %f
   %last_number_address = getelementptr i64, ptr %last, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
   %last_number = load i64, ptr %last_number_address
-  %is_last_new = icmp sgt i64 %last_number, %old
+  %is_last_new = icmp sgt i64 %last_number, %lowest
   br i1 %is_last_new, label %look, label %end
 look:
   %last_condition_address = getelementptr ptr, ptr %last, i64 2
   %last_condition = load ptr, ptr %last_condition_address
-  %is_done = icmp eq ptr %last_condition, null
+  %last_mark_address = getelementptr ptr, ptr %last, i64 1
+  %last_mark = load ptr, ptr %last_mark_address
+  %has_no_condition = icmp eq ptr %last_condition, null
+  %has_no_mark = icmp eq ptr %last_mark, null
+  %is_done = and i1 %has_no_condition, %has_no_mark
   br i1 %is_done, label %drop, label %end
 drop:
   %last_before = load ptr, ptr %last
   store ptr %last_before, ptr %f
-  br label %clean
+  br label %take
 end:
   ret void
 }
@@ -901,9 +913,10 @@ end
 # condition with a handler of its own, and an exception counts as a broken condition. For a given value it then computes the condition again without this
 # handler, so the exception leaves the method.
 #
-# An entry stays at its place while its condition runs, because it has none then, as in `check_touched`. The value of a call that stops goes into the list again:
-# a `catch` in the method can take the exception, and the end of the method then checks the value. The second word of the mark at the end is the number of
-# the newest entry, or the one before the oldest value whose condition is broken.
+# An entry stays at its place while its condition runs, because it has none then, as in `check_touched`. A call that stops ends the check of a new entry of the
+# value, with a mark in the frame of this check. No other entry of the value needs a check then, so the end of the method says nothing more about it when a
+# `catch` in the method takes the exception. The second word of the mark at the end is the number of the newest entry, or the one before the oldest value whose
+# condition is broken.
 function write_check_given_helper()
     machine_entry = "  %machine = load ptr, ptr %table\n"
     return combine_texts(["define internal void @check_given(ptr %table, ptr %mark, ptr %values, i64 %count) noinline #0 {
@@ -964,7 +977,18 @@ entered:
 thrown:
   store <2 x i64> %active, ptr %active_place, align 8
   store i64 %delays, ptr %delays_place
-  store ptr %last, ptr %list
+  br label %back
+back:
+  %left = load ptr, ptr %list
+  %left_number_address = getelementptr i64, ptr %left, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %left_number = load i64, ptr %left_number_address
+  %is_later = icmp sgt i64 %left_number, %last_number
+  br i1 %is_later, label %later, label %returned
+later:
+  %left_before = load ptr, ptr %left
+  store ptr %left_before, ptr %list
+  br label %back
+returned:
   %now = call i64 @count_memory(ptr %table)
   %thrown_size = sub i64 %now, %counted
   br label %broken
@@ -972,7 +996,7 @@ good:
   store ptr %condition, ptr %condition_address
   br label %next
 broken:
-  %uncounted = phi i64 [ 0, %entered ], [ %thrown_size, %thrown ]
+  %uncounted = phi i64 [ 0, %entered ], [ %thrown_size, %returned ]
 ", write_machine_place("given", IS_GIVEN_PLACE), "  %is_given_code = load ptr, ptr %given_place
   %found = call i64 %is_given_code(ptr %table, ptr %entry, ptr %values, i64 %count, i64 %uncounted)
   %is_given = icmp ne i64 %found, 0
@@ -982,10 +1006,16 @@ kept:
   %before_number = sub i64 %number, 1
   br label %next
 given:
-  call i64 @touch_value(ptr %table, ptr %mark, ptr %condition, ptr %value)
-  %is_good_now = call i1 %code(ptr %table, ptr %value)
+  call i64 @touch_value(ptr %table, ptr %handler, ptr %condition, ptr %value)
+  %ended = load ptr, ptr %list
+  %ended_condition_address = getelementptr ptr, ptr %ended, i64 2
+  store ptr null, ptr %ended_condition_address
+  store ptr null, ptr %mark_address
+  %ended_value_address = getelementptr ptr, ptr %ended, i64 3
+  %ended_value = load ptr, ptr %ended_value_address
+  %is_good_now = call i1 %code(ptr %table, ptr %ended_value)
   %first = load i64, ptr %condition
-  %second = ptrtoint ptr %value to i64
+  %second = ptrtoint ptr %ended_value to i64
   call void @stop(ptr %table, i64 ", make_number_text(FAULT_MAINTAINS), ", i64 %first, i64 %second)
   unreachable
 next:

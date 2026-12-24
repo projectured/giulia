@@ -482,12 +482,13 @@ end
 - **An assignment to a field puts the value into the list at the assignment, and a change of an array at the read of the array from the value.** So nothing follows the array through the variables.
 - **An array that only goes to methods has a flag.** The code reads it from the constant `@g$0`, whose bytes are the answer of `ASK_CHANGED_READS`, and puts the value into the list only when one of the
   methods can change the array.
-- **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes out each entry that is equal to a newer one, and it makes the list longer only when
-  more than half of it is still there. A list of 256 MB ends the run as full memory does.
+- **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes out each entry that is equal to a newer one or that needs no check any
+  more, and it makes the list longer only when more than half of it is still there. A list of 256 MB ends the run as full memory does.
 - **An exception skips the end of a method,** so its values stay in the list. The code of a `catch` checks them after it took the exception. A `finally` checks none, because it throws the exception again.
 - **Each task has a list of its own** ([tasks.md](../runtime/tasks.md#the-switch)), and an exception that leaves the function of a task checks the list as a `catch` does.
-- **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that each other entry of this value which the exception leaves needs no check
-  (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)).
+- **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that no other entry of this value needs a check, also none of a method that still runs
+  (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)). While a check runs, the entry has a mark in the frame of the check. So the machine knows whether the exception left this check, or only a call
+  of the condition with a `catch` of its own. A `catch` takes the entries that need no check out of the end of the list, so a loop with a `catch` does not make the list longer.
 - **The fault `FAULT_MAINTAINS` has two numbers:** the slot of the method with the slot of the condition, and the address of the value. The search for free memory keeps each value of the list alive.
 
 ## Floats

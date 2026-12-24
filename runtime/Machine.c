@@ -221,14 +221,16 @@ static uint64_t hash_touch(const TouchedValue *entry) {
     return hash;
 }
 
-// Takes out each entry that is equal to a newer one. The newer one stays, because a check before a call reads only the entries after the last check. The other
-// entries keep their order and their numbers. While a check runs, its entry and the ones before it stay at their places, because the check goes on there.
+// Takes out each entry that is equal to a newer one, and each one that needs no check any more. The newer one stays, because a check before a call reads only the
+// entries after the last check. The other entries keep their order and their numbers. While a check runs, its entry and the ones before it stay at their places,
+// because the check goes on there.
 static RARE void drop_equal_touches(TouchedList *list) {
     const char *end = get_touched_end(list, list->newest);
     size_t room = 1024;
     while (room < 2 * (size_t)(end - list->memory) / sizeof(TouchedValue)) room *= 2;
     TouchedValue **found = map_memory(room * sizeof *found, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    for (; list->newest->number && list->newest->condition; list->newest = list->newest->before) {
+    for (; list->newest->number && (list->newest->condition || !list->newest->mark); list->newest = list->newest->before) {
+        if (!list->newest->condition) continue;
         size_t index = hash_touch(list->newest) & (room - 1);
         while (found[index] && !is_same_touch(found[index], list->newest->mark, list->newest->condition, list->newest->value)) index = (index + 1) & (room - 1);
         if (found[index]) list->newest->condition = NULL;
@@ -279,16 +281,18 @@ static int64_t touch_value(char **table, int64_t *mark, const TouchedCondition *
     return entry->number;
 }
 
-// Takes note of the checks that an exception ends. The entry of such a check has a mark and no condition, and it stays in the list, because the exception can use
-// its bytes. Each other entry of the same value that the exception leaves needs no check then: the run names a broken value one time, and not again at each
-// `catch`. An entry that needs no check has neither a mark nor a condition.
+// Takes note of the checks that an exception ends. The entry of such a check has no condition, and its mark lies in the frame of the check. No other entry of the
+// same value needs a check then, also none of a method that still runs: the run names a broken value one time, and says nothing more about it until a method puts
+// it into the list again. An entry that needs no check has neither a mark nor a condition. The bytes of the ended entry stay until the next touch of a value, and
+// each `catch` and each `finally` takes the exception with its value before.
 static void leave_touched_values(const TouchedList *list, const Handler *handler) {
     int64_t oldest = (int64_t)handler->registers[0] + 1;
     if (oldest < 1) oldest = 1;
     for (TouchedValue *ended = list->newest; ended->number >= oldest; ended = ended->before) {
         if (ended->condition || !ended->mark || !is_left(ended->mark, handler)) continue;
-        for (TouchedValue *other = list->newest; other->number >= oldest; other = other->before)
-            if (other->condition && is_left(other->mark, handler) && is_value_of(other, ended->header, ended->value)) {
+        ended->mark = NULL;
+        for (TouchedValue *other = list->newest; other->number; other = other->before)
+            if (other->condition && is_value_of(other, ended->header, ended->value)) {
                 other->condition = NULL;
                 other->mark = NULL;
             }
@@ -305,6 +309,7 @@ const char *find_broken_value(char **table, int64_t *fault) {
         const TouchedCondition *condition = entry->condition;
         if (!condition) continue;
         entry->condition = NULL;
+        entry->mark = __builtin_frame_address(0);
         uint8_t (*is_good)(char **, char *) = (uint8_t (*)(char **, char *))table[condition->entry];
         if (is_good(table, entry->value) & 1) continue;
         *fault = *(const int64_t *)condition;

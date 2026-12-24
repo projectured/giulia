@@ -324,8 +324,8 @@ typedef struct {
 // the frame: the number of the newest entry at the start of the method, and the number up to which the entries need no check before the next call.
 typedef struct TouchedValue {
     struct TouchedValue *before;
-    const char *mark;                   // an address in the frame of the method, or NULL when the value needs no check any more
-    const TouchedCondition *condition;  // NULL when its check started
+    const char *mark;                   // an address in the frame of the method, or of the check that runs, or NULL when the value needs no check any more
+    const TouchedCondition *condition;  // NULL when its check started, or when the value needs no check any more
     char *value;                        // the object, or the address of the bytes behind this entry for a struct that can not change
     int64_t size;                       // the bytes behind this entry
     int64_t number;                     // from 1 on, larger than that of each entry before it

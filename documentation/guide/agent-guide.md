@@ -129,8 +129,9 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Random numbers are those of Julia for the same seed: `rand()`, `rand(3)`, `rand(1:6)`, `rand(names)`, `rand(1:6, 3)` and `Random.seed!(1234)`, without `using Random`. A test always starts with the same numbers.
 - A method can start with what it needs and gives, which a run checks: `requires(count >= 0)` and `provides(result -> result > 0)`. `declares(makes_nothing)` says a fact about the method
   that the compiler or a run checks ([the list of the facts](../package/compiler/language.md)). No method needs one of them.
-- A struct can have a condition that each value of it keeps: `maintains(List, list -> list.count <= length(list.items))`, as a definition of its own beside the struct. A method can break it between two of its steps. A run ends
-  when it is false at the end of the method, or when the method gives the value to another method before.
+- A struct can have a condition that each value of it keeps: `maintains(List, list -> list.count <= length(list.items))`, as a definition of its own beside the struct. A method can break it between two of its
+  steps. A run ends when it is false at the end of the method, or when the method gives the value to another method before. After a `catch` took this error, the run says nothing more about the value until a method
+  changes it again.
 - `keeps(reads_only, ends)` at the start of a method forbids each code for which the compiler can not show these facts. `keeps(area, reads_only)` outside of a function says it for each method of
   `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set. `keeps(condition)` says that each condition can call the method.
 - A program calls a C library with `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
