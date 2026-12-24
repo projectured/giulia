@@ -4,6 +4,7 @@
 #   julia --project test/run-faults.jl random --only 17,93 --in Binder,Edit -- BinderTest     two of them again
 #   julia --project test/run-faults.jl listed faults.txt -- TestRunTest                       the faults of a file
 #   julia --project test/run-faults.jl report 30                                              30 random faults in each part of the compiler
+#   julia --project test/run-faults.jl report 30 --time 2700                                  as many of them as the tests end in 2,700 s
 #
 # A random fault is another word, another number or a line less in a function of the compiler. Its number is its seed, and the first one is
 # `--seed <number>`. Without `--in`, the faults are in all files of `compiler/`. A process of the tests gets the machine code of the fault, so
@@ -17,14 +18,17 @@
 #   -     isempty(rows) && return nothing
 #   +     return nothing
 #
-# Each of them gets a copy of the project, which is built, so a fault can be in each source and also in the C program.
+# Each of them gets a copy of the project, which is built, so a fault can be in each source and also in the C program. A copy without a fault gives the
+# limits of the test files, because a test file can build the server in a copy, and this needs much more memory than in the project.
 #
 # A report takes the parts of the compiler and their test files from `COMPILER_PARTS`. It has the form of Markdown, and a fault that no test found does
 # not change its exit code, because some faults change nothing that a program can see.
 #
 # `--processes <number>` says how many processes run at the same time at most, `--limit <number>` how many seconds a test file can take at most, and
 # `--memory <number>` how many MB of memory. With a fault, a file can take five times as long as without one and 10 s more, and two times the memory and
-# 200 MB more. The exit code is 1 when a fault was missed, but not for a report.
+# 200 MB more. `--time <number>` says after how many seconds the command starts no other fault, and the faults that run then have no result. Each part of
+# a report gets the same share of the time that is left. The exit code is 1 when a fault was missed, but not for a report. It is also 1 when the time
+# ended before the first result of a part.
 
 include("Workers.jl")
 include("TestFiles.jl")
@@ -43,6 +47,7 @@ struct Fault
     code_path::String
 end
 
+const START_TIME = time()
 const FOLDER = mktempdir()
 const PROJECT = dirname(@__DIR__)
 
@@ -143,23 +148,25 @@ function read_listed_fault(number, lines)
     place_count == 1 || stop_command("the old text of the fault $number is $place_count times in $path")
     line = count('\n', source[1:first(findfirst(old_text, source))-1]) + 1
     write(joinpath(FOLDER, "no-code"), "")
-    return Fault(number, "$path:$line", old_lines, new_lines, () -> copy_project(number, path, replace(source, old_text => join(new_lines, '\n'))), joinpath(FOLDER, "no-code"))
+    return Fault(number, "$path:$line", old_lines, new_lines, () -> copy_project(number, path => replace(source, old_text => join(new_lines, '\n'))), joinpath(FOLDER, "no-code"))
 end
 
-"Make a copy of the project in which a source has another text, and build it."
-function copy_project(number, path, text)
+"Make a copy of the project for the fault with a number, in which some sources have another text, and build it. The number 0 is the copy without a fault."
+function copy_project(number, texts...)
     project = mkpath(joinpath(FOLDER, "project-$number"))
     foreach(name -> cp(joinpath(PROJECT, name), joinpath(project, name)), filter(!=(".git"), readdir(PROJECT)))
     # The compiled code of the packages belongs to the folder of the project.
     rm(joinpath(project, "build", "depot"); recursive = true, force = true)
-    chmod(joinpath(project, path), 0o644)
-    write(joinpath(project, path), text)
+    for (path, text) in texts
+        chmod(joinpath(project, path), 0o644)
+        write(joinpath(project, path), text)
+    end
     # A fault that has no build is a mistake in the list, and no test found it.
     build = "include(ARGS[1]); import Giulia; Giulia.build_runtime(ARGS[2])"
     result = run_job(Job("build", `$(make_julia_command(project)) -e $build $(joinpath(project, "test", "Depot.jl")) $(joinpath(project, "giulia"))`); time_limit = 600, memory_limit = OPTIONS.memory * 2^20)
     isempty(result.fault) && return project
     show_output(result.output)
-    stop_command("the fault $number has no build")
+    stop_command(number == 0 ? "a copy of the project without a fault has no build" : "the fault $number has no build")
 end
 
 # The faults and the tests.
@@ -175,14 +182,15 @@ fault in the compiler must not build the server of this project, because this se
 find_server(file, project) = project == PROJECT && loads_helper(get_test_path(file), "NewServerUse") ? get_built_server() : nothing
 
 """
-Run the test files with a fault until one of them finds it. Return the name of this file, how its process ended and its output, or `nothing`.
-`limits` has the limits of each file.
+Run the test files with a fault until one of them finds it. Return the name of this file, how its process ended and its output, or `nothing`. When `end_time`
+comes first, return `missing`. `limits` has the limits of each file.
 """
-function find_fault(fault, files, limits)
+function find_fault(fault, files, limits; end_time)
     project = fault.prepare()
     for file in files
         job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project, server = find_server(file, project))
-        result = run_job(job; limits[file]...)
+        result = run_job(job; end_time, limits[file]...)
+        result.fault == ENDED_BY_TIME && return missing
         isempty(result.fault) || return file, result.fault, result.output
     end
     return nothing
@@ -217,10 +225,12 @@ end
 
 """
 Run each test file without a fault. Return the limits of each file with one, and how many processes can run at the same time. A fault that
-makes a file much slower or much larger is found too.
+makes a file much slower or much larger is found too. A listed fault runs in a copy of the project, so a copy also gives its limits: a test file can build
+the server there, which needs more time and memory than its tests.
 """
 function find_limits(files)
-    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))"); server = find_server(file, PROJECT)) for file in files];
+    project = KIND == "listed" ? copy_project(0) : PROJECT
+    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))"); project, server = find_server(file, project)) for file in files];
                        process_count = OPTIONS.processes, time_limit = OPTIONS.limit, memory_limit = OPTIONS.memory * 2^20)
     for (; job, fault, output) in filter(result -> !isempty(result.fault), results)
         show_output(output)
@@ -239,7 +249,8 @@ function show_fault((; number, place, old_lines, new_lines))
     foreach(line -> println("  + ", line), new_lines)
 end
 
-const OPTIONS, ARGUMENTS = read_options(ARGS, (; in = join(CompilerInJulia.FILES, ','), only = "", seed = 1, processes = find_process_count(), limit = 60, memory = 3000))
+const OPTIONS, ARGUMENTS = read_options(ARGS, (; in = join(CompilerInJulia.FILES, ','), only = "", seed = 1, processes = find_process_count(), limit = 60, memory = 3000,
+                                          time = typemax(Int)))
 const KIND = get(ARGUMENTS, 1, "")
 const ONLY = something.(tryparse.(Int, split(OPTIONS.only, ','; keepempty = false)), 0)
 # The count is not necessary when the command has the numbers of the faults.
@@ -263,25 +274,31 @@ function make_random_faults(source_files)
     return unique(fault -> (fault.place, fault.new_lines), faults)
 end
 
-"Run test files with each fault, and print each fault that none of them found and the counts. Return how many faults no test found."
-function test_faults(faults, files)
-    process_count, results = 0, []
-    time = @elapsed begin
-        limits, process_count = find_limits(files)
-        results = asyncmap(faults; ntasks = process_count) do fault
-            result = find_fault(fault, files, limits)
-            result === nothing && show_fault(fault)
-            return result
-        end
+"""
+Run test files with each fault, and print each fault that none of them found and the counts. After `share_end`, no other fault starts, and at `end_time` the faults that run
+end without a result. Return how many faults have a result, and how many of them no test found.
+"""
+function test_faults(faults, files; share_end = Inf, end_time = Inf)
+    process_count, results, start = 0, [], time()
+    limits, process_count = find_limits(files)
+    results = asyncmap(faults; ntasks = process_count) do fault
+        time() < share_end || return missing
+        result = find_fault(fault, files, limits; end_time)
+        result === nothing && show_fault(fault)
+        return result
     end
+    fault_count, has_result = length(faults), .!ismissing.(results)
+    faults, results = faults[has_result], results[has_result]
     missed_count = count(isnothing, results)
-    println(length(faults), " different faults: ", length(faults) - missed_count, " found, ", missed_count, " missed, ", round(time; digits = 1), " s with $process_count processes")
+    println(length(faults), " different faults: ", length(faults) - missed_count, " found, ", missed_count, " missed, ", round(time() - start; digits = 1),
+            " s with $process_count processes")
+    length(faults) < fault_count && println("  the time ended before the other ", fault_count - length(faults), " of the ", fault_count, " faults")
     for file in files
         ends = [result[2] for result in results if result !== nothing && first(result) == file]
         println("  ", basename(file), " found ", length(ends), isempty(ends) ? "" : ": " * join(("$(count(==(text), ends)) $text" for text in sort!(unique(ends))), ", "))
     end
     # A random fault is in one function of the compiler, so its broken condition has a place in the calls.
-    KIND == "listed" && return missed_count
+    KIND == "listed" && return length(faults), missed_count
     roles = String[]
     for (fault, result) in zip(faults, results)
         result === nothing && continue
@@ -291,18 +308,27 @@ function test_faults(faults, files)
     end
     println(length(roles), " of the found faults end at a condition",
             isempty(roles) ? "" : ": " * join(("$(count(==(role), roles)) $role" for role in sort!(unique(roles))), ", "))
-    return missed_count
+    return length(faults), missed_count
 end
 
 # These helpers read the whole compiler, which costs more than all checks of the command. So a wrong command ends before them.
 load_helpers("CompilerFaults", "QuestionComparison")
 build_package()
+const END_TIME = START_TIME + OPTIONS.time
 if KIND == "report"
-    for (part, (source_files, test_files)) in COMPILER_PARTS
+    parts_without_result = String[]
+    for (index, (part, (source_files, test_files))) in enumerate(COMPILER_PARTS)
+        time() < END_TIME || (push!(parts_without_result, part); continue)
         println("## The faults in ", part, "\n\n```")
-        test_faults(make_random_faults(source_files), test_files)
+        # The parts after this one need their share of the time.
+        share_end = time() + (END_TIME - time()) / (length(COMPILER_PARTS) - index + 1)
+        has_result = first(test_faults(make_random_faults(source_files), test_files; share_end, end_time = END_TIME)) > 0
         println("```\n")
+        has_result || push!(parts_without_result, part)
     end
+    isempty(parts_without_result) || println("The time ended before the first result of ", join(parts_without_result, ", "), ".")
+    exit(isempty(parts_without_result) ? 0 : 1)
 else
-    exit(test_faults(KIND == "random" ? make_random_faults(SOURCE_FILES) : LISTED_FAULTS, FILES) == 0 ? 0 : 1)
+    result_count, missed_count = test_faults(KIND == "random" ? make_random_faults(SOURCE_FILES) : LISTED_FAULTS, FILES; share_end = END_TIME, end_time = END_TIME)
+    exit(result_count > 0 && missed_count == 0 ? 0 : 1)
 end
