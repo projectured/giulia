@@ -69,7 +69,8 @@ function find_written_uses(text)
         find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
         find_variables(body)
         find_code_uses(_) = nothing
-        find_code_uses(name::Symbol) = name in variables || add(name)
+        # The `new` of a struct is no name.
+        find_code_uses(name::Symbol) = name in variables || name === :new || add(name)
         function find_code_uses(code::Expr)
             if code.head === :.
                 add(code.args[2].value, true)
@@ -194,6 +195,7 @@ function compare_lists(random, checked)
     contents = collect(keys(program.contents))
     things = Dict(zip(show_names(checked, [get_thing_slot(program, thing) for thing in contents]), contents))
     length(things) == length(contents) || error("two things have the same name")
+    owners = find_inner_methods(program)
     for entry in groups
         group = things[entry.group]
         comment = show_comment(checked, group)
@@ -206,10 +208,15 @@ function compare_lists(random, checked)
         for definition in listed
             thing = things[definition.slot]
             text = show_text(checked, thing)
-            place = findfirst(text, rest)
-            place === nothing && error("$text is not in the rest of the group $(entry.group)")
-            isempty(filter(line -> !isempty(line) && !startswith(line, '#'), split(rest[1:prevind(rest, first(place))], '\n'))) || error("the list of $(entry.group) lacks something before $text")
-            rest = rest[nextind(rest, last(place)):end]
+            if haskey(owners, thing)
+                # The method stands inside the text of its struct, and the list has it as a definition of its own.
+                contains(show_text(checked, owners[thing]), replace(text, r"^(?=.)"m => "    ")) || error("$text is not in its struct")
+            else
+                place = findfirst(text, rest)
+                place === nothing && error("$text is not in the rest of the group $(entry.group)")
+                isempty(filter(line -> !isempty(line) && !startswith(line, '#'), split(rest[1:prevind(rest, first(place))], '\n'))) || error("the list of $(entry.group) lacks something before $text")
+                rest = rest[nextind(rest, last(place)):end]
+            end
             push!(texts, definition.slot => text)
             check = get(checked.checks, get_thing_slot(program, thing), nothing)
             haskey(definition, :result) && definition.result != (check.result_type === nothing ? nothing : only(show_names(checked, [check.result_type]))) && error("$definition has another type")

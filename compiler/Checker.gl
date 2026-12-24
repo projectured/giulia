@@ -4138,6 +4138,11 @@ function find_new_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif node.name != NAME_NEW
         type = make_braces_type(names, get_type_name(names, type), get_type_arguments(names, node.name))
+        fault = describe_parts_fault(program, type)
+        if fault != ""
+            add_check_error!(checker, node, fault)
+            return 0
+        end
     end
     if leaves_part_open(program, type)
         add_check_error!(checker, node, combine_texts(["`new` needs a type for each type parameter of ", get_text(names, get_type_name(names, type)), ", as in `new{T}(value)`"]))
