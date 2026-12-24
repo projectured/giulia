@@ -922,5 +922,10 @@ some of the files:
   whole language reaches 78, of which 27 are new, and needs 0.1 s. So the test asks about this program too.
 - **Two new tests of the language** have what no test in Giulia had: a call with a struct of 96 words, and structs without data as fields. Stock Julia runs them too, in the kind `language`.
 - **`compile_text`,** the function that compiles a whole program, stands in `CompilerExecutable.jl` now. The measures and three probes read it there.
+- **The moved checks find a fault.** `names` and `code` have definitions of their own now, so each one got a planted fault again in a copy of the compiler. With the shifts in the order of the products, `names`
+  fails. With a sum in place of a product with the constant 29, `code` fails on the program with large structs and 30 choices. Its random round did not find this fault. For `printer`, `types` and `compiler`, the
+  table of [part 6](#part-6-the-folder-comparison-the-design) has their planted faults.
+- **The count:** the five files had 312 checks at the land of part 6, and they have 49 now. With a seed of its own, a night makes many times the random programs of the deleted sets.
 - **What changes for a land:** the deleted test sets ran at each land, and `comparison/` runs in the night and when an agent that changes the language, its library or the machine code starts it
-  ([the optional check](#the-optional-check)).
+  ([the optional check](#the-optional-check)). So a fault that only `names`, `types`, `code` or `compiler` sees can be on `main` for some hours. Before a land, the short comparisons `reader`, `printer` and
+  `language` still ask stock Julia when the land names them, and `CheckerTest`, `LanguageTest` and `ReaderComparisonTest` ask it each time. Commit 3 gives the land a way to name a kind of `comparison/`.
