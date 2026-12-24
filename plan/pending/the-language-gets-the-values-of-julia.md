@@ -916,6 +916,9 @@ with `where {T}` needs the type parameters.
   calls nothing. Else the run process makes the form in one call.
 - **A list can be a tuple, a tuple with names, or an array.** For another type, the checker gives a message. A value of the type `Any` that is none of them ends the run without a `catch`, until `iterate` is in the language.
   Julia also takes a text and a number: `(5..., 3)` is `(5, 3)`.
+- **One function of the run process gives the elements of an open value,** one after the other. `(steps..., step)`, a loop and `a, b = steps` use it, and step 3.4 of
+  [the type parameters](a-call-selects-its-method-when-the-program-runs.md) needs the same function for each value of an open type. The part that comes to `main` first brings it, and the other part uses it.
+  The session of the type parameters offered the function on 2026-12-24; that the first part brings it is a decision of the assistant.
 - **A method `f(steps::Tuple)` selects by the type number,** as `f(options::NamedTuple)` does. A call whose value can fit two tuple types stays refused until 6.2b.
 - **`==` of two such tuples** needs the operations with values of open types, step 5 of [the operations](an-operation-is-a-call-of-a-function.md). Until then it works when all parts have one exact type.
 - **The exceptions** get the fields of Julia: `i` of a `BoundsError` is `(5,)` for an array, and `5` for a tuple or a text. `args` of an `InexactError` is `(Int8, 300)`, and `args` of a `MethodError` has the values of the call.
@@ -925,9 +928,11 @@ with `where {T}` needs the type parameters.
 
 - **A tuple leaves no row in the table of selections.** This is decision 11. The row of a call holds the methods that are left, and the run process compares the parts with the forms of these methods at each call.
   So 10,000 lists of types leave nothing.
-- **The form of a tuple type comes from part 3,** with a known count. This part adds one thing to it: a last part that repeats.
+- **The form of a tuple type comes from part 3,** with a known count: `FORM_TUPLE` for the selection and `FORM_MADE_TUPLE` for a type that the run makes. This part adds one thing to them: a last part that repeats.
 - **Two methods without a winner,** as `g(::Tuple{Int,Any})` and `g(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
 - **`typeof(steps)`** gives a type that the run process makes and keeps until the process ends, as each other type that only the run makes. With it, a name that no part of a `NamedTuple` has throws a `FieldError`.
+- **A type parameter whose value is such a tuple** gets the same type when the code uses it as a type, such as `T[]` for `value::T`. Part 3 stops the run there with "not in the language yet". A call that only passes the
+  tuple makes no type, so decision 11 holds.
 
 **Not in this part:** `N` as a value in the body, or at two places of a method. The editor has no method with `NTuple{N,T}`. A type parameter that is a number comes with `Val{K}`, in part 4 of the type parameters.
 
@@ -941,7 +946,7 @@ the branch of the type parameters, as its session says.
 - [ ] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers.
 - [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
-- [ ] **6.2b, step 2:** `typeof`, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
+- [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
 ### Part 7: the proof of the step
 
