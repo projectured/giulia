@@ -485,7 +485,8 @@ julia --project=comparison comparison/compare.jl --time 2400             # each 
 - **A round has the random work of the same kind** of `run-comparisons.jl` with the same seed, and it gives the same counts. Only `checked` and `results` of `language` can be larger,
   because a call that throws a value in an executable runs two times in stock Julia.
 - **The definitions of other folders:** it takes the random programs and the rules of the comparisons out of the files of `test/` by their names ([Definition.jl](../../comparison/Definition.jl)), and the checks of the conditions in stock Julia from
-  `src/ConditionChecks.jl`. When a branch gives one of these definitions another name, the comparison stops and says which name is missing.
+  `src/ConditionChecks.jl`. When a branch deletes one of these definitions or gives it another name, `NamesTest` fails and says
+  which name is missing.
 - **A difference:** the output has the program and both results, and a line `repeat:` with the command that repeats the round. The exit code is 1. A job of [the night](#the-run-of-each-night) runs all kinds.
 - **What it does not compare:** the test `test_language_fail_deep_calls`, because stock Julia has another rule for a full stack ([language.md](../package/compiler/language.md)).
 
