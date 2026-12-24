@@ -617,9 +617,10 @@ For the sets, return the functions that keep their set and those that break it, 
 those with a call that selects its method and has the facts of a set. For the fact "exact types", return the functions with it, and those with a
 step of their own against it. For the condition of the tally, return the functions with a step that can break it. For the depth of the calls, return the
 functions with a call whose depth the compiler finds, those of them whose depth rests on a declared one, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
-does not agree with the exact types, and steps that do not agree with the text of a function count as a difference.
+does not agree with the exact types, and steps that do not agree with the text of a function count as a difference. The program starts again with new questions
+when it has more than `largest_memory` bytes before an edit.
 """
-function compare_questions(random, edit_count)
+function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -633,6 +634,11 @@ function compare_questions(random, edit_count)
     Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
     try
         for _ in 1:edit_count
+            if Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(questions.program)) > largest_memory
+                known = questions.known
+                free_questions!(questions)
+                questions = make_new_questions(known, limit)
+            end
             choice = rand(random)
             if choice < 0.2
                 switch_compiler!(questions, rand(random, eachindex(COMPILER_CHANGES)))
@@ -736,11 +742,6 @@ function compare_questions(random, edit_count)
                 is_right || println("The steps of $slot that can break the condition of the tally do not agree with its text:\n$(questions.known.definitions[slot].text)")
                 different += !is_right
             end
-            if Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(questions.program)) > LARGEST_MEMORY
-                known = questions.known
-                free_questions!(questions)
-                questions = make_new_questions(known, limit)
-            end
         end
     finally
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
@@ -757,7 +758,7 @@ end
 set_copy_limit!((; program), limit) =
     Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(program.names, "copy limit"), limit)
 
-# The memory of a program in Julia only grows. When it has this size after an edit, the program starts again with new questions, so a process has an end of its memory.
+# The memory of a program in Julia only grows. When it has this size before an edit, the program starts again with new questions, so a process has an end of its memory.
 const LARGEST_MEMORY = 2^30
 
 "New questions about a program, which have no answer from an earlier one."
