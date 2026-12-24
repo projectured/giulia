@@ -47,11 +47,25 @@ const HIDDEN_WITH = r"\bwith\b(?!\()"
 # Julia reads the call of a symbol such as `:for(x)` or `:+(x)`. Behind the `:`, the language has only a name.
 const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue|do|else|elseif|export|finally|catch|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\("
 
+# Julia reads a sign in parentheses behind a `:` as a symbol, such as `:(=)`. For a sign that is no value, the reader misses a value.
+const SIGN_SYMBOL = r":\(\s*[^\w\s()\[\]{}\"'#,;]+\s*\)"
+
+"""
+Whether the new reader refuses a text because of a symbol such as `:(=)`. With the symbol `:a` in its place, Julia must accept the text, and the new reader must give the
+same tree or be stricter for another reason. So another fault in the same text stays a difference.
+"""
+function has_sign_symbol(text)
+    named = replace(text, SIGN_SYMBOL => ":a")
+    expected = named == text ? nothing : JuliaReader.describe_definitions(named)
+    return expected !== nothing && (describe_definitions(named) == expected || is_stricter(named, find_messages(named)))
+end
+
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(HIDDEN_WITH, text) && any(contains("=> "), messages) && any(contains("the operators are"), messages) ||
-                              occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
+                              occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
+                              any(contains("a value is missing before `"), messages) && has_sign_symbol(text)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """
