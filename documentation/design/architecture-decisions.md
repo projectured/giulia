@@ -4225,8 +4225,8 @@ runs the tests, and only then moves the branch ([server.md](../package/server/se
 build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB, which is a quarter of its region. The limits of
 [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) hold for each other process, and for a request when less than 8 GB of memory are free.
 
-- **Why:** the check of a large program keeps almost all that it makes. So each search goes through more live values than the one before, and gives little back. The memory of a request goes back to the system
-  at its end in each case.
+- **Why:** each search goes through all values that live, and they grow with the program: up to 429 MB for 9,200 functions. The check takes 17.7 GB for them, so with the usual limits it searches 58 times, which takes
+  8.5 s. With 1 GB between two searches, it searches 17 times, which takes 3.0 s. The memory of a request goes back to the system at its end in each case.
 - **What it gives:** the `set` of a whole program with 9,200 functions needs 12.4 s in place of 17.2 s, and with 18,400 functions 31.0 s in place of 39.3 s
   ([large-check-times.jl](../../probe/large-check-times.jl)).
 - **Cost:** the largest memory of the server and its processes during the `set` of 9,200 functions is 1.5 GB in place of 0.9 GB.
@@ -4241,9 +4241,11 @@ build it is a choice of the assistant. In the process of a request, a search tha
 - **Which requests keep the usual limits:** the request of `giulia run`, because it stays as long as the program runs. And the process of an edit that becomes the next holder goes back to the usual limits.
 - **Rejected:** the late search for each run. A program of a person would then need 1 GB in place of 67 MB.
 - **Rejected:** large pages of the system (`MADV_HUGEPAGE`) for a request. In one run, the `set` of 9,200 functions was slower with them than without.
+- **The read of the free memory keeps the error number of the last call of C,** because a search can come between this call and the read of its error number.
 - **An executable does not carry the code that reads the free memory,** because only `delay_searches` names it. So the small run process has the same size as before.
 - **The measures** ([run-measures.jl](../../test/run-measures.jl)) keep the usual limits, so their numbers do not depend on the free memory.
-- **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" in [HolderTest.jl](../../test/HolderTest.jl).
+- **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
+  [HolderTest.jl](../../test/HolderTest.jl).
 
 ## Open decisions
 

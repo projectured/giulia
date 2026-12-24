@@ -102,7 +102,8 @@ the editor. Giulia normally checks a method one time, so it has fewer pieces to 
 
 ## 4. The later search
 
-The search goes through all values that live. The check of a large program keeps almost all that it makes, so each search costs more than the one before and gives little back.
+Each search goes through all values that live, and they grow with the program. In the `set` of 9,200 functions, 429 MB lived at the end. The process took 17.7 GB, so almost all of it dies early. With the
+usual limits, a search comes after 256 MB, and later after as many bytes as live: 58 searches, which took 8.5 s. With a search after each 1 GB, 17 searches took 3.0 s and found the same values.
 
 The process of a request ends after its answer, and its memory goes back to the system. So it can wait longer than a program that runs for days. The server says this to the run process at the start of the
 request, with a function of the run process beside `give_back_free_memory`. The limit of 1 GB is a quarter of the region, which is the largest limit that `compute_search_size` gives.
@@ -118,6 +119,8 @@ A holder, an instance, a test, a program and an executable keep the limits of de
 - The pages that a late search frees stay for the run. Without this, the kernel needed 21 % of the time in place of 8 %, and the gain was 17 % in place of 28 %.
 - A new setting, `GIULIA_SEARCH_RESERVE`, has the 8 GB of P2 in megabytes. The test and the measures need it: 0 is always late, and a very large number is never late. The exact rows run with the usual limits, so measure 3 guards the small edits, and the probe measures the late search.
 - Large pages of the system (`MADV_HUGEPAGE`) gave no gain in a probe, so they are not built.
+- The read of the free memory keeps the error number of the last call of C. Without this, one of 69 test files failed: a search came between `mkdir` and the read of its error number.
+- With 9,200 functions, both forms gave the same answers to 7 requests, and stores with the same 990,789 rows.
 
 ## 5. The divided check
 
