@@ -39,7 +39,7 @@ digraph plan_map_language {
   A2M [label="A2 · named tuples\n(in work)", group=A];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
-  B2 [label="B2 · abstract types\npart 6.3 of 6 is done,\n6.4 needs a quiet machine\n(in work)", group=B];
+  B2 [label="B2 · abstract types\npart 6.3 of 6 is done,\nthe report of 6.4 is next\n(in work)", group=B];
   B3 [label="B3 · closures\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 4 of 6 are done,\nthe proof comes later", group=C];
 
