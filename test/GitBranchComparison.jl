@@ -1,5 +1,6 @@
-# The random comparison of a git branch with the moves of the branch that it follows. A trigger in the database notes each move, in the transaction of the move. At
-# the end, git must have one commit for each of them, in their order, with the files of the program and its text.
+# The random comparison of a git branch with the moves of the branch that it follows. A trigger in the database notes each move, in the transaction of the move, with the
+# setting `tests` that the branch has then. At the end, git must have one commit for each of them, in their order, with the files of the program and its text. The tests of
+# the program say something about its constants, so the texts of two programs decide here, without the server, whether the setting allows a move.
 
 load_helpers("GitBranchUse")
 
@@ -10,6 +11,7 @@ mutable struct MoveRound
     const clone::String
     process::Base.Process
     count::Int                               # each edit has a text and a value of its own
+    rule::String                             # the setting `tests` of the branch
     const messages::Dict{Int,String}         # the text of each program whose request got its answer
     const counts::Dict{Symbol,Int}
 end
@@ -27,14 +29,47 @@ end
 "The number of the program of `main`, for a request that starts from it while others move the branch."
 find_newest_program(round) = string(only(only(run_store_query(round.followed.folder, "SELECT program FROM branches WHERE name = 'main'"))))
 
-"Edit a branch with a text of its own. The answer can miss when the test stopped a process."
-function edit!(round, branch = "main"; is_sure = false)
+"The test of a constant passes when 5 does not divide the value. So a fifth of the edits of a constant makes its test fail."
+make_value_text(place, value) = "const VALUE_$place = $value\n\nfunction test_value_$place()\n    return rem(VALUE_$place, 5) != 0\nend"
+
+"The tests that do not pass in a program with some text."
+find_failed_tests(text) = Set("test_value_$(found[1])()" for found in eachmatch(r"const VALUE_(\d+) = (\d+)", text) if parse(Int, found[2]) % 5 == 0)
+
+"The tests for which a setting refuses the move from a program to another one, from the tests that do not pass in each of them."
+find_refused_tests(rule, before, after) = rule == "all-pass" ? after : rule == "no-worse" ? setdiff(after, before) : Set{String}()
+
+"Edit the branch with a text of its own. The answer can miss when the test stopped a process."
+function edit!(round; is_sure = false)
     number = round.count += 1
-    group = "part$(rand(round.random, 1:4)).gl"
+    place, group = rand(round.random, 1:12), "part$(rand(round.random, 1:4)).gl"
     message = "edit $number"
-    code, answer = send(round, "set", branch, group, "--message", message; input = "const VALUE_$(rand(round.random, 1:12)) = $number")
-    code == 0 ? note_move!(round, branch, answer, message) : is_sure ? error(answer) : note_lost_answer!(round, answer)
+    before = find_failed_tests(last(send(round, "show", "main")))
+    code, answer = send(round, "set", "main", group, "--message", message; input = make_value_text(place, number))
+    after = number % 5 == 0 ? union(before, ["test_value_$place()"]) : setdiff(before, ["test_value_$place()"])
+    is_sure && code != 0 && error(answer)
+    note_answer!(round, code, answer, message, find_refused_tests(round.rule, before, after))
     return answer
+end
+
+"Take the answer of a request that moves the branch. `refused` has the tests for which the setting must refuse it."
+function note_answer!(round, code, answer, message, refused)
+    if contains(answer, "\"refused\"")
+        names = Set(found.match for found in eachmatch(r"test_value_\d+\(\)", match(r"\"refused\": \{(.*?)\}", answer)[1]))
+        names == refused && !isempty(refused) || error("the setting $(round.rule) must refuse the move for $refused: $answer")
+        count_step!(round, :refused)
+    elseif code == 0
+        isempty(refused) || error("the setting $(round.rule) must refuse the move for $refused: $answer")
+        note_move!(round, "main", answer, message)
+    else
+        note_lost_answer!(round, answer)
+    end
+end
+
+"Give the branch another value of the setting, or none."
+function change_rule!(round, rule = rand(round.random, ("", "no-worse", "no-worse", "all-pass")))
+    ask(round, "branch-settings", "main", "tests=$rule")
+    round.rule = rule
+    count_step!(round, isempty(rule) ? :no_rule : Symbol(replace(rule, '-' => '_')))
 end
 
 function note_move!(round, branch, answer, message)
@@ -59,8 +94,9 @@ function merge!(round)
     options = rand(round.random) < 0.3 ? ["--only", last(split(agent, "agent")) |> number -> "OWN_$number"] : []
     # The commit of a small merge names its source in the file `origins` when git has the program of the source.
     isempty(options) || mktempdir(folder -> ask(round, "save", agent, folder))
+    failed = find_failed_tests(last(send(round, "show", "main")))
     code, answer = send(round, "merge", agent, "main", options..., "--message", message)
-    code == 0 ? note_move!(round, "main", answer, message) : note_lost_answer!(round, answer)
+    note_answer!(round, code, answer, message, find_refused_tests(round.rule, failed, failed))
     ask(round, "delete-branch", agent)
     count_step!(round, :merges)
 end
@@ -69,11 +105,12 @@ end
 function edit_together!(round)
     numbers = [round.count += 1 for _ in 1:5]
     program = find_newest_program(round)
+    failed = find_failed_tests(last(send(round, "show", "main")))
     answers = asyncmap(numbers; ntasks = 5) do number
         send_request(round.followed.folder, ["set", "main", "--from", program, "agent$number.gl", "--message", "edit $number"], "const AGENT_$number = 1")
     end
     for (number, (code, answer)) in zip(numbers, answers)
-        code == 0 ? note_move!(round, "main", answer, "edit $number") : note_lost_answer!(round, answer)
+        note_answer!(round, code, answer, "edit $number", find_refused_tests(round.rule, failed, failed))
     end
     count_step!(round, :together)
 end
@@ -133,7 +170,8 @@ end
 function bring_in!(round)
     branch = load_tip!(round)
     code, answer = send(round, "merge", branch, "main")
-    code == 0 || note_lost_answer!(round, answer)
+    # The other branch can have constants that a refused edit did not bring, so the check at the end decides about this move.
+    code == 0 || contains(answer, "\"refused\"") || note_lost_answer!(round, answer)
     count_step!(round, :loads)
 end
 
@@ -166,15 +204,17 @@ function compare_followed_moves(random, step_count)
     with_followed_store() do followed
         process = start_new_server(followed.folder)
         clone = joinpath(dirname(followed.folder), "clone")
-        round = MoveRound(random, followed, clone, process, 0, Dict(), Dict())
+        round = MoveRound(random, followed, clone, process, 0, "", Dict(), Dict())
         try
-            ask(round, "set", "main", "part1.gl"; input = "const VALUE_1 = 0")
-            run_store_query(followed.folder, "CREATE TABLE test_moves (number INTEGER PRIMARY KEY, program INTEGER)")
-            run_store_query(followed.folder, "CREATE TRIGGER test_move AFTER UPDATE ON branches WHEN new.name = 'main' BEGIN INSERT INTO test_moves (program) VALUES (new.program); END")
+            # No edit has this number, so also the first edit makes a new program.
+            ask(round, "set", "main", "part1.gl"; input = make_value_text(1, -1))
+            run_store_query(followed.folder, "CREATE TABLE test_moves (number INTEGER PRIMARY KEY, program INTEGER, before INTEGER, rule TEXT)")
+            run_store_query(followed.folder, "CREATE TRIGGER test_move AFTER UPDATE ON branches WHEN new.name = 'main' BEGIN INSERT INTO test_moves (program, before, rule)
+                VALUES (new.program, old.program, IFNULL((SELECT value FROM branch_settings WHERE branch = new.number AND name = 'tests'), '')); END")
             ask(round, "branch-settings", "main", "git=$(followed.repository):main:program")
             git(dirname(clone), "clone", "-q", followed.repository, clone)
             steps = [edit!, edit!, merge!, edit_together!, stop_client!, write_notes!, write_program!, bring_in!, bring_in!, remove_locks!, remove_locks!,
-                     edit_with_fault!, edit_with_fault!, edit_with_fault!, round -> ask(round, "collect")]
+                     edit_with_fault!, edit_with_fault!, edit_with_fault!, change_rule!, change_rule!, round -> ask(round, "collect")]
             for _ in 1:step_count
                 rand(random) < 0.03 ? stop_server!(round) : rand(random, steps)(round)
             end
@@ -189,8 +229,9 @@ function compare_followed_moves(random, step_count)
     end
 end
 
-"Remove what stops git, bring the commits of the other writers in, and make a last move."
+"Remove what stops git and the moves, bring the commits of the other writers in, and make a last move."
 function finish_round!(round)
+    change_rule!(round, "")
     remove_locks!(round; is_person = true)
     bring_in!(round)
     answer = edit!(round; is_sure = true)
@@ -198,6 +239,18 @@ function finish_round!(round)
     # A program with the file `origins` keeps its row in `kept`.
     for table in ("waiting_commits", "kept WHERE reason != 'origins'")
         isempty(run_store_query(round.followed.folder, "SELECT * FROM $table")) || error("the table $table has rows at the end")
+    end
+end
+
+"Check each move against the setting that the branch had then, with the texts of the two programs in git."
+function check_rules(round, history)
+    commits = Dict(entry.program => entry.commit for entry in history)
+    find_failed(program) = find_failed_tests(join(values(read_commit_files(round.followed, commits[program])), '\n'))
+    for (program, before, rule) in run_store_query(round.followed.folder, "SELECT program, before, rule FROM test_moves WHERE rule != '' ORDER BY number")
+        haskey(commits, program) && haskey(commits, before) || continue
+        refused = find_refused_tests(rule, find_failed(before), find_failed(program))
+        isempty(refused) || error("the branch moved from $before to $program with the setting $rule, although $refused do not pass")
+        count_step!(round, :checked_rules)
     end
 end
 
@@ -214,6 +267,7 @@ function check_history(round)
     [entry.program for entry in history] == filter(!in(taken), moves) || error("the moves are $moves, those from git are $taken, and git has $([entry.program for entry in history])")
     counts[:commits], counts[:taken] = length(history), length(taken)
     git(clone, "fetch", "-q")
+    check_rules(round, history)
     for entry in history
         message = get(round.messages, entry.program, nothing)
         message === nothing || first(split(entry.message, '\n')) == message || error("the commit $(entry.commit) has the text $(repr(entry.message)) and not $message")

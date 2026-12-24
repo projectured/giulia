@@ -70,6 +70,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
 - **The condition of a struct,** `maintains(List, list -> …)`, is a method of the function `maintains` of the language, with one argument of the type of the struct. So it is a thing of its own beside the
   struct: it has its own place and comment, `move` and `delete` take it alone, and a new condition is no edit of the struct. Two branches that write a condition for one struct have a conflict.
+  The methods that can break the condition are its callers, so `show` names them, and `uses` gives the lines of their steps.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key
@@ -121,8 +122,12 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one deleted a thing, the other one wrote a new use of it | the use has an error | the same |
 | both moved a thing, or changed the comment of a group | the version of the second branch holds | refused |
 | one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
-| one deleted a function or a group, the other one put something into it | it stays | refused |
+| one deleted a function, a struct or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
+| both did this for one use, and each side has another thing with the name | refused | refused |
+
+A method that comes into a program without its struct or its function brings this owner back. The owner comes with all that its text names: a struct with the
+names of its fields, and both with the names of the things that they use. A used thing itself stays deleted, and the use has an error.
 
 The source of a merge can have a thing with the small number of another thing of the target, because the two came from two stores. This is never a
 conflict: the thing of the source gets a new small number ([Merge.gl](../../../compiler/Merge.gl)).

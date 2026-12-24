@@ -42,6 +42,9 @@ function ask_about(text::String; settings...)
     return program
 end
 
+"Free the memory of a program of the compiler. The garbage collector does not see how large it is."
+free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))
+
 function get_answer(program, kind, slot)
     name = Compiler.get_number!(program.names, slot)
     Compiler.find_answer!(program, Compiler.get_question!(program, kind, name))
@@ -91,6 +94,23 @@ function append_block!(file, llvm_text, get_block = make_stored_block)
     return offset
 end
 
+"""
+A slot without code is a method with type parameters, which has only exact codes, or a function that calls an exact code with an error. This error is not among those of
+the definitions. Stop with the error of an exact code or with the name of the obstacle, or give the exact codes that the slot calls.
+"""
+function find_hidden_error(program, slot)
+    number = Compiler.get_number!(program.names, slot)
+    text = get_answer(program, Compiler.ASK_FUNCTION, slot)
+    text == "" && return String[]
+    answer = Compiler.read_function_answer(program, text)
+    isempty(answer.error_messages) || error("$slot: ", join(answer.error_messages, '\n'))
+    exact_slots = filter(name -> Compiler.is_exact_slot(program.names, Compiler.get_number!(program.names, name)), program.names.texts[answer.called_slots])
+    # An obstacle needs a reason: an error of an exact code that the slot calls.
+    answer.obstacle == 0 || any(name -> get_answer(program, Compiler.ASK_CODE, name) == "", exact_slots) ||
+        error("$slot has no code, and $(program.names.texts[answer.obstacle]) is the obstacle without an error")
+    return exact_slots
+end
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
 
 """
@@ -111,7 +131,12 @@ function compile_program(get_block::Function, text::String, slot_numbers::Dict{S
         slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
             kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
-            code = Compiler.read_code(program, get_answer(program, kind, slot))
+            code_text = get_answer(program, kind, slot)
+            if code_text == ""
+                append!(slots, setdiff(find_hidden_error(program, slot), slots))
+                continue
+            end
+            code = Compiler.read_code(program, code_text)
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
             append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), unique(program.names.texts[code.slots])))         # the loop also comes to them
@@ -140,6 +165,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     type_slots = filter(Giulia.is_type_slot, collect(keys(program.offsets)))
     names = [program.slot_numbers[slot] => Compiler.get_julia_type_name(program.questions, get_type(slot)) for slot in type_slots]
     append!(names, Giulia.find_field_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
+    append!(names, Giulia.find_call_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
     write_number(length(names))
     foreach(((place, name),) -> (write_number(place); write_text(name)), names)
     for (name, argument) in calls
@@ -193,7 +219,8 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
     # The text of a closure is a part of the text of its method.
     method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, text_slot))
     definition = get_answer(program.questions, Compiler.ASK_SOURCE, program.questions.names.texts[method])
-    return Compiler.describe_method_fault(program.questions, definition, slot, kind, place, text)
+    shown = Compiler.describe_run_method(program.questions, Compiler.get_number!(program.questions.names, slot))
+    return Compiler.describe_method_fault(program.questions, definition, shown, kind, place, text)
 end
 
 """
@@ -211,10 +238,14 @@ function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     return isempty(exception) ? "ErrorException" : exception
 end
 
-"What stock Julia gives for a call, in the form of a `CallResult`: the outcome, the text and the type of the exception."
+"""
+What stock Julia gives for a call, in the form of a `CallResult`: the outcome, the text and the type of the exception. A print in Julia names the module of a
+type, which the program of the language does not have.
+"""
 function run_in_julia(program_module::Module, name, argument)
     try
-        return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
+        text = Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String
+        return Giulia.passed, replace(text, "$program_module." => ""), ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
         # The reason of a run names the exception inside of a task that failed.
@@ -235,7 +266,7 @@ const NUMBER_MESSAGES = ("input string is empty", "premature end of integer", "i
 
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
-    exception isa ErrorException && return exception.msg
+    exception isa ErrorException && return replace(exception.msg, "$program_module." => "")
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     exception isa BoundsError && return "the index "
     exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
@@ -277,17 +308,23 @@ function describe_in_julia(exception, program_module::Module)
 end
 
 """
-Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows. The print of
-Julia for these three types stops for a struct, because it reads the digits or the characters of the value. The print of a struct asks for `sizeof`,
-which counts the characters of a value below `AbstractString`.
+Give each struct below `Integer`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows, where the program has
+no print of its own. The print of Julia for these types stops for a struct, because it reads the digits or the characters of the value. So does `string` below
+`Integer`, also with an own `show`. The print of a struct asks for `sizeof`, which counts the characters of a value below `AbstractString`. The print
+does not make a value below `AbstractString` a `String`: its conversion stops, as it does without a print.
 """
 function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
-        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
-        Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
-        type <: AbstractString && Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
+        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        has_own(printer) = parentmodule(Base.invokelatest(which, printer, Tuple{IO,type})) === program_module
+        has_own(show) || Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
+        has_own(print) || Core.eval(program_module, :(Base.print(io::IO, value::$type) = show(io, value)))
+        type <: Integer && Core.eval(program_module, :(Base.string(value::$type) = sprint(print, value)))
+        type <: AbstractString || continue
+        Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
+        Core.eval(program_module, :(Base.String(value::$type) = throw(MethodError(convert, (String, value)))))
     end
 end
 

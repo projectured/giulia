@@ -205,38 +205,8 @@ function check_program!(programs, from, into, number, named, is_small; is_decide
         push!(get!(() -> String[], things_by_starts, find_thing_starts(programs, from, into, Symbol(thing))), thing)
     end
     for (starts, things) in things_by_starts
-        check_merged_parts([programs[start].checked.program for start in starts], source, target, merged; things, is_decided, skips_left_names = true, options...)
+        check_merged_parts([programs[start].checked.program for start in starts], source, target, merged; things, is_decided, options...)
     end
-end
-
-"""
-Two texts in which each union has the members first that both texts have, and then the open names of one text stand where the other one has things. A union keeps its
-members in the order of their texts, so a name that gets its thing can move in it.
-"""
-function align_union_members(text, other)
-    sides = [[strip.(split(found[1], ',')) for found in eachmatch(r"Union\{([^{}]*)\}", value)] for value in (text, other)]
-    allequal(length.(sides)) || return text, other
-    function align(value, members, other_members, is_open_first)
-        place = 0
-        return replace(value, r"Union\{[^{}]*\}" => _ -> begin
-            place += 1
-            single = sort(setdiff(members[place], other_members[place]); by = member -> contains(member, '~') == is_open_first)
-            return "Union{$(join([sort(intersect(members[place], other_members[place])); single], ','))}"
-        end)
-    end
-    return align(text, sides[1], sides[2], true), align(other, sides[2], sides[1], false)
-end
-
-"""
-Whether two versions differ only in names that are open in one of them. An open name gets its thing when there is exactly one with this name, and this can be so only
-after the first of two merges.
-"""
-function is_same_but_open(version, other)
-    get_hash(version) == get_hash(other) && return true
-    version isa Giulia.Content && other isa Giulia.Content || version isa String && other isa String || return false
-    texts = align_union_members((value isa String ? value : value.text for value in (version, other))...)
-    names = find_content_names.(texts)
-    return allequal(hide_names.(texts)) && allequal(length.(names)) && all(((name, other_name),) -> name == other_name || contains(name, '~') != contains(other_name, '~'), zip(names...))
 end
 
 "The part of each thing that a slot of an answer can mean, by the number of the thing. A slot has a small number only when it needs one."

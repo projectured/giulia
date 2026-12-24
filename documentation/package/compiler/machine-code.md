@@ -143,6 +143,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The text of this block has the version of the library, so a new library gives it another key. In the text of a function, the line `; C gets or gives a float` stands before each
   call that gives C a float or takes one from it. The server reads it for the key of a test result
   ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
+- **A test that declares `outside_effect`.** Its text has the line `; a test with the clocks of the system`, because its machine code can be equal to that of the test without the declaration. So a result
+  that the store keeps for one of them does not hold for the other one ([decision 180](../../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
   move any more, as in Julia ([decision 96](../../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
   moves. When C gets an address in another way, for example in a struct, the program calls `fix_address!(x)` before. `free_address!(x)` ends a fix or
@@ -155,7 +157,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 140 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 157 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -173,6 +175,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
 | `print_parts` | gives the text of some values to the output of the process ([A text from values](#a-text-from-values)) |
+| `append_text` | adds the bytes of a text to an array of bytes, for `write` into an `IOBuffer` ([A text from values](#a-text-from-values)) |
 | `parse_number` | writes the number in a text to the frame of the caller. Without such a number it throws the exception of `parse`, or says so to a `tryparse` ([A number from a text](#a-number-from-a-text)) |
 | `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
@@ -204,6 +207,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
 | `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)` and `Base._wait2(seconds, waiter)`, `time()` and `time_ns()` |
 | `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
+| `draw_number`, `fill_array`, `seed_numbers` | gives a random number of a range, from which the code makes the float of `rand()`; writes random elements into a new array; for `Random.seed!(number)` |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -444,6 +448,9 @@ end
 - **The check of a call first computes the condition with a handler of its own,** because the method can break a value that it does not give. When the condition is false or throws, `is_given` walks through the
   arguments, as `compute_content` does. It looks for the object, or for a struct that can not change with the same parts. Only then the condition runs again without the handler, and the run ends with its
   exception or with the fault. The walk needs time only while a condition is broken. `count_memory` leaves out the bytes of an exception that the handler took.
+- **The code of the language makes no such check,** because a method such as `language show(IO, List)` changes no struct of the program, and an own method that it calls checks its own values. So a program can print a
+  value whose condition is broken, also as the reason of the end of an executable. The code of a check names the type of its value for this text, as a `throw` does
+  ([executable.md](../runtime/executable.md#the-text-of-a-value-that-ends-the-run)).
 - **The end of a method checks each value that is newer than its start,** and takes it out of the list. The numbers of the entries say which ones are newer. So the values that an exception left stay as they are while a
   `finally` runs, also when the `finally` calls a method that touches values.
 - **A value has the address of `mark`,** which lies in the frame of the method. So a `catch` knows the values of the calls that the exception left: they are newer than its `try`, and their addresses lie
@@ -560,6 +567,32 @@ of the machine, which computes the size, takes the memory and writes the bytes.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
   makes no value and starts no search. This holds for `println("line $index")` too: the row has the parts of the text, and no `String` is made. All values run before the call, so an exception in one
   of them leaves nothing of the line. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
+- **A `print` with an `IO` as its first value** has no code of its own. The checker makes it a call of `write(io, text)`, where `text` is the text of the other values. The method of the language for an `IOBuffer` calls the entry
+  `append_text`, which adds all bytes in one step.
+- **A value of another type** becomes a call of `%text(value)`, a function that prints the value into an `IOBuffer` and gives its text.
+
+### The print of a value
+
+The print of a struct, an array, a tuple or a value of an open type is code of the language in [LanguagePrint.gl](../../../compiler/LanguagePrint.gl). A name with a `%` at its start is one that no program can write.
+
+- **A call of `show` or `print` selects its method** as each other call does. Without an own method, it is `language show(IO, Label)` for an exact type, and `language show(IO, Any)` for an open one. An own method of `show` is also the `print` of the value.
+- **The compiler makes the tree of `language show(IO, Label)`** from the type (`make_print_tree`). It is one `write` with the name and the plain fields, and a call of `show` for each other field. So a program holds only the print of the types that it prints.
+- **`language show(IO, Any)` asks the run process about the value:** `%ask(question, value, index)` gives its form, the count of its parts and three more facts, `%part(value, index)` a field, and `%part_type(type, index)` the type that an array gives its elements. They are the
+  entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h).
+- **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_parts` puts the name of now in its place. In a test it also writes a row for the name
+  into the record ([store.md](../server/store.md#what-both-forms-share)).
+- **An `IOContext`** holds what a print must know of the values around it: the values that are not finished yet, for a value that holds itself, and the known type of the elements of an array. A print makes one only where the print of a part can depend on it.
+  Each key of a program is one `IOContext` more, with the output, the context before it, the key and the value, so `Base.get` goes from one to the next. `IOContext(io, other)` is `%take_keys(io, other)`, which keeps the chain of `other`.
+- **`showerror` selects its method as `show` does.** Its methods for the exceptions of the language stand in the same file. With a third value, `language showerror(IO, Label, Any)` calls the one with two and then `%show_backtrace`.
+- **A list of calls holds the slots of its methods,** and `%call_name(number)` is a part of a text with the name of the method with this slot. A text of a `MethodError` comes from the run process and not from the code: it is the first line of Julia, with a mark in the
+  place of each name, and `%call_name(text)` puts the names of now in. So a program that takes a `MethodError` and writes no text of it has no name in its record. The run process also gives an `InexactError` the end of its text, such as `UInt8, 300`: the
+  second number of the fault has the kind of the change and both types. For a float the code writes the end itself, from the value.
+- **The names of all methods are many,** so a run gets them only when its code can write one. The code with a `%call_name` marks its function with the slot `names of calls`, and the server sends the names when a run reaches this function. An instance gets them
+  also when it reaches the type of the value of `catch_backtrace()` or a `MethodError`, because a later request can write what an earlier one kept.
+- **`%end_text(value)` is the text of a value that ends an executable.** It calls `showerror` with a buffer in a `try`. No code calls it: a function whose value can end the run has the slot `ended Label` in its list, whose code is always empty, and the build adds the
+  function from it ([executable.md](../runtime/executable.md#the-text-of-a-value-that-ends-the-run)). It gets its value as one of an open type, so the run process calls each one in the same way.
+- **The classes of the characters are one text** of 3,331 bytes, in [CharacterClass.gl](../../../compiler/CharacterClass.gl). Most borders between two classes have one byte, the distance from the border before. A second text has a start for each 64 borders, so the
+  search for a character reads about 32 of them.
 
 ## A number from a text
 
@@ -597,7 +630,7 @@ The words of the measures and of the declared exceptions need no place in the ha
 
 The code after the `setjmp` runs two times: before the body, and after a throw. So the call has the attribute `returns_twice`. Without it, LLVM gives one
 place of the frame to two values that are never needed at the same time in one pass. The body then changes a place that the code after the throw reads.
-[LanguageTest.jl](../../../test/LanguageTest.jl) has a small program that shows it.
+The test `test_language_values_are_the_same_after_each_throw` of [LanguageTest.gl](../../../test/LanguageTest.gl) shows it.
 
 LLVM keeps no value in a register across the `setjmp`. A variable that gets a value inside a `try`, or inside the `catch` of a `try` with a
 `finally`, lives in the frame, and each read and write of it is volatile. So the `catch` and the code after the `try` see its last value.
@@ -722,9 +755,10 @@ over a call. The attribute `"no-realign-stack"` of each function forbids this. L
 
 ## The code for two machines
 
-The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
-language, a seed and an executable use the code of each x86-64 processor
-([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). LLVM makes both from the same text, and the key of a
+The store keeps the code for two machines. The tests, the programs that run and an executable use the code of the processor of this machine. The server in the
+language, a seed and an executable of a build with `--processor x86-64` use the code of each x86-64 processor
+([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor),
+[decision 183](../../design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine)). LLVM makes both from the same text, and the key of a
 block holds the machine.
 
 ## Copies of small functions

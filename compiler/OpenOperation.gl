@@ -5,7 +5,7 @@
 # Some comparisons have a tree, such as `language <(Any, Any)`, whose body is `return isless(a, b)`. The code of the slot calls it for the values of a struct,
 # and for two arrays or two tuples, which are equal when their elements are.
 
-# The operations that the run process computes. `runtime/OpenOperation.h` has the same numbers. The comparisons are the last ones.
+# The operations that the run process computes. `runtime/OpenOperation.h` has the same numbers. The comparisons are those from `==` to `isless`.
 const OPERATION_ADD = 1
 const OPERATION_SUBTRACT = 2
 const OPERATION_MULTIPLY = 3
@@ -34,14 +34,17 @@ const OPERATION_BYTE_COUNT = 25
 const OPERATION_READ = 26
 const OPERATION_WRITE = 27
 const OPERATION_PUSH = 28
-const OPERATION_OTHER_COUNT = 29              # a call such as `items[1, 1]`, whose count of values the language does not have, and Julia has it
-const OPERATION_EQUAL = 30
-const OPERATION_NOT_EQUAL = 31
-const OPERATION_LESS = 32
-const OPERATION_LESS_EQUAL = 33
-const OPERATION_GREATER = 34
-const OPERATION_GREATER_EQUAL = 35
-const OPERATION_IS_LESS = 36
+const OPERATION_COMPOSE = 29                  # `f ∘ g` and `x |> f` need a method of the program, so the run process only refuses them
+const OPERATION_PIPE = 30
+const OPERATION_OTHER_COUNT = 31              # a call that Julia has and the language does not: `items[1, 1]` with its count of values, or `f ∘ g`
+const OPERATION_EQUAL = 32
+const OPERATION_NOT_EQUAL = 33
+const OPERATION_LESS = 34
+const OPERATION_LESS_EQUAL = 35
+const OPERATION_GREATER = 36
+const OPERATION_GREATER_EQUAL = 37
+const OPERATION_IS_LESS = 38
+const OPERATION_LAST_INDEX = 39               # `end` in an index, which is no call, so no method of the program takes its value
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -51,7 +54,7 @@ function find_open_operation(name::Int, count::Int)
         return OPERATION_WRITE
     elseif name == NAME_GETINDEX && count != 2 || name == NAME_SETINDEX || name == NAME_PUSH && count != 2 || name == NAME_CODEUNIT && count == 1 ||
            name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1 ||
-           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR || is_comparison_name(name))
+           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR) || needs_program_method(name, count)
         return OPERATION_OTHER_COUNT
     elseif count == 1
         return find_single_operation(name)
@@ -85,7 +88,8 @@ end
 
 # Whether an operation compares two values, also when the number says that no method of the program takes them.
 function is_comparison(operation::Int)
-    return operation >= OPERATION_EQUAL && operation < OPERATION_WITHOUT_METHOD || operation >= OPERATION_EQUAL + OPERATION_WITHOUT_METHOD
+    number = rem(operation, OPERATION_WITHOUT_METHOD)
+    return number >= OPERATION_EQUAL && number <= OPERATION_IS_LESS
 end
 
 # The operation of a call with values of open types, such as `+(Any, Int)`, or 0 when only a method can take the call.
@@ -158,11 +162,11 @@ function can_have_methods(program::Program, types::Vector{Int})
     return false
 end
 
-# Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)` no meaning, so there a method can take
-# a value of each type.
+# Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `f ∘ g` and `x |> f` no meaning, so there
+# a method can take a value of each type.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
-    return can_have_methods(program, types) || length(types) == 1 && is_comparison_name(find_function_name(program, call))
+    return can_have_methods(program, types) || needs_program_method(find_function_name(program, call), length(types))
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.
@@ -359,7 +363,7 @@ function is_ambiguous_for_array(program::Program, call::Int, method::Int)
     if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH || !can_be_array(names, given[1])
         return false
     end
-    types = get_slot_types(names, method)
+    types = find_limit_types(program, method)
     if !can_be_array(names, types[1])
         return false
     elseif name == NAME_PUSH || !has_array_member(names, types[1])
@@ -662,6 +666,10 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if count == 3 && third == "null"
             third = "%a3"
         end
+        # The `ArgumentError` of an index that is no number has the text of the index.
+        if name == NAME_GETINDEX && count == 2 || name == NAME_SETINDEX && count == 3
+            add_ended_slot!(writer, get_selecting_types(writer.checker.program.names, call)[count])
+        end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
             ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
         if has_method
@@ -706,6 +714,10 @@ function find_usual_operation(name::Int)
         return OPERATION_WRITE
     elseif name == NAME_SYMBOL
         return OPERATION_CHANGE
+    elseif name == NAME_COMPOSE
+        return OPERATION_COMPOSE
+    elseif name == NAME_PIPE
+        return OPERATION_PIPE
     end
     return find_open_operation(name, 2)
 end

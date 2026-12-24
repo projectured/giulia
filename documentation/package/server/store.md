@@ -39,7 +39,9 @@ database. The server in the language keeps all that somebody made in a store of 
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key, and a name `type Box` for each type whose
   abstract types the run read, with the key of its description
-  ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
+  ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). A name `name Box` stands for each type or function
+  of the program whose name the run wrote into a text, with the name of now as its key. The name of a method in a text, such as `[1] scale(::Box)`, gives one row for
+  `scale` and one for `Box`.
   A test that gives two outcomes with one code can have two such sets. In the server in the language, `giulia test --again` leaves only the result of its own run.
 - **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
   has the history ([git.md](git.md)).
@@ -88,8 +90,8 @@ or removes one.
 | `saved_origins` | such a program that has a file `origins` in git: the text of this file, with the long numbers of the definitions ([git.md](git.md#where-a-definition-came-from)). It also has a row in `kept` with the reason `origins`. |
 | `waiting_origins` | an entry of `origins` for one definition whose program the store does not have yet: the hash of the files of this program, the program that was made from it, and the long number of the definition. This program has a row in `saved_origins`. |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
-| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
-| `branch_settings` | a setting of a branch: the number of the branch, a name and a value. The one name of today is `git`. |
+| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row, and so does a request whose tests run before the branch gets the program, with the reason `candidate <number of the branch>` ([server.md](server.md#a-branch-whose-tests-must-pass)). A new table that names a program also gives it a row here, so an older server keeps the program too. |
+| `branch_settings` | a setting of a branch: the number of the branch, a name and a value. The names of today are `git` and `tests`. |
 | `git_branches` | the newest commit of the git branch that follows a branch, which the store made or from which it went on, and the reason why commits wait |
 | `waiting_commits` | a commit that git does not have yet: its branch, its program, its author, its time, its text, and the commit from which the last try started ([git.md](git.md#a-move-and-its-commit)) |
 

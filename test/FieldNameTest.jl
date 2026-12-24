@@ -42,7 +42,7 @@ const FIELD_NAME_PROGRAM = TEXT_FUNCTIONS * """
         return Sheet(4, nothing, make_label(), 5, ("a", 6), 0.5)
     end
     # The text of a value of the program.
-    function show(value)::String
+    function tell(value)::String
         if value isa Int
             return make_number_text(value)
         elseif value isa String
@@ -139,7 +139,7 @@ const GETFIELD_PROGRAM = FIELD_NAME_PROGRAM * """
         open = get_open(label)
         sheet.label = label
         shown = string(getfield(label, :size), getfield(label, :text), getfield(sheet, :size), getfield(sheet, :rate), getfield((width = 1, height = 2), :height))
-        return string(shown, show(getfield(sheet, :note)), show(getfield(sheet, :shape)), show(getfield(sheet, :label)), show(getfield(open, :size)), show(read_size(sheet)),
+        return string(shown, tell(getfield(sheet, :note)), tell(getfield(sheet, :shape)), tell(getfield(sheet, :label)), tell(getfield(open, :size)), tell(read_size(sheet)),
                       getfield(label, :size) + getfield(getfield(sheet, :shape), :size)::Int)
     end
     function run_names(text::String)
@@ -148,7 +148,7 @@ const GETFIELD_PROGRAM = FIELD_NAME_PROGRAM * """
         shown = ""
         for value in Any[label, sheet, point, counter, Empty(), 5, "text", nothing, :size, 1.5, true]
             try
-                shown = string(shown, show(read_open(value, name)), ";")
+                shown = string(shown, tell(read_open(value, name)), ";")
             catch exception
                 shown = string(shown, describe(exception), ";")
             end
@@ -162,19 +162,19 @@ const GETFIELD_PROGRAM = FIELD_NAME_PROGRAM * """
         for index in 1:7
             try
                 if index == 1
-                    shown = string(shown, show(read_label(make_label(), name)), ";")
+                    shown = string(shown, tell(read_label(make_label(), name)), ";")
                 elseif index == 2
-                    shown = string(shown, show(read_sheet(sheet, name)), ";")
+                    shown = string(shown, tell(read_sheet(sheet, name)), ";")
                 elseif index == 3
                     shown = string(shown, read_point(Point(7, 8), name) + 1, ";")
                 elseif index == 4
                     shown = string(shown, read_counter(Counter(9, 10), name) + 1, ";")
                 elseif index == 5
-                    shown = string(shown, show(read_maybe(make_label(), name)), ";")
+                    shown = string(shown, tell(read_maybe(make_label(), name)), ";")
                 elseif index == 6
-                    shown = string(shown, show(read_maybe(nothing, name)), ";")
+                    shown = string(shown, tell(read_maybe(nothing, name)), ";")
                 else
-                    shown = string(shown, show(read_item(sheet, name)), ";")
+                    shown = string(shown, tell(read_item(sheet, name)), ";")
                 end
             catch exception
                 shown = string(shown, describe(exception), ";")
@@ -193,12 +193,12 @@ const GETFIELD_PROGRAM = FIELD_NAME_PROGRAM * """
         GC.gc()
         shown = ""
         for item in items
-            shown = string(shown, show(item))
+            shown = string(shown, tell(item))
         end
         return shown
     end
     function run_end(text::String)
-        return show(read_open(make_label(), Symbol(text)))
+        return tell(read_open(make_label(), Symbol(text)))
     end
     """
 
@@ -233,14 +233,14 @@ const SETFIELD_PROGRAM = FIELD_NAME_PROGRAM * """
         return setfield!(sheet, :rate, new_value)
     end
     function show_sheet(sheet::Sheet)
-        return string(sheet.size, " ", show(sheet.label), " ", show(sheet.shape), " ", show(sheet.note), " ", show(sheet.pair[1]), sheet.pair[2], " ", sheet.rate)
+        return string(sheet.size, " ", tell(sheet.label), " ", tell(sheet.shape), " ", tell(sheet.note), " ", tell(sheet.pair[1]), sheet.pair[2], " ", sheet.rate)
     end
     function run_symbols(text::String)
         sheet = make_sheet()
-        shown = string(setfield!(sheet, :size, 40), show(setfield!(sheet, :label, make_label())), show(setfield!(sheet, :note, nothing)))
+        shown = string(setfield!(sheet, :size, 40), tell(setfield!(sheet, :label, make_label())), tell(setfield!(sheet, :note, nothing)))
         setfield!(sheet, :shape, sheet)
         setfield!(sheet, :pair, (text, 60))
-        return string(shown, setfield!(sheet, :rate, 1.5), show(change_size!(sheet, 41)), show_sheet(sheet), sheet.shape === sheet)
+        return string(shown, setfield!(sheet, :rate, 1.5), tell(change_size!(sheet, 41)), show_sheet(sheet), sheet.shape === sheet)
     end
     function run_values(text::String)
         name = Symbol(text)
@@ -250,17 +250,17 @@ const SETFIELD_PROGRAM = FIELD_NAME_PROGRAM * """
                 sheet = make_sheet()
                 try
                     if index == 1
-                        shown = string(shown, show(change_open!(sheet, name, value)))
+                        shown = string(shown, tell(change_open!(sheet, name, value)))
                     elseif index == 2
-                        shown = string(shown, show(change_sheet!(sheet, name, value)))
+                        shown = string(shown, tell(change_sheet!(sheet, name, value)))
                     elseif index == 3
-                        shown = string(shown, show(change_size!(sheet, value)))
+                        shown = string(shown, tell(change_size!(sheet, value)))
                     elseif index == 4
-                        shown = string(shown, show(change_known_size!(sheet, value)))
+                        shown = string(shown, tell(change_known_size!(sheet, value)))
                     elseif index == 5
-                        shown = string(shown, show(change_label!(sheet, value)))
+                        shown = string(shown, tell(change_label!(sheet, value)))
                     else
-                        shown = string(shown, show(change_maybe!(sheet, value)))
+                        shown = string(shown, tell(change_maybe!(sheet, value)))
                     end
                 catch exception
                     shown = string(shown, describe(exception))
@@ -354,10 +354,11 @@ const FIELD_QUESTION_PROGRAM = FIELD_NAME_PROGRAM * """
     function run_has(text::String)
         name = Symbol(text)
         shown = string(show_flag(hasfield(Label, :size)), show_flag(hasfield(Label, :depth)), show_flag(hasfield(Item, :size)), show_flag(hasfield(Any, :size)), show_flag(hasfield(Int, :size)),
-                       show_flag(hasfield(Vector{Int}, :size)), show_flag(hasfield(Tuple{Int,Int}, :size)), show_flag(hasfield(DataType, :name)), show_flag(hasfield(BoundsError, :i)))
+                       show_flag(hasfield(Vector{Int}, :size)), show_flag(hasfield(Tuple{Int,Int}, :size)), show_flag(hasfield(DataType, :name)), show_flag(hasfield(BoundsError, :i)),
+                       show_flag(hasfield(MethodError, :text)), show_flag(hasfield(InexactError, :text)), show_flag(hasfield(MethodError, name)), show_flag(hasfield(InexactError, name)))
         shown = string(shown, show_flag(hasfield(Label, name)), show_flag(hasfield(Item, name)), show_flag(hasfield(Vector{Int}, name)), show_flag(hasfield(typeof(make_sheet()), name)),
                        show_flag(hasfield(typeof((width = 1, size = 2)), :size)), show_flag(hasfield(typeof((width = 1, size = 2)), name)), show_flag(hasfield(typeof(make_label()), :text)))
-        for type in DataType[Label, Sheet, Point, Counter, Empty, Item, Any, Int, String, Vector{Int}, Vector{Item}, Tuple{Int,Int}, DataType, Symbol, Nothing, BoundsError, FieldError, MethodError,
+        for type in DataType[Label, Sheet, Point, Counter, Empty, Item, Any, Int, String, Vector{Int}, Vector{Item}, Tuple{Int,Int}, DataType, Symbol, Nothing, BoundsError, FieldError, MethodError, InexactError,
                              @NamedTuple{size::Int, x::Int}]
             shown = string(shown, show_flag(has_name(type, name)), show_flag(has_size(type)))
         end
@@ -408,11 +409,15 @@ const FIELD_QUESTION_PROGRAM = FIELD_NAME_PROGRAM * """
                 shown = string(shown, describe(exception))
             end
         end
-        shown = string(shown, fieldcount(Label), fieldcount(typeof(make_sheet())), fieldcount(Vector{Int}), fieldcount(Tuple{Int,Int,Int}), fieldcount(typeof(get_open([1]))), fieldcount(BoundsError))
+        shown = string(shown, fieldcount(Label), fieldcount(typeof(make_sheet())), fieldcount(Vector{Int}), fieldcount(Tuple{Int,Int,Int}), fieldcount(typeof(get_open([1]))), fieldcount(BoundsError),
+                       fieldcount(MethodError), fieldcount(InexactError), count_names(MethodError), count_names(InexactError), count_names(Label))
         for value in Any[make_label(), make_sheet(), Point(1, 2), Empty(), 5, "text"]
             shown = string(shown, get_value_names(value), ";")
         end
         return shown
+    end
+    @noinline function count_names(type::DataType)
+        return fieldcount(type)
     end
     # `==` and `hash` of two values, as the editor writes them with these functions.
     @noinline function are_equal(value, other)::Bool
@@ -454,6 +459,93 @@ const FIELD_QUESTION_PROGRAM = FIELD_NAME_PROGRAM * """
     @test only(run_calls(program, ["run_compared" => ""])).text == "truetruefalse"
 end
 
+# A struct with type parameters, and methods with type parameters: each exact code of a method knows the fields of its types.
+const TYPE_PARAMETER_FIELD_PROGRAM = FIELD_NAME_PROGRAM * """
+    struct Box{T}
+        value::T
+    end
+    mutable struct Slot{T}
+        value::T
+        count::Int
+    end
+    function get_size(x::T) where {T}
+        return getfield(x, :size)
+    end
+    function get_value(box::Box{T}) where {T}
+        return getfield(box, :value)
+    end
+    function get_field(x::T, name::Symbol) where {T}
+        return getfield(x, name)
+    end
+    function set_value!(slot::Slot{T}, value::T) where {T}
+        setfield!(slot, :count, getfield(slot, :count) + 1)
+        return setfield!(slot, :value, value)
+    end
+    function set_field!(x::T, name::Symbol, value) where {T}
+        return setfield!(x, name, value)
+    end
+    function show_facts(x::T, name::Symbol) where {T}
+        text = string(fieldcount(T), hasfield(T, name), hasfield(T, :value), isdefined(x, name), isdefined(x, :value))
+        for field in fieldnames(T)
+            text = string(text, " ", field, isdefined(x, field))
+        end
+        return text
+    end
+    function get_type(x::Slot{T}) where {T}
+        return fieldtype(Slot{T}, :value)
+    end
+    function run_symbols(text::String)
+        slot = Slot("a", 1)
+        shown = string(get_value(Box(5)) + 1, get_value(Box("b")), get_value(Box(Box(7))).value, get_size(make_label()), get_size(make_sheet()))
+        return string(shown, set_value!(slot, "c"), slot.value, slot.count, get_type(Slot(1, 2)) === Int, get_type(slot) === String)
+    end
+    function run_facts(text::String)
+        name = Symbol(text)
+        shown = string(isdefined(Box(5), :value), isdefined(Box(5), :size), isdefined(Slot("a", 1), name), hasfield(Box{Int}, :value), hasfield(Slot{String}, name))
+        return string(shown, show_facts(Box(5), name), " ", show_facts(Slot("a", 1), name), " ", show_facts(make_label(), name), " ", show_facts(make_sheet(), name))
+    end
+    function run_names(text::String)
+        name = Symbol(text)
+        slot = Slot(3, 4)
+        shown = string(tell(get_field(slot, name)), tell(get_field(Slot("a", 1), name)))
+        return string(shown, tell(set_field!(slot, name, 8)), tell(get_field(slot, name)))
+    end
+    function run_box(text::String)
+        return tell(get_field(Box(text), Symbol(text)))
+    end
+    function run_missing(text::String)
+        try
+            return string("no end", get_size(Box(5)))
+        catch exception
+            return string("a catch ", exception isa FieldError)
+        end
+    end
+    """
+
+@testset "the functions find the fields of a struct with type parameters, also in a method with type parameters" begin
+    calls = ["run_symbols" => ""; [call => text for call in ("run_facts", "run_names", "run_box") for text in ("value", "count", "size", "")]; "run_missing" => ""]
+    program = compile_program(TYPE_PARAMETER_FIELD_PROGRAM)
+    @test find_differences(program, TYPE_PARAMETER_FIELD_PROGRAM, calls) == []
+    @test [result.text for result in run_calls(program, ["run_symbols" => "", "run_missing" => ""])] == ["6b734cc2truetrue", "a catch true"]
+end
+
+# What the checker says about the body of a method with the arguments `box::Box{T}`, `slot::Slot{T}`, `x::T` and `name::Symbol` for each type `T`.
+const TYPE_PARAMETER_BODIES = [
+    "return getfield(box, :size)" => ["Box{T} has no field size"],
+    "return getfield(slot, :size)" => ["Slot{T} has no field size"],
+    "setfield!(box, :value, x)\nreturn 0" => ["Box{T} is no `mutable struct`, so its fields can not change"],
+    "setfield!(slot, :size, x)\nreturn 0" => ["Slot{T} has no field size"],
+    "return fieldcount(name)" => ["`fieldcount` needs a type, name gives Symbol"],
+    "return getfield(slot, name) + getfield(box, :value) + getfield(x, :size) + getfield(x, name)" => String[],
+    "setfield!(slot, :value, 5)\nsetfield!(slot, name, x)\nsetfield!(x, :value, box)\nreturn 0" => String[],
+    "return (fieldnames(T)[1], fieldtype(T, name), fieldcount(typeof(slot)), hasfield(T, :size), isdefined(x, :size), isdefined(slot, name))" => String[]]
+
+@testset "the check of a method with type parameters finds what is wrong for each type" begin
+    check(body) = [Compiler.show_function_types(message) for (_, _, message) in
+                   find_errors(ask_about("$(TYPE_PARAMETER_FIELD_PROGRAM)function f(box::Box{T}, slot::Slot{T}, x::T, name::Symbol) where {T}\n$body\nend\n"))]
+    @test [body => found for (body, expected) in TYPE_PARAMETER_BODIES for found in [check(body)] if found != expected] == []
+end
+
 # Julia does what this program asks for, and the language does not have it. No `catch` takes such an end.
 const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
     @noinline function change_maybe!(sheet::Union{Nothing,Sheet}, new_value)
@@ -462,19 +554,19 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
     function use_field(text::String)
         name = Symbol("size")
         if text == "read"
-            return show(getfield(get_open([1]), name))
+            return tell(getfield(get_open([1]), name))
         elseif text == "write"
-            return show(setfield!(get_open(make_label()), name, 5))
+            return tell(setfield!(get_open(make_label()), name, 5))
         elseif text == "number"
-            return show(setfield!(get_open(5), :size, 5))
+            return tell(setfield!(get_open(5), :size, 5))
         elseif text == "nothing"
-            return show(change_maybe!(nothing, 1.5))
+            return tell(change_maybe!(nothing, 1.5))
         elseif text == "tuple"
-            return show(getfield(get_open((1, 2)), name))
+            return tell(getfield(get_open((1, 2)), name))
         elseif text == "named"
-            return show(getfield(get_open((size = 1, b = 2)), name))
+            return tell(getfield(get_open((size = 1, b = 2)), name))
         elseif text == "defined"
-            return show(isdefined(get_open((1, 2)), name))
+            return tell(isdefined(get_open((1, 2)), name))
         elseif text == "names"
             return string(length(fieldnames(typeof(get_open([1])))))
         elseif text == "exception"
@@ -482,9 +574,9 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
         elseif text == "union"
             return show_type(fieldtype(typeof(get_open(make_sheet())), :label))
         elseif text == "task"
-            return show(hasfield(typeof(get_open(current_task())), :state))
+            return tell(hasfield(typeof(get_open(current_task())), :state))
         elseif text == "result"
-            return show(getfield(get_open(current_task()), :result))
+            return tell(getfield(get_open(current_task()), :result))
         end
         return "no end"
     end
@@ -564,7 +656,9 @@ const WRONG_BODIES = [
     "return fieldcount(Item)" => ["`fieldcount` needs the type of a struct, Item does not have a definite number of fields"],
     "return fieldnames(Vector{Int})" => ["the language does not have the fields of Vector{Int}"],
     "return fieldnames(Tuple{Int,Int})" => ["the parts of Tuple{Int,Int} have numbers and no names"],
-    "return fieldnames(Task)" => ["`fieldnames` takes no Task, because Julia has other fields there than the language"]]
+    "return fieldnames(Task)" => ["`fieldnames` takes no Task, because Julia has other fields there than the language"],
+    "return hasfield(IOBuffer, :data)" => ["`hasfield` takes no IOBuffer, because Julia has other fields there than the language"],
+    "return getfield(IOBuffer(), :data)" => ["`getfield` takes no IOBuffer, because Julia has other fields there than the language"]]
 
 # The reader counts the values of a call.
 const WRONG_COUNTS = [

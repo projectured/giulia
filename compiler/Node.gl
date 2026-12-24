@@ -2,7 +2,8 @@
 
 const NODE_NONE = 1                          # a part that is not written
 const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields
-const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_TYPE_PARAMETERS` and a `NODE_NOINLINE` when it has them
+const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_BRACES`, a `NODE_TYPE_PARAMETERS`
+                                             # and a `NODE_NOINLINE` when it has them
 const NODE_LIST = 4
 const NODE_TYPED_NAME = 5                    # the name of a field or of an argument, or 0 for an argument without one; the child is its type. An argument of a
                                              # closure such as `(a, b)` has the name 0, its type, a `NODE_NONE`, and its names as a `NODE_TUPLE`
@@ -63,9 +64,11 @@ const NODE_KEEPS = 48                        # the restrictions that a method ke
 const NODE_RESTRICTIONS = 49                 # a set of restrictions, as the value of a constant; the children are those of a `NODE_KEEPS`
 const NODE_JOINED_TEXT = 50                  # a text with values in it, such as `"$name: $(a + b)"`: a `NODE_TEXT`, a value, a `NODE_TEXT`, and so on.
                                              # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
-const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the array or the text of the index as its child
+const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the object of the index as its child (`find_index_types!`)
 const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
 const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
+const NODE_STOP = 55                         # a place where a code stops because of its types; only `Stop.gl` makes one, in the tree of a checked function
+const NODE_BRACES = 56                       # the types in braces behind the name of a method, such as `T` of `function Box{T}(value) where {T}`
 const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
                                              # `NODE_FIELD`
 
@@ -256,6 +259,31 @@ function find_type_parameters(node::Node)
     return 0
 end
 
+# Whether a method has types in braces behind its name.
+function has_name_braces(method::Node)
+    return length(method.children) > 3 && method.children[4].kind == NODE_BRACES
+end
+
+# The type of which a method makes a value, such as `Box{T}` of `function Box{T}(value) where {T}`, or 0 for each other method.
+function find_made_type(names::TextTable, method::Node)
+    if !has_name_braces(method)
+        return 0
+    end
+    parts = Int[]
+    for part in method.children[4].children
+        push!(parts, part.name)
+    end
+    return make_braces_type(names, method.name, parts)
+end
+
+# The name that a call of a method has: `Box{T}` for a method of this type, and the name of each other method.
+function find_call_name(names::TextTable, method::Node)
+    if has_name_braces(method)
+        return find_made_type(names, method)
+    end
+    return method.name
+end
+
 # Whether a node is a statement in the form `condition || statement` or `condition && statement`.
 function is_guard(node::Node)
     return node.kind == NODE_IF && node.name != 0
@@ -270,11 +298,17 @@ function get_guarded_statement(node::Node)
     return block.children[1]
 end
 
+# Whether the call of a function is only a value and no statement, because its name is an operator. `x |> f` calls `f`, so it can be a statement as `f(x)`.
+function is_value_operator(name::Int)
+    return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
+end
+
 # Whether a language call gives no value, so that it is only a statement.
 function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
-                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || is_print_name(name))
+                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || name == NAME_SHOWERROR ||
+                                      is_print_name(name))
 end
 
 # Whether a name is `parse` or `tryparse`.
@@ -295,6 +329,16 @@ end
 # Whether a name is `print` or `println`.
 function is_print_name(name::Int)
     return name == NAME_PRINT || name == NAME_PRINTLN
+end
+
+# Whether a `return` gives no value: it stands alone, or before a print, as in `return print(io, name)` and `return show(io, name)`. The checker puts a
+# `NAME_DROP` in the place of a print with an `IO`.
+function returns_nothing(node::Node)
+    if length(node.children) == 0
+        return true
+    end
+    value = node.children[1]
+    return value.kind == NODE_CALL && (is_print_name(value.name) || value.name == NAME_SHOW || value.name == NAME_SHOWERROR || value.name == NAME_DROP)
 end
 
 # Whether a statement throws an exception and does nothing else.
@@ -437,7 +481,7 @@ end
 # Whether a block returns a value somewhere. A `return` in a closure is that of the closure.
 function has_result(node::Node)::Bool
     if node.kind == NODE_RETURN
-        return length(node.children) > 0
+        return !returns_nothing(node)
     elseif node.kind == NODE_CLOSURE
         return false
     end

@@ -89,7 +89,7 @@ A request whose value comes from `catch_backtrace()` has the calls of this value
 get_calls(1)     {"outcome": "passed", "value": "Base.Backtrace()", …, "calls": [{"method": "count_down(Int)", "expression": "error(\"the end\")"}, …]}
 ```
 
-Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
+`showerror` writes the same calls into a text, with the names of the methods. Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
 
 While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
 closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read
@@ -355,7 +355,8 @@ of these files when it starts. So each file has a row at each time, also when th
 
 | Test | What it checks |
 | --- | --- |
-| [RequestTest.jl](../../../test/RequestTest.jl) | a request as a function: the variables that it reads and gives, and its errors |
+| [RequestTest.gl](../../../test/RequestTest.gl) | a request as a function: the variables that it reads and gives, its layout, and its errors |
+| [RequestTest.jl](../../../test/RequestTest.jl) | the machine code of each request, and its types against stock Julia |
 | [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup and the copy at each of the 24 test points, the searches, the update, the questions and the word |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands through the server in the language |
 | [InstanceComparisonTest.jl](../../../test/InstanceComparisonTest.jl) | a small round of the comparison `instances`: random requests with edits, crashes and kills, against the REPL of Julia |

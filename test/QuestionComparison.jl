@@ -158,7 +158,7 @@ rule agrees with the facts: a word of the set holds when its fact is a yes that 
 function check_set(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
     messages = [message for (_, message) in get_function_errors(program, slot)]
-    broken = filter(contains("` keeps `"), messages)
+    broken = filter(is_broken_set, messages)
     (summary.kept == 0 || length(broken) < length(messages)) && return nothing, true
     has_answer(kind) = Compiler.read_function_answer(program, get_answer(program, kind, slot)).obstacle == 0
     has_answer(Compiler.ASK_FUNCTION) || return nothing, true
@@ -403,10 +403,11 @@ function make_ring_definition(random, name)
 end
 
 const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
+const LANGUAGE_SETS = ["condition", "test"]
 const SET_COUNT = 3
 
-"One or two restrictions: words, and names of some of the sets."
-choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, RESTRICTIONS) for _ in 1:rand(random, 1:2))
+"One or two restrictions: words, the sets of the language, and names of some of the sets."
+choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, [RESTRICTIONS; LANGUAGE_SETS]) for _ in 1:rand(random, 1:2))
 
 "A set of restrictions with a random number. It can hold a set with a smaller number, so no set holds itself."
 make_set_definition(random, number = rand(random, 1:SET_COUNT)) = "const Set$number = restrictions($(join(choose_restrictions(random, 1:number - 1), ", ")))"
@@ -622,13 +623,17 @@ function compare_questions(random, edit_count)
                 is_right || println("The steps of $slot that can break the condition of the tally do not agree with its text:\n$(questions.known.definitions[slot].text)")
                 different += !is_right
             end
+            if Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(questions.program)) > LARGEST_MEMORY
+                known = questions.known
+                free_questions!(questions)
+                questions = make_new_questions(known, limit)
+            end
         end
     finally
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
-    # The garbage collector does not see how large the memory of the questions is, and the next round needs as much.
-    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(questions.program))
+    free_questions!(questions)
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
@@ -639,18 +644,29 @@ end
 set_copy_limit!((; program), limit) =
     Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(program.names, "copy limit"), limit)
 
+# The memory of a program in Julia only grows. When it has this size after an edit, the program starts again with new questions, so a process has an end of its memory.
+const LARGEST_MEMORY = 2^30
+
+"New questions about a program, which have no answer from an earlier one."
+function make_new_questions(program, limit)
+    questions = Giulia.Questions()
+    set_copy_limit!(questions, limit)
+    Giulia.set_program!(questions, program)
+    Compiler.update_program!(questions.program)
+    return questions
+end
+
+"Free the memory of the compiler for some questions."
+free_questions!(questions) = free_program!(questions.program)
+
 "Compare each answer with the one of an empty program. Return how many answers there are, and 1 when there is a difference."
 function compare_answers(questions, limit)
     Compiler.update_program!(questions.program)
-    expected = Giulia.Questions()
-    set_copy_limit!(expected, limit)
-    Giulia.set_program!(expected, questions.known)
-    Compiler.update_program!(expected.program)
+    expected = make_new_questions(questions.known, limit)
     kept, new = collect_answers(questions), collect_answers(expected)
     for key in union(keys(kept), keys(new))
         get(kept, key, nothing) == get(new, key, nothing) || println("The answer to $key differs.\nkept: $(get(kept, key, nothing))\nnew:  $(get(new, key, nothing))")
     end
-    # The garbage collector does not see how large the memory of the new questions is.
-    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(expected.program))
+    free_questions!(expected)
     return (; answers = length(new), different = Int(kept != new))
 end

@@ -13,7 +13,7 @@ const TWO_GROUPS = """
 
     # Keep a position below the limit.
     function wrap(position::Int)
-        return rem(position, LIMIT)
+        return position % LIMIT
     end
 
     function advance(state::State)
@@ -76,12 +76,12 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test drop_numbers(text) == TWO_GROUPS
             limit, state, speed, wrap = (find_number(server, name) for name in ("LIMIT", "State", "State.speed", "wrap"))
             @test contains(text, "const LIMIT$limit = 100") && contains(text, "struct State$state\n") && contains(text, "    speed$speed::Int\n")
-            @test contains(text, "function wrap$wrap(position::Int)\n    return rem(position, LIMIT)\n")               # a use needs no number
+            @test contains(text, "function wrap$wrap(position::Int)\n    return position % LIMIT\n")               # a use needs no number
             @test contains(show("wrap(Int)", "--numbers"), "function wrap$wrap(position::Int)") && contains(show("--numbers", "state.gl"), "struct State$state\n")
             @test contains(show("State", "LIMIT", "--numbers"), "struct State$state\\n    position")
             @test find_changes(ask("set", "main", "--whole"; input = text)) == []
             # With its number, a thing with another name in the text is the same thing. Its uses in the text can have the new name only.
-            renamed = replace(text, "LIMIT$limit" => "BOUND$limit", "LIMIT)" => "BOUND)", "speed$speed" => "velocity$speed", ".speed" => ".velocity")
+            renamed = replace(text, "LIMIT$limit" => "BOUND$limit", "% LIMIT" => "% BOUND", "speed$speed" => "velocity$speed", ".speed" => ".velocity")
             @test find_changes(ask("set", "main", "--whole"; input = renamed)) == ["renamed BOUND", "renamed State.velocity"]
             # Without the number, it is another thing.
             changes = find_changes(ask("set", "main", "--whole"; input = replace(show(), "BOUND" => "LIMIT")))
@@ -106,7 +106,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test endswith(show(), wrap_state * "\n" * chomp(advance)) && set_whole(TWO_GROUPS) == ["moved advance(State)"]
             # A new body keeps the thing, with its number.
             number = find_number(server, "wrap")
-            @test set_whole(change("rem(position, LIMIT)" => "rem(position, LIMIT) + STEP")) == ["changed wrap(Int)"] && find_number(server, "wrap") == number
+            @test set_whole(change("position % LIMIT" => "position % LIMIT + STEP")) == ["changed wrap(Int)"] && find_number(server, "wrap") == number
             # The comment of a group, and a group that is not in the text.
             @test set_whole(change("# How a body moves.\n" => "# Motion.\n")) == ["changed motion.gl"]
             @test set_whole(change("# Motion.\n" => "")) == ["changed motion.gl"]
@@ -228,6 +228,18 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test set_whole(replace(with_set, "ends" => "reads_only")) == ["changed solve"]
             @test set_whole("# group one.gl\n\n$method") == ["changed solve"]
             @test show() == "# group one.gl\n\n$method"
+            # The line with a set in a text of one group is about its own function, and not about each function with this set.
+            set_whole("# group one.gl\nconst A = 1\n# group two.gl\nkeeps(walk, ends)")
+            @test set_whole("const A = 1\nkeeps(solve, ends)", "one.gl") == ["added solve"]
+            @test show() == "# group one.gl\n\nconst A = 1\n\nkeeps(solve, ends)\n\n# group two.gl\n\nkeeps(walk, ends)\n"
+            # The number in the line says which function it is, as in the line without a set. The old name is then a new function.
+            number = find_number(server, "solve")
+            for line in ("function run$number end", "keeps(run$number, reads_only)")
+                set_whole("# group one.gl\n\n$line\n\nfunction solve end\n")
+                @test find_number(server, "run") == number != find_number(server, "solve")
+                set_whole("# group one.gl\n\nfunction solve$number end\n")
+                @test find_number(server, "solve") == number
+            end
         end
     end
 
@@ -347,6 +359,10 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
 end
 
 @testset "a whole text gives the program of this text" begin
+    # The comparison reads the line of a function with a set as its line without a set.
+    for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")
+        @test find_head(with_set) == find_head(line) && match(DEFINED_NAME, with_set).captures == match(DEFINED_NAME, line).captures
+    end
     counts = compare_whole_texts(MersenneTwister(67), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end

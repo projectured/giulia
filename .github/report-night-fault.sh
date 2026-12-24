@@ -1,23 +1,24 @@
 #!/bin/bash
-# report-night-fault.sh <kind> <output file>: tells about a job of the night run that did not pass. It opens an issue for the kind, or adds a
-# comment to the open one. It runs in GitHub Actions, and `gh` needs the right to write issues.
+# report-night-fault.sh <kind> <output file> <job>: tells about a job of the night run that did not pass. It opens an issue for the kind, or adds a
+# comment to the open one. A kind can have more jobs, such as `store` and `store 2`. It runs in GitHub Actions, and `gh` needs the right to write issues.
 set -euo pipefail
-kind=$1 output=$2
+kind=$1 output=$2 job=$3
 repository=$GITHUB_REPOSITORY commit=$GITHUB_SHA
 title="The night run of \`$kind\` does not pass"
 body=$(mktemp)
 
-# The commit of the last run on `main` in which the job of this kind passed.
+# The commit of the last run on `main` in which all jobs of this kind passed.
 find_good_commit() {
   gh run list -R "$repository" --workflow night.yml --branch main --limit 30 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"' |
     while read -r run sha; do
-      conclusion=$(gh api "repos/$repository/actions/runs/$run/jobs?per_page=100" --jq ".jobs[] | select(.name == \"$kind\") | .conclusion")
-      if [ "$conclusion" = success ]; then echo "$sha"; break; fi
+      passed=$(gh api "repos/$repository/actions/runs/$run/jobs?per_page=100" \
+        --jq "[.jobs[] | select(.name == \"$kind\" or (.name | startswith(\"$kind \"))) | .conclusion] | length > 0 and all(. == \"success\")")
+      if [ "$passed" = true ]; then echo "$sha"; break; fi
     done
 }
 
 {
-  echo "The job \`$kind\` of [this run]($GITHUB_SERVER_URL/$repository/actions/runs/$GITHUB_RUN_ID) did not pass on $commit."
+  echo "The job \`$job\` of [this run]($GITHUB_SERVER_URL/$repository/actions/runs/$GITHUB_RUN_ID) did not pass on $commit."
   echo
   seeds=$( { grep -oE '^seed [0-9]+' "$output" 2> /dev/null || true; } | cut -d' ' -f2)
   if [ -n "$seeds" ]; then
@@ -29,16 +30,16 @@ find_good_commit() {
     echo "julia --project test/run-comparisons.jl $kind 1 --seed $(head -1 <<< "$seeds")"
     echo '```'
   else
-    echo "No round names a seed, so the job ended before its rounds, or over its time."
+    echo "No round names a seed, so the job ended before its rounds, over its time, or with fewer rounds than the short comparison."
   fi
   good=$(find_good_commit)
   echo
   if [ -z "$good" ]; then
-    echo "No earlier run on \`main\` passed with this job."
+    echo "No earlier run on \`main\` passed all jobs of this kind."
   elif [ "$good" = "$commit" ]; then
-    echo "The last run on \`main\` that passed with this job had the same commit."
+    echo "The last run on \`main\` that passed all jobs of this kind had the same commit."
   else
-    echo "The commits after the last run on \`main\` that passed with this job:"
+    echo "The commits after the last run on \`main\` that passed all jobs of this kind:"
     echo
     gh api "repos/$repository/compare/$good...$commit" --jq '.commits[-50:][] | "- \(.sha[0:7]) \(.commit.message | split("\n")[0])"'
   fi

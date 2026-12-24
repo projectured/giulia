@@ -117,7 +117,7 @@ function find_answered_slots!(questions::Questions, previous::Program)
     return slots
 end
 
-get_answer_kind(slot::String) = endswith(slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT
+get_answer_kind(slot::String) = endswith(slot, ')') || is_exact_slot(slot) ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT
 get_answer_question(questions::Questions, slot::String) = get_question(questions, get_answer_kind(slot), slot)
 get_answer_text(questions::Questions, slot::String) = questions.program.answers.texts[get_answer_question(questions, slot).answer]
 
@@ -139,12 +139,13 @@ function make_check(questions::Questions, slot::String)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots)
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots, slot, isempty(definition.keywords))
 end
 
 function read_answer(questions::Questions, slot::String)
     (; program) = questions
-    return endswith(slot, ')') ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) : Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
+    return get_answer_kind(slot) == Compiler.ASK_FUNCTION ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) :
+           Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
 end
 
 "The slots of the functions for the memory of C, such as `unsafe_load`. Each one counts as a C function without the pure declaration."
@@ -154,17 +155,11 @@ is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START) || slot in MEM
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
 
 """
-The name that Julia prints of the type of each slot `type X` among some slots. A name needs only the text of its type, and it holds the long numbers
-of things as the slot does. It takes the lock of the compiler, so a caller must not hold the lock of the store.
+The name of now that Julia prints of the type of each slot `type X` among some slots of a program. The caller holds the lock of the compiler.
 """
-function find_type_names(slots)
-    types = filter(is_type_slot, collect(String, slots))
-    return @lock COMPILER_LOCK begin
-        program = Compiler.make_program()
-        Dict{String,String}(slot => Compiler.get_julia_type_name(program, Compiler.get_number!(program.names, chopprefix(slot, Compiler.TYPE_SLOT_START)))
-                            for slot in types)
-    end
-end
+find_type_names(program::Compiler.Program, slots) =
+    Dict{String,String}(slot => Compiler.get_shown_type_name(program, Compiler.get_number!(program.names, chopprefix(slot, Compiler.TYPE_SLOT_START)))
+                        for slot in filter(is_type_slot, collect(String, slots)))
 
 """
 The names that a run process needs to find a field by its name, each with its number in the request: the name of now of the field of each slot
@@ -181,6 +176,20 @@ function find_field_names(program::Compiler.Program, slot_numbers::Dict{String,I
 end
 
 """
+The names of the methods in a list of calls, each with its number in the request, and with the number `-n` the text of `make_call_text` for the block
+`methods f(T)` with the slot number `n`. Only a run whose code writes such names needs them. The caller holds the lock of the compiler.
+"""
+function find_call_names(program::Compiler.Program, slot_numbers::Dict{String,Int})
+    names = Pair{Int,String}[]
+    haskey(slot_numbers, Compiler.CALL_NAMES_SLOT) || return names
+    for (slot, number) in slot_numbers
+        text = Compiler.make_call_text(program, Compiler.get_number!(program.names, slot))
+        isempty(text) || push!(names, (startswith(slot, Compiler.METHODS_SLOT_START) ? -number : number) => text)
+    end
+    return names
+end
+
+"""
 Write names after the entries of a request of a run process, which keeps them beside its table for its print and to find a field by its name: their
 count, and the number and the text of each one.
 """
@@ -190,7 +199,7 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START))
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.ENDED_SLOT_START)) || slot == Compiler.CALL_NAMES_SLOT
 
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
@@ -212,23 +221,27 @@ The name of a row for a field that the run looked for by its name in a type: `fo
 make_found_name(name::AbstractString, type_slot::String) = string(Compiler.FOUND_NAME_START, name, '(', chopprefix(type_slot, Compiler.TYPE_SLOT_START), ')')
 
 """
-Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, or `type Box` for a type whose description the run read.
+Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, `type Box` for a type whose description the run read, or
+`name Box` for a type or a function whose name is in a text of the run.
 """
-is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START) || startswith(name, Compiler.FOUND_NAME_START) || startswith(name, Compiler.TYPE_SLOT_START)
+is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (Compiler.SELECTED_NAME_START, Compiler.FOUND_NAME_START, Compiler.SHOWN_NAME_START, Compiler.TYPE_SLOT_START))
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
-constructor of a struct, a method of the language, a method of default values, a slot with keywords, the code of a closure, or the first value of a
-scoped value.
+constructor of a struct, a method of the language, a method of default values, a slot with keywords, an exact code of a method with type parameters, the
+code of a closure, or the first value of a scoped value.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
 """
-Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, the code of a closure, or the
-first value of a scoped value. A slot behind a call with values of open types has none.
+Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, an exact code of a method with
+type parameters, the code of a closure, or the first value of a scoped value. A slot behind a call with values of open types has none.
 """
-has_made_tree(slot::String) = is_closure_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
+has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
     startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+
+"Whether a slot is that of an exact code, such as `f(Vector) where {Int}`. The text of a type can also end with a brace, but it has no parenthesis outside its braces."
+is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slot, Int(')')) != 0
 
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
@@ -251,13 +264,33 @@ function get_made_slots(checks::Dict{String,Check}, slots)
 end
 
 """
-A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords, a method of default values or a
+The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
 default constructor whose answer is not valid is blocked by the definition that the compiler makes it from, which has the errors, or by the struct of a
-field with an error, and a method of the language by the definition that its body needs.
+field with an error, and a method of the language by the definition that its body needs. An exact code has the errors and the warnings that its types bring,
+and a method of default values the error of the call at its end.
 """
 function make_made_check(questions::Questions, slot::String)
-    called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
-    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], [])
+    (; program) = questions
+    number = Compiler.get_number!(program.names, slot)
+    called_slots, value_slots = last(get_llvm_text(questions, slot)), String[]
+    errors, warnings = CodeError[], CodeError[]
+    code_definition = Compiler.find_code_definition(program, number)
+    if has_made_tree(slot) && !isempty(get_answer_text(questions, slot))
+        # The text for LLVM has copies of small functions, with the slots that these call. The answer has only the calls of the function itself.
+        answer = read_answer(questions, slot)
+        called_slots = program.names.texts[answer.called_slots]
+        append!(value_slots, (program.names.texts[name] for name in answer.value_slots))
+        # The other slots have the errors and the warnings of their definitions.
+        if Compiler.has_own_errors(program, number)
+            message_definition = Compiler.find_message_definition(program, number)
+            find_lines(nodes) = Compiler.find_lines(program, message_definition, Compiler.find_message_nodes(program, number, nodes))
+            append!(errors, map(CodeError, find_lines(answer.error_nodes), answer.error_messages))
+            is_exact_slot(slot) && append!(warnings, map(CodeError, find_lines(answer.warning_nodes), answer.warning_messages))
+        end
+    end
+    definition = find_name(questions, Compiler.find_made_method(program, number))
+    obstacle = isempty(errors) ? find_made_obstacle(questions, slot) : nothing
+    return FunctionCheck(nothing, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
 end
 
 """

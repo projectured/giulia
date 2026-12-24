@@ -46,14 +46,20 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
         return find_setfield_type!(checker, node)
     end
     is_good = false
+    is_hidden = false
     if node.name == NAME_ISDEFINED
-        is_good = check_known_type!(checker, node.children[1], "`isdefined`") != 0
+        is_good = get_checked_type(checker, node.children[1], check_known_type!(checker, node.children[1], "`isdefined`")) != 0
     else
         is_good = check_asked_type!(checker, node)
     end
     type = 0
     if is_good
         type = get_asked_type(checker.program, node)
+        if type != 0 && is_open_type(checker.program, type) && names_unknown_type(names, type)
+            # Each exact code of the method knows the type.
+            is_hidden = true
+            type = 0
+        end
         fault = describe_asked_fault(checker.program, node.name, type)
         if fault != ""
             add_check_error!(checker, node, fault)
@@ -71,12 +77,14 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
         return NAME_INT
     elseif node.name != NAME_FIELDNAMES
         return NAME_BOOL
+    elseif is_hidden
+        return 0
     elseif type == 0
         # Only the run knows how many names the tuple has.
         return NAME_ANY
     end
     parts = Int[]
-    for name in list_marked_names(checker.program, type)
+    for index in 1:count_julia_fields(checker.program, type)
         push!(parts, NAME_SYMBOL)
     end
     return make_tuple_type(names, parts)
@@ -146,9 +154,9 @@ function describe_asked_fault(program::Program, name::Int, type::Int)
     return ""
 end
 
-# Whether Julia has fields of a type under other names than the language: `task.state` calls a method there.
+# Whether Julia has fields of a type under other names than the language: `task.state` calls a method there, and an output holds more in Julia.
 function has_other_fields(type::Int)
-    return type == NAME_TASK || type == NAME_CONDITION
+    return type == NAME_TASK || type == NAME_CONDITION || type == NAME_IO_BUFFER || type == NAME_IO_CONTEXT
 end
 
 # Check the name in `hasfield(T, name)`, `isdefined(x, name)` or `fieldtype(T, name)`. The symbol gets the place of the field, or 0 for a name that the type does not
@@ -176,7 +184,7 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
     end
     place = 0
     if struct_type != 0 && (is_named_tuple_type(names, struct_type) || !is_plain_or_address(names, struct_type) && !is_vector_type(names, struct_type) &&
-                            has_layout(program, struct_type))
+                            has_layout(program, struct_type)) && !is_hidden_field(struct_type, get_text(names, name.name))
         layout = get_layout!(checker, struct_type)
         place = find_number_place(layout.field_names, name.name)
         if place == 0 && !is_bound
@@ -197,11 +205,11 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
             add_check_error!(checker, name, combine_texts(["the symbol holds the field ~", get_text(names, name.name), " of one struct, and only the run knows the type here; ",
                 "write the name without its number"]))
         else
-            add_check_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ~", get_text(names, name.name)]))
+            add_sure_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ~", get_text(names, name.name)]))
         end
         return false
     elseif place == 0 && struct_type != 0 && node.name == NAME_FIELDTYPE
-        add_check_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ", get_text(names, name.name)]))
+        add_sure_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ", get_text(names, name.name)]))
         return false
     end
     return true
@@ -228,7 +236,10 @@ function check_field_owner!(checker::FunctionChecker, node::Node, type::Int)
     if type == 0
         return false
     elseif has_other_fields(type) || has_other_fields(find_field_struct(checker.program, type))
-        fault = combine_texts(["`", get_text(names, node.name), "` takes no ", get_text(names, type), ", because Julia has other fields there than the language; write the field as `value.name`"])
+        fault = combine_texts(["`", get_text(names, node.name), "` takes no ", get_text(names, type), ", because Julia has other fields there than the language"])
+        if type == NAME_TASK
+            fault = combine_texts([fault, "; write the field as `value.name`"])
+        end
     elseif is_tuple_type(names, type) && !is_named_tuple_type(names, type)
         fault = combine_texts(["`", get_text(names, node.name), "` needs a value whose fields have names, ", describe_value(checker, node.children[1]), " gives ", get_text(names, type),
             "; write a part as `pair[1]`"])
@@ -254,7 +265,7 @@ end
 function find_getfield_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    type = find_value_type!(checker, node.children[1])
+    type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
     if node.children[2].kind == NODE_FIELD_NAME
         if !check_field_owner!(checker, node, type)
             type = 0
@@ -270,7 +281,7 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
             add_check_error!(checker, node, "`NamedTuple()` has no part")
             return 0
         end
-        return find_common_type(parts)
+        return find_chosen_type(checker, parts)
     end
     struct_type = find_field_struct(program, type)
     if struct_type == 0
@@ -297,6 +308,11 @@ function find_any_field_type!(checker::FunctionChecker, node::Node, type::Int)
         add_check_error!(checker, node, combine_texts([get_text(names, type), " has no field"]))
         return 0
     end
+    for field_type in types
+        if names_unknown_type(names, field_type)
+            return get_hidden_type(names)
+        end
+    end
     return find_widest_type(checker.program, types)
 end
 
@@ -304,7 +320,7 @@ end
 function find_setfield_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    type = find_value_type!(checker, node.children[1])
+    type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
     name = node.children[2]
     name_type = find_field_name_type!(checker, name)
     found = find_value_type!(checker, node.children[3])
@@ -331,7 +347,7 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
     elseif struct_type != 0 && field_type == 0 && find_any_field_type!(checker, node, struct_type) == 0
         return 0
     elseif struct_type != 0 && !get_layout!(checker, struct_type).is_mutable
-        add_check_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
+        add_sure_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
         return 0
     elseif field_type != 0 && found != 0 && !can_meet(program, found, field_type)
         add_check_error!(checker, node, combine_texts(["the field ", get_text(names, name.name), " is ", get_text(names, field_type), ", ", describe_value(checker, node.children[3]),
@@ -563,7 +579,7 @@ function count_fields(program::Program, type::Int)
     if is_tuple_type(program.names, type)
         return length(get_part_types(program.names, type))
     end
-    return length(list_marked_names(program, type))
+    return count_julia_fields(program, type)
 end
 
 # A loop over the names of `fieldnames(T)` for a type that only the run knows. The symbols follow the types of the parts of the open tuple.

@@ -2045,8 +2045,7 @@ end
             @test [result.text for result in results] ==
                   ["place5 computed first e runnable", join(["cannot sleep for -1 seconds", "cannot sleep for -0.5 seconds", "inexact", refusal, "taken", refusal, refusal, "1", refusal], " ")]
         end
-        @test only(run_calls(compile_program(SLEEPER_TEXT; safety_level = 2), ["start_inside" => ""])).text ==
-              "`keep_inside(Function)` declares `no_outside_effect`, and its run called the function `Base._wait2`"
+        @test only(run_calls(compile_program(SLEEPER_TEXT; safety_level = 2), ["start_inside" => "started"])).text == "started"
         path = tempname()
         program = compile_program(WAITER_TEXT; safety_level = 2)
         monitored, inside = open(file -> redirect_stderr(() -> run_calls(program, ["fail_monitored" => "", "fail_inside" => ""]), file), path, "w")
@@ -2072,10 +2071,10 @@ end
         @test seconds > 1.2
         program = compile_program(CLOCK_TEXT; safety_level = 2)
         names = ["same_time", "same_sleep", "inside_time", "inside_sleep", "reads_sleep", "reads_time"]
-        @test [result.text for result in run_calls(program, names .=> "")] ==
+        @test [result.text for result in run_calls(program, names .=> "good")] ==
               ["`keep_same(Function)` declares `same_result`, and its run called the function `time`", "`keep_same(Function)` declares `same_result`, and its run called the function `sleep`",
-               "`keep_inside(Function)` declares `no_outside_effect`, and its run called the function `time_ns`", "`keep_inside(Function)` declares `no_outside_effect`, and its run called the function `sleep`",
-               "`keep_reads(Function)` declares `reads_only`, and its run changed the memory of the run with `sleep`", "good"]
+               "good", "good", "`keep_reads(Function)` declares `reads_only`, and its run changed the memory of the run with `sleep`",
+               "`keep_reads(Function)` declares `reads_only`, and its run changed the memory of the run with `time`"]
     end
 end
 
@@ -2127,10 +2126,10 @@ end
                                                      "has an effect outside of the program"),
         ("no_outside_effect", "y = Task(get_parent)", "the compiler can not say whether this call has an effect outside of the program: $no_task"),
         ("ends", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing),
-        ("ends", "Base._wait2(1, Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(1, Task(() -> g()))", outside("time_ns")),
+        ("ends", "Base._wait2(1, Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(1, Task(() -> g()))", nothing),
         ("throws_nothing", "Base._wait2(Task(() -> g()), Task(() -> g()))", "this can throw `ErrorException`"), ("reads_only", "y = Base.isempty(Base.Condition())", nothing), ("same_result", "y = Base.isempty(Base.Condition())", can_differ("Base.isempty")),
-        ("no_outside_effect", "y = errormonitor(@async g())", outside("errormonitor")), ("throws_nothing", "y = errormonitor(@async g())", nothing), ("ends", "sleep(1)", "`sleep` waits for other tasks"), ("ends", "y = time()", nothing), ("no_outside_effect", "y = time()", outside("time")), ("no_outside_effect", "sleep(1)", outside("sleep")),
-        ("same_result", "y = time_ns()", can_differ("time_ns")), ("reads_only", "y = time()", nothing), ("reads_only", "sleep(1)", "other tasks can change each value while `sleep` waits"),
+        ("no_outside_effect", "y = errormonitor(@async g())", outside("errormonitor")), ("throws_nothing", "y = errormonitor(@async g())", nothing), ("ends", "sleep(1)", "`sleep` waits for other tasks"), ("ends", "y = time()", nothing), ("no_outside_effect", "y = time()", nothing), ("no_outside_effect", "sleep(1)", nothing),
+        ("same_result", "y = time_ns()", can_differ("time_ns")), ("reads_only", "y = time()", changes("time")), ("reads_only", "sleep(1)", "other tasks can change each value while `sleep` waits"),
         ("throws_nothing", "y = time()", nothing), ("throws_nothing", "sleep(1)", "this can throw `Any`"), ("reads_only", "y = Base.Condition()", nothing), ("reads_only", "@async g()", changes("@async")), ("reads_only", "yield()", "other tasks can change each value while `yield` waits"),
         ("reads_only", "y = notify(Base.Condition())", changes("notify")), ("same_result", "@async g()", can_differ("@async")), ("same_result", "yield()", can_differ("yield")),
         ("same_result", "y = current_task()", can_differ("current_task")), ("throws_nothing", "@async error(\"bad\")", nothing), ("throws_nothing", "yield()", "this can throw `Any`"),
@@ -2141,8 +2140,8 @@ end
     @test find_messages("declares(reads_only)\n yield()") == ["`yield` changes the memory of the run, and the method declares `reads_only`"]
     @test find_messages("declares(reads_only)\n sleep(1)") == ["`sleep` changes the memory of the run, and the method declares `reads_only`"]
     @test find_messages("declares(reads_only)\n errormonitor(current_task())") == ["`errormonitor` changes the memory of the run, and the method declares `reads_only`"]
-    @test find_messages("declares(reads_only)\n y = time()\n print(y)") == []
-    @test find_messages("requires(time() > 1.0)\n g()") == ["a `requires` only reads, `time` has an effect outside of the program"]
+    @test find_messages("declares(reads_only)\n y = time()\n print(y)") == ["`time` changes the memory of the run, and the method declares `reads_only`"]
+    @test find_messages("requires(time() > 1.0)\n g()") == ["a `requires` keeps `reads_only` of `condition`, and `time` changes the memory of the run"]
     @test find_messages("declares(same_result)\n @async g()") == ["`@async` can give another result each time, and the method declares `same_result`"]
 end
 

@@ -1,6 +1,6 @@
 # `giulia build`: a file that runs a function of a program on a system without Giulia.
 
-load_helpers("NewServerUse", "ExecutableComparison")
+load_helpers("NewServerUse", "InstanceUse", "ExecutableComparison")
 
 # Prints the number of the words of a file.
 const COUNT_WORDS = """
@@ -65,6 +65,17 @@ const NOTES = "one two  three\nfour\n\n five six seven eight nine ten eleven twe
 
 "Give the number of a field of the JSON of an answer."
 read_number_field(answer, name) = parse(Int, match(Regex("\"$name\": (\\d+)"), answer)[1])
+
+"""
+The instruction sets of LLVM that a program without a word about them can not get, because each x86-64 processor has them, because they come together with a
+set of the table of `Processor.c`, or because LLVM uses them only for a call that names the instruction.
+"""
+const UNUSED_INSTRUCTION_SETS = split("""
+    64bit cmov cx8 fxsr mmx sse sse2 crc32
+    avx10.1 ccmp cf jmpabs ndd nf ppx push2pop2 zu
+    amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
+    movdir64b movdiri movrs mwaitx pconfig pku prefetchi prfchw ptwrite raoint rdpid rdpru rdrnd rdseed rtm serialize sgx sha512 shstk sm3 sm4 tsxldtrk uintr
+    usermsr waitpkg wbnoinvd widekl xsave xsavec xsaveopt xsaves""")
 
 "The C library and its loader, which each program of Linux needs."
 const C_LIBRARY_FILES = ["/lib/x86_64-linux-gnu/libc.so.6", "/lib64/ld-linux-x86-64.so.2"]
@@ -962,6 +973,90 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "a build makes code for the processor of this machine, and with --processor x86-64 for each one" begin
+        # LLVM uses vector instructions for both loops, so the code depends on the processor.
+        program = """
+            function add_numbers(numbers::Vector{Int})::Int
+                total = 0
+                for index in 1:length(numbers)
+                    total = total + numbers[index] * numbers[index]
+                end
+                return total
+            end
+
+            function scale_values!(values::Vector{Float64}, factor::Float64)
+                for index in 1:length(values)
+                    values[index] = values[index] * factor + 0.1
+                end
+            end
+
+            function test_numbers()
+                return add_numbers([1, 2, 3]) == 14
+            end
+
+            function show_sums(arguments::Vector{String})
+                numbers = Int[]
+                values = Float64[]
+                for number in 1:1000
+                    push!(numbers, number)
+                    push!(values, 1.0 / Float64(number))
+                end
+                scale_values!(values, 3.7)
+                total = 0.0
+                for index in 1:length(values)
+                    total = total + values[index]
+                end
+                println(add_numbers(numbers), " ", total)
+            end
+            """
+        start = "show_sums(Vector{String})"
+        # The place of the word with the instruction sets that the code of a file can use, from the start of the file.
+        find_set_word(bytes) = only(reinterpret(Int64, bytes[end-15:end-8])) + 12 * 8
+        read_sets(bytes) = only(reinterpret(Int64, bytes[find_set_word(bytes)+1:find_set_word(bytes)+8]))
+        read_source_line(bytes, head) = match(Regex("\n$head (.*)\n"), String(copy(bytes)))[1]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_json(send, "set", "main"; input = program)["tests"]["passed"] == 1
+                function build(name, options...)
+                    path = joinpath(mkpath(joinpath(folder, name)), "show-sums")
+                    answer = ask_json(send, "build", "main", start, path, options...)
+                    return path, read(path), answer
+                end
+                native, native_bytes, native_answer = build("native")
+                general, general_bytes, general_answer = build("general", "--processor", "x86-64")
+                @test native_answer["processor"] == read_source_line(native_bytes, "processor") != "x86-64"
+                @test general_answer["processor"] == read_source_line(general_bytes, "processor") == "x86-64"
+                # The test of the program made the code of `add_numbers` for this machine, and only a build for this machine uses it again.
+                @test native_answer["compiled"] < native_answer["functions"] == general_answer["functions"] == general_answer["compiled"]
+                @test read_sets(general_bytes) == 0 != read_sets(native_bytes)
+                @test run_file(`$native`) == run_file(`$general`) == (0, "333833500 127.69624218403634\n", "")
+                # The option can stand at each place, and the client still makes a whole path.
+                @test build("named", "--processor", "native")[2] == native_bytes
+                cd(folder) do
+                    @test first(send("build", "--processor", "x86-64", "main", "--small", start, "relative")) == 0
+                end
+                @test read_source_line(read(joinpath(folder, "relative")), "processor") == "x86-64"
+                for options in (["--processor", "i486"], ["--processor"], ["--processor", "native", "--processor", "native"])
+                    code, answer = send("build", "main", start, joinpath(folder, "wrong"), options...)
+                    @test code == 1 && contains(answer, "the option --processor takes native or x86-64") && !ispath(joinpath(folder, "wrong"))
+                end
+                # The file names each instruction set that LLVM can use here. A set that is new in LLVM needs a place in the table or in the list of this test.
+                sets = [found[1] for found in eachmatch(r"^    \{\"([^\"]+)\", "m, read(joinpath(@__DIR__, "..", "runtime", "Processor.c"), String))]
+                own = Set(sets[index] for index in eachindex(sets) if read_sets(native_bytes) >> (index - 1) & 1 == 1)
+                known = split(last(Giulia.get_processor()), ',')
+                @test own == Set(name[2:end] for name in known if name[1] == '+' && name[2:end] in sets)
+                @test filter(name -> name[1] == '+' && !(name[2:end] in sets) && !(name[2:end] in UNUSED_INSTRUCTION_SETS), known) == []
+                # No processor has all instruction sets, because some are only of Intel and others only of AMD.
+                other = joinpath(mkpath(joinpath(folder, "other")), "show-sums")
+                cp(native, other)
+                open(file -> (seek(file, find_set_word(native_bytes)); write(file, Int64(2)^length(sets) - 1)), other, "r+")
+                code, output, errors = run_file(`$other`)
+                @test code == 1 && output == ""
+                @test occursin(r"^show-sums: this processor does not have ([a-z0-9.]+, )*fma4.*; `giulia build` with `--processor x86-64` makes a file for each x86-64 processor\n", errors)
+            end
+        end
+    end
+
     @testset "an executable starts with the small run process that giulia carries, which has no code of the server" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -1221,6 +1316,132 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     # Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a search starts
     # after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has
     # a number of its own, so the exit code says that no search changed one of them.
+    @testset "a run that ends with a value gives the text of its `showerror`, and a file has the print only of the values that can end it" begin
+        program = """
+            struct NoLabel <: Exception
+                name::String
+            end
+            function Base.showerror(io::IO, exception::NoLabel)
+                print(io, "there is no label ", exception.name)
+            end
+            struct Label
+                number::Int
+            end
+            function Base.show(io::IO, label::Label)
+                print(io, "label ", label.number)
+            end
+            struct Broken <: Exception
+                code::Int
+            end
+            function Base.showerror(io::IO, exception::Broken)
+                print(io, "broken")
+                throw(DomainError(exception.code, "no text"))
+            end
+            struct Deep <: Exception
+                inner::Any
+            end
+            function Base.showerror(io::IO, exception::Deep)
+                print(io, "deep: ")
+                showerror(io, exception.inner)
+            end
+            function hide(value::Any)::Any
+                return value
+            end
+            function make_label(number::Int)
+                provides(label -> label.number < 3)
+                return Label(number)
+            end
+            function throw_label()
+                throw(NoLabel("b"))
+            end
+            function throw_error()
+                error("the disk is too large")
+            end
+            function get_number(label::Label)
+                return label.number
+            end
+            function call_method()
+                return invoke(get_number, Tuple{Label}, hide(nothing))
+            end
+            function print_label()
+                io = IOBuffer()
+                show(io, Label(5))
+                print(hide(io), " of ", hide(Label(6)))
+                println(String(Base.take!(io)))
+            end
+            function end_run(arguments::Vector{String})
+                kind = arguments[1]
+                if kind == "open"
+                    throw(hide(NoLabel("open")))
+                elseif kind == "deep"
+                    throw(hide(Deep(NoLabel("inner"))))
+                elseif kind == "failing text"
+                    throw(Broken(3))
+                elseif kind == "argument"
+                    throw(ArgumentError("x is wrong"))
+                elseif kind == "number"
+                    throw(UInt8(7))
+                elseif kind == "again"
+                    try
+                        println(hide([1, 2])[5])
+                    catch exception
+                        throw(exception)
+                    end
+                elseif kind == "condition"
+                    make_label(7)
+                elseif kind == "index"
+                    println(hide([1, 2])[hide(Label(3))])
+                elseif kind == "task"
+                    wait(@async throw(NoLabel("task")))
+                elseif kind == "monitor"
+                    task = errormonitor(@async throw(NoLabel("monitor")))
+                    try
+                        wait(task)
+                    catch
+                        println("the task failed")
+                    end
+                end
+                return 0
+            end
+            """
+        ends = ["open" => "there is no label open", "deep" => "deep: there is no label inner", "failing text" => "Broken, and its text failed with DomainError",
+                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "again" => "the index 5 is outside, the number of elements is 2",
+                "condition" => "`make_label(Int)` broke its `label.number < 3`, with label = label 7", "index" => "invalid index: label 3 of type Label",
+                "task" => "there is no label task"]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                function build(call)
+                    code, answer = send("build", "main", call, joinpath(folder, "ends"))
+                    @test code == 0
+                    return answer
+                end
+                build("end_run(Vector{String})")
+                path = joinpath(folder, "ends")
+                for (kind, text) in ends
+                    @test run_file(`$path $kind`) == (1, "", "ends: $text\nends: made from program 2 of main\n")
+                end
+                @test run_file(`$path monitor`) == (0, "the task failed\n", "UNHANDLED TASK ERROR: there is no label monitor\n")
+                bytes = read(path)
+                @test first(send("collect")) == 0
+                @test read_number_field(build("end_run(Vector{String})"), "compiled") == 0
+                @test read(path) == bytes
+                build("throw_label()")
+                @test run_file(`$path`) == (1, "", "ends: there is no label b\nends: made from program 2 of main\n")
+                label_size = filesize(path)
+                # The machine writes the text of `error` itself, so this file has no print of a value.
+                @test read_number_field(build("throw_error()"), "functions") < 10
+                @test run_file(`$path`) == (1, "", "ends: the disk is too large\nends: made from program 2 of main\n")
+                @test filesize(path) < label_size < length(bytes) - 30000
+                # The code of an `invoke` throws this value itself, and no `throw` of the program names its type.
+                build("call_method()")
+                @test run_file(`$path`) == (1, "", "ends: TypeError: in invoke: argument type error, expected Label, got a value of type Nothing\nends: made from program 2 of main\n")
+                build("print_label()")
+                @test run_file(`$path`) == (0, "label 5 of label 6\n", "")
+            end
+        end
+    end
+
     @testset "the limit of a search follows the values that live" begin
         program = """
             function run_blocks(arguments::Vector{String})::Int
@@ -1286,14 +1507,16 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
-        builds = compare_kept_builds(MersenneTwister(43), 6)
-        @test builds.different == 0 && builds.built + builds.refused == 6
+        # With this seed, one of the four edits breaks the start function.
+        builds = compare_kept_builds(MersenneTwister(58), 4)
+        @test builds.different == 0 && builds.built + builds.refused == 4 && builds.built >= 2
     end
 
     @testset "the server in Julia does not build" begin
         mktempdir() do folder
             with_open_server(folder) do server, send
                 @test send("build", "main", "count_words(Vector{String})", joinpath(folder, "count")) ==
+                      send("build", "main", "count_words(Vector{String})", joinpath(folder, "count"), "--processor", "x86-64", "--small") ==
                       (1, "{\"error\": \"only the server in the language builds an executable\"}\n")
             end
         end

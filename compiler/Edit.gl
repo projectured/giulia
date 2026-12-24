@@ -26,8 +26,10 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     if takes_methods(find_number(names, reference))
         found = copy(load_members!(bound, get_thing!(bound, find_number(names, reference))))
     elseif parenthesis != 0
-        for index in find_methods(bound, get_text_part(reference, 1, parenthesis - 1))
-            if is_slot_meant(bound, get_text(names, load_thing!(bound, index).slot), get_text_part(reference, parenthesis, ncodeunits(reference)))
+        name = get_text_part(reference, 1, parenthesis - 1)
+        for index in find_methods(bound, remove_braces(name))
+            slot = get_text(names, load_thing!(bound, index).slot)
+            if has_meant_braces(bound, slot, name) && is_slot_meant(bound, slot, get_text_part(reference, parenthesis, ncodeunits(reference)))
                 push!(found, index)
             end
         end
@@ -79,14 +81,15 @@ function find_methods(bound::BoundProgram, name::String)
 end
 
 # The reference to a method of a function of the language in the form of its slot: `length(Stack)` for `Base.length(Stack)`, `==(Color, Color)` for
-# `Base.:(==)(Color, Color)`, and `::(AtLeast, Int)` for `(::AtLeast)(Int)`. Each other reference stays.
+# `Base.:(==)(Color, Color)`, and `::(AtLeast, Int)` for `(::AtLeast)(Int)`. The signs `÷` and `%` mean `div` and `rem`. Each other reference stays.
 function get_slot_reference(names::TextTable, reference::String)
     if starts_with(reference, "(::")
         return get_value_slot_reference(reference)
-    elseif !starts_with(reference, "Base.")
-        return reference
     end
-    name = get_text_part(reference, 6, ncodeunits(reference))
+    name = reference
+    if starts_with(reference, "Base.")
+        name = get_text_part(reference, 6, ncodeunits(reference))
+    end
     if starts_with(name, ":(") && find_byte(name, 41) != 0
         last = find_byte(name, 41)
         name = combine_texts([get_text_part(name, 3, last - 1), get_text_part(name, last + 1, ncodeunits(name))])
@@ -97,7 +100,10 @@ function get_slot_reference(names::TextTable, reference::String)
     if last < 0
         last = ncodeunits(name)
     end
-    if takes_methods(find_number(names, get_text_part(name, 1, last)))
+    number = find_number(names, get_text_part(name, 1, last))
+    if get_sign_function(number) != number
+        return combine_texts([get_text(names, get_sign_function(number)), get_text_part(name, last + 1, ncodeunits(name))])
+    elseif takes_methods(number)
         return name
     end
     return reference
@@ -158,13 +164,34 @@ function get_thing_name(bound::BoundProgram, index::Int)
     return get_text(bound.program.names, thing.name)
 end
 
+# The name in a reference to a method of a type in braces: `Box` for `Box{Int}`.
+function remove_braces(name::String)
+    brace = find_byte(name, 123)
+    if brace == 0
+        return name
+    end
+    return get_text_part(name, 1, brace - 1)
+end
+
+# Whether the types in braces behind the name in a slot are those behind a name in a request. A name without braces means only a method without them.
+function has_meant_braces(bound::BoundProgram, slot::String, name::String)
+    slot_name = get_text_part(slot, 1, find_byte(slot, 40) - 1)
+    brace = find_byte(slot_name, 123)
+    if brace == 0 || find_byte(name, 123) == 0
+        return brace == find_byte(name, 123)
+    end
+    return are_types_meant(bound, split_types(slot_name, brace + 1), split_types(name, find_byte(name, 123) + 1))
+end
+
 # Whether the types of a slot such as `~k3f9a2m7qd(Int, ~h5n2r9v3bk)` are those of a request, such as `(Int, State)`.
 function is_slot_meant(bound::BoundProgram, slot::String, reference::String)
     if get_byte(reference, ncodeunits(reference)) != 41
         return false
     end
-    types = split_types(slot, find_byte(slot, 40) + 1)
-    others = split_types(reference, find_byte(reference, 40) + 1)
+    return are_types_meant(bound, split_types(slot, find_byte(slot, 40) + 1), split_types(reference, find_byte(reference, 40) + 1))
+end
+
+function are_types_meant(bound::BoundProgram, types::Vector{String}, others::Vector{String})::Bool
     if length(types) != length(others)
         return false
     end

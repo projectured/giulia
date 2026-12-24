@@ -48,19 +48,16 @@ function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
 end
 
 # Why a run stopped, with the names of the program and the long numbers of things that `show_names` turns into names. A broken condition has the
-# text of the condition, and a broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the
-# reason names the method.
+# text of the condition, and a broken declaration names the method that declares.
 function describe_run_fault(bound::BoundProgram, fault::RunFault)
     if !has_fault_method(fault.kind)
         return fault.text
     end
-    names = bound.program.names
     if fault.kind == FAULT_MAINTAINS
         return describe_struct_fault(bound, fault)
     end
-    slot = get_positional_slot(names, fault.slot)
     definition = show_definition(bound, find_code_thing(bound, fault.slot))
-    return describe_method_fault(bound.program, definition, get_text(names, slot), fault.kind, fault.place, fault.text)
+    return describe_method_fault(bound.program, definition, describe_run_method(bound.program, fault.slot), fault.kind, fault.place, fault.text)
 end
 
 # Whether a slot has the code of a closure in the text of a request.
@@ -73,7 +70,7 @@ function describe_struct_fault(bound::BoundProgram, fault::RunFault)
     names = bound.program.names
     method = ""
     if fault.slot != 0 && !is_request_closure(bound.program, fault.slot)
-        method = get_text(names, get_positional_slot(names, fault.slot))
+        method = describe_run_method(bound.program, fault.slot)
     end
     thing = find_code_thing(bound, fault.place)
     if thing == 0
@@ -99,8 +96,8 @@ end
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
 # that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `signal` is that of a crash, and
 # `fault` says why a test stopped. `depends_on_memory` says that the test called too deep, also when a `catch` took the exception and the test passed, or
-# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test. The slots are names
-# in the memory.
+# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test, and `tasks` those of each
+# task when each one waits for another one. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
@@ -110,11 +107,13 @@ struct TestResult
     selections::Vector{Int}
     fault::RunFault
     calls::WaitingCalls
+    tasks::WaitingTasks
 end
 
 # What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
 # safety level, or `PROCESS_LEVEL` for that of the process. With `is_again`, a test runs also when it has a kept result. `tests` has the slots of the tests
-# that the request names, or no slot for all tests of the program. The entries of the answer have at most `limit` characters together.
+# that the request names, or no slot for all tests of the program. The entries of the answer have at most `limit` characters together. `candidate` says what the
+# tests must show when the branch does not have the program yet.
 struct TestRequest
     program::Int                             # the number of the program in the store
     has_lists::Bool
@@ -122,10 +121,11 @@ struct TestRequest
     is_again::Bool
     tests::Vector{Int}
     limit::Int
+    candidate::Candidate
 end
 
 function make_test_request(program::Int, has_lists::Bool, level::Int, limit::Int)
-    return TestRequest(program, has_lists, level, false, Int[], limit)
+    return TestRequest(program, has_lists, level, false, Int[], limit, make_no_candidate())
 end
 
 # A test whose new run gave another outcome than its kept result, although the code that ran is the same.
@@ -216,23 +216,29 @@ end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
 function find_reached_slots(program::Program, kind::Int, slots::Vector{Int})
-    reached = make_number_map()
     list = Int[]
-    for slot in slots
-        set_value!(reached, slot, 1)
-        push!(list, slot)
-    end
-    index = 1
+    add_reached_slots!(program, kind, slots, make_number_map(), list)
+    return list
+end
+
+# Add some slots, the slots that these call, and so on, to the end of a list. `reached` holds the slots of the list. The list has the slots that each of
+# its slots calls.
+function add_reached_slots!(program::Program, kind::Int, slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    index = length(list) + 1
+    add_new_slots!(slots, reached, list)
     while index <= length(list)
-        for called in read_code(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])).slots
-            if find_value(reached, called) == 0
-                set_value!(reached, called, 1)
-                push!(list, called)
-            end
-        end
+        add_new_slots!(read_code_slots(program, find_question_text!(program, get_slot_kind(program, kind, list[index]), list[index])), reached, list)
         index = index + 1
     end
-    return list
+end
+
+function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    for slot in slots
+        if find_value(reached, slot) == 0
+            set_value!(reached, slot, 1)
+            push!(list, slot)
+        end
+    end
 end
 
 # The answer of a question outside of the computation of another one. It can need the questions of a chain, so `find_answer!` answers them first.
@@ -266,6 +272,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     append_slot_names!(bytes, make_run_names(program, reached, use.numbers, false))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
+        append_word!(bytes, Int(declares_outside_effect(program, test)))
     end
     ending = run_program([read_link("/proc/self/exe"), "run-tests", make_code_path(use.file)], bytes)
     if ending.code != 0
@@ -293,16 +300,20 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
             push!(selections, type)
         end
         calls = read_waiting_calls(slots, words, start)
-        start = start + 1 + 2 * length(calls.slots)
+        start = start + count_call_numbers(calls)
+        tasks = read_waiting_tasks(slots, words, start)
+        start = start + count_task_numbers(tasks)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
         fault = read_run_fault(slots, words[place + 4], words[place + 5], text)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault, calls))
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault, calls,
+            tasks))
         place = start + div(size + 7, 8)
     end
     return results
 end
 
-# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types.
+# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types. The slot
+# of a type, of a method and of a block `methods f(T)` stands for its name in a text of the run.
 function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     selections = Int[]
     place = first
@@ -310,6 +321,10 @@ function read_selections(program::Program, slots::NumberMap, words::Vector{Int},
         slot = find_value(slots, words[place])
         if get_text(program.names, slot) == VALUE_FIELD_SLOT
             push!(selections, make_found_name(program.names, read_row_name(words, place), find_value(slots, words[place + 2])))
+        elseif is_shown_slot(program.names, slot)
+            for name in list_shown_names(program, slot)
+                add_number!(selections, name)
+            end
         else
             types = Int[]
             for offset in 1:words[place + 1]
@@ -346,10 +361,11 @@ end
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A test whose stack was full depends on the size of the
 # frames in its code, and on a function that could not start, which has no mark. A test in which a search made a `WeakRef` empty depends on when the search
-# started, and so on the memory that its code uses. `depends_on_memory` says both. A C function can also read what the store does not see, such as a file or a
-# clock, unless the program declares that its result depends only on its arguments.
+# started, and so on the memory that its code uses. `depends_on_memory` says both. A test that declares an effect outside of the program has the clocks of the
+# system, so it runs each time. A C function can also read what the store does not see, such as a file, unless the program declares that its result depends only
+# on its arguments.
 function is_kept(program::Program, result::TestResult)
-    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory
+    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory || declares_outside_effect(program, result.test)
         return false
     end
     for slot in result.used
@@ -368,7 +384,7 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0))
+    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -390,7 +406,7 @@ function find_kept_result(program::Program, test::Int)
                     push!(used, name)
                 end
             end
-            return TestResult(test, outcome, 0, false, used, selections, make_no_fault(), make_waiting_calls(0))
+            return TestResult(test, outcome, 0, false, used, selections, make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
         end
     end
     return none
@@ -537,7 +553,7 @@ function answer_tests_again(store::Store, holder::Holder, branch::String, refere
             push!(tests, test)
         end
     end
-    answer = find_test_answer(bound, TestRequest(number, true, level, true, tests, limit))
+    answer = find_test_answer(bound, TestRequest(number, true, level, true, tests, limit, make_no_candidate()))
     return make_answer(answer.is_good, answer.value)
 end
 
@@ -563,11 +579,15 @@ function find_meant_test(store::Store, bound::BoundProgram, branch::String, refe
     return tests[1]
 end
 
-# The results of the tests as an object, and whether the answer is good: each test passed, and none has another outcome than its kept result.
+# The results of the tests as an object, and whether the answer is good: each test passed, and none has another outcome than its kept result. `lists` has what
+# `compare_candidate` gives for a candidate. It is empty for each other program, and after a fault in the run.
 struct TestAnswer
     is_good::Bool
     value::JsonWriter
+    lists::Vector{Vector{String}}
 end
+
+const COMPARED_LIST_COUNT = 5                # the lists that `compare_candidate` gives
 
 # The results of the tests that a request asks for. A copy of this process runs them, so a fault in the run ends only the copy, and the answer says why. The
 # program is in the store already.
@@ -592,6 +612,9 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         else
             append_byte!(bytes, 0)
         end
+        if request.candidate.rule != ""
+            append_name_lists!(bytes, compare_candidate(bound, request.candidate, report))
+        end
         writer = make_json_writer()
         write_test_report!(writer, bound, request, report)
         append_bytes!(bytes, writer.bytes)
@@ -601,10 +624,15 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
     code = wait_for_process(process)
     writer = make_json_writer()
     is_good = false
+    lists = Vector{String}[]
     if code == 0
         bytes = read_at(output, 0, get_file_size(output))
         is_good = bytes[1] == UInt8(1)
-        for index in 2:length(bytes)
+        place = 2
+        if request.candidate.rule != ""
+            place = read_name_lists!(lists, bytes, place)
+        end
+        for index in place:length(bytes)
             push!(writer.bytes, bytes[index])
         end
     else
@@ -618,7 +646,37 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
     end
     close_file(output)
     close_file(fault)
-    return TestAnswer(is_good, writer)
+    return TestAnswer(is_good, writer, lists)
+end
+
+# Add the lists of a compared candidate for the process that waits for them. Each name ends with a line end, and each list with a 0.
+function append_name_lists!(bytes::Vector{UInt8}, lists::Vector{Vector{String}})
+    for names in lists
+        for name in names
+            append_text!(bytes, name)
+            append_byte!(bytes, 10)
+        end
+        append_byte!(bytes, 0)
+    end
+end
+
+# Read the lists of `append_name_lists!` from a place on. Return the place behind them.
+function read_name_lists!(lists::Vector{Vector{String}}, bytes::Vector{UInt8}, place::Int)
+    while length(lists) < COMPARED_LIST_COUNT
+        names = String[]
+        while bytes[place] != UInt8(0)
+            name = UInt8[]
+            while bytes[place] != UInt8(10)
+                push!(name, bytes[place])
+                place = place + 1
+            end
+            push!(names, make_text(name))
+            place = place + 1
+        end
+        push!(lists, names)
+        place = place + 1
+    end
+    return place
 end
 
 function count_passed(report::TestReport)
@@ -631,11 +689,26 @@ function count_passed(report::TestReport)
     return count
 end
 
+# How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran.
+function count_outside_tests(program::Program, report::TestReport)
+    count = 0
+    for test in report.ran
+        if declares_outside_effect(program, test)
+            count = count + 1
+        end
+    end
+    return count
+end
+
 function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
     problems = list_problems(bound, report, AnswerRoom(request.limit, 3))
     shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report)], request.limit)
     open_object!(writer)
     write_number_field!(writer, "passed", count_passed(report))
+    outside_count = count_outside_tests(bound.program, report)
+    if outside_count > 0
+        write_number_field!(writer, "outside_count", outside_count)
+    end
     if request.is_again
         write_shown_list!(writer, shown[1])
     end
@@ -666,8 +739,8 @@ function write_names_or_count!(writer::JsonWriter, name::String, names::Vector{S
     return room - size
 end
 
-# The tests that did not pass, in the order of the names. The short form of a problem has the numbers of the functions that the test used and of the calls that
-# waited, and not their names.
+# The tests that did not pass, in the order of the names. The short form of a problem has the numbers of the functions that the test used, of the calls that
+# waited and of the tasks, and not their names.
 function list_problems(bound::BoundProgram, report::TestReport, room::AnswerRoom)
     problems = TestResult[]
     names = String[]
@@ -706,10 +779,14 @@ function describe_problem(bound::BoundProgram, problem::TestResult, name::String
     end
     if has_names
         write_waiting_calls!(entry, bound, problem.calls)
+        write_waiting_tasks!(entry, bound, problem.tasks)
         write_texts_field!(entry, "used", show_sorted_names(bound, problem.used))
     else
         if problem.calls.count > 0
             write_number_field!(entry, "call_count", problem.calls.count)
+        end
+        if problem.tasks.count > 0
+            write_number_field!(entry, "task_count", problem.tasks.count)
         end
         write_number_field!(entry, "used_count", length(problem.used))
     end

@@ -6,6 +6,7 @@
 #include <string.h>
 
 int main(int argument_count, char **arguments) {
+    set_value_print(print_open_value);
     if (argument_count == 3 && strcmp(arguments[1], "run-tests") == 0) {
         run_tests(arguments[2]);
         return 0;

@@ -93,13 +93,14 @@ function answer_explanation!(server::Server, branch::String, reference::String)
     end
     passed_number, passed_checked, passed_result = found
     report = compare_runs(server, test, result, new_program, make_traced_program(passed_checked, passed_result.used_slots))
-    answer = (; test, describe_outcome(checked, result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...)
+    new_names = list_new_names(passed_checked, checked, passed_result)
+    answer = (; test, describe_outcome(checked, result)..., passed_in = passed_number, describe_difference(report, new_program, new_names)..., describe_run(report)...)
     return make_answer(true, add_output(show_names(checked, answer, passed_checked.program), report))
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    calls = describe_waiting_calls(checked, result.calls)
-    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls...)
+    calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls..., tasks...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
     return (; outcome = string(result.outcome), calls...)
 end
@@ -171,8 +172,8 @@ end
 
 const DEFINED_TYPES = make_defined_types()
 
-"The definition of a type of a program or of the compiler, or `nothing` for each other type."
-find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYPES, type, nothing), program.definitions, type)
+"The definition of a type of a program or of the compiler, or `nothing` for each other type. A type with braces has the definition of its name."
+find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYPES, type, nothing), program.definitions, first(split(type, '{'; limit = 2)))
 
 "Whether a type is that of a closure or of a function with a name."
 is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) || startswith(type, Compiler.NAMED_FUNCTION_TYPE_START)
@@ -183,15 +184,16 @@ is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 "The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
-    definition isa StructDefinition && return definition.fields
+    has_parts = definition isa StructDefinition && '{' in type
+    definition isa StructDefinition && !has_parts && return definition.fields
     is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
     (startswith(type, Compiler.TUPLE_TYPE_START) || startswith(type, Compiler.NAMED_TUPLE_TYPE_START)) && return list_tuple_parts(checked, type)
-    startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
+    has_parts || startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
         number = Compiler.get_number!(program.names, type)
-        Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_CLOSURE, number))
-        layout = Compiler.ask_function_layout(program, number)
+        Compiler.find_answer!(program, Compiler.get_question!(program, has_parts ? Compiler.ASK_LAYOUT : Compiler.ASK_CLOSURE, number))
+        layout = has_parts ? Compiler.ask_layout(program, number) : Compiler.ask_function_layout(program, number)
         [TypedName(program.names.texts[name], program.names.texts[field_type], 0) for (name, field_type) in zip(layout.field_names, layout.field_types)]
     end
 end
@@ -220,9 +222,9 @@ end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, a block `methods f(T)` or `has f(T)`, or the name of a field."
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)` or `has f(T)`, the name of a field, or the names of calls."
 is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) ||
-                              startswith(slot, Compiler.FIELD_SLOT_START)
+                              startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.ENDED_SLOT_START) || slot == Compiler.CALL_NAMES_SLOT
 
 "The slot `methods f(T)` of the block that the slot `select f(T)` reads."
 get_methods_slot(slot::String) = Compiler.METHODS_SLOT_START * chopprefix(slot, Compiler.SELECT_SLOT_START)
@@ -354,20 +356,22 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     other_slots = setdiff(common_slots, normal_slots)
     foreach(program -> add_traced_keys!(program, other_slots), programs)
     changed_slots = setdiff(other_slots, filter_same_work(programs, other_slots, Compiler.ASK_TRACED_CODE, changed_data))
-    # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
-    traced_slots = [filter(slot -> !is_select_slot(slot) || slot in changed_slots,
+    # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal code
+    # is another one. One that only one program has keeps its normal code there.
+    own_slots = [filter(is_select_slot, setdiff(program.slots, common_slots)) for program in programs]
+    traced_slots = [filter(slot -> !is_select_slot(slot) || slot in other_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]
     run_names = map(programs, data_slots) do program, slots
-        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in slots)
+        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in [slots; program.slots])
         find_run_names(program.checked, slot_numbers)
     end
     uses = CodeUse[]
     try
         for (index, program) in enumerate(programs)
-            push!(uses, use_code!(store, program.checked, [normal_slots; data_slots[index]], [TEST_SIGNATURE]))
+            push!(uses, use_code!(store, program.checked, [normal_slots; own_slots[index]; data_slots[index]], [TEST_SIGNATURE]))
             push!(uses, use_sources!(store, program.checked, Pair{String,Any}[program.keys[slot] => TracedSlot(slot) for slot in traced_slots[index]]))
         end
         request, names = @lock store.lock begin
@@ -383,7 +387,8 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             get_time(seconds) = round(Int, seconds * 1_000_000)
             slow_time, new_time = SLOWNESS * server.time_limit, result.outcome == time_over ? server.time_limit : SLOWNESS * server.time_limit
             write(header, maximum(values(store.slot_numbers)), length(programs), first(uses[1].callers), test_number, get_time(slow_time), get_time(new_time),
-                  Int(result.outcome != failed), Int(can_print(new_program.checked, test)))
+                  Int(result.outcome != failed), Int(can_print(new_program.checked, test)),
+                  Int(declares_outside_effect(first(programs).checked, test)), Int(declares_outside_effect(new_program.checked, test)))
             write(header, take!(inputs))
             take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
         end
@@ -489,7 +494,10 @@ end
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
 "A call with the values of its arguments, as the program wrote it."
-describe_call(call::TracedCall) = Compiler.show_call(call.slot, call.arguments)
+describe_call(program::TracedProgram, call::TracedCall) = @lock COMPILER_LOCK begin
+    compiled = use_questions!(program.checked).program
+    Compiler.show_call(compiled, Compiler.get_number!(compiled.names, call.slot), call.arguments)
+end
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
@@ -511,7 +519,7 @@ function show_expression(checked::CheckedProgram, slot::String, node::Int)
     return length(line) > 100 ? first(line, 99) * "…" : line
 end
 
-describe_calls(program::TracedProgram, calls) = [(; call = describe_call(call), expression = get_expression(program, call)) for call in calls]
+describe_calls(program::TracedProgram, calls) = [(; call = describe_call(program, call), expression = get_expression(program, call)) for call in calls]
 
 "The calls that wait for the first call of a list, the innermost one first, and how many more there are. The last call is the one at `last`."
 function describe_callers(program::TracedProgram, list::CallList, last::Int = length(list.calls))
@@ -528,16 +536,29 @@ function find_common_call(report::RunReport)
     return all(((call, other),) -> (call.slot, call.node) == (other.slot, other.node), same_calls) ? place : nothing
 end
 
-function describe_difference(report::RunReport, program::TracedProgram)
+"What changed in the names that a test wrote into a text, such as `Point is now Label`. The compiler holds one program at a time."
+function list_new_names(old_checked::CheckedProgram, new_checked::CheckedProgram, result::TestResult)
+    things = [String(chopprefix(row, Compiler.SHOWN_NAME_START)) for row in result.selections if startswith(row, Compiler.SHOWN_NAME_START)]
+    find_names(checked) = @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        [Compiler.ask_shown_name(program, Compiler.get_number!(program.names, thing)) for thing in things]
+    end
+    return sort!(["$old_name is now $new_name" for (old_name, new_name) in zip(find_names(old_checked), find_names(new_checked)) if !(new_name in (old_name, ""))])
+end
+
+"`new_names` are those of `list_new_names`."
+function describe_difference(report::RunReport, program::TracedProgram, new_names::Vector{String})
     if report.state == 1
         call = first(report.difference_calls.calls)
-        return (; first_difference = (; call = describe_call(call), (isempty(report.place) ? (;) : (; report.place))...,
+        return (; first_difference = (; call = describe_call(program, call), (isempty(report.place) ? (;) : (; report.place))...,
                                         before = report.old_value, now = describe_new_value(report), describe_callers(program, report.difference_calls)...))
     end
     c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
     reason = isempty(c_slots) ? "" : "; these functions of C can give something else each time: $(join(c_slots, ", "))"
     note = report.state == 0 ? "the test gave the same in both programs when it ran again" : "the two runs differ, and no changed function did it"
-    return (; first_difference = nothing, note = note * reason)
+    named = isempty(new_names) ? "" : "; a name in a text of the run changed: $(join(new_names, ", "))"
+    listed = Compiler.SHOW_CALLS_SLOT in program.slots ? "; a run for an explanation has an empty list of calls" : ""
+    return (; first_difference = nothing, note = note * named * listed * reason)
 end
 
 "What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."
@@ -565,12 +586,12 @@ function describe_run(report::RunReport)
         call = first(report.fault_calls.calls)
         # The report has the callers of the call that differs already.
         common = report.state == 1 ? find_common_call(report) : nothing
-        ended = (; describe_stop(program.checked, report.fault, describe_end_of_run(program, report.fault, call))..., call = describe_call(call), expression = get_expression(program, call),
+        ended = (; describe_stop(program.checked, report.fault, describe_end_of_run(program, report.fault, call))..., call = describe_call(program, call), expression = get_expression(program, call),
                    describe_callers(program, report.fault_calls, something(common, length(report.fault_calls.calls)))...)
         parts = (; parts..., ended)
     end
     isempty(report.last_calls.calls) && return parts
-    last_calls = [(; call = describe_call(call), result = isempty(call.result) ? nothing : call.result) for call in report.last_calls.calls]
+    last_calls = [(; call = describe_call(program, call), result = isempty(call.result) ? nothing : call.result) for call in report.last_calls.calls]
     more_count = report.last_calls.total_count - length(last_calls)
     return more_count == 0 ? (; parts..., last_calls) : (; parts..., last_calls, more_calls = more_count)
 end

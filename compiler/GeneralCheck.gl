@@ -1,0 +1,547 @@
+# The own check of a method with type parameters. It finds what is wrong for each type that a type parameter can be, so its tree has an unknown type in the place of
+# each type parameter: `#T {Item}` for the `T` of `where {T<:Item}`. What is wrong only for some types is no error here. The check of an exact code finds it.
+#
+# The rule of this check: a value whose type names an unknown type has the type 0 for the code around it, as after an error. So nothing says that the value is wrong
+# there. `node.type` keeps the type, for the few places that can use it: a field, an element, a variable, and the values of a closure. An error whose text names an
+# unknown type depends on this type, so it is dropped. The checks that hold for each type call `add_sure_error!`.
+
+# The type of a value about which the check knows nothing.
+function get_hidden_type(names::TextTable)
+    return make_unknown_type(names, "", NAME_ANY)
+end
+
+# The own check of a method with type parameters. The tree of the method gets the unknown types.
+function check_general_method(program::Program, slot::Int, tree::Node)
+    names = program.names
+    parameters = get_type_parameters(tree)
+    lost_nodes = Node[]
+    lost_messages = String[]
+    signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
+    for index in 1:length(parameters)
+        if !is_always_found(names, signature, index)
+            use = find_parameter_use(names, tree, parameters[index].name)
+            if use.kind != NODE_NONE
+                push!(lost_nodes, use)
+                push!(lost_messages, describe_lost_parameter(names, tree, parameters[index].name))
+            end
+        end
+    end
+    put_unknown_types!(names, tree)
+    checker = check_tree(program, slot, tree, false, true)
+    for index in 1:length(lost_nodes)
+        add_check_error!(checker, lost_nodes[index], lost_messages[index])
+    end
+    return checker
+end
+
+# The limit of each type parameter is a type. It can name another type parameter, which has its unknown type in the tree already.
+function check_parameter_limits!(checker::FunctionChecker)
+    for parameter in get_type_parameters(checker.tree)
+        if parameter.children[1].name != NAME_ANY
+            find_type!(checker, parameter.children[1].name, parameter)
+        end
+    end
+end
+
+# The answer about a method with type parameters: the errors of its own check. It has no code of its own, because a call runs an exact code of it.
+function write_general_method(program::Program, slot::Int)
+    names = program.names
+    checker = check_general_method(program, slot, ask_tree(program, slot))
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    end
+    type = NAME_ANY
+    if length(checker.error_nodes) > 0 || checker.obstacle != 0
+        type = 0                             # the answer about a function that is not valid has no type
+    end
+    answer = FunctionAnswer(type, checker.error_nodes, checker.error_messages, checker.obstacle, remove_unknown_names(names, checker.called_slots), make_function_code(),
+                            checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[],
+                            remove_unknown_names(names, checker.value_slots))
+    return write_function_answer(program, answer)
+end
+
+# Why a type parameter can have no type. In Julia the value of a keyword gives its type too.
+function describe_lost_parameter(names::TextTable, tree::Node, parameter::Int)
+    name = get_text(names, parameter)
+    for argument in tree.children[1].children
+        if argument.kind == NODE_KEYWORD && count_uses(names, get_argument(argument).children[1].name, parameter, USE_AT_EACH_PLACE) != 0
+            return combine_texts(["the value of a keyword gives ", name, " no type in the language yet, so name ", name, " in the type of an argument before the `;`"])
+        end
+    end
+    return combine_texts(["a call can leave ", name, " without a type, and this place uses it"])
+end
+
+# The answer about an exact code whose method has an error of its own, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.
+function write_blocked_code(program::Program, slot::Int)
+    definition = find_code_definition(program, slot)
+    if definition == 0
+        return ""
+    end
+    text = ask(program, ASK_BODY, definition)
+    if program.needed != 0 || text == "" || is_function_valid(read_function_answer(program, text))
+        return ""
+    end
+    return write_function_answer(program, FunctionAnswer(0, Int[], String[], definition, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[]))
+end
+
+# Whether an exact code stops, and its method has an error of its own. Then the error can be the reason of the stop, so a call of the exact code has no result type, as
+# the call of each other method with an error. `text` is the answer about the body of the exact code.
+function stops_by_own_error(program::Program, slot::Int, text::String)
+    answer = read_function_answer(program, text)
+    if length(answer.warning_nodes) == 0
+        return false
+    end
+    text = ask(program, ASK_BODY, find_made_method(program, slot))
+    if program.needed != 0
+        # When the method waits for this result type, the exact code gives the type that it has.
+        return length(program.circle) == 0
+    end
+    return text != "" && !is_function_valid(read_function_answer(program, text))
+end
+
+function list_node_names(nodes::Vector{Node})
+    found = Int[]
+    for node in nodes
+        push!(found, node.name)
+    end
+    return found
+end
+
+# The numbers of a list whose texts name no unknown type.
+function remove_unknown_names(names::TextTable, numbers::Vector{Int})
+    kept = Int[]
+    for number in numbers
+        if find_unknown_name(get_text(names, number), 1) == 0
+            push!(kept, number)
+        end
+    end
+    return kept
+end
+
+# ------------------------------------------------------------------------------------------------------------- the methods of a type with type parameters
+
+# Whether a method can have the types in braces behind its name, as `function Box{T}(value) where {T}`. A method of a struct with type parameters, with braces or
+# without them, can not take the place of the default constructor.
+function check_name_braces!(checker::FunctionChecker, tree::Node)
+    program = checker.program
+    names = program.names
+    made = find_made_type(names, tree)
+    if made != 0
+        name = get_text(names, tree.name)
+        definition = ask_tree(program, tree.name)
+        if !is_type_definition(definition) && definition.kind != NODE_NONE || definition.kind == NODE_NONE && length(ask_methods(program, tree.name)) > 0
+            add_sure_error!(checker, tree, combine_texts([name, " is no type, so nothing stands in braces behind the name of its method"]))
+            return false
+        elseif find_type!(checker, made, tree) == 0
+            return false
+        end
+    end
+    if replaces_default_constructor(program, get_general_slot(names, get_positional_slot(names, checker.slot)), tree)
+        add_sure_error!(checker, tree, combine_texts([get_method_text(checker), " takes the same values as the default constructor of ", get_text(names, tree.name),
+            "; this method makes the value with `new`"]))
+        return false
+    end
+    if checker.has_unknown_types
+        check_equal_method!(checker, tree)
+    end
+    return true
+end
+
+# Check that no other method accepts the same calls as a method with type parameters.
+function check_equal_method!(checker::FunctionChecker, tree::Node)
+    names = checker.program.names
+    method = get_general_slot(names, get_positional_slot(names, checker.slot))
+    if has_unchecked_type(checker.program, method)
+        return
+    end
+    other = find_equal_method(checker.program, method)
+    if other != 0
+        add_sure_error!(checker, tree, combine_texts([get_text(names, method), " and ", get_text(names, other),
+            " accept the same calls, and Julia has one method for them; take one of them away"]))
+    end
+end
+
+# What to do about a call that fits two methods, where none accepts fewer types. The default constructor of `Box{T}` has the limits of the struct, so a method
+# without them does not accept fewer types.
+function describe_winner_advice(program::Program, methods::Vector{Int}, call::String)
+    names = program.names
+    for method in methods
+        if is_exact_constructor(program, method)
+            limits = String[]
+            name = get_type_family(names, find_function_name(program, get_inner_slot(names, method)))
+            for parameter in list_type_parameters(program, name)
+                if parameter.children[1].name != NAME_ANY
+                    push!(limits, combine_texts([get_text(names, parameter.name), "<:", get_text(names, parameter.children[1].name)]))
+                end
+            end
+            if length(limits) > 0
+                return combine_texts([get_text(names, get_shown_method(names, method)), " is the default constructor, so write the limits of ", get_text(names, name),
+                    " in the other method too: `where {", join_texts(limits, ", "), "}`"])
+            end
+        end
+    end
+    return combine_texts(["write a method for ", call, ", or make one of them narrower"])
+end
+
+# Whether a method has the types of a default constructor of a struct with type parameters. In Julia these are `Box(value::T) where {T}` and
+# `Box{T}(value) where {T}`, and no program can have a second method with these types. The first inner method takes both away.
+function replaces_default_constructor(program::Program, method::Int, tree::Node)
+    names = program.names
+    if !takes_type_parts(program, tree.name) || calls_new(names, tree)
+        return false
+    end
+    definition = ask_tree(program, tree.name)
+    if !is_struct(definition) || has_inner_method(program, tree.name) || has_inner_method(program, get_braces_list_name(names, tree.name))
+        return false
+    end
+    parameters = get_type_parameters(definition)
+    types = list_field_types(definition)
+    if find_made_type(names, tree) == 0
+        return find_open_constructor(program, tree.name) != 0 && method == get_slot!(names, tree.name, compute_slot_types(names, types, parameters))
+    end
+    for index in 1:length(types)
+        types[index] = NAME_ANY
+    end
+    return method == find_made_type_slot(names, make_braces_type(names, tree.name, list_node_names(parameters)), types, parameters)
+end
+
+# ------------------------------------------------------------------------------------------------------------- a type parameter without a type
+
+# Whether each call of a method gives a type parameter a type: at an argument, or by the limit of another type parameter that has a type.
+function is_always_found(names::TextTable, signature::MethodSignature, index::Int)::Bool
+    name = signature.parameters[index].name
+    for type in signature.types
+        if always_names(names, type, name, false)
+            return true
+        end
+    end
+    for other in (index + 1):length(signature.parameters)
+        if always_names(names, signature.parameters[other].children[1].name, name, false) && is_always_found(names, signature, other)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether each value of a type gives a type parameter a type. A union does it when each member does. In braces, `Union{Nothing,T}` is `Nothing` for no `T`, but
+# `Union{Nothing,Vector{T}}` always holds a `T`.
+function always_names(names::TextTable, type::Int, name::Int, is_in_braces::Bool)::Bool
+    if type == name
+        return true
+    elseif is_limit(names, type)
+        return !is_in_braces && always_names(names, get_limit_type(names, type), name, false)
+    elseif !has_braces(names, type)
+        return false
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            is_found = always_names(names, member, name, is_in_braces)
+            if is_in_braces && is_found && member != name
+                return true
+            elseif !is_in_braces && !is_found
+                return false
+            end
+        end
+        return !is_in_braces
+    end
+    for part in get_type_arguments(names, type)
+        if always_names(names, part, name, is_in_braces || !grows_with_parts(names, type) && !is_limit(names, part))
+            return true
+        end
+    end
+    return false
+end
+
+# The first place of a method outside of the types of its arguments that uses a type parameter, or a node of the kind `NODE_NONE`.
+function find_parameter_use(names::TextTable, tree::Node, name::Int)
+    for argument in tree.children[1].children
+        typed = get_argument(argument)
+        if argument.kind == NODE_KEYWORD && count_uses(names, typed.children[1].name, name, USE_AT_EACH_PLACE) != 0
+            return typed.children[1]
+        elseif length(typed.children) == 2
+            use = find_name_use(names, typed.children[2], name)
+            if use.kind != NODE_NONE
+                return use
+            end
+        end
+    end
+    use = find_name_use(names, tree.children[2], name)
+    if use.kind == NODE_NONE
+        return find_name_use(names, tree.children[3], name)
+    end
+    return use
+end
+
+function find_name_use(names::TextTable, node::Node, name::Int)::Node
+    if (node.kind == NODE_NAME || node.kind == NODE_CALL) && node.name != 0 && count_uses(names, node.name, name, USE_AT_EACH_PLACE) != 0
+        return node
+    end
+    for child in node.children
+        use = find_name_use(names, child, name)
+        if use.kind != NODE_NONE
+            return use
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the types of the values
+
+# The type of a value when the check knows the kind of the value, also when an unknown type stands in its braces: `Vector{#T {Any}}`. Else 0. `type` is what
+# `find_value_type!` gave for the node.
+function get_checked_type(checker::FunctionChecker, node::Node, type::Int)
+    if type == 0 && checker.has_unknown_types && node.type != 0 && !is_open_type(checker.program, node.type)
+        return node.type
+    end
+    return type
+end
+
+# The type of a value for a place that takes each type, such as a variable: the hidden type when the check knows nothing about the value.
+function get_kept_type(checker::FunctionChecker, node::Node, type::Int)
+    if type == 0 && checker.has_unknown_types && node.type != 0
+        return node.type
+    end
+    return hide_missing_type(checker, type)
+end
+
+function hide_missing_type(checker::FunctionChecker, type::Int)
+    if type == 0 && checker.has_unknown_types
+        return get_hidden_type(checker.program.names)
+    end
+    return type
+end
+
+# Whether a value of a call can have a type of the program that the check does not know, such as `T`, `Box{T}` or the type of a closure. A method of the program can
+# then take the call.
+function has_hidden_value(checker::FunctionChecker, node::Node)
+    if !checker.has_unknown_types
+        return false
+    end
+    names = checker.program.names
+    for child in node.children
+        type = get_argument(child).type
+        if type == 0 || names_unknown_type(names, type) && (is_open_type(checker.program, type) || is_own_type(names, type))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a value of a call has an open type, in the own check of a method. When the type of another value names an unknown type, only the exact code knows which methods
+# the run can select, and what the language computes.
+function has_open_value(checker::FunctionChecker, types::Vector{Int})
+    if checker.has_unknown_types
+        for type in types
+            if type != 0 && is_open_type(checker.program, type)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The type of the values of two types, as `join_types` gives it, for two values of the check. Two unknown types can be one type, so they have no error, and two tuples
+# with names can have one type too.
+function join_value_types(checker::FunctionChecker, type::Int, other::Int)
+    names = checker.program.names
+    joined = join_types(checker.program, type, other)
+    is_wider = joined != 0 && joined != type && joined != other && holds_only(checker.program, joined, NAME_NAMED_TUPLE)
+    if (joined == 0 || is_wider) && checker.has_unknown_types && (names_unknown_type(names, type) || names_unknown_type(names, other))
+        return get_hidden_type(names)
+    end
+    return joined
+end
+
+# The type of one part of a tuple that the run chooses.
+function find_chosen_type(checker::FunctionChecker, parts::Vector{Int})
+    type = find_common_type(parts)
+    if type == NAME_ANY && checker.has_unknown_types
+        for part in parts
+            if names_unknown_type(checker.program.names, part)
+                return get_hidden_type(checker.program.names)
+            end
+        end
+    end
+    return type
+end
+
+# Say that no method of the program can take a call, for a call with values of unknown types. The default constructor of a type in braces can convert a value, so only
+# an exact code knows whether it takes the values.
+function check_unknown_call!(checker::FunctionChecker, node::Node)
+    if !checker.has_unknown_types
+        return
+    end
+    names = checker.program.names
+    if has_braces(names, node.name)
+        constructor = find_default_constructor(checker.program, node.name)
+        if constructor != 0 && length(get_slot_types(names, constructor)) == length(node.children)
+            return
+        end
+    end
+    types = Int[]
+    for argument in node.children
+        if argument.kind != NODE_KEYWORD
+            push!(types, hide_missing_type(checker, argument.type))
+        end
+    end
+    slot = get_slot!(names, node.name, types)
+    if length(find_possible_methods(checker.program, slot)) == 0
+        add_missing_function!(checker, node, slot)
+    end
+end
+
+# The same for the call of a value that is no function, such as `box(1)` with `box::Box{T}`.
+function check_unknown_value_call!(checker::FunctionChecker, node::Node)
+    if !checker.has_unknown_types
+        return
+    end
+    types = Int[]
+    for value in node.children
+        push!(types, hide_missing_type(checker, value.type))
+    end
+    slot = get_slot!(checker.program.names, NAME_DECLARE, types)
+    if !has_possible_method(checker.program, slot)
+        add_missing_value_method!(checker, node, slot, types)
+    end
+end
+
+# Whether a `hasmethod` or an `invoke` names an unknown type, so that only an exact code knows its answer.
+function asks_unknown_type(checker::FunctionChecker, node::Node)
+    for type in list_question_types(node)
+        if checker.has_unknown_types && (type == 0 || names_unknown_type(checker.program.names, type))
+            return true
+        end
+    end
+    return false
+end
+
+# ---------------------------------------------------------------------------------------------------------------- the types that share a value
+
+# The shared type of two types of which one is exact, or 0: `Box{Int}` for `Box{#T {Any}}` and `Box{Int}`, because `T` can be `Int`.
+function find_filled_share(program::Program, type::Int, other::Int)
+    names = program.names
+    if !names_unknown_type(names, type) && !names_unknown_type(names, other)
+        return 0
+    elseif can_name_same_type(program, type, other)
+        return other
+    elseif can_name_same_type(program, other, type)
+        return type
+    end
+    return 0
+end
+
+# Whether the type above `type` with the name of `other` can be `other`.
+function can_name_same_type(program::Program, type::Int, other::Int)
+    names = program.names
+    above = find_type_above(program, fill_open_parts(program, type), get_type_name(names, other))
+    if above == 0
+        return false
+    end
+    parts = get_type_parts(names, above)
+    other_parts = get_type_parts(names, other)
+    for index in 1:length(other_parts)
+        if index > length(parts) || !can_be_same_part(program, parts[index], other_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# Whether two parts in braces can be the same for some types in the place of the unknown types.
+function can_be_same_part(program::Program, part::Int, other::Int)::Bool
+    names = program.names
+    if part == other || !names_unknown_type(names, part) && !names_unknown_type(names, other) && is_same_type(program, part, other)
+        return true
+    elseif is_limit(names, other)
+        limit = get_limit_type(names, other)
+        return limit == NAME_ANY || !is_type_value(names, part) && can_meet(program, get_part_type(names, part), limit)
+    elseif is_limit(names, part)
+        return false
+    elseif is_unknown_type(names, part)
+        limit = get_unknown_limit(names, part)
+        return limit == NAME_ANY || !is_type_value(names, other) && can_meet(program, limit, other)
+    elseif is_unknown_type(names, other)
+        return can_be_same_part(program, other, part)
+    elseif !names_unknown_type(names, part) && !names_unknown_type(names, other)
+        return false
+    elseif is_union_type(names, part) || is_union_type(names, other)
+        return true
+    elseif !has_braces(names, part) || !has_braces(names, other) || get_type_family(names, part) != get_type_family(names, other)
+        return false
+    end
+    parts = get_type_arguments(names, part)
+    other_parts = get_type_arguments(names, other)
+    if length(parts) != length(other_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        if !can_be_same_part(program, parts[index], other_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the unknown types in a text
+
+# The place of the next unknown type in a text, such as `#T {Item}`, or 0.
+function find_unknown_name(text::String, start::Int)
+    for index in start:ncodeunits(text)
+        if get_byte(text, index) == UNKNOWN_TYPE_START
+            space = find_unknown_space(text, index)
+            if space < ncodeunits(text) && get_byte(text, space) == 32 && get_byte(text, space + 1) == 123
+                return index
+            end
+        end
+    end
+    return 0
+end
+
+# The place after the name of an unknown type that starts at `start`, or the last place of the text.
+function find_unknown_space(text::String, start::Int)
+    place = start + 1
+    while place < ncodeunits(text)
+        byte = get_byte(text, place)
+        if byte == 32 || byte == 35 || byte == 40 || byte == 41 || byte == 44 || byte == 60 || byte == 123 || byte == 125
+            return place
+        end
+        place = place + 1
+    end
+    return ncodeunits(text)
+end
+
+# A text with the names of the type parameters in the place of the unknown types: `Box{T}` for `Box{#T {Item}}`. The hidden type is `Any` there.
+function show_unknown_types(text::String)
+    bytes = UInt8[]
+    place = 1
+    next = find_unknown_name(text, 1)
+    while next != 0
+        append_text!(bytes, get_text_part(text, place, next - 1))
+        space = find_unknown_space(text, next)
+        if space == next + 1
+            append_text!(bytes, "Any")
+        else
+            append_text!(bytes, get_text_part(text, next + 1, space - 1))
+        end
+        place = find_closing_brace(text, space + 1) + 1
+        next = find_unknown_name(text, place)
+    end
+    append_text!(bytes, get_text_part(text, place, ncodeunits(text)))
+    return make_text(bytes)
+end
+
+# The place of the brace that closes the one at `start`.
+function find_closing_brace(text::String, start::Int)
+    depth = 0
+    for index in start:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+            if depth == 0
+                return index
+            end
+        end
+    end
+    return ncodeunits(text)
+end

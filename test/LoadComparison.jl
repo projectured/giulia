@@ -22,7 +22,11 @@ function check_load(random, checked, old, questions = old.questions; places = Di
         differences = [(key, get(expected, key, nothing), get(parts, key, nothing)) for key in union(keys(parts), keys(expected)) if get(expected, key, nothing) != get(parts, key, nothing)]
         error("another program came back: $differences\n", join(("$name:\n$text" for (name, text) in files), "\n"))
     end
-    places === checked.program.places && edited.program.places != places && error("a thing has another place than the one that the load got for it")
+    if places === checked.program.places
+        groups = find_split_groups(checked.program)
+        differences = [(thing, place, edited.program.places[thing]) for (thing, place) in places if edited.program.places[thing] != place && !(Giulia.get_group(checked.program, thing) in groups)]
+        isempty(differences) || error("a thing has another place than the one that the load got for it: $differences\n$(Giulia.write_program(checked))")
+    end
     return length(read_names)
 end
 

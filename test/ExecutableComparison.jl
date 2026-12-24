@@ -5,12 +5,6 @@ load_helpers("LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgr
 
 # The start function of each random program: it calls `run_<k>` with a text and writes the result.
 const START_RUN = """
-    const OUTPUT_LIBC = "libc.so.6"
-
-    function write_output(text::String)
-        return ccall((:write, OUTPUT_LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
-    end
-
     function start_run(arguments::Vector{String})::Int
         text = ""
         if arguments[1] == "1"
@@ -20,7 +14,7 @@ const START_RUN = """
         else
             text = run_3(arguments[2])
         end
-        write_output(text)
+        print(text)
         return 0
     end
     """
@@ -28,11 +22,14 @@ const START_RUN = """
 const START_FUNCTION = "start_run(Vector{String})"
 const CALL_ARGUMENTS = ["", "héllo"]
 
-"A random program with the text functions that it uses. The first comment of the text functions is that of the group."
-make_program_text(random) = "# group main.gl\n" * TEXT_FUNCTIONS * first(make_language_program(random))
+"The text of a random program with the text functions that it uses. The first comment of the text functions is that of the group."
+add_text_functions(program_text) = "# group main.gl\n" * TEXT_FUNCTIONS * program_text
 
-"A random program with its start function."
-make_started_program(random) = make_program_text(random) * START_RUN
+"A random program: its text with its start function, and its generator."
+function make_started_program(random)
+    program_text, _, generator = make_language_program(random)
+    return (; text = add_text_functions(program_text) * START_RUN, generator)
+end
 
 "The number of the program in the answer of an edit."
 read_edit_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
@@ -45,19 +42,42 @@ function run_executable(path, arguments...)
 end
 
 """
-What the file `name` must give for a call that gave `result` with the code of the tests and printed `printed`, or `nothing` for an end that has no
-counterpart in a file. A file names itself in each line of a fault, and then the program.
+The reason of a call that stopped, as a file writes it. When the program threw a value, a run of the tests prints the value, and a file writes the text of its `showerror`,
+which comes from stock Julia here.
 """
-function find_expected_end(result::CallResult, printed, name, program, branch)
+function find_file_reason(julia_module, name, argument, result::CallResult)
+    startswith(result.text, "$(result.exception)(") || return result.text
+    try
+        Base.invokelatest(getglobal(julia_module, Symbol(name)), argument)
+    catch exception
+        # The reason names the exception inside of a task that failed.
+        while exception isa TaskFailedException
+            exception = exception.task.exception
+        end
+        if exception isa TypeError && exception.func === Symbol("invoke: argument type error")
+            # Stock Julia has the values and the types of the whole call, and the language the first value that does not fit.
+            place = findfirst(index -> !(exception.got[index] isa exception.expected.parameters[index]), eachindex(exception.got))
+            exception = TypeError(exception.func, "", exception.expected.parameters[place], exception.got[place])
+        end
+        return replace(Base.invokelatest(sprint, showerror, exception), "Main.Program." => "")
+    end
+    return "stock Julia does not stop"
+end
+
+"""
+What the file `name` must give for a call that gave `result` with the code of the tests, stopped with `reason` and printed `printed`, or `nothing` for an end that has
+no counterpart in a file. A file names itself in each line of a fault, and then the program.
+"""
+function find_expected_end(result::CallResult, reason, printed, name, program, branch)
     origin = "$name: made from program $program of $branch\n"
     result.outcome == Giulia.passed && return (0, printed * result.text, "")
-    result.outcome == Giulia.stopped && return (1, printed, "$name: $(result.text)\n" * origin)
+    result.outcome == Giulia.stopped && return (1, printed, "$name: $reason\n" * origin)
     result.outcome == Giulia.stack_full && return (1, "", "$name: the stack is full\n" * origin)
     return nothing
 end
 
-# An end of a call, with the two methods of each selection that stops in the order of their texts. The code of the tests and the file order them by other names.
-sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(found[3]))
+# An end of a call, with the two methods of each selection that stops and the types of each union in the order of their texts. The code of the tests and the file order them by other names.
+sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(sort_unions(found[3])))
 
 """
 What stock Julia prints in a call that gave `result` with the code of the tests. When the two results differ, it is what the file printed: the comparison
@@ -84,14 +104,16 @@ function compare_executables(random, count)
     mktempdir() do folder
         with_new_server(folder) do send
             for index in 1:count
-                program_text = make_program_text(random)
+                program_text = add_text_functions(first(make_language_program(random)))
                 text = program_text * START_RUN
                 branch = "p$index"
                 send("branch", branch, "main")
                 code, answer = send("set", branch; input = text)
                 name_of_file = "$round-$index"
                 path = joinpath(folder, name_of_file)
-                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path))
+                # Each second file has the code for each x86-64 processor, and also each file that another machine can run later.
+                processor = iseven(index) || !isempty(folder_of_files) ? "x86-64" : "native"
+                code == 0 && ((code, answer) = send("build", branch, START_FUNCTION, path, "--processor", processor))
                 if code != 0
                     println("The edit or the build of a program failed: $answer\nin the program:\n$text\n")
                     different += 1
@@ -112,9 +134,11 @@ function compare_executables(random, count)
                     end
                     printed = find_printed(julia_module, name, argument, result, found[2])
                     printing += !isempty(printed)
-                    if sort_end_methods(found) != sort_end_methods(find_expected_end(result, printed, name_of_file, program, branch))
+                    reason = result.outcome == Giulia.stopped ? find_file_reason(julia_module, name, argument, result) : ""
+                    expected = find_expected_end(result, reason, printed, name_of_file, program, branch)
+                    if sort_end_methods(found) != sort_end_methods(expected)
                         different += 1
-                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file: $(repr(found))\nin the program:\n$text\n")
+                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file must give: $(repr(expected))\nthe file: $(repr(found))\nin the program:\n$text\n")
                     elseif !isempty(folder_of_files)
                         call = "$name_of_file-$(name[end])-$(findfirst(==(argument), CALL_ARGUMENTS))"
                         write(joinpath(folder_of_files, "$call.output"), found[2])
@@ -137,39 +161,86 @@ read_definition_texts(text) = Dict(get_slot(definition) => definition.text for d
 forget_compiled(answer) = replace(answer, r"\"compiled\": \d+, " => "")
 
 """
-Give a branch a random program, and make `edit_count` random edits, each with one or two definitions of 8 random programs in which the same name has another
-type. After each edit, build a file, delete all code of the store, and build again. Both builds must give the same answer and the same bytes. Return how
-many builds wrote a file, how many refused, and how many differ.
+Whether two builds of one text gave the same file. Each edit gives the program a new number, and the file has it. When the number got one more digit,
+the parts after it have other places, and only the counts of the functions are compared.
+"""
+function is_same_program(build, later)
+    read_count(answer) = match(r"\"functions\": \d+", answer).match
+    (build.code, later.code) == (0, 0) && read_count(build.answer) == read_count(later.answer) || return false
+    old, new = (codeunits("program $(read_edit_program(answer))\n") for answer in (build.answer, later.answer))
+    length(old) == length(new) || return true
+    place = findfirst(old, build.bytes)
+    return place !== nothing && later.bytes == [build.bytes[1:first(place)-1]; new; build.bytes[last(place)+1:end]]
+end
+
+"""
+Give a branch a random program, and make `edit_count` random edits. Half of them give one or two functions of the program a new body with the same types.
+One in five gives the branch another one of 8 random programs, in which the same name has another type. The other ones take one or two definitions of
+such a program, which often breaks the start function.
+
+After an edit that the build takes, delete all code of the store and build again: both builds must give the same answer and the same bytes. After an edit
+that breaks the start function, the build gives the same error with the kept code and without it, and the program from before the edit gives its
+file from before again, with the code of before in half of the cases. So an edit after it can lead to a build. Return how many edits led to a file, how
+many of them needed new code, how many led to no file, and how many differ.
 """
 function compare_kept_builds(random, edit_count)
-    built = refused = different = 0
-    programs = [read_definition_texts(make_started_program(random)) for _ in 1:8]
+    built = compiled = refused = different = 0
+    programs = [make_started_program(random) for _ in 1:8]
+    definitions = [read_definition_texts(program.text) for program in programs]
     mktempdir() do folder
         with_new_server(folder) do send
-            send("set", "main"; input = join(values(programs[1]), "\n"))
+            path = joinpath(folder, "file")
+            set_program(text) = send("set", "main", "--whole"; input = text)
+            function build()
+                code, answer = send("build", "main", START_FUNCTION, path)
+                return (; code, answer = forget_compiled(answer), bytes = code == 0 ? read(path) : UInt8[], compiles_nothing = contains(answer, "\"compiled\": 0, "))
+            end
+            is_same_build(one, other) = (one.code, one.answer, one.bytes) == (other.code, other.answer, other.bytes)
+            show_build(build) = "exit code $(build.code), $(length(build.bytes)) bytes, $(build.answer)"
+            function report(message, before, after)
+                different += 1
+                println("$message\nbefore: $(show_build(before))\nafter:  $(show_build(after))\nthe bytes are equal: $(before.bytes == after.bytes)\n$(last(send("show", "main")))\n")
+            end
             database = Giulia.open_database(joinpath(folder, "store.sqlite"))
             Giulia.run_commands!(database, "PRAGMA busy_timeout = 10000")
+            delete_code() = Giulia.run_query!(database, "DELETE FROM code")
             try
-                path = joinpath(folder, "file")
+                current = 1
+                send("set", "main"; input = programs[current].text)
+                good = (; build = build(), text = last(send("show", "main")), program = current)
+                good.build.code == 0 || error("the first program gives no file: $(good.build.answer)\n$(programs[current].text)")
                 for _ in 1:edit_count
-                    other = rand(random, programs)
-                    slots = rand(random, sort!(collect(keys(other))), rand(random, 1:2))
-                    send("set", "main"; input = join((other[slot] for slot in slots), "\n"))
-                    kept = send("build", "main", START_FUNCTION, path)
-                    kept_bytes = first(kept) == 0 ? read(path) : UInt8[]
-                    Giulia.run_query!(database, "DELETE FROM code")
-                    new = send("build", "main", START_FUNCTION, path)
-                    new_bytes = first(new) == 0 ? read(path) : UInt8[]
-                    if (first(kept), forget_compiled(last(kept)), kept_bytes) != (first(new), forget_compiled(last(new)), new_bytes)
-                        different += 1
-                        println("A build after the delete of the code differs.\nkept: $kept\nnew:  $new\nthe bytes are equal: $(kept_bytes == new_bytes)\n")
-                    elseif first(new) == 0 && contains(last(new), "\"compiled\": 0, ")
-                        different += 1
-                        println("A build after the delete of the code compiled nothing: $new\n")
-                    elseif first(kept) == 0
+                    choice = rand(random)
+                    if choice < 0.5
+                        send("set", "main"; input = join(make_new_texts(programs[current].generator, rand(random, 1:2)), "\n"))
+                    elseif choice < 0.7
+                        current = rand(random, eachindex(programs))
+                        set_program(programs[current].text)
+                    else
+                        other = rand(random, definitions)
+                        slots = rand(random, sort!(collect(keys(other))), rand(random, 1:2))
+                        send("set", "main"; input = join((other[slot] for slot in slots), "\n"))
+                    end
+                    kept = build()
+                    if kept.code == 0
                         built += 1
+                        compiled += !kept.compiles_nothing
+                        delete_code()
+                        new = build()
+                        is_same_build(kept, new) || report("A build after the delete of the code differs.", kept, new)
+                        new.compiles_nothing && report("A build after the delete of the code compiled nothing.", kept, new)
+                        good = (; build = new, text = last(send("show", "main")), program = current)
                     else
                         refused += 1
+                        if rand(random, Bool)
+                            delete_code()
+                            new = build()
+                            is_same_build(kept, new) || report("The error of a build after the delete of the code differs.", kept, new)
+                        end
+                        set_program(good.text)
+                        current = good.program
+                        repaired = build()
+                        is_same_program(good.build, repaired) || report("The program from before an edit does not give its file again.", good.build, repaired)
                     end
                 end
             finally
@@ -177,5 +248,5 @@ function compare_kept_builds(random, edit_count)
             end
         end
     end
-    return (; built, refused, different)
+    return (; built, compiled, refused, different)
 end

@@ -791,6 +791,15 @@ const INSTANCE_TASKS = """
         end
     end
 
+    @testset "a seed stays between the requests, and a request that fails gives its random numbers back" begin
+        instance = start_instance(compiled; has_backup = true)
+        evaluate!(instance, "Random.seed!(0)")
+        @test evaluate!(instance, "rand()").text == "0.4056994708920292"
+        @test evaluate!(instance, "rand()\nerror(\"no\")").outcome == Giulia.stopped
+        @test evaluate!(instance, "rand()").text == string(reinterpret(Float64, 4589603667849803528))
+        stop_instance(instance)
+    end
+
     @testset "a request ends with its tasks" begin
         for has_backup in (true, false)
             instance = start_instance(compile_program(INSTANCE_TASKS); has_backup)
@@ -1049,7 +1058,8 @@ const INSTANCE_TASKS = """
                  "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
                  "Int[1, UInt8(2), true]", "Any[1, \"a\", nothing]", "Shape[Box(1), Round(2)]", "[4, 5, 6][end - 1]", "make_shapes()[end]", "\"é\"[end]",
                  "Vector{String}(undef, 2)", "[Vector{Any}(undef, 1)]", "Vector{Symbol}(undef, 1)", "Vector{Table}(undef, 25)", "Vector{Union{Nothing,Label}}(undef, 2)",
-                 "Vector{Union{Nothing,Int}}(undef, 2)", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
+                 "Vector{Union{Nothing,Int}}(undef, 2)", "Union{Nothing,Bool}[true, nothing]", "Union{Nothing,Float32}[1.5f0, nothing]", "Union{Bool,Float32}[1.5f0, true]",
+                 "Tuple{Union{Nothing,Bool},Any}[(true, true)]", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
                  "\"\"\"\n  a\n    \"b\"\n  \"\"\"", "\"\\x41\\u00e9\\U1F600\"", "['\\x41', '\\u00e9']",
                  "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
                  "word = ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), \"a word\", Cint(119))\n[unsafe_string(word), unsafe_string(word, 2)]",

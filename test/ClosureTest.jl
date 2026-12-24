@@ -36,7 +36,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
     end
     function drop(value::Int)
     end
-    function show(value)
+    function tell(value)
         if value isa Int
             return make_number_text(value)
         elseif value isa String
@@ -57,7 +57,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
     function map_numbers(f::Function, numbers::Vector{Int})
         texts = String[]
         for number in numbers
-            push!(texts, show(f(number)))
+            push!(texts, tell(f(number)))
         end
         return join_texts(texts, " ")
     end
@@ -117,8 +117,8 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             return half
         end)
         push!(texts, map_numbers(double, numbers))
-        push!(texts, show(((a::Int, b::Int) -> a * b)(limit, 7)))
-        push!(texts, show((() -> limit)()))
+        push!(texts, tell(((a::Int, b::Int) -> a * b)(limit, 7)))
+        push!(texts, tell((() -> limit)()))
         return join_texts(texts, ", ")
     end
     function run_effect(text::String)
@@ -142,7 +142,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         for f in functions
             total = 100 * total + (f(1)::Int)
         end
-        return show(total)
+        return tell(total)
     end
     # The variables have each kind of value: a number, a byte, a float, a text, a struct, a value of an open type, and a value that can be nothing.
     function run_kinds(text::String)
@@ -164,7 +164,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             return 78
         end
         g = hide(f)
-        return combine_texts([show(f(1)), " ", show(g(1))])
+        return combine_texts([tell(f(1)), " ", tell(g(1))])
     end
     # The values of a text in a closure, and closures in the code of a text.
     function run_joined_texts(text::String)
@@ -191,7 +191,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             inner = (y::Int) -> x + y + a
             return inner(x) + inner(1)
         end
-        return combine_texts([show(add_all(3)), " ", show(make(4)(5)(6)), " ", show(outer(10))])
+        return combine_texts([tell(add_all(3)), " ", tell(make(4)(5)(6)), " ", tell(outer(10))])
     end
     function run_returned(text::String)
         adder = make_adder(ncodeunits(text))
@@ -199,7 +199,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         add_text = make_text_adder(text, others)
         add_text()
         add_text()
-        return combine_texts([show(adder(5)), " ", show(add_text()), " ", show(length(others)), " ", show(make_adder(3)(4))])
+        return combine_texts([tell(adder(5)), " ", tell(add_text()), " ", tell(length(others)), " ", tell(make_adder(3)(4))])
     end
     # A closure and its variables are alive after the search for free memory.
     function run_kept(text::String)
@@ -216,7 +216,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
                 total = total + 1
             end
         end
-        return show(total)
+        return tell(total)
     end
 
     # A closure with a `try`, and closures in each block of a `try`.
@@ -233,7 +233,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
                 GC.gc()
             end
         end
-        texts = [show(half(0)), show(half(5))]
+        texts = [tell(half(0)), tell(half(5))]
         actions = Function[]
         try
             push!(actions, () -> text)
@@ -244,7 +244,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             push!(actions, () -> 7)
         end
         for action in actions
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
         return join_texts(texts, " ")
     end
@@ -262,7 +262,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         push!(actions, () -> width(shape))
         texts = String[]
         for action in actions
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
         return join_texts(texts, " ")
     end
@@ -277,19 +277,19 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         return action(10)
     end
     function call_named(value::Int; action::Function = (other::Int) -> other * value, scale::Int = 2)
-        return show(action(scale))
+        return tell(action(scale))
     end
     function run_defaults(text::String)
         size = ncodeunits(text)
-        texts = [show(Counter(size).count(2)), show(call_later(size)), show(call_later(size, double)), call_named(size), call_named(size; scale = 5)]
+        texts = [tell(Counter(size).count(2)), tell(call_later(size)), tell(call_later(size, double)), call_named(size), call_named(size; scale = 5)]
         push!(texts, call_named(size; action = (value::Int) -> value - size))
         push!(texts, call_named(size; action = double, scale = 9))
         # A function as a value has the methods of its default values too.
         later = hide(call_later)
-        push!(texts, show(later(size)))
-        push!(texts, show(later(size, double)))
+        push!(texts, tell(later(size)))
+        push!(texts, tell(later(size, double)))
         named = hide(call_named)
-        push!(texts, show(named(size)))
+        push!(texts, tell(named(size)))
         return join_texts(texts, " ")
     end
 
@@ -299,17 +299,17 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         cell = Cell("a", double)
         functions = [double, value -> 3, (value::Int) -> value + ncodeunits(text)]
         watcher = Watcher(nothing, 0)
-        texts = [show(cell.compute(4)), show(functions[1](5)), show(functions[2](5)), show(functions[3](5)), show(watcher.action === nothing)]
+        texts = [tell(cell.compute(4)), tell(functions[1](5)), tell(functions[2](5)), tell(functions[3](5)), tell(watcher.action === nothing)]
         watcher.action = double
         action = watcher.action
         if action !== nothing
-            push!(texts, show(action(8)))
+            push!(texts, tell(action(8)))
         end
         if action isa Function
-            push!(texts, show(action(9)))
+            push!(texts, tell(action(9)))
         end
-        push!(texts, show(double isa Function))
-        push!(texts, show(cell isa Function))
+        push!(texts, tell(double isa Function))
+        push!(texts, tell(cell isa Function))
         return join_texts(texts, " ")
     end
     function run_methods(text::String)
@@ -319,12 +319,12 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         push!(shapes, Label("abcd"))
         texts = String[]
         for shape in shapes
-            push!(texts, show(measure(shape)))
+            push!(texts, tell(measure(shape)))
         end
-        push!(texts, show(measure(Box(3), 5)))
+        push!(texts, tell(measure(Box(3), 5)))
         same = width
-        push!(texts, show(same(Label("ab"))))
-        push!(texts, show(same(Box(3), 6)))
+        push!(texts, tell(same(Label("ab"))))
+        push!(texts, tell(same(Box(3), 6)))
         return join_texts(texts, " ")
     end
     function run_same(text::String)
@@ -339,7 +339,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         values = [a === b, a === c, f === g, f === double, f === a, a === a, objectid(a) == objectid(b), objectid(a) == objectid(c)]
         texts = String[]
         for value in values
-            push!(texts, show(value))
+            push!(texts, tell(value))
         end
         return join_texts(texts, " ")
     end
@@ -351,8 +351,8 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         asks = [shape -> hasmethod(width, Tuple{typeof(shape)}), shape -> hasmethod(width, Tuple{Box}), shape -> hasmethod(width, Tuple{String}) || has_wide(shape)]
         texts = String[]
         for ask in asks
-            push!(texts, show(ask(find_shape(text))))
-            push!(texts, show(ask(ncodeunits(text))))
+            push!(texts, tell(ask(find_shape(text))))
+            push!(texts, tell(ask(ncodeunits(text))))
         end
         return join_texts(texts, " ")
     end
@@ -364,7 +364,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             end
             return Label("abcdefg")
         end)
-        return combine_texts([show(width(make(3))), " ", show(width(make(1))), " ", show(count_numbers((value::Int) -> value > 1, [1, 2, 3]))])
+        return combine_texts([tell(width(make(3))), " ", tell(width(make(1))), " ", tell(count_numbers((value::Int) -> value > 1, [1, 2, 3]))])
     end
     function run_typed(text::String)
         values = Any[]
@@ -374,8 +374,8 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         push!(values, Box(6))
         shape = values[4]::Shape
         number = values[1]::Union{Nothing, Int}
-        return combine_texts([show((values[1]::Int) + 1), " ", values[2]::String, " ", show(width(shape)), " ", show(number === nothing), " ",
-                              show(3::Int), " ", show(values[3]::Nothing)])
+        return combine_texts([tell((values[1]::Int) + 1), " ", values[2]::String, " ", tell(width(shape)), " ", tell(number === nothing), " ",
+                              tell(3::Int), " ", tell(values[3]::Nothing)])
     end
 
     # ------------------------------------------------------------------------------------------------- the variables that closures share
@@ -401,18 +401,18 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             is_first = false
             return count
         end
-        texts = [show(is_first), show(found === nothing), show(width(shape)), show(step())]
+        texts = [tell(is_first), tell(found === nothing), tell(width(shape)), tell(step())]
         count = count + 100
         GC.gc()
-        push!(texts, show(step()))
-        push!(texts, show(count))
-        push!(texts, show(total == 2.0))
-        push!(texts, show(Int(byte)))
+        push!(texts, tell(step()))
+        push!(texts, tell(count))
+        push!(texts, tell(total == 2.0))
+        push!(texts, tell(Int(byte)))
         push!(texts, word)
-        push!(texts, show(box.size))
-        push!(texts, show(width(shape)))
-        push!(texts, show(found === nothing))
-        push!(texts, show(is_first))
+        push!(texts, tell(box.size))
+        push!(texts, tell(width(shape)))
+        push!(texts, tell(found === nothing))
+        push!(texts, tell(is_first))
         return join_texts(texts, " ")
     end
     function make_counter(count::Int)
@@ -426,7 +426,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             names = String[]
             count = 0
         end
-        read = () -> combine_texts([show(count), ":", join_texts(names, ",")])
+        read = () -> combine_texts([tell(count), ":", join_texts(names, ",")])
         functions = Function[]
         push!(functions, add)
         push!(functions, clear)
@@ -437,7 +437,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
     function run_counters(text::String)
         a = make_counter(ncodeunits(text))
         b = make_counter(100)
-        texts = [show(a[1]("x")), show(a[1]("yz")), show(b[1]("long"))]
+        texts = [tell(a[1]("x")), tell(a[1]("yz")), tell(b[1]("long"))]
         GC.gc()
         push!(texts, a[3]()::String)
         push!(texts, b[3]()::String)
@@ -459,16 +459,16 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             end
             return
         end
-        texts = [show(value)]
+        texts = [tell(value)]
         set(5)
-        push!(texts, show(value))
+        push!(texts, tell(value))
         set(1)
-        push!(texts, show(value))
+        push!(texts, tell(value))
         value = nothing
-        push!(texts, show(value))
+        push!(texts, tell(value))
         read = () -> value
         value = 9
-        push!(texts, show(read()))
+        push!(texts, tell(read()))
         return join_texts(texts, " ")
     end
     # The closures of one pass share the variables of this pass. The variables of the function are the same in all passes.
@@ -492,12 +492,12 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         end
         texts = String[]
         for action in actions
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
         for action in actions
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
-        push!(texts, show(total))
+        push!(texts, tell(total))
         return join_texts(texts, " ")
     end
     function run_shared_while(text::String)
@@ -516,7 +516,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         end
         texts = String[]
         for action in actions
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
         return join_texts(texts, " ")
     end
@@ -532,7 +532,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         end
         a = make(1)
         b = make(10)
-        texts = [show(a()), show(a()), show(b()), show(a()), show(count)]
+        texts = [tell(a()), tell(a()), tell(b()), tell(a()), tell(count)]
         return join_texts(texts, " ")
     end
     # The blocks of a `try` have shared variables, and a shared variable has its new value after an exception.
@@ -564,12 +564,12 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
                 last = last + 1
             end
         end
-        texts = [show(count)]
+        texts = [tell(count)]
         for action in actions
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
         for action in actions
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
         return join_texts(texts, " ")
     end
@@ -583,11 +583,11 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
                 depth = depth - 1
             end
         end
-        texts = [show(inside(() -> inside(() -> depth))), show(depth)]
+        texts = [tell(inside(() -> inside(() -> depth))), tell(depth)]
         try
             inside(() -> error("stop"))
         catch
-            push!(texts, show(depth))
+            push!(texts, tell(depth))
         end
         return join_texts(texts, " ")
     end
@@ -620,14 +620,14 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         texts = String[]
         for way in 1:5
             try
-                push!(texts, show(leave_shared(way, actions)))
+                push!(texts, tell(leave_shared(way, actions)))
             catch
                 push!(texts, "stopped")
             end
         end
         for action in actions
             action()
-            push!(texts, show(action()))
+            push!(texts, tell(action()))
         end
         return join_texts(texts, " ")
     end
@@ -639,7 +639,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             GC.gc()
             word = combine_texts([text, make_number_text(index)])
             box = find_shape(word)
-            read = () -> combine_texts([word, show(width(box))])
+            read = () -> combine_texts([word, tell(width(box))])
             GC.gc()
             word = combine_texts([word, "."])
             box = find_shape("a")
@@ -671,7 +671,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
                 total = total + (action()::Int)
             end
         end
-        return show(total)
+        return tell(total)
     end
 
     # ----------------------------------------------------------------------------------------------------------------- local functions
@@ -688,10 +688,10 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         function add_size(value::Int)
             size = size + value
         end
-        texts = [show(twice(3)), find_name(twice(1)), find_name(1), map_numbers(twice, [1, 2])]
+        texts = [tell(twice(3)), find_name(twice(1)), find_name(1), map_numbers(twice, [1, 2])]
         each_number(add_size, [10, 20])
-        push!(texts, show(size))
-        push!(texts, show(twice(0)))
+        push!(texts, tell(size))
+        push!(texts, tell(twice(0)))
         return join_texts(texts, " ")
     end
     function run_local_itself(text::String)
@@ -715,10 +715,10 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             end
             return map_numbers(find_last, [value + 1, value + 2])
         end
-        texts = [show(find_factorial(5)), show(calls), show(count_down(4, () -> base)), show(find_last(1))]
+        texts = [tell(find_factorial(5)), tell(calls), tell(count_down(4, () -> base)), tell(find_last(1))]
         later = hide(find_factorial)
-        push!(texts, show(later(4)))
-        push!(texts, show(calls))
+        push!(texts, tell(later(4)))
+        push!(texts, tell(calls))
         return join_texts(texts, " ")
     end
     # A local function in each pass of a loop, and one that changes a variable of the function around it.
@@ -733,7 +733,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         end
         texts = String[]
         for action in actions
-            push!(texts, show(action(4)))
+            push!(texts, tell(action(4)))
         end
         return join_texts(texts, " ")
     end
@@ -748,7 +748,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         depth = 0
         function walk(branch::Branch)::Nothing
             depth = depth + 1
-            push!(names, combine_texts([branch.name, show(depth)]))
+            push!(names, combine_texts([branch.name, tell(depth)]))
             for part in branch.parts
                 walk(part)
             end
@@ -769,7 +769,7 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         while count > -3
             total = total + step()
         end
-        return show(total)
+        return tell(total)
     end
 
     # ------------------------------------------------------------------------------------------------------------------------- the faults
@@ -791,35 +791,47 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         return functions[ncodeunits(text) + 1]
     end
     function fail_no_argument(text::String)
-        return show(find_function(text)())
+        return tell(find_function(text)())
     end
     function fail_number(text::String)
-        return show(find_function(text)(1))
+        return tell(find_function(text)(1))
     end
     function fail_text(text::String)
-        return show(find_function(text)(text))
+        return tell(find_function(text)(text))
     end
     function fail_box(text::String)
-        return show(find_function(text)(Box(2)))
+        return tell(find_function(text)(Box(2)))
     end
     function fail_two(text::String)
-        return show(find_function(text)(2, 3))
+        return tell(find_function(text)(2, 3))
     end
     function fail_type(text::String)
-        return show(find_function(text)::Int)
+        return tell(find_function(text)::Int)
     end
     function fail_union_type(text::String)
         value = find_function(text)::Union{Nothing, String}
-        return show(value)
+        return tell(value)
     end
     function fail_shape_type(text::String)
         value = find_function(text)::Shape
-        return show(width(value))
+        return tell(width(value))
+    end
+    # The method reads its own closures from arrays.
+    function run_arrays(text::String)
+        limit = ncodeunits(text)
+        tests = [value::Int -> value < limit]
+        push!(tests, tests[1])
+        pairs = [(() -> text, limit)]
+        shown = tell(tests[2](2))
+        for (give, count) in pairs
+            shown = join_texts([shown, give(), tell(count)], " ")
+        end
+        return shown
     end
     function run_catch(text::String)
         try
             f = find_function(text)
-            return show(f(1)::Int)
+            return tell(f(1)::Int)
         catch exception
             if exception isa MethodError
                 return "method"

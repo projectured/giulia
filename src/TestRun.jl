@@ -42,7 +42,7 @@ end
 
 """
 Why a run stopped, with the long numbers of things that `show_names` turns into names. A broken condition has the text of the condition, and a
-broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the reason names the method.
+broken declaration names the method that declares.
 """
 function describe_run_fault(checked::CheckedProgram, fault::RunFault)
     Compiler.has_fault_method(fault.kind) || return fault.text
@@ -50,11 +50,10 @@ function describe_run_fault(checked::CheckedProgram, fault::RunFault)
         questions = use_questions!(checked)
         (; bound) = questions
         (; names) = questions.program
-        code_slot = Compiler.get_number!(names, fault.slot)
-        slot = Compiler.get_positional_slot(names, code_slot)
-        definition_slot = isempty(fault.condition) ? code_slot : Compiler.get_number!(names, fault.condition)
+        slot = Compiler.get_number!(names, fault.slot)
+        definition_slot = isempty(fault.condition) ? slot : Compiler.get_number!(names, fault.condition)
         definition = Compiler.show_definition(bound, Compiler.find_code_thing(bound, definition_slot))
-        Compiler.describe_method_fault(questions.program, definition, names.texts[slot], fault.kind, fault.place, fault.text)
+        Compiler.describe_method_fault(questions.program, definition, Compiler.describe_run_method(questions.program, slot), fault.kind, fault.place, fault.text)
     end
 end
 
@@ -89,6 +88,28 @@ function read_waiting_calls(slots, numbers::Vector{Int}, first::Int)
     return WaitingCalls(count, [(slots[numbers[index]], numbers[index+1]) for index in first+1:2:last]), last + 1
 end
 
+"""
+The calls of the tasks of a run that ended because each task waits for another one: first the task that the run started with, and then the others, the oldest
+one first. `calls` has at most `WAITING_TASK_LIMIT` tasks, and `count` is the count of all tasks. It is 0 for a run with another end.
+"""
+struct WaitingTasks
+    count::Int
+    calls::Vector{WaitingCalls}
+end
+
+const NO_TASKS = WaitingTasks(0, [])
+const WAITING_TASK_LIMIT = 20                # as in `runtime/Runtime.h`
+
+"Read the tasks from the numbers of an answer of a run process, from a place on. Return also the place after them."
+function read_waiting_tasks(slots, numbers::Vector{Int}, first::Int)
+    tasks, position = WaitingTasks(numbers[first], []), first + 1
+    for _ in 1:min(tasks.count, WAITING_TASK_LIMIT)
+        calls, position = read_waiting_calls(slots, numbers, position)
+        push!(tasks.calls, calls)
+    end
+    return tasks, position
+end
+
 "The text of the expression that a call is, or `nothing` for a call in the code of a tree that the compiler made, such as that of a method of default values."
 function show_waiting_call(checked::CheckedProgram, slot::String, place::Int)
     node = @lock COMPILER_LOCK begin
@@ -110,13 +131,21 @@ function describe_waiting_calls(checked::CheckedProgram, waiting::WaitingCalls)
     return more_calls == 0 ? (; calls) : (; calls, more_calls)
 end
 
+"What an answer says about the tasks that wait for each other: the calls of each one, and how many tasks it leaves out."
+function describe_waiting_tasks(checked::CheckedProgram, waiting::WaitingTasks)
+    waiting.count == 0 && return (;)
+    tasks = [describe_waiting_calls(checked, calls) for calls in waiting.calls]
+    more_tasks = waiting.count - length(tasks)
+    return more_tasks == 0 ? (; tasks) : (; tasks, more_tasks)
+end
+
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
 selected, as `selected f(M)`, each field that the run found by its name, as `found size(Item)`, and each type whose description the run read, as `type Box`. `fault` says why a test stopped.
 `depends_on_memory` says that the test called too deep, also when a `catch`
 took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
-calls that waited when a fault or a full stack ended the test.
+calls that waited when a fault or a full stack ended the test, and `tasks` those of each task when each one waits for another one.
 """
 struct TestResult
     test::String
@@ -127,6 +156,7 @@ struct TestResult
     selections::Set{String}
     fault::RunFault
     calls::WaitingCalls
+    tasks::WaitingTasks
 end
 
 "The signature of a test: no argument, and a `Bool` as its result."
@@ -148,7 +178,7 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     request = IOBuffer()
     write(request, header, entries)
     write_slot_names(request, find_run_names(checked, slot_numbers))
-    write(request, [slot_numbers[test] for test in tests])
+    write(request, [number for test in tests for number in (slot_numbers[test], Int(declares_outside_effect(checked, test)))])
     answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
     numbers = collect(reinterpret(Int, answer))
     results = Dict{String,TestResult}()
@@ -160,20 +190,38 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
         position += 10 + count
         selections = union!(filter(is_type_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
         calls, position = read_waiting_calls(slots, numbers, position + selection_size)
+        tasks, position = read_waiting_tasks(slots, numbers, position)
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault, calls)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault, calls, tasks)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]
 end
 
-"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
-function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
-    types = Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(slot_numbers))]
-    return @lock COMPILER_LOCK [types; find_field_names(use_questions!(checked).program, slot_numbers)]
+"The rows `name X` for the name of a slot, which is in a text of the run of a test: one for each thing in the name."
+function list_shown_names(slot::String)
+    return @lock COMPILER_LOCK begin
+        program = Compiler.make_program()
+        String[program.names.texts[row] for row in Compiler.list_shown_names(program, Compiler.get_number!(program.names, slot))]
+    end
 end
 
-"The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types."
+"Whether the row of a slot in the record of a test stands for the name of this slot in a text of the run."
+is_shown_slot(slot::String) = !startswith(slot, Compiler.SELECT_SLOT_START) && !startswith(slot, Compiler.HAS_SLOT_START) && !startswith(slot, Compiler.FIELD_SLOT_START)
+
+"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
+function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
+    return @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        [Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(program, keys(slot_numbers))]; find_field_names(program, slot_numbers);
+         find_call_names(program, slot_numbers)]
+    end
+end
+
+"""
+The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types. The slot of a type, of a method and of a
+block `methods f(T)` stands for its name in a text of the run.
+"""
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     selections = Set{String}()
     place = 1
@@ -183,6 +231,8 @@ function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
             # The name that the run looked for stands behind the type: the count of its bytes, and the bytes.
             name = count == 1 ? "" : String(reinterpret(UInt8, numbers[place+4:place+1+count])[1:numbers[place+3]])
             push!(selections, make_found_name(name, slots[numbers[place+2]]))
+        elseif is_shown_slot(slots[select])
+            union!(selections, list_shown_names(slots[select]))
         else
             push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
         end
