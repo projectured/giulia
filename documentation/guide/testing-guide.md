@@ -441,22 +441,25 @@ needs fewer processes at the same time, also when no round has a fault. A runner
 
 ## The comparison with stock Julia by commands
 
-The folder [comparison/](../../comparison/compare.jl) compares Giulia with stock Julia, and it uses only the commands of `giulia` and nothing of `src/`. Run it after a change of the reader or of the names:
+The folder [comparison/](../../comparison/compare.jl) compares Giulia with stock Julia, and it uses only the commands of `giulia`. Run it after a change of the reader, of the names, or of the language:
 
 ```bash
-julia --project=comparison comparison/compare.jl reader 3
+julia --project=comparison comparison/compare.jl language 2
 ```
 
 | Kind | What it compares |
 | --- | --- |
 | `names` | the names that no function can have, and the order of the operators |
 | `reader` | chosen texts, and 11,000 random texts in each round: the reader and the parser of Julia accept the same texts and give the same trees; and the slots of methods with type parameters |
+| `language` | in each round, 20 random programs with 6 calls each, and 20 programs of objects: the results and the exceptions are those of stock Julia, the compiler selects the method that `which` of stock Julia gives, and what the summary of a method says holds in the run of stock Julia. An executable runs about half of the programs, and an instance the others. |
 
-- **How it works:** it starts a server with a new store from the seed, puts [CompilerAnswer.gl](../../comparison/CompilerAnswer.gl) into a branch with the compiler, and builds an executable that answers questions about many texts. The start and the
-  build need about 30 s with 2 cores, and each round of the reader about 4 s.
-- **A round has the texts of the comparison `reader`** of `run-comparisons.jl` with the same seed, and it gives the same counts.
-- **The definitions of `test/`:** it takes the random programs, the chosen texts and the parser of Julia out of the files of `test/` by their names ([TestDefinition.jl](../../comparison/TestDefinition.jl)). When a branch
-  gives one of these definitions another name, the comparison stops and says which name is missing.
+- **How it works:** it starts a server with a new store from the seed, puts [CompilerAnswer.gl](../../comparison/CompilerAnswer.gl) into a branch with the compiler, and builds an executable that answers questions about texts and about a program. The start and the
+  build need about 30 s with 2 cores. Then each round of the reader needs about 4 s, and each round of the language about 25 s.
+- **How a random program runs:** [ProgramRun.jl](../../comparison/ProgramRun.jl) gives the program a start function that calls one of its functions and writes the result into a file. An executable calls the methods for a value of an open type itself, and an
+  instance asks its run process for the method. So the two ways test different code.
+- **A round has the random work of the same kind** of `run-comparisons.jl` with the same seed, and it gives the same counts.
+- **The definitions of other folders:** it takes the random programs and the rules of the comparisons out of the files of `test/` by their names ([Definition.jl](../../comparison/Definition.jl)), and the checks of the conditions in stock Julia from
+  `src/ConditionChecks.jl`. When a branch gives one of these definitions another name, the comparison stops and says which name is missing.
 - No run on GitHub starts it yet.
 
 ## The faults

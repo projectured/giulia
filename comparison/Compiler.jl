@@ -1,14 +1,21 @@
-# The functions of the compiler that the comparisons of the folder `test` call, with the answers of the executable.
+# The functions of the compiler that the definitions of the folder `test` call, with the answers of its process.
 
 "The compiler as the definitions of the folder `test` see it. A name of a node is a number of the one table of names, as in the compiler."
 module Compiler
 
-using ..Main: ROOT_FOLDER, ask_compiler
+using ..Main: Giulia, ROOT_FOLDER, ask_compiler, load_definitions
 
-# The numbers of the kinds of a node.
-for found in eachmatch(r"^const (NODE_\w+) = (\d+)"m, read(joinpath(ROOT_FOLDER, "compiler", "Node.gl"), String))
-    @eval const $(Symbol(found[1])) = $(parse(Int, found[2]))
-end
+"Take each constant and some other definitions of a file of the compiler."
+load_compiler_definitions(file, names...) =
+    load_definitions(joinpath(ROOT_FOLDER, "compiler", "$file.gl"), collect(String, names); is_wanted = name -> name == uppercase(name), into = @__MODULE__, change = Giulia.add_condition_checks)
+
+load_definitions(joinpath(ROOT_FOLDER, "compiler", "Text.gl"); into = @__MODULE__, change = Giulia.add_condition_checks)
+load_compiler_definitions("Token", "is_digit")
+load_compiler_definitions("Node", "TextReader", "read_integer")
+load_compiler_definitions("Field", "skip_field!", "read_field!", "read_number_field!")
+load_compiler_definitions("Question")
+load_compiler_definitions("Summary", "Summary", "fill_facts", "make_unknown_summary", "read_keepers!", "read_texts!", "read_summary", "read_fact_value", "has_object",
+                          "is_make_step", "is_outside_keeper")
 
 "The names with their numbers and with their ranks as operators."
 struct NameTable
@@ -29,6 +36,8 @@ const (JULIA_NAMES, NAMES) = let
     texts = String.(last.(parts))
     names, NameTable(texts, Dict(text => number for (number, text) in enumerate(texts)), parse.(Int, first.(parts)))
 end
+
+const NAME_EXCEPTION, NAME_SYMBOL = "Exception", "Symbol"
 
 make_names() = NAMES
 find_number(table, text) = get(table.numbers, text, 0)
@@ -70,6 +79,24 @@ function read_trees(answer)
         push!(trees, read_node(input))
     end
     return trees, SubString{String}[]
+end
+
+# The questions about the program that is open in the process of the compiler. A name of the program is its text here.
+get_number!(names, text) = text
+is_subtype(program, type, other) = only(ask_compiler("subtypes", ["$(ncodeunits(type)) $type$other"])) == "true"
+
+"The step of a method that a fact names as its cause: its kind and the name that it is about."
+function find_cause_step(program, slot, step)
+    kind, name = split(only(ask_compiler("causes", ["$step $slot"])), ' '; limit = 2)
+    return (; kind = parse(Int, kind), name)
+end
+
+"The text for LLVM of an answer about the code of a method."
+function read_code(program, text)
+    isempty(text) && return (; text)
+    reader = TextReader(text, 1)
+    read_texts!(reader)                      # the slots that the code names
+    return (; text = read_field!(reader))
 end
 
 end
