@@ -110,7 +110,8 @@ sort_by_names!(checked::CheckedProgram, slots::Vector{String}) = permute!(slots,
 find_obstacles(checked::CheckedProgram) = find_obstacles(checked.checks, slots -> sort_by_names!(checked, slots))
 
 replace_texts(_, value) = value
-replace_texts(change::Function, text::String) = contains(text, '~') ? change(text) : text
+# `Typeof {length}` has no long number, because the function belongs to the language.
+replace_texts(change::Function, text::String) = contains(text, '~') || contains(text, Compiler.NAMED_FUNCTION_TYPE_START) ? change(text) : text
 replace_texts(change::Function, values::Vector) = [replace_texts(change, value) for value in values]
 replace_texts(change::Function, values::NamedTuple) = map(value -> replace_texts(change, value), values)
 

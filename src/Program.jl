@@ -170,10 +170,10 @@ end
 
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
-stop the run, and it blocks nothing. `value_slots` holds the slots that the
-closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value. `definition` is the slot of the function
-itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says that the code has
-the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body.
+stop the run, and it blocks nothing. `value_slots` holds the slots that the closures of the function call, the slot `type Typeof {f}` of each function
+`f` that it has as a value, and the tree of a comparison `f`, such as `language >=(Any, Any)`, which calls the methods of `<`. `definition` is the slot
+of the function itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says
+that the code has the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}

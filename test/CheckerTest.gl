@@ -115,13 +115,13 @@ function make_text_function_text(value::String)::String
     return combine_texts([make_state_text(), "function f(x::Int, state::State, y::Union{Nothing,Int})\n return ", value, "\nend"])
 end
 
-# The values whose text holds no name of the program.
+# Values of each kind: numbers, texts, a struct, an array, a tuple, types, an address and a value of an open type.
 function make_values_of_a_text()::Vector{String}
     return ["x", "UInt8(x)", "Int8(x)", "Int16(x)", "UInt16(x)", "Int32(x)", "UInt32(x)", "UInt64(x)", "1.5", "1.5f0", "'a'", ":a", "x < 1",
-            "\"a\"", "nothing", "state.speed", "\"\$x\"", "string(x)"]
+            "\"a\"", "nothing", "state.speed", "\"\$x\"", "string(x)", "state", "[x]", "(x, state)", "Int", "State", "C_NULL", "y"]
 end
 
-function test_checker_takes_in_a_text_each_value_without_a_name_of_the_program()
+function test_checker_takes_each_value_in_a_text()
     cases = CheckCase[]
     for value in make_values_of_a_text()
         push!(cases, make_valid_case(make_text_function_text(combine_texts(["\"\$(", value, ")\""]))))
@@ -129,7 +129,7 @@ function test_checker_takes_in_a_text_each_value_without_a_name_of_the_program()
     return find_first_wrong_case(cases) == ""
 end
 
-function test_checker_takes_in_string_each_value_without_a_name_of_the_program()
+function test_checker_takes_each_value_in_string()
     cases = CheckCase[]
     for value in make_values_of_a_text()
         push!(cases, make_valid_case(make_text_function_text(combine_texts(["string(1, ", value, ")"]))))
@@ -137,37 +137,9 @@ function test_checker_takes_in_string_each_value_without_a_name_of_the_program()
     return find_first_wrong_case(cases) == ""
 end
 
-# A value that a text refuses, the name that the message gives it, and its type.
-struct RefusedTextValue
-    value::String
-    name::String
-    type::String
-end
-
-function test_checker_refuses_in_a_text_a_value_whose_text_holds_a_name_of_the_program()
-    values = [RefusedTextValue("state", "state", "State"), RefusedTextValue("[x]", "the value", "Vector{Int}"),
-              RefusedTextValue("Int", "Int", "DataType"), RefusedTextValue("C_NULL", "C_NULL", "Ptr{Nothing}")]
-    cases = CheckCase[]
-    for entry in values
-        reason = combine_texts(["takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, ", entry.name, " gives ", entry.type])
-        push!(cases, make_error_case(make_text_function_text(combine_texts(["\"a \$(", entry.value, ")\""])), make_text_slot(), 2,
-                                     combine_texts(["a text ", reason])))
-        push!(cases, make_error_case(make_text_function_text(combine_texts(["string(1, ", entry.value, ")"])), make_text_slot(), 2,
-                                     combine_texts(["`string` ", reason])))
-    end
-    return find_first_wrong_case(cases) == ""
-end
-
-function test_checker_refuses_in_a_text_a_value_of_an_open_type()
-    reason = "needs a value of an exact type, y gives Union{Nothing,Int}; test it with `isa` first"
-    return find_first_wrong_case([
-        make_error_case(make_text_function_text("\"\$y\""), make_text_slot(), 2, combine_texts(["a text ", reason])),
-        make_error_case(make_text_function_text("string(y)"), make_text_slot(), 2, combine_texts(["`string` ", reason]))]) == ""
-end
-
 # Each value with an error gives one, and the text stays a text for what is around it.
 function test_checker_gives_each_bad_value_of_a_text_its_own_error()
-    errors = find_slot_errors(check_text(make_text_function_text("\"\$z\$state\" + 1")))
+    errors = find_slot_errors(check_text(make_text_function_text("\"\$z\$none\" + 1")))
     for found in errors
         if found.slot != make_text_slot()
             return false
@@ -268,7 +240,7 @@ function test_checker_finds_the_errors_inside_closures_of_a_method()
         make_body_error_case("Int", "g = x -> none(x)\nreturn g(1)", 2, "there is no function or struct none"),
         make_body_valid_case("Function", "return k(1) + 1"),
         make_body_valid_case("Function", "if k(1)\n return 1\nend\nreturn 2"),
-        make_body_error_case("Function", "return \"\$(k(1))\"", 2, make_open_value_message("a text", "the value"))]) == ""
+        make_body_error_case("Function", "return Ptr{UInt8}(k(1))", 2, make_open_value_message("Ptr{UInt8}", "the value"))]) == ""
 end
 
 # A function that gives no value, and the type of a value.
@@ -294,8 +266,8 @@ function test_checker_finds_the_errors_of_shared_variables()
         make_body_valid_case("Int", combine_texts(["box = find_box(k)\ng = () -> begin\n box = nothing\nend\nfound = box\nif found !== nothing\n",
                                                    " g()\n return found.size\nend\nreturn 0"])),
         make_body_valid_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn size + 1"),
-        make_body_error_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn \"\$size\"", 6,
-                             combine_texts(["a text needs a value of an exact type, size gives Union{Nothing,Int}", shared])),
+        make_body_error_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn Ptr{UInt8}(size)", 6,
+                             combine_texts(["Ptr{UInt8} needs a value of an exact type, size gives Union{Nothing,Int}", shared])),
         make_body_error_case("Int", "g = () -> begin\n k = \"a\"\nend\nreturn k", 3, "k is Int, the value gives String")]) == ""
 end
 
@@ -1302,29 +1274,29 @@ function test_checker_finds_the_errors_of_a_selected_call()
     return find_first_wrong_case([
         make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction h(s::Round)\n return g(s)\nend"]), "h(Round)", 2,
                         "there is no g(Round); g exists as g(Box)"),
-        make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return \"\$(g(s))\"\nend"]),
-                        "h(Shape)", 2, "a text needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")]) == ""
+        make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return Ptr{UInt8}(g(s))\nend"]),
+                        "h(Shape)", 2, "Ptr{UInt8} needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")]) == ""
 end
 
 function test_checker_refuses_an_open_value_without_a_test_with_isa()
-    message = "a text needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"
+    message = "Ptr{UInt8} needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"
     cases = [
-        make_error_case("function f(x)\n return \"\$x\"\nend", "f(Any)", 2, "a text needs a value of an exact type, x gives Any; test it with `isa` first"),
+        make_error_case("function f(x)\n return Ptr{UInt8}(x)\nend", "f(Any)", 2, "Ptr{UInt8} needs a value of an exact type, x gives Any; test it with `isa` first"),
         make_error_case("function f(x)\n return [x]\nend", "f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
         make_error_case("function f()\n return Union{Box,Circle}\nend", "f()", 2, "a union is no value in the language; write each of its types"),
-        make_error_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return \"\$x\"\nend", "f(Bool)", 6, message),
+        make_error_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return Ptr{UInt8}(x)\nend", "f(Bool)", 6, message),
         make_error_case("struct Wrong <: Box\n size::Int\nend", "Wrong", 1, "Box is a struct, so it can not be a supertype"),
         make_error_case("abstract type Loop <: Loop end", "Loop", 1, "Loop is above itself in its supertypes"),
         make_error_case("function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend", "f()", 3, "this array needs Shape, the value gives Int"),
-        make_error_case("function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  return \"\$x\"\n end\n return \"\"\nend",
+        make_error_case("function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  Ptr{UInt8}(x)\n end\n return 0\nend",
                         "f(Union{Nothing,Int}, Union{Nothing,Int})", 3, message),
         make_error_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend", "f(Holder, Holder)", 2,
                         "`===` compares no struct with a field of an open type, and Holder has one"),
         # A `finally` can start after each statement of the block and of the `catch`.
         make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n x = nothing\n finally\n",
-                                       " y = \"\$x\"\n end\n return y\nend"]), "f(Union{Nothing,Int})", 7, message),
+                                       " Ptr{UInt8}(x)\n end\n return y\nend"]), "f(Union{Nothing,Int})", 7, message),
         make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n y = \"a\"\n catch\n",
-                                       " x = nothing\n finally\n y = \"\$x\"\n end\n return y\nend"]), "f(Union{Nothing,Int})", 9, message)]
+                                       " x = nothing\n finally\n Ptr{UInt8}(x)\n end\n return y\nend"]), "f(Union{Nothing,Int})", 9, message)]
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
@@ -1352,6 +1324,9 @@ function test_checker_takes_an_open_value_after_a_test_with_isa()
         make_valid_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return x + 1\nend"),
         make_valid_case("function f(x, y::Shape)\n return x === y\nend"),
         make_valid_case("function f(x)\n return objectid(x)\nend"),
+        make_valid_case("function f(x)\n return \"\$x\"\nend"),
+        make_valid_case("function f(x::Shape)\n return repr(x)\nend"),
+        make_valid_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return \"\$x\"\nend"),
         make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend")]
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
@@ -4489,6 +4464,8 @@ function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
         StatementCase("y = s[1]", index), StatementCase("s[1] = 2", index),
         StatementCase("y = s[end]", "an `end` in an index needs an array or a text, s gives State"),
         StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array or a text, s gives State"),
+        StatementCase("y = \"a\"[1, end]", "an `end` with two or more indexes needs an array, the value gives String"),
+        StatementCase("y = (1, 2)[end, 1]", "an `end` with two or more indexes needs an array, the value gives Tuple{Int,Int}"),
         StatementCase("y = x[end]", "an index needs an array or a text, x gives Int"),
         StatementCase("y = length(s)", "length needs an array, s gives State"),
         StatementCase("y = s < s", "there is no method isless(State, State) for the order of two values; write `Base.isless`"),

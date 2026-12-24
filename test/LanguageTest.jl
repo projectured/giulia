@@ -53,7 +53,8 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
     end
 end
 
-# Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
+# Three fields of the exceptions of Julia hold a tuple or a function. The print shows what two of them hold here, the index and the number, and no field of a
+# `MethodError`, whose text only `showerror` writes.
 @testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
     @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
 end
@@ -62,7 +63,7 @@ end
     prints = Dict(
         "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
         "UInt64" => "InexactError(:convert, -1)", "Int32" => "InexactError(:convert, 4294967045)", "half" => "InexactError(:Int64, 4.5)",
-        "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\")")
+        "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError()")
     calls = ["fail_caught" => fault for fault in keys(prints)]
     results = run_calls(get_language_program(), calls)
     @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []
@@ -3227,4 +3228,30 @@ end
         @test [(result.outcome, result.text) for result in results] == expected
     end
     @test find_differences(text, calls) == []
+end
+
+@testset "the comparison knows a call for which only Julia finds a winner" begin
+    program_module = define_in_julia("""
+        abstract type Shape end
+        struct Box <: Shape
+            value::Int
+        end
+        function pick(shape::Shape, options::Any)::Int
+            return 1
+        end
+        function pick(shape::Union{Nothing,Box}, options::NamedTuple)::Int
+            return 2
+        end
+        function join(first::Box, second::Shape)::Int
+            return 1
+        end
+        function join(first::Shape, second::Box)::Int
+            return 2
+        end
+        """)
+    write_reason(call, first, second) = "the call $call fits $first and $second with the types of its values, and none of them accepts fewer types"
+    # `(;)` is a value of the type `NamedTuple`, and each other tuple with names is one of an exact type.
+    @test is_no_winner(program_module, write_reason("pick(Union{Nothing,Box}, NamedTuple)", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test is_no_winner(program_module, write_reason("pick(Box, @NamedTuple{size::Int})", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
+    @test !is_no_winner(program_module, write_reason("join(Box, Box)", "join(Box, Shape)", "join(Shape, Box)"))
 end

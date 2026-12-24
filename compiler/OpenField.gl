@@ -89,7 +89,7 @@ end
 # The answer of `ASK_FIELD`: the parts of a `FoundField`. For an open type, the structs whose condition reads the field follow, so a new condition reaches only
 # the uses of its fields. For a use with the number of a field, the name of now of this field follows, which the `FieldError` of the use holds. For an exact
 # type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when two fields of one type change their places, no code
-# changes, and a use by a name reads another part of the value.
+# changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names of the fields, which `fieldnames` reads.
 function compute_field(program::Program, name::Int)
     names = program.names
     text = get_text(names, name)
@@ -97,6 +97,9 @@ function compute_field(program::Program, name::Int)
     # The name of a type has no parenthesis, but that of a field can have one.
     while get_byte(text, place) != 40
         place = place - 1
+    end
+    if place == 1
+        return make_field_names(program, get_number!(names, get_text_part(text, 2, ncodeunits(text) - 1)))
     end
     field = get_number!(names, get_text_part(text, 1, place - 1))
     type = get_number!(names, get_text_part(text, place + 1, ncodeunits(text) - 1))
@@ -241,19 +244,34 @@ end
 
 # The mark of a name in the text of `make_field_names`.
 const READ_FIELD_MARK = "."                  # a field that a program can read
-const JULIA_FIELD_MARK = "-"                 # a field that only Julia has
+const OTHER_FIELD_MARK = ":"                 # the same, and its type in Julia can be another one, as that of `msg` of an exception
+const JULIA_FIELD_MARK = "-"                 # a field that only Julia has. A line without a name says that Julia has other fields than the language
+const HIDDEN_FIELD_MARK = "+"                # a field that only the language has, without its name, because Julia finds none there
 
 # The fields of a type for a run process, with their names of now: one in each line, with its mark. The first ones are those of the description of the
 # type, in its order.
 function make_field_names(program::Program, type::Int)
+    return join_texts(list_marked_names(program, type), "\n")
+end
+
+# The same names, each with its mark. The empty text has no field.
+function list_marked_names(program::Program, type::Int)
     names = program.names
     texts = String[]
-    if !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
+    if is_named_tuple_type(names, type)
+        for field in ask_layout(program, type).field_names
+            push!(texts, combine_texts([READ_FIELD_MARK, get_text(names, field)]))
+        end
+    elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
         for field in ask_layout(program, type).field_names
             name = ask_shown_name(program, field)
-            if describe_missing_field(type, name) == ""
+            if describe_missing_field(type, name) == "" && type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE
+                push!(texts, combine_texts([OTHER_FIELD_MARK, name]))
+            elseif describe_missing_field(type, name) == ""
                 push!(texts, combine_texts([READ_FIELD_MARK, name]))
-            elseif type == NAME_TASK || type == NAME_CONDITION
+            elseif is_hidden_field(type, name)
+                push!(texts, HIDDEN_FIELD_MARK)
+            elseif has_other_fields(type)
                 # Only the run process uses the field, so it has no name for a program.
                 push!(texts, JULIA_FIELD_MARK)
             else
@@ -269,7 +287,18 @@ function make_field_names(program::Program, type::Int)
     for name in list_julia_fields(names, type)
         push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
     end
-    return join_texts(texts, "\n")
+    return texts
+end
+
+# How many fields Julia gives to a type which is no tuple without names and no open type.
+function count_julia_fields(program::Program, type::Int)
+    count = 0
+    for text in list_marked_names(program, type)
+        if text != HIDDEN_FIELD_MARK
+            count = count + 1
+        end
+    end
+    return count
 end
 
 # The fields that Julia gives to a type of the language, and that no layout has.

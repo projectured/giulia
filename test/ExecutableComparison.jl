@@ -42,13 +42,36 @@ function run_executable(path, arguments...)
 end
 
 """
-What the file `name` must give for a call that gave `result` with the code of the tests and printed `printed`, or `nothing` for an end that has no
-counterpart in a file. A file names itself in each line of a fault, and then the program.
+The reason of a call that stopped, as a file writes it. When the program threw a value, a run of the tests prints the value, and a file writes the text of its `showerror`,
+which comes from stock Julia here.
 """
-function find_expected_end(result::CallResult, printed, name, program, branch)
+function find_file_reason(julia_module, name, argument, result::CallResult)
+    startswith(result.text, "$(result.exception)(") || return result.text
+    try
+        Base.invokelatest(getglobal(julia_module, Symbol(name)), argument)
+    catch exception
+        # The reason names the exception inside of a task that failed.
+        while exception isa TaskFailedException
+            exception = exception.task.exception
+        end
+        if exception isa TypeError && exception.func === Symbol("invoke: argument type error")
+            # Stock Julia has the values and the types of the whole call, and the language the first value that does not fit.
+            place = findfirst(index -> !(exception.got[index] isa exception.expected.parameters[index]), eachindex(exception.got))
+            exception = TypeError(exception.func, "", exception.expected.parameters[place], exception.got[place])
+        end
+        return replace(Base.invokelatest(sprint, showerror, exception), "Main.Program." => "")
+    end
+    return "stock Julia does not stop"
+end
+
+"""
+What the file `name` must give for a call that gave `result` with the code of the tests, stopped with `reason` and printed `printed`, or `nothing` for an end that has
+no counterpart in a file. A file names itself in each line of a fault, and then the program.
+"""
+function find_expected_end(result::CallResult, reason, printed, name, program, branch)
     origin = "$name: made from program $program of $branch\n"
     result.outcome == Giulia.passed && return (0, printed * result.text, "")
-    result.outcome == Giulia.stopped && return (1, printed, "$name: $(result.text)\n" * origin)
+    result.outcome == Giulia.stopped && return (1, printed, "$name: $reason\n" * origin)
     result.outcome == Giulia.stack_full && return (1, "", "$name: the stack is full\n" * origin)
     return nothing
 end
@@ -111,9 +134,11 @@ function compare_executables(random, count)
                     end
                     printed = find_printed(julia_module, name, argument, result, found[2])
                     printing += !isempty(printed)
-                    if sort_end_methods(found) != sort_end_methods(find_expected_end(result, printed, name_of_file, program, branch))
+                    reason = result.outcome == Giulia.stopped ? find_file_reason(julia_module, name, argument, result) : ""
+                    expected = find_expected_end(result, reason, printed, name_of_file, program, branch)
+                    if sort_end_methods(found) != sort_end_methods(expected)
                         different += 1
-                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file: $(repr(found))\nin the program:\n$text\n")
+                        println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nstock Julia prints: $(repr(printed))\nthe file must give: $(repr(expected))\nthe file: $(repr(found))\nin the program:\n$text\n")
                     elseif !isempty(folder_of_files)
                         call = "$name_of_file-$(name[end])-$(findfirst(==(argument), CALL_ARGUMENTS))"
                         write(joinpath(folder_of_files, "$call.output"), found[2])

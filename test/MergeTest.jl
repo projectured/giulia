@@ -300,7 +300,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "share <= 100" => "share < 101"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    provides(share -> 0 <= share && share < 101)\n    return div(100 * part, whole)\n")
+            @test contains(show(store, "a"), "    provides(share -> 0 <= share && share < 101)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             # Both change the `requires`: a conflict of this part, which a text decides.
@@ -325,7 +325,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("b", "set"; input = replace(share, "share -> 0 <= share && share <= 100" => "rate -> 0 <= rate && rate <= 100"))
             conflicts = describe(() -> merge_branch!(store, "b", "a"))
             @test [(conflict.slot, conflict.part) for conflict in conflicts] == [("get_share(Int, Int)", "content")]
-            @test contains(only(conflicts).from, "provides(rate ->") && contains(only(conflicts).into, "rate = div(")
+            @test contains(only(conflicts).from, "provides(rate ->") && contains(only(conflicts).into, "rate = part * 100 ÷ whole")
         end
         with_program("function f(x::Int)\n    requires(x == k)\n    return x\nend") do store, edit
             # A name that gets its thing in one branch is no edit of the condition.
@@ -394,7 +394,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    declares(terminates, decreases = whole)\n    return div(100 * part, whole)\n")
+            @test contains(show(store, "a"), "    declares(terminates, decreases = whole)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             # Both change the `declares`: a conflict of this part, which a text decides.
@@ -419,7 +419,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, ends)"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    keeps(Algorithm, ends)\n    return div(100 * part, whole)\n")
+            @test contains(show(store, "a"), "    keeps(Algorithm, ends)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             edit("a", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, reads_only)"))
@@ -713,7 +713,7 @@ end
     end
     edit(arguments...; input = "") = (arguments, input)
     set(text) = edit("set", "main"; input = text)
-    make_wrap(limit) = "function wrap(position::Int)\n    return rem(position, $limit)\nend"
+    make_wrap(limit) = "function wrap(position::Int)\n    return position % $limit\nend"
     quote_text(text) = sprint(write_json, text)
     state = "struct State\n    position::Int\n    speed::Int\nend"
     text = "$state\n\n$(make_wrap(100))\n\nfunction advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)\nend\n"

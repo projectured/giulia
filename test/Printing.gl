@@ -417,7 +417,25 @@ function make_line_cases()::Vector{LineCase}
         LineCase("function f()", "    return f(1, 2)::N"),
         LineCase("function f()", "    return f(1, N)::Int"),
         LineCase("function f()", "    for x in f(N, 1)"),
-        LineCase("function f()", "    for x in 1:f(1, N)")]
+        LineCase("function f()", "    for x in 1:f(1, N)"),
+        # What stands directly after a bracket has no place before it, and a type after a value has none.
+        LineCase("function f()", "    return f(1, 2)[g(N)]"),
+        LineCase("function f()", "    return f(1, 2)[g(h(N))]::Int"),
+        LineCase("function f()", "    return f(1, 2)[g(N), 1]"),
+        LineCase("function f()", "    return f(1, 2)(g(N))::Int"),
+        LineCase("function f()", "    return f(1, 2)[Int[N]]"),
+        LineCase("function f()", "    return f(1, 2)[(N, 1)]"),
+        LineCase("function f()", "    return f(1, 2)[g(\"\$(h(1, N))\")]"),
+        LineCase("function f()", "    for x in f(1, 2):g(N)::Int"),
+        LineCase("function f()", "    for x in 1:(1 * 2):g(h(N))::Int"),
+        LineCase("function f()", "    for x in f(1, 2):g(1)[N]"),
+        LineCase("function f()", "    for x in f(1, 2):g(1).N:h(3, 4)"),
+        # A `)` follows the last value of a guard in parentheses.
+        LineCase("function f()", "    a && (b || N)"),
+        LineCase("function f()", "    a && (b || f(1, N))"),
+        LineCase("function f()", "    a && (b || c || return N)"),
+        LineCase("function f()", "    a && (b = f(1, N))"),
+        LineCase("function f()", "    return f(1, x -> x && (x || N))")]
 end
 
 # The cases whose line with the name has `width` characters, and which the printer breaks too early or too late.

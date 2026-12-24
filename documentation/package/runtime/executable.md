@@ -17,7 +17,8 @@ The file is the small run process with a program behind its end:
 | Part | What it holds |
 | --- | --- |
 | the run process | the bytes of the small run process that `giulia` carries: only the code of a run. A build with `--small` leaves out the names of its functions. |
-| the list | twelve 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, and the instruction sets that the code can use. Then a slot and a place for each block. |
+| the list | thirteen 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, the numbers of the types `String` and `Vector{String}` for the arguments, or 0, the count of the texts at the end, and the instruction sets that the code can use. Then a slot and a place for each block. |
+| the texts at the end | for each type whose value can end the run: the number of the type, or 0 for each type, and the slot of the function that gives the text of such a value ([below](#the-text-of-a-value-that-ends-the-run)) |
 | the names | the count of the names, and for each its slot, its size and its bytes, as the program shows the name: the name of each type, and the names of the call and of its methods of each block `methods f(T)`, which a selection that stops writes ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)) |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, the line `safety` with the safety level, and the line `processor` with the name of the processor in LLVM |
 | the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `reads_only` or `writes` has one reason more for each argument, for a run that changed this argument. |
@@ -48,7 +49,7 @@ The calls go through the program table, as in a test
 value of an open type finds its method without the run process
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). The store keeps this code, also after `collect`, so a second build compiles
 only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. After the entries of the
-table, the file holds the name of each type that the code reaches, for the print of a value. The file holds no time and no
+table, the file holds the name of each type that the code reaches, because the print of a value writes it. The file holds no time and no
 path, so one program gives the same bytes on each machine with the same processor. The answer gives the program, the count of the functions and of those that the
 build compiled, the size, the C libraries, the safety level and the processor:
 
@@ -83,8 +84,8 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
 2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, `Samples.c` and `ProfileRun.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
-   keeps only the code that `run_executable` reaches: 114,472 bytes on 2026-12-22. The tables of `show` of a `Symbol` in `SymbolText.h` take 26,896
-   bytes of them, and they have no pointers, because each pointer needs 24 more bytes for its correction at the start. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
+   keeps only the code that `run_executable` reaches: 193,720 bytes on 2026-12-23. The print of a value in C and its tables of symbols are not in it, because only
+   `Main.c` names them. They have 37,584 bytes. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
    the size.
 3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
 4. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.
@@ -106,7 +107,8 @@ the largest size that the system gives. The other half is for the stack, the C l
 | the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
 | a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
 | an exception of `parse` | 1, `hanoi: invalid base 10 digit 'x' in "3x"`, which is the message of the exception |
-| a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500`` |
+| an exception or another value that the program throws | 1, `label: there is no label b`, which is the text of [`showerror`](../compiler/language.md#the-text-of-an-exception), also of an own method. When `showerror` itself throws, the line is `label: NoLabel, and its text failed with DomainError`. |
+| a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500``. The value has the text of `show`, also of an own method. |
 | a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method that declares `makes_nothing` gives ``… declares `makes_nothing`, and its run made a value``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
 | a full stack that no `catch` takes, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
 | Ctrl-C, when no `catch` takes the exception | 1, `count-words: InterruptException()` ([language.md](../compiler/language.md#the-stop-by-a-person)) |
@@ -120,6 +122,35 @@ With the variable `GIULIA_SEARCH_REPORT`, each end but a crash also adds a line 
 
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
 sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
+
+## The text of a value that ends the run
+
+The print of a value is code of the language ([machine-code.md](../compiler/machine-code.md#the-print-of-a-value)), and an own `show` or `showerror` is code of the program. So the file has a function for the text of each type whose value can end its run
+([decision 181](../../design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)):
+
+1. **The code of a function names the types.** A `throw` of a value, a `provides` with a value, an index of an open type and an `errormonitor` add the slot `ended NoLabel` to the slots of their code, or `ended Any` when only the run knows the type. A number, a
+   `Bool`, a character, `nothing` and an `ErrorException` need no slot, because the run process writes their texts itself.
+2. **The build finds the functions.** `find_executable_slots` of [Build.gl](../../../server/Build.gl) walks through the slots that the run reaches. For each slot `ended NoLabel` it adds `language %end_text(NoLabel)`, and goes on from there, because a `showerror` can throw a value of one more type. One `ended Any`
+   stands for all types.
+3. **The run process calls the function** before the run leaves its stack, so the value is still in memory. `write_end_text` of [Executable.c](../../../runtime/Executable.c) finds it by the type of the value. The function calls `showerror` with a buffer. When
+   `showerror` throws, a `catch` in the function gives the name of the type and the type of the second exception.
+4. **Without the function, the text is the name of the type.** The build leaves the function out when it can reach an own `show` with an error, or one with type parameters that the run can not select (`can_write_end`). The program itself does not call this `show`, so
+   the build does not stop for it.
+
+A run in `giulia` prints such a value in C, so a test compiles nothing for the slot `ended NoLabel`. A file that can end only with a fault, or with the text of an `error`, has no print of a value.
+
+| The file of a function that | Bytes on 2026-12-23 | Functions |
+| --- | --- | --- |
+| gives a number | 197,089 | 4 |
+| ends with an `error` | 197,464 | 6 |
+| prints a text | 197,153 | 4 |
+| prints a struct with a number | 202,785 | 32 |
+| prints a struct with a number and a text | 207,009 | 42 |
+| throws an exception of its own with a text | 207,122 | 60 |
+| prints a value of an open type | 226,913 | 83 |
+| throws a value of an open type | 254,808 | 140 |
+
+The last one has the texts of all exceptions of the language, because only the run knows the type. The code starts at a full page, so a size changes in steps of 4,096 bytes.
 
 ## The output
 

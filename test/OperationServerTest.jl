@@ -129,6 +129,57 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of a method of `∘` or `|>` runs only the tests that call it" begin
+        make_compose(body, type = "") = "function Base.:∘(first$type, second$type)\n    return $body\nend\n"
+        make_pipe(body, type = "") = "function Base.:|>(value$type, f)\n    return $body\nend\n"
+        program = """
+            struct Turn
+                angle::Int
+            end
+            function call_with(f, first, second)
+                return f(first, second)
+            end
+            function double(x::Int)
+                return x * 2
+            end
+            function test_turn()
+                return (Turn(1) ∘ Turn(2)).angle == 3
+            end
+            function test_open()
+                return (call_with(∘, Turn(1), Turn(2))::Turn).angle == 3
+            end
+            function test_pipe()
+                return (3 |> double)::Int == 6
+            end
+            function test_text()
+                return ("a" |> ncodeunits)::Int == 1
+            end
+            function test_two()
+                return 1 + 1 == 2
+            end
+            """
+        with_both_servers() do ask
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"failed\"", answer))
+            set(input) = ask("set"; input)
+            answer = set(program)
+            @test contains(answer, "there is no method ∘(Turn, Turn); `f ∘ g` needs a method of the program") && contains(answer, "there is no method |>(Int, typeof(double)); `value |> f` needs a method of the program")
+            answer = set(make_compose("Turn(first.angle + second.angle)", "::Turn") * make_pipe("f(value)"))
+            @test contains(answer, "\"passed\": 5")
+            answer = set(make_compose("Turn(first.angle - second.angle)", "::Turn"))
+            @test find_failed(answer) == Set(["turn", "open"]) && last(find_edit_counts(answer)) == 2
+            # A method for `Int` takes the one call with an `Int`, and after its end the results from before the edit are kept.
+            answer = set(make_compose("Turn(first.angle + second.angle)", "::Turn") * make_pipe("0", "::Int"))
+            @test find_failed(answer) == Set(["pipe"]) && last(find_edit_counts(answer)) == 1
+            answer = ask("delete", "|>(Int, Any)")
+            @test contains(answer, "\"passed\": 5") && find_edit_counts(answer) == (0, 0)
+            answer = set(make_pipe("1"))
+            @test find_failed(answer) == Set(["pipe"]) && last(find_edit_counts(answer)) == 2
+            for reference in ("∘", "Base.:∘", "Base.:(∘)", "∘(Turn, Turn)", "Base.:(∘)(Turn, Turn)")
+                @test contains(ask("show", reference), "function Base.:(∘)(first::Turn, second::Turn)")
+            end
+        end
+    end
+
     @testset "an error in an own operation blocks its callers, and names its definition" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM)
@@ -157,6 +208,38 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test isempty(list_blocked(ask("set"; input = make_equality("red"))))
             @test list_blocked(ask("set"; input = make_order("green"))) == Set(["less", "less_equal", "greater", "greater_equal", "greater_number", "before"])
             @test isempty(list_blocked(ask("set"; input = make_order("red"))))
+        end
+    end
+
+    @testset "an error in an own comparison blocks each function that has a comparison as a value which can reach it" begin
+        comparisons = ["equal" => "==", "different" => "!=", "less" => "<", "less_equal" => "<=", "greater" => ">", "greater_equal" => ">=", "before" => "isless"]
+        program = "struct Color\n    red::Int\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n" *
+                  join("function test_$name()\n    return call_two($text, 1, 2) isa Bool\nend\nfunction test_inner_$name()\n    return call_two((a, b) -> call_two($text, a, b), 1, 2) isa Bool\nend\n"
+                       for (name, text) in comparisons)
+        make_method(name, result) = "function Base.:($name)(a::Color, b::Color)\n    return $result\nend\n"
+        # The own method, and the comparisons whose tree of the language can call it.
+        reached = ["==" => ["equal", "different", "less_equal", "greater_equal"], "<" => ["less", "less_equal", "greater", "greater_equal"], "<=" => ["less_equal", "greater_equal"],
+                   "isless" => ["less", "less_equal", "greater", "greater_equal", "before"], ">" => ["greater"], ">=" => ["greater_equal"], "!=" => ["different"]]
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            @test isempty(list_blocked(ask("set"; input = program)))
+            for (name, blocked) in reached
+                answer = ask("set"; input = make_method(name, "missing_name"))
+                @test list_blocked(answer) == Set([blocked; "inner_" .* blocked])
+                @test contains(answer, "\"blocked_count\": $(2 * length(blocked))")
+                answer = ask("set"; input = make_method(name, "a.red == b.red"))
+                @test isempty(list_blocked(answer)) && contains(answer, "\"blocked_count\": 0")
+            end
+        end
+    end
+
+    @testset "a build names the error in an own comparison that a function as a value can reach" begin
+        folder = mktempdir()
+        with_new_server(folder; seed = 7) do send
+            _, answer = send("set", "main"; input = "function hide(value)\n    return value\nend\nfunction Base.:(<)(a, b::Shape)\n    return true\nend\nfunction start_run(arguments::Vector{String})\n    hide(>=)\n    return 0\nend")
+            @test contains(answer, "there is no type Shape") && contains(answer, "\"blocked_count\": 1")
+            code, answer = send("build", "main", "start_run(Vector{String})", joinpath(folder, "program"))
+            @test code == 1 && contains(answer, "start_run(Vector{String}) reaches errors\\n<(Any, Shape), line 1: there is no type Shape")
         end
     end
 
@@ -584,7 +667,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(answer, "{\"call\": \"test_different()\", \"expression\": \"[Color(1)] != [Color(1)]\"}")
             ask("set"; input = "function Base.isless(a::Color, b::Color)\n    return div(a.red, b.red - 2) == 0\nend")
             answer = ask("explain", "test_order")
-            @test contains(answer, "{\"call\": \"<=(Color(1), Color(2))\", \"expression\": null}") && contains(answer, "\"expression\": \"div(a.red, b.red - 2)\"")
+            @test contains(answer, "{\"call\": \"<=(Color(1), Color(2))\", \"expression\": null}") && contains(answer, "\"expression\": \"a.red ÷ (b.red - 2)\"")
             ask("set"; input = "function scale(x::Int, factor::Int = 2)\n    return x + factor\nend")
             answer = ask("explain", "test_scale")
             @test contains(answer, "{\"call\": \"scale(4, 2)\", \"place\": \"result\", \"before\": \"8\", \"now\": \"6\"")
