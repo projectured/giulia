@@ -282,9 +282,22 @@ more. All kinds need 14 jobs. The short comparison `builds` has 20 rounds in pla
 again, at most two times, until two runs differ by less than 1 point. It has 3 processes in place of 4: with 4 of them, the system ended processes because the 8 GB were full, and
 `FaultsTest` did not pass.
 
-**Two proposals wait for the word of the owner,** and nothing of them is built:
+**One proposal waits for the word of the owner,** and nothing of it is built:
 
 - **An entry that contains the commit of a red entry must not enter again by itself.** Some branches merge the branch in front of them, to solve a conflict before the land. When the
   entry in front is red, `land.sh` enters the ones behind it again without it, but such a branch brings the red code along. The tests of its own entry can miss
   the fault, because it can name fewer comparisons. Until then, a session with such a branch enters only when the other branch is on `main`.
-- **A job whose branch `queue/*` is gone ends in its first step.** GitHub goes on with the run of a deleted branch, and the jobs take machines from the entries that wait.
+
+## 17. What the second night of 2026-12-24 changed
+
+The schedule started its first night run at 08:29 on aa2bcbf3, with the seeds from 202612240000. 22 of the 38 kinds had a difference. I ran one or more red seeds of 14 of these kinds on the
+machine of the agents, on aa2bcbf3 and on the compiler of 39fd2f2b.
+
+- **A red seed runs again with the comparison files of its night.** A changed generator makes other programs from the same seed, so a green run on a newer `main` proves nothing. The counts
+  of the commands must be equal in both runs.
+- **The night found faults of Giulia that no session knew.** The gravest one: `set` never answers for a method with a type parameter that calls itself and has no written result. The
+  sessions of these parts have the programs.
+- **The branch `night-seeds` corrects four faults of the tests.** An own `show` of an exception is newer than the function that calls it. A decision about a merge can delete a group and keep
+  a function in it. Two branches can have no function left. An edit can give a running program a call without an end, where Giulia says `stack_full` and Julia throws a `StackOverflowError`.
+- **A job of an entry that left the queue ends in its first step.** GitHub goes on with the run of a deleted branch, and on this day such a run took eight machines from the entries that
+  waited. A failure of the network does not end the job.

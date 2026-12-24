@@ -445,11 +445,13 @@ end
 """
 Run random programs in which each state has the results of some functions, and make random edits. Julia runs the same
 programs, one step for each step of the process. After each edit, another agent makes new code in its own branch, and
-deletes the old code of the store. Return how many steps were equal and how many differed, and how many
-edits the programs took and refused.
+deletes the old code of the store. An edit can give `advance` a call without an end. Then the process must say that its stack is full, and Julia must
+throw a `StackOverflowError`. The process waits for a change of its code after that, so the edits of this program end. Return how many steps were equal,
+how many differed, how many ended with a full stack, and how many edits the programs took and refused.
 """
 function compare_runs(random, program_count, edit_count)
-    counts = Dict(name => 0 for name in (:equal, :different, :taken, :refused))
+    counts = Dict(name => 0 for name in (:equal, :different, :stack_full, :taken, :refused))
+    is_stack_full(line) = contains(line, "\"fault\": \"stack_full\"")
     for _ in 1:program_count
         with_open_server(; draw_seed = make_seed_source(1)) do server, send
             text = make_random_steps(random)
@@ -461,6 +463,15 @@ function compare_runs(random, program_count, edit_count)
                 steps = load_steps(get_checked_program(server.store, "main"))
                 first_type = steps.type                                    # the process prints the names of its first fields
                 show(state) = "\"state\": $(write_state(convert_state(first_type, state)))}"
+                "The next state in Julia, or `nothing` when the call is too deep for the stack."
+                function find_next_state()
+                    try
+                        return steps.advance(state)
+                    catch exception
+                        exception isa StackOverflowError || rethrow()
+                        return nothing
+                    end
+                end
                 versions = [get_program(server.store, "main")]
                 for edit_index in 0:edit_count
                     place = "after $edit_index edits"
@@ -484,6 +495,8 @@ function compare_runs(random, program_count, edit_count)
                         state = steps.advance(state)
                         compare_state(line, state)
                     end
+                    # A step of the same code can call too deep for the state that it got.
+                    is_stack_full(line) && find_next_state() === nothing && (counts[:stack_full] += 1; break)
                     new_steps = load_steps(get_checked_program(server.store, "main"))
                     can_take = new_steps !== nothing && new_steps.form == steps.form
                     compare_results("$place: does the program take the edit? $line", contains(line, "\"changed\""), can_take) || (counts[:different] += 1)
@@ -492,8 +505,13 @@ function compare_runs(random, program_count, edit_count)
                     state = edit_index == 0 ? steps.make_state() : convert_state(steps.type, state)
                     edit_index == 0 && compare_state(readline(process), state)
                     # One step or more after each edit, so that an edit does not hide the one before it.
-                    state = steps.advance(state)
-                    compare_state(readline(process), state)
+                    next_state, line = find_next_state(), readline(process)
+                    if next_state === nothing
+                        counts[compare_results("$place: is the stack full? $line", is_stack_full(line), true) ? :stack_full : :different] += 1
+                        break
+                    end
+                    state = next_state
+                    compare_state(line, state)
                 end
             end
         end
