@@ -2889,7 +2889,7 @@ What the language has for open values then does the work: a field by its name, a
   |---|---|---|
   | `==` | `a != b`, `==` of two arrays and of two tuples for their parts, and the tree of an order | done: `HiddenComparisonTest` compares own methods for each `T` and for some types with stock Julia; the trees of an open call are in `find_open_tree` |
   | `isless` | `a < b`, and by it `a > b`, `a <= b` and `a >= b` | done: the same test, `can_compute_open_call` |
-  | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | the branch `equal-and-hash` refuses an open value until this step. This branch has no own `isequal` and `hash` yet, so the row comes after the merge with it |
+  | `isequal`, `hash` | each other, an own `==`, and the parts of arrays, tuples and structs | done since the merge of `equal-and-hash`: `HiddenComparisonTest` has 240 calls beside own methods for each `T` and for some types, and all 3,750 calls of these values gave the result of stock Julia |
   | `show` | `print`, `string`, a text with a value in it, `repr`, and the parts of a shown value | in this branch since the merge of `own-show`: `OwnPrintTest` compares 18 forms with stock Julia beside an own method for `Box{T}` |
   | `print` | `string`, `println` and a text with a value in it | the same |
   | `showerror` | the report of an exception that ends the run | the same, and an executable writes its last value with such an own `show` |
