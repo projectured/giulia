@@ -353,6 +353,19 @@ end
                          "and none of them accepts fewer types" * HIDDEN_WINNER_TEXT
 end
 
+# Four methods fit the value, and none of them wins. The text names the two whose names come first, whatever the order of the definitions.
+@testset "the text of a stop does not depend on the order of the methods" begin
+    types = ["Box", "Cube", "Disk", "Edge"]
+    structs = join("struct $type\n    size::Int\nend\n" for type in ["Ball"; types])
+    methods = ["function measure(shape::Union{Ball,$type})\n    return 1\nend\n" for type in types]
+    texts = map((methods, reverse(methods), methods[[3, 1, 4, 2]])) do ordered
+        program = structs * join(ordered) * "function hide(value)::Any\n    return value\nend\nfunction run_measure(text::String)\n    return string(measure(hide(Ball(1))))\nend\n"
+        only(run_calls(compile_program(program), ["run_measure" => ""])).text
+    end
+    @test texts[1] == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT
+    @test allequal(texts)
+end
+
 # Each function has another form of the call with a value of an open type: one method for all values, a type without a method, two places, a union, a default
 # method, an abstract type at a place, two methods without a winner, results of more than one type, methods that never come back, no result, a keyword,
 # and an `invoke` with a written type.

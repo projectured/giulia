@@ -2287,16 +2287,30 @@ static RARE void write_selection_text(char **table, int64_t methods_slot, const 
     if (is_ambiguous) add_method_text(&method_text, " is ambiguous.");
 }
 
+// The names of a call and of its methods, one in each line.
+static const char *find_block_names(char **table, int64_t methods_slot) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    Text *const *kept = get_machine(table)->names;
+    return kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
+}
+
+// Whether the name of a method of a block stands before that of another one.
+static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t method, int64_t other) {
+    int size, other_size;
+    const char *names = find_block_names(table, methods_slot);
+    const char *name = find_selection_name(names, method + 1, &size), *other_name = find_selection_name(names, other + 1, &other_size);
+    int order = memcmp(name, other_name, size < other_size ? size : other_size);
+    return order < 0 || (order == 0 && size < other_size);
+}
+
 // Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
 //
 // `types` has the types of the values at the open places of the call, or it is NULL when the names of the call have each type.
 static RARE void write_selection_reason(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t first, int64_t second) {
-    const int64_t *methods = (const int64_t *)table[methods_slot];
     write_selection_text(table, methods_slot, types, count, first >= 0);
-    Text *const *kept = get_machine(table)->names;
-    const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
+    const char *names = find_block_names(table, methods_slot);
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0) {
@@ -2440,8 +2454,13 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
             return method;
         }
         if (loses) continue;
-        if (first < 0) first = method;
-        else if (second < 0) second = method;
+        // The reason names the two methods whose names come first, so it does not depend on the numbers of the slots.
+        if (first < 0 || is_named_before(table, methods_slot, method, first)) {
+            second = first;
+            first = method;
+        } else if (second < 0 || is_named_before(table, methods_slot, method, second)) {
+            second = method;
+        }
     }
     if (first < 0) return -1;
     write_selection_reason(table, methods_slot, types, count, first, second);
