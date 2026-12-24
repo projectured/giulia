@@ -111,9 +111,9 @@ forms count only together. With all seven, 40 tests can run. This number is an u
 | --- | --- | --- |
 | `isdefined(cell, :value)` | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 3 | built, before its land |
 | A `new` that leaves a field without a value | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 7 | built, before its land |
-| `ismutable(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
-| `isbits(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
-| The functions of arrays: `isempty`, `eachindex`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!` | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), part 2 of step 5 | built, before its land |
+| `ismutable(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | on `main` |
+| `isbits(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | on `main` |
+| The functions of arrays: `isempty`, `eachindex`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!` | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), part 2 of step 5 | on `main` |
 | `IdSet` | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), part 4 of step 4 | designed; it needs the general code of the type parameters, part 3 of step 4 of the plan in the next row |
 | A field that holds a type as a value, such as `cell_type::Type` | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), part 4 of step 4 | in work |
 
