@@ -181,6 +181,7 @@ branch with own `==` and `hash` (bead666e):
 | `TypeParameterTest` | 20 and 22 % | 56 % | 19 % | 22 to 23 % |
 
 - The owner approved a folder for each worktree on 2026-12-24, with a limit of at most 512 MB. The limit is 256 MB, and the file can have two times this size on the disk.
-- These three files need 25 MB. In the last column the limit was 8 MB, so a small file that is full costs no more than no kept code.
+- These three files need 25 MB. In the last column the limit was 8 MB, so a small file that is full costs no more than no kept code. The large cost of the shared file comes from its size,
+  and not from a full cache.
 - **Rejected:** no kept code, because `TypeParameterTest` then needs almost three times the instructions. A link in `build/depot` to a cache, because a copy of the project for a fault must use the folder of its project: the
   setting `JULIA_OBJCACHE_PATH` goes to each child process by itself.
