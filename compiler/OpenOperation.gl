@@ -483,6 +483,20 @@ function list_called_equalities(program::Program, call::Int)
     return Int[]
 end
 
+# The method of `==` or `isequal` that hides the value of `hash(a)`, or 0: the code of `hash` asks for these methods as a `hasmethod` does, and one of them has a type that does not exist.
+function find_hash_obstacle(program::Program, call::Int)
+    if find_call_operation(program, call) != OPERATION_HASH
+        return 0
+    end
+    for equality in list_called_equalities(program, call)
+        obstacle = find_question_obstacle(program, equality)
+        if obstacle != 0
+            return obstacle
+        end
+    end
+    return 0
+end
+
 # The slot of the call `a == b` that `isequal` of two values of open types makes, or 0 for each other call. The tree of `isequal` has only the comparison of the elements of two
 # arrays or tuples.
 function find_called_equality(program::Program, call::Int)

@@ -3681,6 +3681,10 @@ function find_select_obstacle(program::Program, call::Int, select::Int)::Int
     if equality != 0 && ask(program, ASK_RESULT_TYPE, equality) == ""
         return find_select_obstacle(program, get_inner_slot(program.names, equality), equality)
     end
+    question = find_hash_obstacle(program, call)
+    if question != 0
+        return question
+    end
     tree = find_open_tree(program, call)
     if tree != 0 && ask_tree_result(program, call, tree) == ""
         return tree

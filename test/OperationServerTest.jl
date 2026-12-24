@@ -496,6 +496,55 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "a type that does not exist in an own comparison blocks only the tests that call hash with an open value" begin
+        program = """
+            struct Square
+                size::Int
+            end
+            function hide(value)
+                return value
+            end
+            function call_one(f, value)
+                return f(value)
+            end
+            function hash_either(value::Union{Int,Square})
+                return hash(value)
+            end
+            function test_open()
+                return hash(hide(1)) == hash(1)
+            end
+            function test_seed()
+                return hash(hide(1), UInt64(3)) == hash(1, UInt64(3))
+            end
+            function test_elements()
+                return hash(Any[1, 2]) == hash([1, 2])
+            end
+            function test_value()
+                return call_one(hash, 1) == hash(1)
+            end
+            function test_either()
+                return hash_either(1) == hash(1)
+            end
+            function test_equal()
+                return isequal(hide(1), 1)
+            end
+            """
+        open_tests = Set(["open", "seed", "elements", "value"])
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            ask("set"; input = program)
+            for (name, types, blocked) in (("==", "Circle, Circle", open_tests), ("isequal", "Circle, Circle", open_tests), ("==", "Union{Circle,Square}, Square", union(open_tests, ["either"])))
+                first_type, second_type = match(r"(.*), (.*)", types)
+                answer = ask("set"; input = "function Base.:($name)(a::$first_type, b::$second_type)\n    return true\nend\n")
+                @test list_blocked(answer) == blocked && contains(answer, "\"error_in\": \"$name($types)\"")
+                @test contains(ask("test", "--all"), "\"passed\": $(6 - length(blocked)), \"problems\": []")
+                ask("delete", "$name($types)")
+            end
+            # The question needs no code of the method.
+            @test isempty(list_blocked(ask("set"; input = "function Base.:(==)(a::Square, b::Square)\n    return missing_name\nend\n")))
+        end
+    end
+
     @testset "a comparison that reaches an own method through a tree of the language has the error of this call" begin
         start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
         test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"

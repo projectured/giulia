@@ -2,7 +2,7 @@
 # array, of a tuple and of a struct, and a function as a value. After each edit of the own method, stock Julia says what each form gives. A form with an error blocks only
 # its own test, and a kept result of a test is the one that a new run gives.
 
-load_helpers("InstanceUse", "NamedProgram", "NewServerUse", "ServerUse")
+load_helpers("InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "OwnMethodForms")
 
 const TYPES = """
     struct Label
@@ -46,56 +46,16 @@ const FORMS = ["text" => "string(value)", "joined" => "\"a \$value\"", "repr" =>
                "closure" => "run_action((io, part) -> print(io, part, 1), value)", "closure_show" => "run_action((io, part) -> show(io, part), value)",
                "closure_error" => "run_action((io, part) -> showerror(io, part), value)", "known" => "string(Label(\"a\"))", "known_repr" => "repr(Label(\"a\"))",
                "known_array" => "string([Label(\"a\")])", "known_box" => "string(Box(1))", "own_function" => "call_action(count_parts, value)", "number" => "string(1)"]
-const TESTS = ["test_$name()" for (name, _) in FORMS]
-const FORM_PROGRAM = join(("function write_$name(value)\n    return $form\nend\n" for (name, form) in FORMS), "\n")
+const TABLE = FormTable(FORMS, "value", "Label(\"a\")")
 
 make_method(name, type, body, parameters = "") = "function Base.$name(io::IO, value::$type)$parameters\n    print(io, $body)\nend\n"
 
-"What each form gives in stock Julia for the value `Label(\"a\")`, or `nothing` when it throws. The names of the types stand there without their module."
-function run_in_julia(program)
-    stock = Module(:Stock)
-    Base.include_string(stock, program * FORM_PROGRAM)
-    return map(FORMS) do (name, _)
-        value = try
-            Base.invokelatest(() -> getfield(stock, Symbol("write_", name))(stock.Label("a")))
-        catch
-            return nothing
-        end
-        return value isa String ? replace(value, r"(\w+\.)*Stock\." => "") : value
-    end
-end
-
-"The outcome of each test in the answer of `test`: `passed`, `failed` or `blocked`."
-function read_form_outcomes(answer)
-    outcomes = Dict(test => "passed" for test in TESTS)
-    foreach(problem -> outcomes[problem["test"]] = problem["outcome"], answer["problems"])
-    foreach(blocked -> outcomes[blocked["test"]] = "blocked", answer["blocked"])
-    count(==("passed"), values(outcomes)) == answer["passed"] || error("the answer does not name each test that did not pass: $answer")
-    return outcomes
-end
-
 @testset "each form that reaches an own `$name` through the language" for name in ("show", "print", "showerror")
     base = TYPES * make_method(name, "Other", "\"other\"")
-    texts = run_in_julia(base)
-    tests = join(("function test_$form()\n    return write_$form(Label(\"a\")) == $(repr(text))\nend\n" for ((form, _), text) in zip(FORMS, texts)), "\n")
+    texts = run_forms_in_julia(TABLE, base)
     own_count = "function count_parts(value::Label)\n    return 3\nend\n"
     with_new_server(mktempdir()) do send
-        "Give the branch a program, and compare the outcome of each test with stock Julia. Return the outcomes and the errors of the program."
-        function check_program(program)
-            answer = ask_json(send, "set", "main", "--whole"; input = "# group main.gl\n" * program * FORM_PROGRAM * tests)
-            haskey(answer, "blocked_count") || error("the server refused the program: $answer")
-            errors = answer["errors"]
-            outcomes = read_form_outcomes(ask_json(send, "test", "main", "--all"))
-            for (test, text, first_text) in zip(TESTS, run_in_julia(program), texts)
-                is_right = outcomes[test] == "blocked" ? !isempty(errors) : text !== nothing && outcomes[test] == (text == first_text ? "passed" : "failed")
-                is_right || println("$test with an own $name is $(outcomes[test]), and stock Julia gives $(repr(text)) after $(repr(first_text))")
-                @test is_right
-            end
-            again = ask_json(send, "test", "main", "--again", "--all")
-            @test isempty(again["changed"]) && read_form_outcomes(again) == outcomes
-            @test outcomes["test_number()"] == "passed"
-            return outcomes, errors
-        end
+        check_program(program) = check_forms(send, TABLE, program, texts)
         first_outcomes, errors = check_program(base)
         @test isempty(errors) && all(==("passed"), values(first_outcomes))
         added = base * make_method(name, "Label", "\"<\", value.name, \">\"") * own_count
@@ -110,7 +70,7 @@ end
         # The run process can not select a method with a type parameter for an open value, so the error stands at each form with such a value.
         outcomes, errors = check_program(base * make_method(name, "Box{T}", "\"box\"", " where {T}"))
         @test all(error -> startswith(error["slot"], "write_") && contains(error["message"], "the selection of $name(IO, Box) for a value of the type Any is not in the language yet"), errors)
-        @test issetequal([error["slot"] for error in errors], ["write_$(test[6:end-2])(Any)" for test in TESTS if outcomes[test] == "blocked"])
+        @test issetequal([error["slot"] for error in errors], ["write_$(test[6:end-2])(Any)" for test in list_form_tests(TABLE) if outcomes[test] == "blocked"])
     end
 end
 

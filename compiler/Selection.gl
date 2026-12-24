@@ -904,6 +904,9 @@ function compute_select_result_type(program::Program, slot::Int)
             return make_call_error([combine_texts(["`isequal` needs the value of ", get_text(names, get_inner_slot(names, equality)), ", and a method of `==` can come back without one"])])
         end
     end
+    if find_hash_obstacle(program, call) != 0
+        return ""
+    end
     errors = String[]
     for method in methods
         text = ask(program, ASK_RESULT_TYPE, method)
