@@ -1611,7 +1611,11 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
 | the memory that a small program has alone | 144 kB | 148 kB | +2.8 % | one page |
 | the memory that a new instance has alone | 204 kB | 212 kB | +3.9 % | two pages |
 
-These rows hold the three branches together: `names-as-values`, `four-signs` and this step. Each row that is worse needs the word of the owner before the land.
+These rows hold the three branches together: `names-as-values`, `four-signs` and this step.
+
+**Approved by the owner, 2026-12-24:** "Yes, I accept the worse measures that you showed. Land and push it when all checks pass after the last merge and the coordinator gives the sign." The question named the rows of
+this table that are worse, `ReaderProgramTest` as a new file that runs only on GitHub, the limit of 4,500 MB for `KeptAnswerTest` and `SelfCompileTest`, and the land of `own-show` with `names-as-values` and
+`four-signs` in it. When a value after the last merge is more than 2 % worse than the one in the table, the owner gets a new question before the land.
 
 **The random comparisons,** each from the seed 1000, with no difference: `prints` 24 rounds, `instances` 8, `language` 16, `executables` 8, `builds` 24, `structs` 16, `type-parameters` 8, `numbers` 24, `operations` 16, `library` 16,
 `programs` 24, `printer` 40, `reader` 32, `servers` 8, `store` 8, `agents` 16, `questions` 8, `binder` 8, `collect` 24, `merges` 16, `small-merges` 40, `tasks` 24, `scopes` 24, `loads` 200, `memory` 16, and the round
