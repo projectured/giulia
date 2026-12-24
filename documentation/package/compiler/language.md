@@ -1039,6 +1039,7 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
 | ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
 | ``a text has the form `"…"` or `"""…"""`, with …`` | a text with another sign after `\`, such as `"\e"` and `"\0"`, or with the character 0, such as `"\x00"` |
+| ``write a space between `in` and the text after it`` | a text directly after `in` or after the name of a macro, as in `for letter in"$name"` and `@async"$name"`. Julia reads this text with the sign `$`, and not with the value of `name`. |
 | ``a text in `"""…"""` holds no value: …`` | a `$` in `"""…"""` without a `\` before it |
 | ``write `\$` for the sign, or `$name` or `$(value)` for a value`` | a `$` in a text before another sign, such as `"5 $"`, `"$1"` or `"$end"` |
 | ``write `$(name)` when another letter, a digit, …`` | a name in a text with a sign after it that Julia can read as a part of the name, such as `"$nameé"` |

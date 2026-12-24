@@ -748,6 +748,19 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("const A = '\\", 1, "this letter in quotes has no end")
     end
 
+    @testset "a text directly after `in` or after the name of a macro needs a space" begin
+        @test is_rejected("function f(name)\n task = @async\"\$name\"\n return fetch(task)\nend", 2, "write a space between `async` and the text after it")
+        @test isempty(find_read_errors("function f(name)\n task = @async \"\$name\"\n return fetch(task)\nend"))
+        write_loop(value) = "function f(name)\n for letter in$value\n  g(letter)\n end\nend"
+        for value in ("\"a\"", "\"\$name\"", "\"\"\"a\"\"\"")
+            @test is_rejected(write_loop(value), 2, "write a space between `in` and the text after it")
+            @test isempty(find_read_errors(write_loop(" " * value)))
+        end
+        # A character after `in`, and a text after a keyword, are the same in Julia with and without the space.
+        @test isempty(find_read_errors(write_loop("'a'")))
+        @test isempty(find_read_errors("function f(name)\n return\"\$name\"\nend"))
+    end
+
     @testset "a definition keeps its comments" begin
         text = """
         # the head of the text

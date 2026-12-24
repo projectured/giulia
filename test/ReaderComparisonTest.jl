@@ -70,6 +70,13 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # An inner method can have the type of its result.
     inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
     @test compare_readers(inner) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.
+    write_task(gap) = "function f(x)\n return @async$gap\"a\$x\"\nend"
+    @test compare_readers(map(write_task, ("", " "))) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
+    write_loop(value) = "function f(x)\n for letter in$value\n  g(letter)\n end\nend"
+    values = ["\"a\$x\"", "\"a\\nb\"", "\"\"\"a\\nb\"\"\"", "\"ab\""]
+    @test compare_readers(map(write_loop, values)) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    @test compare_readers([[write_loop(" $value") for value in values]; write_loop("'a'")]) == (; accepted = 5, rejected = 0, stricter = 0, different = 0)
     # The parser of Julia reads a function without a name after three new lines. When the last test fails, Julia has a repair, and `has_misread_method` can go.
     write_method(gap) = "function (limit::AtLeast$gap)(value::Int)\n return value\nend"
     @test compare_readers(write_method(gap) for gap in ("", "\n", "\n\n", "\n # c\n", " # c\n", " #= c\n\n\n =#")) == (; accepted = 6, rejected = 0, stricter = 0, different = 0)

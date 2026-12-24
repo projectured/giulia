@@ -237,11 +237,20 @@ function read_name!(lexer::Lexer)
     name = get_number!(lexer.names, text)
     if name <= LAST_KEYWORD
         add_token!(lexer, TOKEN_KEYWORD, name, first, lexer.line)
+    elseif peek(lexer, 0) == 34 && (name == NAME_IN || is_after_at(lexer, first))
+        # Julia reads `in"\$name"` and `@async"\$name"` as a text with the sign `\$`, and not with the value of the name.
+        add_fault!(lexer, combine_texts(["write a space between `", text, "` and the text after it"]), first, lexer.line)
     elseif name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
         add_token!(lexer, TOKEN_SIGN, name, first, lexer.line)
     else
         add_token!(lexer, TOKEN_NAME, name, first, lexer.line)
     end
+end
+
+# Whether the name that starts at a place is that of a macro, such as `async` in `@async`.
+function is_after_at(lexer::Lexer, first::Int)
+    count = length(lexer.tokens)
+    return count > 0 && lexer.tokens[count].name == NAME_AT && lexer.tokens[count].kind == TOKEN_SIGN && lexer.tokens[count].last + 1 == first
 end
 
 # The name in the quotes after `var`.
