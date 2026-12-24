@@ -1,0 +1,421 @@
+# The server's part of the check before an update. The server has both programs, so it says which types of an instance have values that can not stay in the newer
+# one. The instance then looks at its values (`runtime/OldValue.h`), and the server writes the places of the old ones as the agent names them.
+
+const KEPT_TYPE = 0                          # `enum OldKind` of `runtime/Runtime.h`
+const OLD_TYPE = 1
+const OLD_HOLDER = 2
+const START_VARIABLE = 0                     # `enum WayStart` of the same file
+const START_SCOPED_VALUE = 1
+const START_C = 2
+const START_WORD = 3
+const START_TASK = 4
+const UPDATE_HAS_NEW_TYPES = 1               # the flags of the request `update`
+const UPDATE_ONLY_CHECKS = 2
+
+# The types of an instance, each one as in the program of the instance, and its number in the table.
+struct InstanceTypes
+    types::Vector{Int}
+    numbers::Vector{Int}
+end
+
+# The program of an instance and the newer one of an update. `kinds` has for each type that the comparison looked at 1 more than its kind.
+struct TypeComparison
+    old::BoundProgram
+    new::BoundProgram
+    kinds::NumberMap
+end
+
+# The values of a type that can not stay: the type as the program of the instance names it, how many values it has, and the places of the first ones.
+struct OldValues
+    type::String
+    count::Int
+    places::Vector{String}
+end
+
+# Ask an instance for the types in its table. Each of its values has one of them, except a value that lies in a variable.
+function ask_instance_types(bound::BoundProgram, state::InstanceState, connection::Int)
+    question = UInt8[]
+    append_word!(question, INSTANCE_TYPES)
+    reader = InstanceReader(ask_instance(connection, question), 0)
+    if length(reader.bytes) == 0
+        refuse_request(bound.program.store.store, combine_texts(["the instance ", state.name, " ended during the request, and its variables are gone"]))
+    end
+    names = bound.program.names
+    found = InstanceTypes(Int[], Int[])
+    for index in 1:take_instance_number!(reader)
+        number = take_instance_number!(reader)
+        slot = find_slot_of_number(bound.program, number)
+        # The instance also has names for the slots of the fields that its code finds by a name.
+        if is_type_slot(names, slot)
+            push!(found.types, get_slot_type(names, slot))
+            push!(found.numbers, number)
+        end
+    end
+    return found
+end
+
+# --------------------------------------------------------------------------------------------------------------- which types have no place
+
+# Whether values of a type can stay (`KEPT_TYPE`), can not stay (`OLD_TYPE`), or have an old value or its memory in them (`OLD_HOLDER`).
+function find_old_kind!(comparison::TypeComparison, type::Int)::Int
+    known = find_value(comparison.kinds, type)
+    if known != 0
+        return known - 1
+    end
+    set_value!(comparison.kinds, type, 1 + KEPT_TYPE)
+    kind = compute_old_kind!(comparison, type)
+    set_value!(comparison.kinds, type, 1 + kind)
+    return kind
+end
+
+# A type that the program of the instance does not have has no value, because an update before this one found none. An address of C stays when the type of its
+# target changed.
+function compute_old_kind!(comparison::TypeComparison, type::Int)::Int
+    old = comparison.old.program
+    new = comparison.new.program
+    names = old.names
+    if is_plain_or_address(names, type) || type == NAME_STRING || !is_type_known(old, type)
+        return KEPT_TYPE
+    end
+    new_type = get_number!(new.names, get_text(names, type))
+    parts = Int[]
+    if is_function_type(names, type)
+        if is_old_function(old, type, new)
+            return OLD_TYPE
+        end
+        parts = find_layout!(old, type).field_types
+    elseif is_shared_type(names, type)
+        parts = [get_shared_content(names, type)]
+    elseif is_vector_type(names, type)
+        parts = [get_element_type(names, type)]
+    elseif is_tuple_type(names, type)
+        parts = get_part_types(names, type)
+    elseif is_open_type(old, type)
+        # The name can belong to a struct now, whose values have another memory than the address in a place of the open type.
+        if is_type_known(new, new_type) && !is_open_type(new, new_type)
+            return OLD_TYPE
+        end
+    else
+        layout = find_layout!(old, type)
+        if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type))
+            return OLD_TYPE
+        end
+        parts = layout.field_types
+    end
+    for part in parts
+        new_part = get_number!(new.names, get_text(names, part))
+        if (lies_in_place(old, part) || lies_in_place(new, new_part)) && find_old_kind!(comparison, part) != KEPT_TYPE
+            return OLD_HOLDER
+        end
+    end
+    if !is_type_known(new, new_type)
+        return OLD_HOLDER
+    end
+    return KEPT_TYPE
+end
+
+# Whether a program has a type of an instance, which can also be that of a function or of the box of a shared variable.
+function is_type_known(program::Program, type::Int)
+    if is_function_type(program.names, type)
+        return has_function(program, type)
+    elseif is_shared_type(program.names, type)
+        return has_type(program, get_shared_content(program.names, type))
+    end
+    return has_type(program, type)
+end
+
+# Whether a value of a type lies in the place that holds it.
+function lies_in_place(program::Program, type::Int)
+    return is_type_known(program, type) && !is_pointer_type(program, type)
+end
+
+# Whether a struct has other supertypes in the newer program.
+function has_new_supertypes(comparison::TypeComparison, type::Int)
+    old = comparison.old.program
+    new = comparison.new.program
+    supertypes = find_supertypes(old, type)
+    new_supertypes = find_supertypes(new, get_number!(new.names, get_text(old.names, type)))
+    if length(supertypes) != length(new_supertypes)
+        return true
+    end
+    for index in 1:length(supertypes)
+        if get_text(old.names, supertypes[index]) != get_text(new.names, new_supertypes[index])
+            return true
+        end
+    end
+    return false
+end
+
+# The pairs of a place and a value that do not fit any more, as the numbers of the type of the place and of the type of the value. A value fits a place of an
+# open type that is above its type, so only a struct with other supertypes makes such a pair. A tuple fits when each part does, and the instance looks at the parts.
+function list_lost_pairs!(comparison::TypeComparison, found::InstanceTypes)
+    old = comparison.old.program
+    new = comparison.new.program
+    values = Int[]
+    places = Int[]
+    is_changed = false
+    for index in 1:length(found.types)
+        type = found.types[index]
+        if !is_type_known(old, type) || is_plain_or_address(old.names, type) || is_function_type(old.names, type) || is_shared_type(old.names, type) || is_tuple_type(old.names, type)
+            continue
+        elseif is_open_type(old, type)
+            push!(places, index)
+        elseif find_old_kind!(comparison, type) == KEPT_TYPE
+            push!(values, index)
+            is_changed = is_changed || has_new_supertypes(comparison, type)
+        end
+    end
+    pairs = Int[]
+    if !is_changed
+        return pairs
+    end
+    for place in places
+        type = found.types[place]
+        new_type = get_number!(new.names, get_text(old.names, type))
+        for value in values
+            if is_subtype(old, found.types[value], type) && !is_subtype(new, get_number!(new.names, get_text(old.names, found.types[value])), new_type)
+                push!(pairs, found.numbers[place])
+                push!(pairs, found.numbers[value])
+            end
+        end
+    end
+    return pairs
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the request
+
+# The slots whose code can run. Each slot that this code reaches needs code too, and a definition with an error has none.
+function list_good_slots(program::Program, slots::Vector{Int})
+    if has_whole_code(program, slots)
+        return slots
+    end
+    good = Int[]
+    for slot in slots
+        if has_whole_code(program, [slot])
+            push!(good, slot)
+        end
+    end
+    return good
+end
+
+function has_whole_code(program::Program, slots::Vector{Int})
+    for slot in find_reached_slots(program, ASK_CODE, slots)
+        if find_question_text!(program, ASK_CODE, slot) == ""
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a value of the type `DataType` can be in an instance. It names the description of a type, which can be another one after the update.
+function has_type_values(names::TextTable, state::InstanceState, found::InstanceTypes)
+    for type in state.types
+        if find_part(type, "DataType", 1) != 0
+            return true
+        end
+    end
+    return has_number(found.types, NAME_DATA_TYPE)
+end
+
+# Append the part of the request `update` that says which values can not stay. `has_changes` says whether an entry of a type changes. Return the places in
+# `state.names` of the variables whose type alone says that they can not stay. The instance can not see that: the type of the place is gone, or the description
+# of the type needs code with an error.
+function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeComparison, state::InstanceState, found::InstanceTypes, has_changes::Bool)
+    old = comparison.old.program
+    names = old.names
+    # A value that lies in a variable has no number before it, so the table can lack its type.
+    needed = Int[]
+    for text in state.types
+        type = get_number!(names, text)
+        slot = get_type_slot(names, type)
+        if !has_number(found.types, type) && !has_number(needed, slot)
+            push!(needed, slot)
+        end
+    end
+    reached = find_reached_slots(old, ASK_CODE, list_good_slots(old, needed))
+    known = InstanceTypes(copy(found.types), copy(found.numbers))
+    for slot in reached
+        if is_type_slot(names, slot) && !has_number(found.types, get_slot_type(names, slot))
+            push!(known.types, get_slot_type(names, slot))
+            push!(known.numbers, get_slot_number!(old, slot))
+        end
+    end
+    kinds = Int[]
+    for index in 1:length(known.types)
+        kind = find_old_kind!(comparison, known.types[index])
+        if kind != KEPT_TYPE && !is_open_type(old, known.types[index])
+            push!(kinds, known.numbers[index])
+            push!(kinds, kind)
+        end
+    end
+    pairs = list_lost_pairs!(comparison, known)
+    flags = 0
+    if has_changes && has_type_values(names, state, known)
+        flags = UPDATE_HAS_NEW_TYPES
+    end
+    lost = Int[]
+    for index in 1:length(state.names)
+        type = get_number!(names, state.types[index])
+        if find_old_kind!(comparison, type) != KEPT_TYPE && (!has_number(known.types, type) || is_open_type(old, type))
+            push!(lost, index)
+        end
+    end
+    if length(lost) > 0
+        flags = flags + UPDATE_ONLY_CHECKS
+    end
+    # When each value can stay, the instance needs no search and no entry.
+    variable_count = length(state.names)
+    if length(kinds) == 0 && length(pairs) == 0 && flags == 0
+        reached = Int[]
+        variable_count = 0
+    end
+    use = use_code!(old, reached, String[])
+    if use.fault != ""
+        error(use.fault)
+    end
+    append_entries!(bytes, store, old, state, reached, use, Int[], SlotNames(Int[], String[]))
+    append_word!(bytes, div(length(kinds), 2))
+    for number in kinds
+        append_word!(bytes, number)
+    end
+    append_word!(bytes, div(length(pairs), 2))
+    for number in pairs
+        append_word!(bytes, number)
+    end
+    append_word!(bytes, flags)
+    append_word!(bytes, variable_count)
+    for index in 1:variable_count
+        append_instance_text!(bytes, state.names[index])
+        place = find_number_place(known.types, get_number!(names, state.types[index]))
+        if place == 0
+            append_word!(bytes, 0)
+        else
+            append_word!(bytes, known.numbers[place])
+        end
+    end
+    return lost
+end
+
+# -------------------------------------------------------------------------------------------------------------------- the answer
+
+# Read the old values that an instance found, and add the variables of `append_old_types!`.
+function take_old_values!(reader::InstanceReader, comparison::TypeComparison, state::InstanceState, lost::Vector{Int})
+    program = comparison.old.program
+    found = OldValues[]
+    named = String[]
+    for index in 1:take_instance_number!(reader)
+        type = get_text(program.names, get_slot_type(program.names, find_slot_of_number(program, take_instance_number!(reader))))
+        count = take_instance_number!(reader)
+        places = String[]
+        for way in 1:take_instance_number!(reader)
+            push!(places, take_place!(reader, program, state))
+            push!(named, places[length(places)])
+        end
+        push!(found, OldValues(type, count, places))
+    end
+    for index in lost
+        if !has_text(named, state.names[index])
+            push!(found, OldValues(state.types[index], 1, [state.names[index]]))
+        end
+    end
+    return found
+end
+
+function write_old_values!(writer::JsonWriter, bound::BoundProgram, old_values::Vector{OldValues})
+    write_key!(writer, "old_values")
+    open_list!(writer)
+    for values in old_values
+        places = String[]
+        for place in values.places
+            push!(places, show_names(bound, place))
+        end
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "struct", show_names(bound, values.type))
+        write_number_field!(writer, "count", values.count)
+        write_texts_field!(writer, "places", places)
+        close_object!(writer)
+    end
+    close_list!(writer)
+end
+
+# Read a place of an old value, such as `table.rows[3]`. A place that no variable reaches starts with what holds the first value, and the type of this value. A long way has a
+# gap in its middle.
+function take_place!(reader::InstanceReader, program::Program, state::InstanceState)
+    names = program.names
+    start = take_instance_number!(reader)
+    number = take_instance_number!(reader)
+    first_type = take_instance_number!(reader)
+    part_count = take_instance_number!(reader)
+    count = take_instance_number!(reader)
+    texts = String[]
+    if start == START_VARIABLE
+        push!(texts, state.names[number])
+    elseif start == START_SCOPED_VALUE
+        push!(texts, combine_texts([get_text(names, find_slot_of_number(program, number)), "[]"]))
+    else
+        push!(texts, show_way_start(program, state, start, number))
+        # The block of an array without its array has a number below 0.
+        if first_type < 0
+            first_type = 0 - first_type
+        end
+        if first_type != 0
+            push!(texts, ": ")
+            push!(texts, get_text(names, get_slot_type(names, find_slot_of_number(program, first_type))))
+        end
+    end
+    for index in 1:count
+        if count < part_count && index == div(count, 2) + 1
+            push!(texts, combine_texts([" ⋯ ", make_number_text(part_count - count), " parts ⋯ "]))
+        end
+        type = get_slot_type(names, find_slot_of_number(program, take_instance_number!(reader)))
+        part = take_instance_number!(reader)
+        push!(texts, show_way_part(program, type, part, take_instance_text!(reader)))
+    end
+    return combine_texts(texts)
+end
+
+function show_way_start(program::Program, state::InstanceState, start::Int, number::Int)
+    if start == START_C
+        return "an address that C keeps"
+    elseif start == START_WORD
+        return combine_texts(["a word of ", state.names[number]])
+    end
+    task = "a task"
+    if number != 0
+        task = combine_texts(["the task of ", get_text(program.names, get_slot_type(program.names, find_slot_of_number(program, number)))])
+    end
+    if start == START_TASK
+        return task
+    elseif number == 0
+        return "the stack of the run"
+    end
+    return combine_texts(["the stack of ", task])
+end
+
+# A part of a value: `[3]` for an element of an array and for a part of a tuple, and `.rows` for a field. `tuple_names` has the names of the parts of a tuple in the
+# place of an open type. The box of a shared variable has no name, because the program does not name it.
+function show_way_part(program::Program, type::Int, part::Int, tuple_names::String)
+    names = program.names
+    if tuple_names != ""
+        return combine_texts([".", get_listed_name(tuple_names, part)])
+    elseif is_shared_type(names, type)
+        return ""
+    elseif is_vector_type(names, type) || is_open_tuple_type(names, type) || is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+        return combine_texts(["[", make_number_text(part), "]"])
+    end
+    return combine_texts([".", get_text(names, find_layout!(program, type).field_names[part])])
+end
+
+# The name at a place in a text such as `width,height`.
+function get_listed_name(text::String, place::Int)
+    first = 1
+    for index in 2:place
+        first = find_part(text, ",", first) + 1
+    end
+    comma = find_part(text, ",", first)
+    if comma == 0
+        return get_text_part(text, first, ncodeunits(text))
+    end
+    return get_text_part(text, first, comma - 1)
+end

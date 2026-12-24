@@ -17,6 +17,7 @@ const INSTANCE_COPY = 6
 const INSTANCE_TYPES = 7
 const INSTANCE_TIME_MOST = 3600              # seconds that `--time` can give a request
 const INSTANCE_REFUSED = -1                  # the outcome of a request that does not fit the instance
+const INSTANCE_HAS_OLD_VALUES = 1            # the outcome of an update when a value can not stay in the newer program
 const INSTANCE_QUESTION = -2                 # a message of the instance that is a question of its code, and not the answer of the request
 const INSTANCE_DROP = 0                      # the words at the end of a request with an edit: the edit did not take effect, or it did
 const INSTANCE_KEEP = 1
@@ -447,9 +448,8 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------------- the update
 
-# Give an instance the newest program of its branch, or of another branch, to which it belongs from then on. A variable that holds a struct that changed
-# refuses the update, and the answer names the way to each such struct. A search in the instance comes first: it leaves marks only on the values that the
-# variables reach, so no later search reads a value of a changed struct that no variable holds.
+# Give an instance the newest program of its branch, or of another branch, to which it belongs from then on. A value that can not stay in this program
+# refuses the update, and the answer says how many such values each type has, and where the first ones are. The instance looks at its values and takes the program in one request.
 function answer_update(store::Store, holder::Holder, name::String, new_branch::String)
     instance = take_instance(store, name)
     connection = instance.connection
@@ -485,43 +485,17 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     bound = open_program(store, state.program)
     use_safety_level!(bound, state.safety_level)
     newest = open_program(store, merged)
-    old_values = OldValue[]
-    functions = find_held_functions(bound.program, state, newest.program)
-    for index in 1:length(state.names)
-        find_old_values!(old_values, String[], bound, newest.program, functions, state.names[index], state.types[index], state.names[index])
-    end
-    for value in old_values
-        reason = find_closure_fault(newest, value.type)
-        if reason != ""
-            close_file(connection)
-            refuse_request(store, show_names(newest, combine_texts(["the update can not compare ", show_function_types(value.type), ", because ", reason])))
-        end
-    end
-    if length(old_values) > 0
-        close_file(connection)
-        write_number_field!(writer, "program", shown)
-        write_number_field!(writer, "newest", number)
-        write_key!(writer, "old_values")
-        open_list!(writer)
-        for value in old_values
-            start_value!(writer)
-            open_object!(writer)
-            write_text_field!(writer, "variable", value.variable)
-            write_text_field!(writer, "way", show_names(bound, value.way))
-            write_text_field!(writer, "struct", show_names(bound, value.type))
-            close_object!(writer)
-        end
-        close_list!(writer)
-        close_object!(writer)
-        return make_answer(false, writer)
-    end
-    run_instance_code(store, bound, state, connection, "GC.gc()", "the search before the update")
+    comparison = TypeComparison(bound, newest, make_number_map())
+    use_safety_level!(newest, state.safety_level)
+    found = ask_instance_types(bound, state, connection)
+    changes = UInt8[]
+    has_changes = append_changed_types!(changes, store, bound, newest, state, found)
     bytes = UInt8[]
     append_word!(bytes, INSTANCE_UPDATE)
     append_word!(bytes, merged)
     append_instance_text!(bytes, branch)
-    use_safety_level!(newest, state.safety_level)
-    append_changed_types!(bytes, store, bound, newest, state, connection)
+    lost = append_old_types!(bytes, store, comparison, state, found, has_changes)
+    append_bytes!(bytes, changes)
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
@@ -531,6 +505,20 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     reason = take_instance_text!(reader)
     if outcome == INSTANCE_REFUSED
         refuse_request(store, reason)
+    elseif outcome == INSTANCE_HAS_OLD_VALUES
+        close_file(connection)
+        old_values = take_old_values!(reader, comparison, state, lost)
+        for values in old_values
+            reason = find_closure_fault(newest, values.type)
+            if reason != ""
+                refuse_request(store, show_names(newest, combine_texts(["the update can not compare ", show_function_types(values.type), ", because ", reason])))
+            end
+        end
+        write_number_field!(writer, "program", shown)
+        write_number_field!(writer, "newest", number)
+        write_old_values!(writer, bound, old_values)
+        close_object!(writer)
+        return make_answer(false, writer)
     end
     if branch != state.branch
         # The same connection, so no other request sees the new branch with the old variable `program`.
@@ -547,50 +535,33 @@ end
 # Append the entries of the types of an instance whose description is another one in a newer program, for example because a struct has another supertype. The
 # table of the instance keeps an entry until a request names its slot, and a value of a type can be in the instance when no request names the type. A type
 # whose call can not run keeps its old entry: `add_held_types!` refuses each request with a variable that can hold such a value, and sends the entry later.
-# Each type of the instance also gets its name of now, because a print of such a value writes it.
-function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundProgram, newest::BoundProgram, state::InstanceState, connection::Int)
+# Each type of the instance also gets its name of now, because a print of such a value writes it. Return whether there is an entry.
+function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundProgram, newest::BoundProgram, state::InstanceState, found::InstanceTypes)
     old = bound.program
     new = newest.program
-    question = UInt8[]
-    append_word!(question, INSTANCE_TYPES)
-    reader = InstanceReader(ask_instance(connection, question), 0)
-    if length(reader.bytes) == 0
-        refuse_request(store, combine_texts(["the instance ", state.name, " ended during the request, and its variables are gone"]))
-    end
     changed = Int[]
     renamed = SlotNames(Int[], String[])
-    for index in 1:take_instance_number!(reader)
-        number = take_instance_number!(reader)
-        slot = find_slot_of_number(old, number)
-        # The instance also has names for the slots of the fields that its code finds by a name.
-        if is_type_slot(old.names, slot)
-            new_slot = get_number!(new.names, get_text(old.names, slot))
-            name = get_shown_type_name(new, get_slot_type(new.names, new_slot))
-            if name != get_shown_type_name(old, get_slot_type(old.names, slot))
-                push!(renamed.numbers, number)
-                push!(renamed.texts, name)
-            end
-            text = find_question_text!(new, ASK_CODE, new_slot)
-            if text != "" && text != find_question_text!(old, ASK_CODE, slot)
-                push!(changed, new_slot)
-            end
+    for index in 1:length(found.types)
+        type = found.types[index]
+        slot = get_type_slot(old.names, type)
+        new_slot = get_number!(new.names, get_text(old.names, slot))
+        name = get_shown_type_name(new, get_slot_type(new.names, new_slot))
+        if name != get_shown_type_name(old, type)
+            push!(renamed.numbers, found.numbers[index])
+            push!(renamed.texts, name)
+        end
+        text = find_question_text!(new, ASK_CODE, new_slot)
+        if text != "" && text != find_question_text!(old, ASK_CODE, slot)
+            push!(changed, new_slot)
         end
     end
-    starts = Int[]
-    if length(changed) > 0
-        obstacles = find_obstacles(newest, list_faults(newest))
-        for slot in changed
-            if find_call_obstacle(new, obstacles, get_slot_type(new.names, slot)) == ""
-                push!(starts, slot)
-            end
-        end
-    end
-    reached = find_reached_slots(new, ASK_CODE, starts)
+    reached = find_reached_slots(new, ASK_CODE, list_good_slots(new, changed))
     use = use_code!(new, reached, String[])
     if use.fault != ""
         error(use.fault)
     end
     append_entries!(bytes, store, new, state, reached, use, Int[], renamed)
+    return length(reached) > 0
 end
 
 # Let the variable `program` of an instance name its new branch. A variable of the agent with this name has another type, and stays.
@@ -622,92 +593,6 @@ function run_instance_code(store::Store, bound::BoundProgram, state::InstanceSta
     end
     if outcome != OUTCOME_PASSED
         refuse_request(store, combine_texts([action, " stopped: ", take_instance_text!(reader)]))
-    end
-end
-
-# A struct that changed in a newer program for a place that holds it, or a function that a value of the instance can not call there, and the way from a variable of an instance to it.
-struct OldValue
-    variable::String
-    way::String
-    type::String                             # the struct or the type of the function, as the program of the instance names it
-end
-
-# The types of the functions that the code of an instance reached. A place of an open type can hold each of them. `old_types` are those of them that no value
-# may have in the newer program of an update.
-struct HeldFunctions
-    types::Vector{Int}
-    old_types::Vector{Int}
-end
-
-# Walk a type of a variable in the program of an instance and in a newer program, and add each struct that changed and each old function, with the way from
-# the variable to it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk. A place of an open type can hold each
-# struct below its type and each function of the instance, so the walk goes into each of them with the same way. A struct that is not below the type of the
-# place any more changed too. The way to a variable of a closure is that to a field with its name.
-function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound::BoundProgram, new::Program, functions::HeldFunctions, variable::String,
-                          type::String, way::String)
-    if has_text(walked, type)
-        return
-    end
-    push!(walked, type)
-    old = bound.program
-    old_type = get_number!(old.names, type)
-    is_function = is_function_type(old.names, old_type)
-    if is_vector_type(old.names, old_type)
-        element = get_text(old.names, get_element_type(old.names, old_type))
-        find_old_values!(found, walked, bound, new, functions, variable, element, combine_texts([way, "[...]"]))
-        return
-    elseif is_shared_type(old.names, old_type)
-        find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, get_shared_content(old.names, old_type)), way)
-        return
-    elseif is_open_tuple_type(old.names, old_type)
-        for part in list_tuple_types(old.names, old_type)
-            find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, part), combine_texts([way, "[...]"]))
-        end
-        return
-    elseif is_open_type(old, old_type)
-        if is_place_of_functions(old, old_type)
-            for function_type in functions.types
-                find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, function_type), way)
-            end
-        end
-        for below in list_types_below!(bound, old_type)
-            below_type = get_text(old.names, below)
-            # Each struct can be a part of a tuple of the type `NamedTuple`.
-            if old_type == NAME_NAMED_TUPLE || is_subtype(new, get_number!(new.names, below_type), get_number!(new.names, type))
-                find_old_values!(found, walked, bound, new, functions, variable, below_type, way)
-            else
-                push!(found, OldValue(variable, way, below_type))
-            end
-        end
-        return
-    elseif is_tuple_type(old.names, old_type)
-        parts = get_part_types(old.names, old_type)
-        part_names = list_layout_names(old.names, old_type)
-        for index in 1:length(parts)
-            part_way = combine_texts([way, "[", make_number_text(index), "]"])
-            if is_named_tuple_type(old.names, old_type)
-                part_way = combine_texts([way, ".", get_text(old.names, part_names[index])])
-            end
-            find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, parts[index]), part_way)
-        end
-        return
-    elseif is_function
-        if has_number(functions.old_types, old_type) || !has_number(functions.types, old_type) && is_old_function(old, old_type, new)
-            push!(found, OldValue(variable, way, type))
-            return
-        end
-    elseif is_plain_type(old_type) || old_type == NAME_STRING || !has_layout(old, old_type)
-        return
-    end
-    layout = find_layout!(old, old_type)
-    new_type = get_number!(new.names, type)
-    if !is_function && (!has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type)))
-        push!(found, OldValue(variable, way, type))
-        return
-    end
-    for index in 1:length(layout.field_types)
-        field_way = combine_texts([way, ".", get_text(old.names, layout.field_names[index])])
-        find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, layout.field_types[index]), field_way)
     end
 end
 
@@ -801,21 +686,6 @@ function has_function(program::Program, type::Int)
     end
     name = get_named_function(program.names, type)
     return is_value_function(name) || length(list_methods(program, name)) > 0
-end
-
-# The types of the functions that a variable of an instance can hold.
-function find_held_functions(old::Program, state::InstanceState, new::Program)
-    functions = HeldFunctions(Int[], Int[])
-    for kept in state.kept_types
-        type = get_slot_type(old.names, find_slot_of_number(old, kept.slot))
-        if is_function_type(old.names, type) && has_function(old, type)
-            push!(functions.types, type)
-            if is_old_function(old, type, new)
-                push!(functions.old_types, type)
-            end
-        end
-    end
-    return functions
 end
 
 # Add the types of the functions and of the structs with methods of their call that the variables of a request can hold to the slots that it reaches. An older

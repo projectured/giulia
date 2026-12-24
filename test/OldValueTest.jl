@@ -249,6 +249,16 @@ const OLD_VALUE_PROGRAM = """
         stop_instance(instance)
     end
 
+    @testset "with a value that only the server knows, the instance names the others and does not take the program" begin
+        instance = start_instance(compiled; has_backup = false)
+        evaluate!(instance, "label = Label(\"a\")")
+        for (old, values) in (["Point"] => [], ["Label"] => [("Label", 1, ["label"])])
+            outcome, _, reason, found = send_update!(instance, 2; old, only_checks = true)
+            @test (outcome, reason, found, get_state(instance).program) == (1, "", values, 1)
+        end
+        stop_instance(instance)
+    end
+
     @testset "in a run, the stack of a task and the value of a `with` count" begin
         slot = compiled.slot_numbers["type Label"]
         function send_from_run(code)

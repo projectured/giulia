@@ -43,8 +43,8 @@
 //   stop:      4
 //   update:    5; the number of the newer program, and its branch, which is the branch of the instance from then on; the slots, the entries and the names of
 //              the types of the variables in the program of now, as at the start of an evaluate; the count of the types whose values can not stay, and for each its
-//              slot and its `enum OldKind`; the count of the pairs of a place and a value that do not fit any more, and the two slots of each; 1 when the
-//              entry of a type can change that a value of `DataType` names, or 0; the count of the variables, and for each its name and the slot of its type, or 0 when no
+//              slot and its `enum OldKind`; the count of the pairs of a place and a value that do not fit any more, and the two slots of each; the
+//              sum of the flags of `enum UpdateFlag`; the count of the variables, and for each its name and the slot of its type, or 0 when no
 //              entry describes it; then the slots, the entries and the names of the types whose description is another one in the newer program
 //   types:     7
 //   copy:      6; the name of the copy. After the request comes one number, with the control socket and the listening socket of the copy as files
@@ -95,6 +95,10 @@
 enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6, REQUEST_TYPES = 7 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
 enum { HAS_OLD_VALUES = 1 };            // the outcome of an update when a value of the instance can not stay in the newer program
+enum UpdateFlag {
+    HAS_NEW_TYPES = 1,                  // the entry of a type changes, and a value of `DataType` can name it
+    ONLY_CHECKS = 2                     // the server knows a value that can not stay, so the instance gives the others and does not take the program
+};
 enum { MESSAGE_BRANCH = 8, MESSAGE_PLACE = 11 };        // the messages of `server/Holder.gl` that an instance sends and takes; each other one ends it
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
 
@@ -907,7 +911,7 @@ static void tell_branch(void) {
 static bool is_type(int64_t slot) { return slot >= 1 && slot <= program.slot_count && program.names[slot] && program.table[slot]; }
 
 // Read which values can not stay in the newer program. Return why the lists do not fit the table, or NULL.
-static const char *take_old_types(Reader *reader, OldTypes *types, bool *has_new_types) {
+static const char *take_old_types(Reader *reader, OldTypes *types, int64_t *flags) {
     types->slot_count = program.slot_count;
     types->kinds = allocate(program.slot_count + 1, sizeof *types->kinds);
     const char *refusal = NULL;
@@ -922,7 +926,7 @@ static const char *take_old_types(Reader *reader, OldTypes *types, bool *has_new
         types->pairs[index] = take_number(reader);
         if (!is_type(types->pairs[index])) refusal = "a pair of types of the request is outside the table";
     }
-    *has_new_types = take_number(reader) != 0;
+    *flags = take_number(reader);
     types->variable_count = take_count(reader, 2 * 8);
     types->variables = allocate(types->variable_count, sizeof *types->variables);
     for (int64_t index = 0; index < types->variable_count; index++) {
@@ -956,18 +960,19 @@ static bool update(int connection, Reader *reader) {
     Text *new_branch = take_text(reader);
     OldTypes types = {0};
     OldReport report = {0};
-    bool has_new_types = false;
+    int64_t flags = 0;
     const char *refusal = take_entries(reader);
-    if (!refusal) refusal = take_old_types(reader, &types, &has_new_types);
-    if (!refusal && !reader->is_short && (has_new_types || has_old_types(&types))) {
+    if (!refusal) refusal = take_old_types(reader, &types, &flags);
+    if (!refusal && !reader->is_short && (flags & HAS_NEW_TYPES || has_old_types(&types))) {
         hold_variables(NULL, 0);
         forget_last_run(&program);
         find_old_values(program.table, &types, &report);
     }
-    if (!refusal && !reader->is_short && report.count == 0) refusal = take_entries(reader);
+    bool has_old_values = report.count > 0 || flags & ONLY_CHECKS;
+    if (!refusal && !reader->is_short && !has_old_values) refusal = take_entries(reader);
     bool is_whole = !reader->is_short || refusal;
-    if (is_whole && !refusal && report.count == 0) {
-        if (has_new_types) correct_type_values(program.table, &types);
+    if (is_whole && !refusal && !has_old_values) {
+        if (flags & HAS_NEW_TYPES) correct_type_values(program.table, &types);
         program_number = number;
         Text *old_branch = branch;
         branch = new_branch;
@@ -977,7 +982,7 @@ static bool update(int connection, Reader *reader) {
     free(new_branch);
     if (is_whole) {
         Writer answer = make_answer();
-        add_number(&answer, refusal ? REFUSED : report.count > 0 ? HAS_OLD_VALUES : 0);
+        add_number(&answer, refusal ? REFUSED : has_old_values ? HAS_OLD_VALUES : 0);
         add_number(&answer, getpid());
         add_text(&answer, refusal ? refusal : "", refusal ? (int64_t)strlen(refusal) : 0);
         add_old_values(&answer, &report);

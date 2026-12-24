@@ -284,7 +284,7 @@ Send an update as the server does. `old` has the types whose values can not stay
 that of a value that does not fit any more. `entries` has a slot and an offset for each type with a new description. Return the outcome, the process, the reason, and the old
 values of `read_old_values`, or `nothing` when the instance is gone.
 """
-function send_update!(instance::TestInstance, program::Integer; branch = "main", old = String[], holders = String[], pairs = Pair{String,String}[], entries = Int[])
+function send_update!(instance::TestInstance, program::Integer; branch = "main", old = String[], holders = String[], pairs = Pair{String,String}[], entries = Int[], only_checks = false)
     slots = [Compiler.TYPE_SLOT_START * type for type in instance.types]
     type_entries, type_names = add_needed_slots!(instance, slots)
     # The server knows only the types that the instance has.
@@ -301,7 +301,7 @@ function send_update!(instance::TestInstance, program::Integer; branch = "main",
     foreach(type -> write(message, Int64[get_number(type), 2]), holders)
     write(message, Int64(length(pairs)))
     foreach(((place, type),) -> write(message, Int64[get_number(place), get_number(type)]), pairs)
-    write(message, Int64[!isempty(entries), length(instance.names)])
+    write(message, Int64[!isempty(entries) + 2 * only_checks, length(instance.names)])
     foreach((name, slot) -> (write_instance_text(message, name); write(message, Int64(instance.compiled.slot_numbers[slot]))), instance.names, slots)
     # The new entries, without a name of a type and without a type that a variable can keep.
     write(message, Int64[0, length(entries) ÷ 2, entries..., 0, 0])
