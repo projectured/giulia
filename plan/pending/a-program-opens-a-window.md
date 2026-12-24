@@ -343,7 +343,7 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
     fails without it; and a test that a `Ref{Float64}` counts as a float
   - [x] a run in which C keeps the address of a `Ref` while a search for free memory moves the other values. The first form of this test also passed without the rule, because a page with a value whose
     address is on the stack does not move. So another object holds the `Ref` now, and it lies in another page. Without the rule, the program then reads the old value after C wrote.
-  - [ ] the program of the window with `Ref`, and measures 1, 2 and 4 again. It gives C a `Ref` for each rectangle, for the size of the picture, and for each event. So no event lies in the
+  - [x] the program of the window with `Ref`, and measures 1, 2 and 4 again (section 8). It gives C a `Ref` for each rectangle, for the size of the picture, and for each event. So no event lies in the
     memory of C any more.
   - [ ] a new seed, the records, the documents and the decision 179
 
@@ -380,6 +380,18 @@ over numbers has this difference, and not only a loop over the memory of C.
 The exact measures of the whole system, on 2026-12-23, against the branch before this one: the compiler as a file is 1.3 % larger, a build needs 1.1 % more instructions, and the
 compiler needs 0.55 % fewer for its own source. A round of `CompilerRounds` needs 4.3 % more, because one more search for free memory falls into the three rounds that the
 measure counts. Over 12 rounds it is 1.5 %, and on the same source the compiler needs 0.01 % more. The owner accepted the records on 2026-12-22 and 2026-12-23.
+
+The results of step 4, on 2026-12-24, in jobs with 2 cores beside other work on the machine. "Julia" is `julia -O2`, and the executable has the code for the processor of the machine:
+
+| | Result | Holds |
+|---|---|---|
+| 1 | At the safety levels 1 and 0, 33 µs against 34 µs in Julia. At the default level 2, 244 to 255 µs. | at the levels 1 and 0 |
+| 2 | 36.3 µs against 34.4 µs in Julia, which is 1.06 times, at the level 2. Each of the 201 rectangles of a frame has a `Ref`. | yes |
+| 4 | 2.3 s, with the start of the server | no, as before |
+
+**The cause for measure 1** is not this step. Since the fact `same_result`, each `unsafe_load` at the level 2 first asks whether a method that declares `same_result` is active. LLVM does not know that the
+code behind this check ends the run, so it reads the word of the machine in each pass and makes no vector instructions. **Trial:** with `noreturn` and `unreachable` behind the call in `write_read_helper`
+of `CMemory.gl`, which are two lines, the level 2 needs 34 µs. The trial is not in the branch. **The owner decides** whether step 4 takes it.
 
 ## 9. Not in this plan
 
