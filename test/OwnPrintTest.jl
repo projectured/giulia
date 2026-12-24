@@ -118,3 +118,29 @@ end
         end
     end
 end
+
+# Each function as a value of an open type gets 0 to 4 values. When no method of stock Julia takes them, the call throws a `MethodError` and the `catch` takes it. When only Julia
+# takes them, the run ends with this reason, and no `catch` takes it.
+@testset "a call of a print as a value that only Julia takes ends the run" begin
+    values = ["", "IOBuffer()", "1", "IOBuffer(), 1", "1, 2", "IOBuffer(), IOBuffer()", "IOBuffer(), \"a\", \"b\"", "1, 2, 3", "IOBuffer(), 1, 2, 3"]
+    program = "struct Label\n name::String\nend\n\nfunction open_value(value)::Any\n return value\nend\n" * join(map(0:4) do count
+        arguments = join(["value_$index" for index in 1:count], ", ")
+        "function call_value(action$(count == 0 ? "" : ", ")$arguments)::String\n try\n  (action::Function)($arguments)\n catch\n  return \"a catch\"\n end\n return \"takes\"\nend\n"
+    end)
+    stock = Module()
+    Core.eval(stock, Meta.parseall(program))
+    calls = ["call_value(open_value($name)$(arguments == "" ? "" : ", ")$arguments)" for name in ("print", "show", "showerror") for arguments in values]
+    taken = [redirect_stdout(() -> Core.eval(stock, Meta.parse(call)), devnull) == "takes" for call in calls]
+    tests = join("function test_$index()\n return $call == \"$(taken[index] ? "takes" : "a catch")\"\nend\n" for (index, call) in enumerate(calls))
+    mktempdir() do folder
+        with_new_server(folder) do send
+            for method in ("", "function Base.print(io::IO, label::Label)\n print(io, label.name)\nend\n")
+                @test first(send("set", "main"; input = program * tests * method)) == 0
+                problems = ask_json(send, "test", "main", "--all")["problems"]
+                limits = [parse(Int, problem["test"][6:end-2]) for problem in problems if contains(get(problem, "reason", ""), r"^Giulia has no call of typeof\(\w+\) with .* yet, and Julia has one$")]
+                @test length(limits) == length(problems) && all(index -> taken[index], limits)
+                @test issetequal(limits, [1, 2, 3, 5, 7, 8, 9, 11, 12])
+            end
+        end
+    end
+end

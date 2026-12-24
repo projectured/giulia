@@ -505,3 +505,19 @@ function find_blocking_method(program::Program, slot::Int)
     end
     return definition
 end
+
+# The same for a reader of the answers, which stands outside of the questions. When the method of an exact code has an error, the answer about the function of the
+# exact code names the method, and it did not ask for the body of the exact code. The body then has an answer only when another question needed it, so this
+# function does not ask for it.
+function find_answered_obstacle(program::Program, slot::Int)
+    if is_exact_slot(program.names, slot)
+        text = ask(program, ASK_FUNCTION, slot)
+        if text != ""
+            answer = read_function_answer(program, text)
+            if length(answer.error_nodes) == 0 && answer.obstacle != 0 && answer.obstacle == find_code_definition(program, slot)
+                return answer.obstacle
+            end
+        end
+    end
+    return find_blocking_method(program, slot)
+end

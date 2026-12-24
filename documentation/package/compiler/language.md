@@ -1644,7 +1644,7 @@ reach the method.
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that Julia does not convert to `T` |
 | ``Int is a type, so this is an array with its elements, and no place for a value`` | `T[index] = value` with a type `T` |
-| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(a)` or `:1` |
+| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)`, `:(a)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
 | ``` `sqrt` needs a number, … gives …``` | `sqrt` or `round` of a character, a text or another value that is no number |
@@ -1908,7 +1908,8 @@ Each of them has a plan:
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
 - `IOBuffer` takes no value, no `read` and no `seek`.
 - `:key => value` stands only in the brackets of an `IOContext`. So `context = :limit => true` of `repr` and `sprint` is refused, and a program writes `context = IOContext(IOBuffer(), :limit => true)`.
-- `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. `println` is no value.
+- `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. When only the run knows that `f` is `print`, such a call ends the run, and no `catch` takes this end. The same holds for `show` with one value.
+  `println` is no value.
 - An own method of `showerror` has two arguments. Julia also takes one with a third argument for the calls that waited.
 - The print of a struct below `Integer`, `AbstractString` or `AbstractChar` works, where that of Julia stops ([The print of a value](#the-print-of-a-value)).
 - For an own type of `IO` with a method for a `String` and none for a byte, `print(io, 'a', 1.5)` calls this method. Julia writes a character and a float byte for byte, so it throws there.

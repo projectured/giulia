@@ -90,7 +90,7 @@ or removes one.
 | `saved_origins` | such a program that has a file `origins` in git: the text of this file, with the long numbers of the definitions ([git.md](git.md#where-a-definition-came-from)). It also has a row in `kept` with the reason `origins`. |
 | `waiting_origins` | an entry of `origins` for one definition whose program the store does not have yet: the hash of the files of this program, the program that was made from it, and the long number of the definition. This program has a row in `saved_origins`. |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
-| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row, and so does a request whose tests run before the branch gets the program, with the reason `candidate <number of the branch>` ([server.md](server.md#a-branch-whose-tests-must-pass)). A new table that names a program also gives it a row here, so an older server keeps the program too. |
+| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row, and so does a request whose tests run before the branch gets the program, with the reason `candidate <number of the branch>` ([server.md](server.md#a-branch-whose-tests-must-pass)). A request that gives a program to an instance gives it a row with the reason `instance` ([below](#a-collect-beside-a-request-about-an-instance)). A new table that names a program also gives it a row here, so an older server keeps the program too. |
 | `branch_settings` | a setting of a branch: the number of the branch, a name and a value. The names of today are `git` and `tests`. |
 | `git_branches` | the newest commit of the git branch that follows a branch, which the store made or from which it went on, and the reason why commits wait |
 | `waiting_commits` | a commit that git does not have yet: its branch, its program, its author, its time, its text, and the commit from which the last try started ([git.md](git.md#a-move-and-its-commit)) |
@@ -183,8 +183,18 @@ origins:   program | origin | definition
 
 The number of a program is never used for another one. The number of a slot goes only with all computed tables, and then all machine code goes too.
 
+### A `collect` beside a request about an instance
+
 `collect` asks each instance for its program before its transaction. An instance that runs a request does not answer, so `collect` is refused until
-the request ends.
+the request ends. An instance can get a program, or another name, after `collect` looked for it. So the requests and `collect` share two things
+([decision 202](../../design/architecture-decisions.md#202-a-request-that-gives-a-program-to-an-instance-gives-it-a-row-first)):
+
+| What | A request that gives a program to an instance: `start`, `update`, `copy-instance`, `exchange-instances` | `collect` |
+| --- | --- | --- |
+| the rows of `kept` with the reason `instance` | adds a row for the program, in the transaction that finds or stores it, before the instance gets it | keeps the program of each row. When a row came after its search, it begins again. |
+| the lock of the folder `instances/` | holds it shared from before the row until its end | tries one time to get the lock alone, and never waits for it. When it has the lock alone, each such request ended, so it deletes the rows. Then it holds the lock shared. |
+
+A request that dies leaves its row. The next `collect` that has the lock alone deletes it. An instance has no such lock, because the file closes at the start of its process.
 
 Machine code goes only when no process can call it
 ([decision 32](../../design/architecture-decisions.md#32-machine-code-goes-only-when-no-process-can-call-it)). The two servers keep this rule in

@@ -231,17 +231,24 @@ function check_type_parts!(program::Program, layout::Layout, node::Node, type::I
         return true
     end
     message = ""
+    has_types = true
     for part in get_type_arguments(names, type)
         if !is_type_value(names, part)
             part_type = get_part_type(names, part)
             if !check_named_types!(program, layout, node, part_type)
-                return false
+                # The numbers of the things give the order of the members of a union, so each member is checked.
+                if !is_union_type(names, type)
+                    return false
+                end
+                has_types = false
             elseif message == "" && !grows_with_parts(names, type)
                 message = show_unknown_types(describe_inner_union(program, part_type))
             end
         end
     end
-    if message == ""
+    if !has_types
+        return false
+    elseif message == ""
         message = describe_parts_fault(program, type)
     end
     if message != ""

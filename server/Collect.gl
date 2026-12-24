@@ -2,8 +2,9 @@
 # `field_users`, `places` and `readers` get only the rows of what stays. What stays gives the same answers as before. Only an edit that brings back an old content compiles
 # and tests again.
 
-# The answers whose blocks stay, and the results that stay, by their runs and the numbers of their code.
+# What stays: the programs of the instances, the answers whose blocks stay, and the results by their runs and the numbers of their code.
 struct KeptWork
+    instances::Vector{Int}
     answers::NumberMap
     runs::Vector{Int}
     codes::Vector{Vector{Int}}
@@ -30,14 +31,11 @@ const PART_ROOM = 256                        # a key of a part is `thing * PART_
 
 # Delete what no branch needs, and say how many programs, contents, blocks and results went away and how many stay.
 function answer_collect(store::Store)
-    # A program of a branch can need a new check, which a request writes itself, and an instance can wait for the store. So this part comes before the
-    # transaction.
-    instances = list_instance_programs(store)
-    work = find_kept_work(store, instances)
-    start_writing!(store)
+    lock = lock_instances_for_collect!(store)
+    work = start_collecting!(store)
     add_to_list!(store, LIST_COLLECTS, read_collect_count(store) + 1)
     before = count_collected_rows(store)
-    collect_programs!(store, instances)
+    collect_programs!(store, work.instances)
     collect_checks!(store)
     statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)
         OR requires != 0 AND requires NOT IN (SELECT version FROM changes WHERE part = ?) OR provides != 0 AND provides NOT IN (SELECT version FROM changes WHERE part = ?)
@@ -59,6 +57,7 @@ function answer_collect(store::Store)
         write_code_file!(store)
     end
     end_writing!(store)
+    close_file(lock)
     delete_old_code_files!(store)
     writer = make_json_writer()
     open_object!(writer)
@@ -68,6 +67,24 @@ function answer_collect(store::Store)
     write_collected_counts!(writer, before, after, false)
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Find what stays, and begin the transaction. A program of a branch can need a new check, which a request writes itself, and an instance can wait for the store. So
+# the search comes before the transaction. When an instance got a new program meanwhile, or another `collect` ended, the search begins again.
+function start_collecting!(store::Store)::KeptWork
+    instances = list_instance_programs(store)
+    count = read_collect_count(store)
+    work = find_kept_work(store, instances)
+    start_writing!(store)
+    is_known = read_collect_count(store) == count
+    for number in list_requested_programs(store)
+        is_known = is_known && has_number(instances, number)
+    end
+    if is_known
+        return work
+    end
+    cancel_writing!(store)
+    return start_collecting!(store)
 end
 
 # The tables whose rows the answer counts.
@@ -106,7 +123,7 @@ end
 # The code and the results that the programs of the branches, their candidates, and the programs of the instances use: the code of each function and of each C function and
 # type that it needs, the code that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store, instances::Vector{Int})
-    work = KeptWork(make_number_map(), Int[], Vector{Int}[])
+    work = KeptWork(instances, make_number_map(), Int[], Vector{Int}[])
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
     for number in add_new_numbers!(take_numbers!(statement), instances)
         bound = open_program(store, number)

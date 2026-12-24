@@ -572,18 +572,26 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             end
             """
         first_methods = "function add_part(first::Int, second)\n    return 1\nend\nfunction add_part(first, second::Int)\n    return 2\nend\n"
-        # The record of a test has one row for the same selection.
+        # The record of a test has one row for the same selection. A row has the types of all arguments, so 17,000 rows of this call do not fit into the record.
+        others = join((", a$index" for index in 3:62))
         many = """
+            function add_many(first::Int, second$others)
+                return 1
+            end
+            function add_many(first, second::Int$others)
+                return 2
+            end
             function test_many()
                 count = 0
-                for index in 1:300000
+                value = open_value(1)
+                for index in 1:17000
                     try
-                        count = count + add_part(open_value(index), open_value(index))::Int
+                        count = count + add_many(value$(", value"^61))::Int
                     catch
                         count = count + 3
                     end
                 end
-                return count == 900000
+                return count == 51000
             end
             """
         make_method(result) = "function add_part(first::Int, second::Int)\n    return $result\nend\n"

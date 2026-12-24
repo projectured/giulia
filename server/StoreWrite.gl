@@ -312,17 +312,34 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     program.answered = Int[]
 end
 
-# Answer the function of each slot with a tree that the compiler makes, such as a method of default values, when a function asked for its result type,
-# also through the code of another such slot. The store then has the answers of these slots, and a function that calls one of them is blocked by the
-# definition behind it, as the server in Julia finds it. After an edit, the program answers these questions again with the others.
+# Answer the function of each slot with a tree that the compiler makes, such as a method of default values, when a function asked for its result type or calls it,
+# also through the code of another such slot. The answer about a function names the slots that it calls. A function with an error, or one that needs a definition with an
+# error, has no code that asks for them, and it can stop before it asks for the result type of a call. The store then has the answers of these slots, with their errors
+# and their warnings, and a function that calls one of them is blocked by the definition behind it, as the server in Julia finds it. After an edit, the program answers
+# these questions again with the others.
 function answer_made_slots!(program::Program)
     index = 1
     while index <= length(program.answered)
-        question = program.questions[program.answered[index]]
-        if question.kind == ASK_RESULT_TYPE && has_made_tree(program.names, question.name) && !has_known_answer(program, ASK_FUNCTION, question.name)
-            find_answer!(program, get_question!(program, ASK_FUNCTION, question.name))
+        number = program.answered[index]
+        question = program.questions[number]
+        if question.kind == ASK_RESULT_TYPE
+            answer_made_slot!(program, question.name)
+        elseif question.kind == ASK_FUNCTION && get_question_state(program, number) == STATE_VALID
+            text = get_answer_text!(program, question.answer)
+            if text != ""
+                for slot in read_function_answer(program, text).called_slots
+                    answer_made_slot!(program, slot)
+                end
+            end
         end
         index = index + 1
+    end
+end
+
+# Answer the function of a slot when the compiler makes the tree of the slot and the memory has no answer yet.
+function answer_made_slot!(program::Program, slot::Int)
+    if has_made_tree(program.names, slot) && !has_known_answer(program, ASK_FUNCTION, slot)
+        find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
     end
 end
 

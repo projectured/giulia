@@ -34,7 +34,7 @@
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
 #   files      20 series of 40 calls that make, change, read and ask for files and folders with random paths: Giulia, stock Julia with the code of the library, and
-#              the functions of stock Julia give the same results, the same exceptions and the same files
+#              the functions of stock Julia give the same results, the same exceptions and the same files. And 20 series of 60 actions on files that stay open
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   queues     2,100 series of changes of an array, 100 for each of 21 types of an element, in the settings of `memory`: each array holds what it holds in
@@ -108,7 +108,7 @@ const COMPARISONS = Dict(
     "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
     "repeats" => (; helper = "RepeatComparison", short = 8, night = 300, compare = random -> compare_repeated_runs(random, 10)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
-    "files" => (; helper = "FileComparison", short = 24, night = 1000, compare = random -> compare_files(random, 20, 40)),
+    "files" => (; helper = "StreamComparison", short = 24, night = 1000, compare = random -> map(+, compare_files(random, 20, 40), compare_streams(random, 20, 60))),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
@@ -158,9 +158,9 @@ const OUTPUT_OF_A_ROUND = 200_000
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
-# does not show here. A process of `harmless` with four rounds needed 6,275 MB. A round of `instances` needs up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
+# does not show here. A process of `harmless` and a round of `instances` need up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
 # processes. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 6.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4)
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws has a fault."

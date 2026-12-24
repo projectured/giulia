@@ -141,14 +141,20 @@ struct TestChange
 end
 
 # The result of each test of a request that can run, the tests that can not run with the definition that has the error, the tests with another outcome than
-# before, and what the run needed.
+# before, and what the run needed. When the server could not make some machine code, `faults` says why, and `unmade` has the blocked tests that need this code.
 struct TestReport
     results::Vector{TestResult}
     blocked::Vector{Int}
     error_slots::Vector{Int}
+    faults::Vector{String}
+    unmade::Vector{Int}
     changes::Vector{TestChange}
     compiled::Vector{Int}
     ran::Vector{Int}
+end
+
+function make_test_report()
+    return TestReport(TestResult[], Int[], Int[], String[], Int[], TestChange[], Int[], Int[])
 end
 
 # The slots of the tests of a program. A test has no argument, also no keyword.
@@ -170,11 +176,12 @@ end
 function run_program_tests(bound::BoundProgram, request::TestRequest)
     program = bound.program
     obstacles = find_obstacles(bound, list_faults(bound))
-    report = TestReport(TestResult[], Int[], Int[], TestChange[], Int[], Int[])
+    report = make_test_report()
     tests = request.tests
     if length(tests) == 0
         tests = list_tests(program)
     end
+    waiting = Int[]
     kept_outcomes = make_number_map()            # the outcome of each kept result, plus 1
     for test in tests
         error_slot = find_value(obstacles.error_slots, test)
@@ -184,39 +191,80 @@ function run_program_tests(bound::BoundProgram, request::TestRequest)
         else
             result = find_kept_result(program, test)
             if result.outcome < 0 || request.is_again
-                push!(report.ran, test)
+                push!(waiting, test)
                 set_value!(kept_outcomes, test, result.outcome + 1)
             else
                 push!(report.results, result)
             end
         end
     end
-    if length(report.ran) > 0
-        for result in run_and_keep_tests!(program, report.ran, report.compiled, request.is_again)
-            push!(report.results, result)
-            before = find_value(kept_outcomes, result.test) - 1
-            if before >= 0 && before != result.outcome
-                push!(report.changes, TestChange(result.test, before, result.outcome))
-            end
+    for result in run_waiting_tests!(program, waiting, report, request.is_again)
+        push!(report.results, result)
+        before = find_value(kept_outcomes, result.test) - 1
+        if before >= 0 && before != result.outcome
+            push!(report.changes, TestChange(result.test, before, result.outcome))
         end
     end
     return report
 end
 
-# Run some tests and keep their results. `compiled` gets the slots whose code the run made. With `is_again`, a test can have a kept result, and the new result
-# takes its place.
-function run_and_keep_tests!(program::Program, tests::Vector{Int}, compiled::Vector{Int}, is_again::Bool)
-    reached = find_reached_slots(program, ASK_CODE, tests)
+# Run some tests and keep their results. With `is_again`, a test can have a kept result, and the new result takes its place. This request ends when the server
+# can not make the machine code for one of them.
+function run_and_keep_tests!(program::Program, tests::Vector{Int}, is_again::Bool)
+    report = make_test_report()
+    results = run_waiting_tests!(program, tests, report, is_again)
+    if length(report.faults) > 0
+        error(report.faults[1])
+    end
+    return results
+end
+
+# The same for a report, which gets the slots whose code the run made, and the tests that ran. A test that reaches a function without machine code is blocked by
+# this function, and the others run.
+function run_waiting_tests!(program::Program, waiting::Vector{Int}, report::TestReport, is_again::Bool)::Vector{TestResult}
+    if length(waiting) == 0
+        return TestResult[]
+    end
+    reached = find_reached_slots(program, ASK_CODE, waiting)
     use = use_code!(program, reached, [TEST_SIGNATURE])
-    if use.fault != ""
-        error(use.fault)
-    end
     for slot in use.compiled
-        push!(compiled, slot)
+        push!(report.compiled, slot)
     end
-    results = run_tests(program, use, reached, tests)
+    if use.fault != ""
+        if has_number(use.failed, 0)
+            error(use.fault)
+        end
+        push!(report.faults, use.fault)
+        # Each slot without code is one that a test reaches, so fewer tests wait.
+        return run_waiting_tests!(program, block_unmade_tests!(program, waiting, report, use.failed), report, is_again)
+    end
+    for test in waiting
+        push!(report.ran, test)
+    end
+    results = run_tests(program, use, reached, waiting)
     keep_results!(program, results, is_again)
     return results
+end
+
+# Block each test that reaches a slot without machine code. Return the others.
+function block_unmade_tests!(program::Program, waiting::Vector{Int}, report::TestReport, failed::Vector{Int})
+    others = Int[]
+    for test in waiting
+        unmade = 0
+        for slot in find_reached_slots(program, ASK_CODE, [test])
+            if unmade == 0 && has_number(failed, slot)
+                unmade = slot
+            end
+        end
+        if unmade == 0
+            push!(others, test)
+        else
+            push!(report.blocked, test)
+            push!(report.error_slots, unmade)
+            push!(report.unmade, test)
+        end
+    end
+    return others
 end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
@@ -777,6 +825,9 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::Te
     problems = list_problems(bound, report, AnswerRoom(request.limit, 3))
     shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report)], request.limit)
     open_object!(writer)
+    if length(report.faults) > 0
+        write_text_field!(writer, "error", combine_texts(["a fault in the server: ", show_names(bound, report.faults[1])]))
+    end
     write_number_field!(writer, "passed", count_passed(report))
     outside_count = count_outside_tests(bound.program, report)
     if outside_count > 0
@@ -867,7 +918,7 @@ function describe_problem(bound::BoundProgram, problem::TestResult, name::String
     return entry
 end
 
-# The tests that can not run, each one with the definition that has the error.
+# The tests that can not run, each one with the definition that has the error, or whose machine code the server could not make.
 function list_blocked_tests(bound::BoundProgram, report::TestReport)
     names = String[]
     for test in report.blocked

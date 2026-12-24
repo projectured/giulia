@@ -310,6 +310,13 @@ text that writes a letter of the name as an escape, such as `"\x73ize"`. A test 
 A merge can bring only one half of the change. When it brings the new name into the branch, the answer lists all uses of the old one. When the branch got the new name before, its agent saw these uses then. So the
 answer lists only the definitions that the merge brought or changed. An edit with `--from` an older program is a merge too.
 
+When the server can not make the machine code of a function, `tests` starts with the field `error`, and the tests that reach the function are in `blocked`. This is a fault of the server and
+not of the program. The other tests have their results:
+
+```
+"tests": {"error": "a fault in the server: the machine code of wrap(Int): …", "passed": 2, "problems": [], "blocked": [{"test": "test_wrap()", "error_in": "wrap(Int)"}], …}
+```
+
 `errors` holds each error of the program, and `blocked_count` is the number of the other functions that can not run because of them. `load` gives both too. When a
 call with values of open types can fit two methods without a winner, the answer has the field `warnings` after `blocked_count`, in the form of `errors`. A warning
 blocks nothing, but the run stops at such a call for such values:
@@ -349,6 +356,8 @@ An agent can change this text and send it back. What `set` does with it depends 
 | the comment of a group | changes when the text has one | is the one of the text, or none |
 | a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
 
+- **The line of a group** is `# group `, the name of the group, and any spaces. A text with the line ends of Windows is the same text. A first line with a name that is no name of a group, such as
+  `# group motion`, is refused when no definition is directly below it, and so is a first line with a space in front of it. Directly above a definition, it is a line of its comment.
 - **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
   stays when it has a method in one of them. A struct that the text leaves out is then the function of these methods, and the answer names it with `changed`.
 - **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.

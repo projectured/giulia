@@ -21,6 +21,7 @@ const INSTANCE_QUESTION = -2                 # a message of the instance that is
 const INSTANCE_DROP = 0                      # the words at the end of a request with an edit: the edit did not take effect, or it did
 const INSTANCE_KEEP = 1
 const INSTANCE_DROP_REASON = "the edit of the request did not take effect"
+const INSTANCE_REASON = "instance"           # why `collect` keeps the program that a request gives to an instance
 const COPY_RESERVE = "GIULIA_COPY_RESERVE"    # the setting with the megabytes of free memory that a new copy of an instance must leave to the machine
 const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
 const INSTANCE_CONNECTION_WAIT = 8           # connections that wait for the one that an instance serves
@@ -88,16 +89,17 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     if holder.socket < 0
         refuse_request(store, "only a holder of the server can start an instance, and GIULIA_HOLDERS is 0, or the holder of the branch takes no request now")
     end
-    number = get_branch_program(store, branch)
+    if !make_folder(INSTANCE_FOLDER)
+        check_call(-1, "make the folder of the instances")
+    end
+    lock_instances()
+    program = find_instance_program!(store, branch)
+    number = find_instance_branch_program(store, program)
     tools = find_tools_program(store)
-    program = find_instance_program!(store, number, tools)
     # The lock of the file stays until the instance has its own.
     file = read_code_file_number(store)
     if !open_code_file!(store, file)
         refuse_request(store, "collect wrote a new code file at this time; start the instance again")
-    end
-    if !make_folder(INSTANCE_FOLDER)
-        check_call(-1, "make the folder of the instances")
     end
     pair = make_socket_pair()
     listener = make_instance_socket()
@@ -183,6 +185,8 @@ function answer_copy(store::Store, holder::Holder, name::String, copy::String)
         refuse_request(store, "only a holder of the server can copy an instance, and it takes no request now; try again")
     end
     check_copy_memory(store, name, state.process)
+    lock_instances()
+    keep_instance_programs!(store, [state.program])
     pair = make_socket_pair()
     listener = make_instance_socket()
     give_instance_to_server(store, holder, pair, listener, 0, state.program, combine_texts([copy, "\n", state.branch, "\n", name]))
@@ -450,7 +454,7 @@ end
 # Give an instance the newest program of its branch, or of another branch, to which it belongs from then on. A variable that holds a struct that changed
 # refuses the update, and the answer names the way to each such struct. A search in the instance comes first: it leaves marks only on the values that the
 # variables reach, so no later search reads a value of a changed struct that no variable holds.
-function answer_update(store::Store, holder::Holder, name::String, new_branch::String)
+function answer_update(store::Store, holder::Holder, name::String, new_branch::String)::Answer
     instance = take_instance(store, name)
     connection = instance.connection
     state = instance.state
@@ -480,8 +484,10 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     if read_code_file_number(store) != state.code_file
         refuse_request(store, CODE_FILE_REFUSAL)
     end
+    lock_instances()
+    merged = find_instance_program!(store, branch)
+    number = find_instance_branch_program(store, merged)
     tools = find_tools_program(store)
-    merged = find_instance_program!(store, number, tools)
     bound = open_program(store, state.program)
     use_safety_level!(bound, state.safety_level)
     newest = open_program(store, merged)
@@ -522,6 +528,11 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     append_instance_text!(bytes, branch)
     use_safety_level!(newest, state.safety_level)
     append_changed_types!(bytes, store, bound, newest, state, connection)
+    if !is_program_current(newest)
+        # A `collect` ended between two transactions of this request, so the description of a type can look as if the program did not have it.
+        close_file(connection)
+        return answer_update(store, holder, name, new_branch)
+    end
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
@@ -1079,6 +1090,12 @@ function answer_exchange(store::Store, holder::Holder, name::String, copy::Strin
     end
     # A code that failed left the backup of the copy as the instance, so the state has another process now.
     state = ask_instance_state(store, copies[1].connection)
+    kept = [state.program]
+    if length(programs) > 0
+        push!(kept, programs[1].state.program)
+    end
+    lock_instances()
+    keep_instance_programs!(store, kept)
     answer = ask_exchange(store, holder, name, copy, true)
     check_exchange(store, name, copy, answer)
     if answer == EXCHANGE_ENDED
@@ -1261,10 +1278,61 @@ function ask_instance_state(connection::Int)
     return answer
 end
 
+# ------------------------------------------------------------------------------------------------------------ what `collect` keeps for the instances
+
+# `collect` asks each instance for its program before its transaction. An instance can get a program after its answer, or have another name than a moment before. So a
+# request that gives a program to an instance, or a name, first gives the program a row in `kept` with the reason `INSTANCE_REASON`. It holds a shared lock of the
+# folder of the instances from before the row until its end. `collect` deletes the rows only when it has the lock alone. Then each such request ended, and its instance
+# can say its program. After that, `collect` holds the shared lock too, so no other `collect` deletes a row that this one did not see.
+
+# The file closes at the start of the run process of an instance, so an instance never has the lock of the request that started it.
+function open_instances()
+    return check_call(open_file(INSTANCE_FOLDER, OPEN_READ), "open the folder of the instances")
+end
+
+# Take the shared lock, which this process holds until its end.
+function lock_instances()
+    lock_file(open_instances(), LOCK_SHARED)
+end
+
+# Let `collect` keep the programs of instances that this request copies, or gives other names. The request holds the lock of `lock_instances`.
+function keep_instance_programs!(store::Store, programs::Vector{Int})
+    start_writing!(store)
+    for program in programs
+        keep_program!(store, program, INSTANCE_REASON)
+    end
+    end_writing!(store)
+end
+
+# Take the lock of a `collect`, and delete the rows of the requests that ended. When one of these requests runs, the rows stay until a later `collect`. Return the
+# file with the lock.
+function lock_instances_for_collect!(store::Store)
+    if !make_folder(INSTANCE_FOLDER)
+        check_call(-1, "make the folder of the instances")
+    end
+    file = open_instances()
+    if lock_file(file, LOCK_ALONE | LOCK_NO_WAIT) && length(list_requested_programs(store)) > 0
+        start_writing!(store)
+        statement = prepare_query!(store, QUERY_KEEP_NO_INSTANCE, "DELETE FROM kept WHERE reason = ?")
+        bind_text!(statement, 1, INSTANCE_REASON)
+        run_statement!(statement)
+        end_writing!(store)
+    end
+    lock_file(file, LOCK_SHARED)
+    return file
+end
+
+# The programs that requests give to instances now, or gave since the last `collect` that had the lock alone.
+function list_requested_programs(store::Store)
+    statement = prepare_query!(store, QUERY_INSTANCE_ROWS, "SELECT program FROM kept WHERE reason = ?")
+    bind_text!(statement, 1, INSTANCE_REASON)
+    return take_numbers!(statement)
+end
+
 # The program of each instance and the program of the branch from which it was made, which `collect` keeps. An instance that runs a request does not say its
-# program, so `collect` is refused until it is done. It is also refused when an instance changed its place meanwhile, because the list can miss one then.
+# program, so `collect` is refused until it is done.
 function list_instance_programs(store::Store)
-    programs = Int[]
+    numbers = Int[]
     for entry in list_folder(INSTANCE_FOLDER)
         if !entry.is_folder
             connection = connect_to_instance(entry.name)
@@ -1273,13 +1341,19 @@ function list_instance_programs(store::Store)
                 if length(answer) == 0
                     refuse_request(store, combine_texts(["the instance ", entry.name, " runs a request, and `collect` must keep its program; try again later"]))
                 end
-                number = read_instance_state(answer).program
-                if read_instance_state(answer).name != entry.name
-                    refuse_request(store, combine_texts(["the instance ", entry.name, " changed its place with another one during the request; try again"]))
-                end
-                add_new_number!(programs, number)
-                add_new_number!(programs, find_instance_branch_program(store, number))
+                add_new_number!(numbers, read_instance_state(answer).program)
             end
+        end
+    end
+    # The state of the store that this request reads must have the program of the last answer too.
+    run_commands!(store.database, "COMMIT; BEGIN")
+    programs = Int[]
+    for number in add_new_numbers!(numbers, list_requested_programs(store))
+        branch_program = find_instance_branch_program(store, number)
+        # An instance that ended after its answer needs no program, and another `collect` can have deleted it.
+        if branch_program != 0
+            add_new_number!(programs, number)
+            add_new_number!(programs, branch_program)
         end
     end
     return programs
@@ -1418,13 +1492,13 @@ end
 
 # Add the slot of each struct that a run of this store had. A variable of an open type can hold a value whose struct the code of a request does not name.
 # The field of a struct of the program can have another name now, or the struct another abstract type above it. The run process has the names of the fields
-# of a struct of the language only from such a request.
+# of a struct of the language only from such a request. An edit can take away a type in the braces of a struct, and then the struct with this type is no type.
 function list_struct_slots!(program::Program, slots::Vector{Int})
     for number in take_numbers!(prepare_query!(program.store.store, QUERY_TYPE_SLOTS,
                                                "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type %'"))
         slot = load_name!(program, number)
         type = get_slot_type(program.names, slot)
-        if can_have_layout(program.names, type) && has_layout(program, type) && !has_number(slots, slot)
+        if can_have_layout(program.names, type) && has_layout(program, type) && has_type(program, type) && !has_number(slots, slot)
             push!(slots, slot)
         end
     end

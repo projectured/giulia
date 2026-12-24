@@ -267,17 +267,14 @@ static void name_tuple_part(char **table, TextPart *part, int64_t text_type) {
     *part = (TextPart){PART_TEXT, (int64_t)copy_to_text(table, text_type, name, (int64_t)strcspn(name, ","))};
 }
 
-// Changes each part that is no plain value: a name becomes a text, and a plain value of an open type becomes one of its type. `text_type` is the number of the
+// Changes a part that is no plain value: a name becomes a text, and a plain value of an open type becomes one of its type. `text_type` is the number of the
 // type `String`, or 0 in a print to the output, whose parts are no names of tuples and no functions.
-static void open_parts(char **table, TextPart *parts, int64_t count, int64_t text_type) {
-    for (TextPart *part = parts; part < parts + count; part++) {
-        if (part->kind < PART_SHOWN_VALUE) continue;
-        if (part->kind == PART_TYPE) name_part(table, part, find_julia_part((const TypeDescription *)part->word)->type);
-        else if (part->kind == PART_VALUE_TYPE) name_value_part(table, part, text_type);
-        else if (part->kind == PART_FUNCTION) name_function_part(table, part, text_type, find_julia_part((const TypeDescription *)part->word)->type);
-        else if (part->kind == PART_CALL || part->kind == PART_CALL_TEXT) name_call_part(table, part, text_type);
-        else if (part->kind >= PART_PLACE_UNIT) name_tuple_part(table, part, text_type);
-        else if (part->kind == PART_PRINTED_VALUE) *part = make_printed_part(table, (const char *)part->word);
-        else *part = make_shown_part(table, (const char *)part->word);
-    }
+static void open_part(char **table, TextPart *part, int64_t text_type) {
+    if (part->kind == PART_TYPE) name_part(table, part, find_julia_part((const TypeDescription *)part->word)->type);
+    else if (part->kind == PART_VALUE_TYPE) name_value_part(table, part, text_type);
+    else if (part->kind == PART_FUNCTION) name_function_part(table, part, text_type, find_julia_part((const TypeDescription *)part->word)->type);
+    else if (part->kind == PART_CALL || part->kind == PART_CALL_TEXT) name_call_part(table, part, text_type);
+    else if (part->kind >= PART_PLACE_UNIT) name_tuple_part(table, part, text_type);
+    else if (part->kind == PART_PRINTED_VALUE) *part = make_printed_part(table, (const char *)part->word);
+    else *part = make_shown_part(table, (const char *)part->word);
 }

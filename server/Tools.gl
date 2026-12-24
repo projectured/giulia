@@ -22,11 +22,22 @@ function find_tools_program(store::Store)
     return get_branch_program(store, TOOLS_BRANCH)
 end
 
-# The program of an instance of the program `number` of a branch: the merge of this program with the program `tools` of the tools. The first instance of
-# each pair stores it, and each later one finds it.
-function find_instance_program!(store::Store, number::Int, tools::Int)::Int
-    found = find_instance_merge(store, number, tools)
-    if found != 0
+# The program of an instance of a branch: the merge of the program of the branch with the program of the tools. The first instance of each pair stores it, and
+# each later one finds it. `collect` keeps it from the same transaction on, so the request can give it to the instance. The request holds the lock of
+# `lock_instances`.
+function find_instance_program!(store::Store, branch::String)::Int
+    number = get_branch_program(store, branch)
+    tools = find_tools_program(store)
+    if find_instance_merge(store, number, tools) != 0
+        start_writing!(store)
+        found = find_instance_merge(store, number, tools)
+        if found == 0
+            # A `collect` ended after this request looked.
+            cancel_writing!(store)
+            return find_instance_program!(store, branch)
+        end
+        keep_program!(store, found, INSTANCE_REASON)
+        end_writing!(store)
         return found
     end
     bound = open_program(store, number)
@@ -40,12 +51,13 @@ function find_instance_program!(store::Store, number::Int, tools::Int)::Int
     if found == 0 && !is_program_current(bound)
         # A `collect` ended after this request read the program.
         cancel_writing!(store)
-        return find_instance_program!(store, number, tools)
+        return find_instance_program!(store, branch)
     end
     if found == 0
         move_short_numbers!(bound, last_number)
         found = store_program!(bound, [number, tools], changes)
     end
+    keep_program!(store, found, INSTANCE_REASON)
     end_writing!(store)
     return found
 end

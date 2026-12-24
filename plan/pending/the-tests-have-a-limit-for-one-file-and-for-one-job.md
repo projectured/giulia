@@ -1,0 +1,136 @@
+# The tests have a limit for one file and for one job
+
+> **Status (2026-12-24):** approved by the owner on 2026-12-24, with 10 minutes of tests for each job. No step is done, and the steps go in their order. Step 2 starts on 2026-12-26 or later,
+> and step 4 needs a new word of the owner after the probe of step 3.
+
+## 1. The goal
+
+The owner, 2026-12-24: "What's this recurring issue about the percentage budget?" and "I want to fix the budget issue".
+
+This plan answers one question: **which limits keep the tests fast for the person and the agents who wait for them, without a limit that each new feature of the language breaks?**
+
+## 2. The problem
+
+Today all test files of a run without a name share one budget: 3,300 G instructions, which are 60 s with 8 free cores
+([decision 146](../../documentation/design/architecture-decisions.md#146-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work)). Each feature adds tests, so the sum grows with the language:
+
+| Commit | All files | The files that only GitHub runs | The files that count for the budget |
+|---|---|---|---|
+| `main` on 2026-12-23 | 103 % of the budget | none | 103 % |
+| `main` on 2026-12-24, in the morning | 153 % | 7 files | 117 % |
+| the entry with the tuples of each length, 2026-12-24 | 215 % | 14 files | 136 % |
+| the branch with own `==` and `hash`, 2026-12-24 | 241 % | 14 files | 159 % |
+
+So 14 files moved out of the budget in two days, and four rounds of work made tests cheaper. The sum still grew.
+
+**Nobody waits for this sum.** GitHub runs all files before a land, in three jobs. An agent runs only the files that its change reaches: 832 such runs on 2026-12-24, of about one minute each. So the budget costs
+decisions of the owner and work of the sessions, and it makes no wait shorter.
+
+**What people wait for** is a chosen file on this machine, and an entry of the queue on GitHub. The entry with the tuples ran two times on 2026-12-24, with all 41 kinds of comparisons:
+
+| | Run 51616863091 | Run 51621545026 |
+|---|---|---|
+| jobs with tests | 24 | 24 |
+| from the push to the end | 27 min, with other entries at the same time | 15 min |
+| the longest job | 15:06, and 6:12 of it was one slow download | 9:53 |
+| the machine time of all jobs | 186 min | 164 min |
+| – the tests | 133 min | 120 min |
+| – the build of the package, again in each job | 38 min | 35 min |
+| – the libraries of the system | 11 min | 5 min |
+
+So a fourth of the machine time is not a test. In the tests, the random comparisons take 121 min of the first run, and the test files 12 min.
+
+## 3. What is decided
+
+| | Decision | Source |
+|---|---|---|
+| 1 | One test file has a limit, and one job on GitHub has a limit. There is no limit for the sum of all test files any more. | the owner, 2026-12-24, "Yes" to this question |
+| 2 | The limit of one file stays 13 % of the old budget, and `CloneTest` has 14 %. | the owner, 2026-12-22 and 2026-12-24 |
+
+The owner approved the other decisions with the plan, on 2026-12-24. The question named P2, the 10 minutes for each job. The others are proposals of the assistant.
+
+| | Proposal | Rejected |
+|---|---|---|
+| P1 | The limit of a file is a count of its own: 429 G instructions, and 462 G for `CloneTest`. The line of a file shows its share of this limit. | A share of a budget that has no meaning any more. |
+| P2 | The tests of one job take at most 10 minutes. The workflow shares the kinds of comparisons between the jobs with a table of their seconds. The daily check computes the median of the last five runs for each kind and for each part of the test files, and it writes a finding when a job of a land with all kinds needs more than 10 minutes with these numbers. GitHub stops a job after 25 minutes, and not after 20: a job needs up to 2.5 minutes before its tests, and one machine can be two times slower than another one. | A red job after 10 minutes. Then a good branch leaves the queue by chance, because its machine is slow. Also a limit of 8 minutes with the stop at 20: the comparisons of today fill 84 to 95 % of it, so the next features break it again. With 10 minutes they fill 67 to 76 %. |
+| P3 | An entry has at most 20 jobs with tests, because GitHub gives 20 machines at a time. | No limit for the count. Then more jobs hide the growth, and the entries wait for each other. |
+| P4 | The daily check still computes the sum and keeps it in its table. The sum alone is never a finding. | No sum. Then nobody sees a jump, such as a file that costs two times more after one land. |
+| P5 | When the work does not fit into 20 jobs of 10 minutes, the session whose land added the most makes the rounds of a comparison cheaper. A smaller count of rounds stays possible, as [the testing guide](../../documentation/guide/testing-guide.md#the-random-comparisons) says today, but it makes the check before a land weaker. So each finding names every count that became smaller since the check before, and the owner sees it. | An entry that waits, or a decision of the owner for each feature. |
+| P6 | Two test programs with equal functions use one compiled function. A probe measures the gain first, and the owner decides after it. | The build without a probe. The gain is only an estimate today. |
+
+**P2 and P3 together are the limit for the growth.** Decision 146 rejected "a limit for each file only, because a file that reaches it is split, and the whole still grows". A split file now goes into the same
+20 jobs. So all tests of one entry can use at most 200 minutes of machine time, and today they use 120 to 133. With the medians of the
+three complete runs of 2026-12-24, 3 jobs of test files and 17 jobs of comparisons are enough, and the longest one has 7:22 minutes of tests.
+
+## 4. What an agent sees
+
+Today a run of three files prints a share of the budget. A file with 60 % of its limit then looks small:
+
+```
+LanguageTest        2,411 checks   27.3 s   7.8 %
+```
+
+With this plan, the number says how near the file is to its own limit:
+
+```
+LanguageTest        2,411 checks   27.3 s   60 % of the limit
+CloneTest               9 checks   41.0 s   104 % of the limit: this file did not pass
+```
+
+The numbers are examples. The daily check writes a finding for three cases only: a file did not pass, a file is over its limit, or a job is over its 10 minutes. The finding names the file or the kinds, the lands since the last check, and
+the session that makes room.
+
+## 5. The steps
+
+The plan has five steps, and no step adds another one.
+
+- [ ] **Step 1: the limits.** P1, P4 and P5: [TestFiles.jl](../../test/TestFiles.jl), [runtests.jl](../../test/runtests.jl) and the daily check, whose limit of 150 % for the sum goes away. The new decision 211 takes the place of
+  the budget in decision 146. The requirement `GR-BOUNDED-TESTS`, `CLAUDE.md` and the testing guide get the new limits. *Done when* a run of all files over the old budget ends with the exit code 0, a planted file
+  over its limit does not pass, and the daily check writes no finding for the sum.
+- [ ] **Step 2: the jobs on GitHub.** It starts after step 5 of [the tests of a land](the-tests-of-a-land-run-on-github.md), which measures the queue until 2026-12-26. Three parts:
+  - [ ] **Part 1: the libraries.** They come from a cache of GitHub, or `apt` gets a limit of one minute and a second try.
+  - [ ] **Part 2: one build for all jobs.** A probe first: one job builds the package, and the others take the files. Julia makes these files for the processor of the machine, and the machines of GitHub differ. So all
+    jobs set `JULIA_CPU_TARGET` to one general x86-64 processor. When a machine does not accept the files, it builds again, and the plan gets the reason. This part saves about 30 minutes of machine time, so other entries
+    wait less. It does not make one entry shorter, because all jobs wait for the build.
+  - [ ] **Part 3: the limits P2 and P3.** At most 20 jobs with tests, and the longest job starts first. The workflow plans a job with up to 520 s in place of 450 s. The medians of the daily check also correct its table of seconds. The check
+    reads them from the logs of the jobs, because GitHub gives them nowhere else.
+
+  *Done when* five entries with all kinds have at most 20 jobs with tests, no job needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
+  last number is 40 minutes.
+- [ ] **Step 3: the probe of equal functions.** It changes nothing on `main`. Most of a test file with a program is the work of LLVM, and some files compile the same functions many times: in `ArrayLibraryTest` of the branch `array-functions`,
+  four programs share their base, and 22 of 24 s are the compile. A process keeps each compiled function by its text for LLVM (`CODE_BLOCKS` in [LanguageRun.jl](../../test/LanguageRun.jl)). But the text has the numbers of the
+  functions that it calls, and each program counts from 1, so equal functions have other texts. The probe counts, for each test file, the functions whose texts differ only in these numbers, and the
+  instructions that they cost. *Done when* the plan has this table.
+- [ ] **Step 4: equal functions compile one time.** Only with the word of the owner after step 3, and only when the probe shows at least 20 % fewer instructions for all test files together. Else this step falls away. Two
+  parts: equal functions get equal numbers, and the test files share one folder with the compiled functions. The night runs all test files one time without this folder, so that no kept function hides a
+  fault of the compiler. *Done when* all test files pass with the folder and without it, and the gain is there.
+- [ ] **Step 5: the proof.** Seven days in a row with the measures of section 6. The plan gets their table and moves to `plan/done/`.
+
+No step changes the compiler, the server or the seed.
+
+## 6. The measures
+
+| | Measure | On 2026-12-24 | Target |
+|---|---|---|---|
+| 1 | the longest tests of a job in an entry with all kinds | 9:46 and 7:30 | 10 min, with the medians of five runs |
+| 2 | the jobs with tests of such an entry | 24 | 20 |
+| 3 | from the push to the end, when no other entry runs | 15 min | 12 min, because no job waits for a machine and the longest one starts first |
+| 4 | the machine time outside of the tests | 44 and 53 min | 20 min |
+| 5 | the test files over their limit | 0 on `main` | 0 |
+| 6 | the instructions of all test files | 7,100 G | no limit. After step 4, 20 % less than before it. |
+| 7 | the questions to the owner about the cost of all tests | at least 4 on this day | 0 |
+
+## 7. The risks
+
+- **The work grows until the 20 jobs are full.** The comparisons of today can grow by 30 to 50 %. Then P5 applies, or the owner decides about more time for a job.
+- **A slow machine of GitHub gives a wrong finding.** So P2 takes medians of five runs, and it stops no land.
+- **A shared folder hides a fault of the compiler.** A test then uses a function that an older compiler made. So the name of a kept function has the version of the compiler and its settings, and the night runs
+  without the folder.
+- **One build for all jobs is a single point that can fail.** Then each job builds by itself, as today.
+
+## 8. Not in this plan
+
+- **Fewer comparisons for a land.** A change of the compiler reaches nearly all 41 kinds, and the sessions name the kinds of a smaller change already. The rounds stay as they are.
+- **The tests move from Julia into Giulia.** [The system needs no Julia](the-system-needs-no-julia.md) does this.
+- **A second try for a red run.** Decision 146 rejects it, because it hides the tests that fail by chance.
+- **The pushes of the editor,** which use the machines of the same account. The coordinator of the lands gives them a time.

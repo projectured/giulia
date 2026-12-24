@@ -290,6 +290,53 @@ const PRINT_PROGRAM = """
         end
     end
 
+    @testset "a line with open values and names of types among its plain parts is that of stock Julia" begin
+        long_row = join(1:16, ", \" \", ")
+        values = ["1", "-2.5", "1.5f0", "'x'", "true", "\"text\"", ":name", "nothing", "UInt8(7)", "Int32(9)", "[1, 2]", "show_all"]
+        tuples = ["(1, 'a')", "(first = 2.5, second = \"b\")", "(show_all, :c)", "((1, 2), (inner = nothing,))"]
+        # Each value stands beside other ones, so several parts of a line need memory for their text.
+        calls = [["println(show_values($value, $other, $count))" for shift in (0, 1, 5) for (count, (value, other)) in enumerate(zip(values, circshift(values, shift)))];
+                 ["println(show_tuples($value, $other))" for value in tuples for other in [tuples; values]]]
+        program = """
+            function show_values(value::Any, other::Any, count::Int)
+                println("a ", value, " b ", count)
+                println(value, count, other)
+                println(count, ' ', typeof(value), " ", 1.5)
+                println(typeof(count), typeof(other), "\$(typeof(value)) \$value")
+                println($long_row, " ", value, " ", typeof(other))
+                println(value, " ", typeof(value), " ", $long_row)
+                return string(count, " ", value, " ", typeof(value), " ", repr(value), "\$other \$(typeof(other))", $long_row, typeof(value), other)
+            end
+            function show_tuples(value::Any, other::Any)
+                println("a ", value, " b ", other, 1)
+                println($long_row, value, other)
+                return string(value, " ", repr(value), " ", other, repr(other), $long_row, value)
+            end
+            function show_all(arguments::Vector{String})
+                $(join(calls, "\n    "))
+                return 0
+            end
+            """
+        stock, printed = Module(:Stock), IOBuffer()
+        Base.eval(stock, :(println(parts...) = Base.println($printed, parts...)))
+        Base.include_string(stock, program)
+        Base.include_string(stock, "show_all(String[])")
+        lines = split(replace(String(take!(printed)), "Main.Stock." => "", "Stock." => ""), '\n')
+        mktempdir() do folder
+            path = joinpath(folder, "show")
+            with_new_server(folder) do send
+                @test ask_json(send, "set", "main"; input = program)["errors"] == []
+                @test first(send("build", "main", "show_all(Vector{String})", path)) == 0
+            end
+            # A search for free memory can come while a part of a line gets its text, and the parts before it must stay.
+            normal = [name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")]
+            each_value = [name => "1" for (name, _) in normal]
+            for settings in (normal, each_value)
+                @test split(read(addenv(`$path`, settings...), String), '\n') == lines
+            end
+        end
+    end
+
     @testset "`explain` shows what the test printed in the program of now" begin
         program = """
             function get_step()
