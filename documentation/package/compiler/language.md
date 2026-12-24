@@ -1320,7 +1320,7 @@ Each of them has a plan:
 - For some pairs of methods where neither accepts fewer types, Julia finds a winner. Giulia then gives the error for two methods without a winner.
 - A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
 - `hasmethod` and `invoke` take no type in braces as the function.
-- A loop over a value of an open type, the two ends of a range, `end` in an index, a text with values and `isa` of a tuple need values of exact types.
+- A loop over a value of an open type, the two ends of a range, `end` in an index, and a text with values need values of exact types.
 - A value that Julia changes in a place and that is no number, no `Bool` and no `Char` is refused: a `Vector{Int}` for a field `Vector{Float64}`, a tuple of an `Int` for
   a field `Tuple{Float64}`, `Tuple{UInt8,Int}[(1, 2)]`, and `C_NULL` for a field `Ptr{Int32}`. Only `Ptr{Int32}[C_NULL]` changes an address. `['a', 1]` is refused too, which is a
   `Vector{Any}` in Julia.

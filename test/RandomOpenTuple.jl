@@ -51,13 +51,6 @@ function make_list_tuple(generator, type, make_value_part)
     return write_tuple([[make_value_part(part) for part in first_types]; pieces])
 end
 
-"An index of a tuple. The checker refuses a written index below 1, so a run computes the wrong index."
-function make_run_index(generator, variables, name, depth)
-    index = make_index(generator, variables, name, depth)
-    number = tryparse(Int, index)
-    return number === nothing || number > 0 ? index : "length($name) + 1"
-end
-
 "The reads of a part of a variable with such a type that give a value of a type: with a written place, and with each place when all parts have the type."
 function list_open_tuple_reads(generator, variables, type, write_index, depth)
     reads = Function[]
@@ -65,7 +58,7 @@ function list_open_tuple_reads(generator, variables, type, write_index, depth)
         is_open_tuple(other) || continue
         places = filter(place -> get_open_part(other, place) == type, 1:length(first(read_open_tuple(other)))+1)
         isempty(places) || push!(reads, () -> write_index(name, string(choose(generator, places))))
-        find_only_part(other) == type && depth > 0 && append!(reads, fill(() -> write_index(name, make_run_index(generator, variables, name, depth - 1)), 2))
+        find_only_part(other) == type && depth > 0 && append!(reads, fill(() -> write_index(name, make_tuple_index(generator, variables, name, depth - 1)), 2))
     end
     return reads
 end

@@ -965,7 +965,9 @@ the branch of the type parameters, as its session says.
   - [x] **The documents:** the section "Tuples of each length" of [language.md](../../documentation/package/compiler/language.md), and the decisions 194, 195 and 196.
   - [x] **The generator of random programs** has these types in 35 % of the programs, with random numbers of its own. So a program without them stays as it was. It found two faults of the steps 2 and 3:
     `steps[2]` with a written index had the fact "makes nothing", although its code can make a value; and `(steps..., walk)` with a `Walk <: Step` had the type `Tuple` in place of `Tuple{Vararg{Step}}`.
-  - [ ] **The comparison of 500 random programs** with stock Julia.
+  - [x] **The comparison of 500 random programs** with stock Julia: 620 programs with these types and 3,714 calls gave no difference. 24 calls used an operation of Julia that the language does not have.
+    194 programs without these types have the same text as before. Two rounds of each of the comparisons `printer`, `memory` and `library` gave no difference.
+  - [ ] **The comparisons `instances`, `questions` and `executables`,** which need more than 4 GB of memory for one process.
   - [x] **The lists of types:** after 100 lists, 10,000 others let the memory of the process grow by 60 kB. The test is in `OpenTupleTest`, with a limit of 200 kB. Its new calls found a third fault:
     `way.steps[end]`, an `end` in the index of a field, read a wrong number.
   - [ ] **The seed and the exact measures,** at the last merge with `main`, because the base changes before it.
