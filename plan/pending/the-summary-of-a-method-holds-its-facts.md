@@ -2262,7 +2262,17 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   - **A method that keeps `makes_nothing` and breaks its set** has the number of its own steps, and its callers read 0, as for each other fact.
   - **The check of the machine code** (`find_memory_differences`) adds the sizes in the code of each method, and compares them with the bytes of its own steps. So a step that the compiler forgets is a difference, also when no run
     comes to it.
-- [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.
+- [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision. The documents and [decision 191](../../documentation/design/architecture-decisions.md#191-a-method-declares-how-deep-its-calls-go-and-how-many-bytes-a-call-makes) are written.
+  - **Measure 3** ([declaration-costs.jl](../../probe/declaration-costs.jl), median of 9 runs, on a machine with other jobs). The ratio is above 2 for a method with almost no work, as for the older declarations. The costs stay below the proposed
+    limit of 3 ns for each call.
+
+    | Program | Level 2 | Level 0 | Ratio, and the cost of a call |
+    |---|---|---|---|
+    | `depth-self`: 57,300,000 calls of a method that calls itself two times, with a depth | 0.094 s | 0.039 s | 2.43 times, 1.0 ns more for each call |
+    | `ends-self`: the same method with a measure | 0.091 s | 0.037 s | 2.46 times, 0.9 ns more for each call |
+    | `bytes-open`: 100,000,000 calls of a method with `makes` whose call selects its method | 0.435 s | 0.169 s | 2.57 times, 2.7 ns more for each call |
+    | `makes-open`: the same method with `makes_nothing` | 0.432 s | 0.169 s | 2.55 times, 2.6 ns more for each call |
+    | `bytes-copy`: 10,000,000 copies of an array of 100 numbers, whose bytes the declaration computes from its length | 0.414 s | 0.389 s | 1.07 times, 2.5 ns more for each call |
 
 **The proof.**
 
