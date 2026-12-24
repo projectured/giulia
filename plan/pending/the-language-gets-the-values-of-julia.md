@@ -1589,7 +1589,8 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
   2,383 functions on `main` aa2bcbf3. The two programs of a round need up to 1,104 MB, and Julia keeps about 415 MB after the compile of the random generator. The peak is about 4,000 MB, and nothing stays after
   a round. A limit of 600 MB for the heap of Julia saves 355 MB, which is not enough, and costs 11 % more instructions.
 - **The tests of the compiler in Giulia run in two files,** `TestProgramTest` with 10.7 % of the budget and `ReaderProgramTest` with 5.5 %. In one file they reached the limit of 13 %.
-- **The budget:** the local files use 139.8 %, and 122.5 % at 8be8b711. Six of the files are new and need about 8 points. How the budget holds again is a decision of the owner.
+- **The budget:** the local files use 133.8 %, the same in two runs, and 122.5 % at 8be8b711. Six of the files are new and need about 8 points. `BuildTest`, `ProfileTest` and `LanguageProgramTest`, which need 14.5 % here,
+  run only on GitHub after the entries that land before, so about 119 % stay.
 - **A build walks one time through the functions that a run reaches.** `list_ended_slots` walked again for each round, so a build of the compiler without an edit needed 2,110 M instructions, against 1,294 M at 11bf8fdd. Now
   `find_executable_slots` adds the functions for the texts at the end of a run when it finds them, and the build needs 1,522 M.
 - **The report of a failed test numbers the functions that ran only for a list of calls.** With 10,000 functions it needed 3.7 % more instructions, and now as many as before.
@@ -1617,13 +1618,13 @@ These rows hold the three branches together: `names-as-values`, `four-signs` and
 `instances` 202612400200. A process of `executables` or `builds` needs up to 4,025 MB, because it holds the program of the compiler.
 
 **`proof` had a difference with the seed 1007, and it was a gap of the comparison.** A random edit made `0:ncodeunits(text)` out of `1:ncodeunits(text)` in the helper `read_text` of the random programs. Giulia and Julia
-stop at the index 0 of the same text, and the comparison did not count a `BoundsError` of Julia as a stop. Now it does.
+stop at the index 0 of the same text, and the comparison did not count a `BoundsError` of Julia as a stop. Now it does, and 8 rounds from 1000 and 24 rounds from 2000 have no difference.
 
 **`SelfCompileTest` can use 4,500 MB too.** Its peak is 3,483 MB: the program of the compiler with 1,831 MB, its summaries with 848 MB, the answers of two edits with 351 MB, and Julia. All of it is free after the test.
 
 **Open before the land:**
 
-- [ ] One more run of all local files for the budget.
+- [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
 - [ ] The merge with the entries that land before. The operation `OPERATION_LAST_INDEX` gets the number 39 there, and `is_comparison` in `compiler/OpenOperation.gl` gets the upper end `OPERATION_IS_LESS`, which has the number 38 here. Then the seed comes again.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
