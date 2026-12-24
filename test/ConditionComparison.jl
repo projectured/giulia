@@ -609,8 +609,8 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
     return change_declaration(random, last(found); can_require = !Giulia.is_test(program, first(found))), ["set", branch]
 end
 
-"The words whose facts are a yes in an answer of `explain --facts`."
-list_shown_words(answer) = [String(found[1]) for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
+"The words whose facts are a yes in an answer of `explain --facts`. The type is written, because `intersect` of Julia 1.14.0-rc1 can fail for lists of different types."
+list_shown_words(answer) = String[found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
 
 "Some of the words that the compiler shows and of the sets of the language with such words only, or with a chance one random word or set of the language."
 function choose_restrictions(random, shown, random_chance)
