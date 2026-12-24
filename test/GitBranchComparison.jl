@@ -206,7 +206,8 @@ function compare_followed_moves(random, step_count)
         clone = joinpath(dirname(followed.folder), "clone")
         round = MoveRound(random, followed, clone, process, 0, "", Dict(), Dict())
         try
-            ask(round, "set", "main", "part1.gl"; input = make_value_text(1, 1))
+            # No edit has this number, so also the first edit makes a new program.
+            ask(round, "set", "main", "part1.gl"; input = make_value_text(1, -1))
             run_store_query(followed.folder, "CREATE TABLE test_moves (number INTEGER PRIMARY KEY, program INTEGER, before INTEGER, rule TEXT)")
             run_store_query(followed.folder, "CREATE TRIGGER test_move AFTER UPDATE ON branches WHEN new.name = 'main' BEGIN INSERT INTO test_moves (program, before, rule)
                 VALUES (new.program, old.program, IFNULL((SELECT value FROM branch_settings WHERE branch = new.number AND name = 'tests'), '')); END")

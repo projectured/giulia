@@ -261,7 +261,7 @@ function run_in_model(model, text, edit_answer)
         exception isa StackOverflowError && return (outcome = "stack_full", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
+                            OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError,DimensionMismatch} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # Another exception is a fault of the model. A value that is no exception is one that the program throws.
         exception isa Exception && rethrow()
         return (outcome = "stopped", text = "", exception = typeof(exception), state = before, edits = String[], is_no_value = false)
@@ -386,12 +386,6 @@ function make_request_statements(generator, variables; must_continue = false)
         isempty(text) || occursin(r"\breturn\b", text) || must_continue && !continues || return replace(text, r"^    "m => "")
     end
     return "0\n"
-end
-
-"The texts of new bodies of some functions of the program."
-function make_new_texts(generator, count)
-    indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
-    return [make_new_text(generator, index) for index in indexes]
 end
 
 """
