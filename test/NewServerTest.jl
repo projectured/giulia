@@ -2488,7 +2488,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "a run at level 2 ends when a call makes more bytes than its method declares, and each kind of run counts the same bytes" begin
         # The first array grows in its place in a run that does not keep its history. The second one uses the places of the elements that it dropped. For the third
         # one the run process does the `push!`, and each number gets a box.
-        write_program(change) = """
+        write_program(change, wrong = 0) = """
             function add_numbers!(numbers::Vector{Int}, count::Int)::Int
                 declares(makes, bytes = 496 * length(numbers) + $change)
                 for number in 1:count
@@ -2514,34 +2514,34 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return turn_numbers!([1, 2, 3, 4, 5, 6, 7, 8], count)
             end
             function test_add()
-                return add_numbers!([1], 19) == 20
+                return add_numbers!([1], 19) == $(20 + wrong)
             end
             function test_open()
-                return add_open!([1], 19) == 19
+                return add_open!([1], 19) == $(19 + wrong)
             end
             function test_turn()
-                return use_turned(100) == 5
+                return use_turned(100) == $(5 + wrong)
             end
             """
         reasons = ["`add_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `496 * length(numbers) + -1`",
                    "`add_open!(Any, Int)` declares `makes`, and its run made more bytes than `799`",
                    "`turn_numbers!(Vector{Int}, Int)` declares `makes`, and its run made more bytes than `127`"]
         tests = ["test_add()", "test_open()", "test_turn()"]
-        # `explain` runs a test again and keeps its history.
-        ask_all(ask) = chomp.([answer for change in (0, -1)
-                               for answer in [ask("set", "main"; input = write_program(change)); ask("test", "main"); [ask("explain", "main", test) for test in tests]]])
+        # `explain` runs a test that failed again and keeps its history. So the tests of the second program are wrong, and their methods make the bytes that they declare.
+        ask_all(ask) = chomp.([answer for (change, wrong) in ((0, 0), (0, 1), (-1, 0))
+                               for answer in [ask("set", "main"; input = write_program(change, wrong)); ask("test", "main"); [ask("explain", "main", test) for test in tests]]])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[6], "\"errors\": []")
-        @test contains(julia_answers[2], "\"passed\": 3, \"problems\": []") && contains(julia_answers[7], "\"passed\": 0")
+        @test all(contains("\"errors\": []"), julia_answers[[1, 6, 11]])
+        @test contains(julia_answers[2], "\"passed\": 3, \"problems\": []") && all(contains("\"passed\": 0"), julia_answers[[7, 12]])
         for (index, reason) in enumerate(reasons)
-            @test !contains(julia_answers[2 + index], "more bytes")
-            @test contains(julia_answers[7], "{\"test\": \"$(tests[index])\", \"outcome\": \"stopped\", \"reason\": \"$reason\"")
-            @test contains(julia_answers[7 + index], "\"ended\": {\"reason\": \"$reason\"")
+            @test contains(julia_answers[7 + index], "\"outcome\": \"failed\"") && !contains(julia_answers[7 + index], "more bytes")
+            @test contains(julia_answers[12], "{\"test\": \"$(tests[index])\", \"outcome\": \"stopped\", \"reason\": \"$reason\"")
+            @test contains(julia_answers[12 + index], "\"ended\": {\"reason\": \"$reason\"")
         end
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
-                @test answers[[2:5; 7:10]] == julia_answers[[2:5; 7:10]]
+                @test answers[[2:5; 7:10; 12:15]] == julia_answers[[2:5; 7:10; 12:15]]
                 # A run in the pages of an instance.
                 for (change, outcomes) in (0 => ["\"passed\", \"value\": \"$value\"" for value in (20, 19, 5)], -1 => ["\"stopped\", \"reason\": \"$reason\"" for reason in reasons])
                     send("set", "main"; input = write_program(change))
