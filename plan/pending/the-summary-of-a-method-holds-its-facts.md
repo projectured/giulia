@@ -206,7 +206,7 @@ the machine code. A bound of time or memory needs a bound for each loop, so most
 has no shared state when fact 2 says that it changes no argument, and no C function with state is in its reach. The tasks of
 [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) add the values that two tasks hold. *Declaration:* yes.
 *Level 2:* the check of fact 2, and the check of fact 5 for C. *Proof:* no path changes a value that another task holds. *Use:* the start of a
-background task warns about a method with shared state. This step comes after the tasks.
+background task warns about a method with shared state. **Moved on 2026-12-24:** this fact is a part of step 5 of the plan for tasks (step 11 of section 9).
 
 **Fact 9: an invariant of a struct.** A struct declares an invariant, such as `count <= length(items)`. It is a part of the thing of the struct, as
 the conditions are parts of a method. The compiler finds each method that can break it: each method that makes a value of the struct, and each method
@@ -263,8 +263,8 @@ plan comes last.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
 - [ ] **Step 10: fact 7, bounds.** The design is in [section 24](#24-step-10-the-design), and the owner approved it on 2026-12-24. Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
-- [ ] **Step 11: fact 8, no shared state.** It needs the tasks of plan E, so it comes last.
-  *Done when* the start of a background task with a method that has shared state gives a warning.
+- **Step 11: fact 8, no shared state: moved on 2026-12-24** into step 5 of [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md), with the word of the owner. All tasks run on one thread until
+  that step, and `@spawn` and the atomic values come there. So the fact has little use before, and its rules need the atomic values.
 - [ ] **Step 12: the proof and the measures.** Section 10, with a report in this plan.
 
 ## 10. The proof and the measures

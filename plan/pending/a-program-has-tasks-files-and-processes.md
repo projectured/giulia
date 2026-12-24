@@ -366,7 +366,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   The turns of 10,000 checks in a test come here, for the tasks of `@spawn`. A `while` loop will read a page and count no passes
   ([the plan of the speed](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md)). So the read of an atomic value counts as a check, and also `istaskdone`, `isready`, `isopen` and
   `islocked`. If they do not count, `while !istaskdone(task) end` holds the only thread of a test for ever (a proposal of the assistant).
-  *Done when* the second part of the proof holds.
+  Fact 8, no shared state, of [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md) is a part of this step (the owner, 2026-12-24).
+  *Done when* the second part of the proof holds, and the start of a task on another thread warns about a method with shared state.
   *Needs* step 2 of plan B, and the search of plan C.
 - [ ] **Step 6: instances and updates.** Sections 10 and 11.
   *Done when* each row of the table of section 10 has a test, and each refusal of section 11 too.
