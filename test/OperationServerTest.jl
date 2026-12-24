@@ -283,6 +283,64 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "the result of a test depends on each selection without a winner whose exception it takes" begin
+        # Two methods fit the open values, and none wins. A `catch` takes the exception, so the test passes, and it must run again when an edit gives the call another end.
+        program = """
+            function open_value(value)::Any
+                return value
+            end
+            function test_call()
+                result = 0
+                try
+                    result = add_part(open_value(1), open_value(1))::Int
+                catch
+                    result = 3
+                end
+                return result == 3
+            end
+            function test_question()
+                value = open_value(1)
+                has_winner = false
+                try
+                    has_winner = hasmethod(add_part, Tuple{typeof(value),typeof(value)})
+                catch
+                    has_winner = false
+                end
+                return !has_winner
+            end
+            """
+        first_methods = "function add_part(first::Int, second)\n    return 1\nend\nfunction add_part(first, second::Int)\n    return 2\nend\n"
+        # The record of a test has one row for the same selection.
+        many = """
+            function test_many()
+                count = 0
+                for index in 1:300000
+                    try
+                        count = count + add_part(open_value(index), open_value(index))::Int
+                    catch
+                        count = count + 3
+                    end
+                end
+                return count == 900000
+            end
+            """
+        make_method(result) = "function add_part(first::Int, second::Int)\n    return $result\nend\n"
+        list_failed(answer) = sort([String(found[1]) for found in eachmatch(r"\{\"test\": \"(\w+)\(\)\", \"outcome\": \"failed\"", answer)])
+        with_both_servers() do ask
+            @test contains(ask("set"; input = first_methods * program), "\"passed\": 2, \"problems\": []")
+            for (input, failed) in (make_method(4) => ["test_call", "test_question"], make_method(3) => ["test_question"], make_method(5) => ["test_call", "test_question"])
+                @test list_failed(ask("set"; input)) == failed
+                @test list_failed(ask("test", "--all")) == failed
+            end
+            for (method, failed) in ("add_part(Int, Int)" => [], "add_part(Any, Int)" => ["test_call", "test_question"])
+                @test list_failed(ask("delete", method)) == failed
+                @test list_failed(ask("test", "--all")) == failed
+            end
+            ask("delete", "add_part(Int, Any)")
+            @test contains(ask("set"; input = first_methods * many), "\"passed\": 3, \"problems\": []")
+        end
+    end
+
     @testset "a comparison that reaches an own method through a tree of the language has the error of this call" begin
         start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
         test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"
