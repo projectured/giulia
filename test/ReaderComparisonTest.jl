@@ -68,6 +68,13 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
+    # A wrong part of a tuple type can be each value, and it gets an error as other wrong types do. Only the last part repeats.
+    parts = ["Vararg", "Vararg{Int}", "Vararg{Int,2}", "Vararg{Int,x}", "Vararg{}", "Vararg{false}", "false", "x.f(1)", "\"a\$b\"", "Vector{Int}[]", "continue", " x -> Int", "return Int", "x.y = Int", "(a, b)", ":a"]
+    texts = ["struct Line\n first::$(replace(place, "|" => part))\nend" for part in parts for place in ("Tuple{|}", "Tuple{|,Int}", "Tuple{Int,|}", "Vector{Tuple{String,|}}", "NTuple{|,Int}", "NTuple{1,|}")]
+    @test compare_readers(texts) == (; accepted = 9, rejected = 87, stricter = 0, different = 0)
+    # Julia calls a symbol with the name of a keyword or of an operator, which the language does not have.
+    texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
+    @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = 12, different = 0)
     # An inner method can have the type of its result.
     inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
     @test compare_readers(inner) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)

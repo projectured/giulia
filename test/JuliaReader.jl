@@ -288,14 +288,29 @@ function describe_named_tuple_type(type)
     return string("NamedTuple{", names..., "Tuple{", join(map(last, parts), ","), "}}")
 end
 
+is_repeated(part) = part === :Vararg || Meta.isexpr(part, :curly) && part.args[1] === :Vararg
+
+"`Tuple{A,Vararg{B}}`, whose last part can repeat. `Vararg` is `Vararg{Any}`, `Vararg{Int,2}` is two parts, and `Tuple{Vararg{Any}}` is `Tuple`."
+function describe_tuple_type(parts)
+    check(!any(is_repeated, parts[1:end-1]))
+    names = mapreduce(vcat, parts; init = String[]) do part
+        is_repeated(part) || return [describe_type(part)]
+        part === :Vararg && return ["Vararg{Any}"]
+        length(part.args) == 2 && return [string("Vararg{", describe_type(part.args[2]), "}")]
+        check(length(part.args) == 3 && part.args[3] isa Int && 0 <= part.args[3] <= 100 && !is_repeated(part.args[2]))
+        return fill(describe_type(part.args[2]), part.args[3])
+    end
+    return names == ["Vararg{Any}"] ? "Tuple" : string("Tuple{", join(names, ","), "}")
+end
+
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
-    type isa Symbol && return (check(!(type in (:Ptr, :Union, :Tuple, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
+    type isa Symbol && return (check(!(type in (:Ptr, :Union, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
-    type.args[1] === :Tuple && return string("Tuple{", join(map(describe_type, type.args[2:end]), ","), "}")
+    type.args[1] === :Tuple && return describe_tuple_type(type.args[2:end])
     if type.args[1] === :NTuple
-        check(length(type.args) == 3 && type.args[2] isa Int && 0 <= type.args[2] <= 100)
+        check(length(type.args) == 3 && type.args[2] isa Int && 0 <= type.args[2] <= 100 && !is_repeated(type.args[3]))
         return string("Tuple{", join(fill(describe_type(type.args[3]), type.args[2]), ","), "}")
     end
     check(length(type.args) > 1)
@@ -450,7 +465,7 @@ function describe_value(value)
     is_symbol(value) && return repr(value.value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
-    value in (:Vector, :Type, :Val) && return describe_name(value)
+    value in (:Vector, :Tuple, :Type, :Val) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
@@ -476,8 +491,8 @@ function describe_value(value)
     elseif head === :tuple && (length(args) == 1 && Meta.isexpr(args[1], :parameters) || any(part -> Meta.isexpr(part, (:(=), :kw)), args))
         return join_parts("named", describe_named_parts(args)...)
     elseif head === :tuple
-        check(!any(part -> Meta.isexpr(part, (:parameters, :(=), :kw, :...)), args))
-        return join_parts("tuple", map(describe_value, args)...)
+        check(!any(part -> Meta.isexpr(part, (:parameters, :(=), :kw)), args))
+        return join_parts("tuple", map(part -> Meta.isexpr(part, :..., 1) ? join_parts("...", describe_value(only(part.args))) : describe_value(part), args)...)
     elseif head === :-> || head === :function
         check(length(args) == 2)
         signature = args[1]
@@ -694,7 +709,8 @@ function describe_node(names, node)
     kind == Compiler.NODE_VALUE_CALL && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
     kind == Compiler.NODE_NAMED_TUPLE && return join_parts("named", parts...)
-    kind == Compiler.NODE_TUPLE && return join_parts("tuple", parts...)
+    kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts("tuple", parts...)
+    kind == Compiler.NODE_SPLAT && return join_parts("...", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")

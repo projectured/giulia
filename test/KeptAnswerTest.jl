@@ -5,7 +5,7 @@ load_helpers("QuestionComparison")
 # Eight small rounds. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer of the compiler is the one of a new computation" begin
     # One round has few of some cases, so the counts of all rounds together say that each case is there. The kept answers of a longer round need too much memory.
-    counts = map(+, (compare_questions(MersenneTwister(seed), 10) for seed in 7501:7508)...)
+    counts = map(+, (compare_questions(MersenneTwister(seed), 10) for seed in 7509:7516)...)
     @test counts.different == 0
     # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
@@ -31,4 +31,8 @@ load_helpers("QuestionComparison")
     @test counts.can_break >= 20
     # Some functions have a call that selects its method, and the call has facts of the set of the called function.
     @test counts.selected >= 10
+    # The compiler knows the depth of the calls of some functions with a call, also by a declared depth, and not that of others.
+    @test counts.known_depths >= 20 && counts.declared_depths >= 5 && counts.unknown_depths >= 20
+    # The same for the bytes that a call makes.
+    @test counts.known_bytes >= 20 && counts.declared_bytes >= 5 && counts.unknown_bytes >= 20
 end

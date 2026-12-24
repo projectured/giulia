@@ -81,7 +81,12 @@ function compute_layout(program::Program, name::Int)
         add_layout_error!(layout, tree, combine_texts([get_text(program.names, name), " holds itself"]))
     else
         types = String[]
+        shared_fields = Int[]
+        if is_thing_number(get_text(names, name))
+            shared_fields = read_lines(program, ask(program, ASK_SHARED_FIELDS, name))
+        end
         for field in get_fields(tree)
+            check_field_owner!(program, layout, field, name, shared_fields)
             push!(layout.field_names, field.name)
             push!(layout.field_types, field.children[1].name)
             if !names_closure(names, field.children[1].name)
@@ -95,6 +100,18 @@ function compute_layout(program::Program, name::Int)
         end
     end
     return write_layout(program, layout)
+end
+
+# A field belongs to one struct, because a use of it has only the number of the field. `shared_fields` is the answer of `ASK_SHARED_FIELDS` about the struct.
+function check_field_owner!(program::Program, layout::Layout, field::Node, struct_name::Int, shared_fields::Vector{Int})
+    names = program.names
+    for index in 1:div(length(shared_fields), 2)
+        if shared_fields[2 * index - 1] == field.name
+            other = get_text(names, shared_fields[2 * index])
+            add_layout_error!(layout, field, combine_texts([get_text(names, field.name), " is a field of ", other, " too; define ", get_text(names, struct_name), " or ", other,
+                                                            " again, and it gets a field of its own"]))
+        end
+    end
 end
 
 # Whether a type is that of a closure or has one in its braces, as in `Filter{Closure {1, f(Int)}}`.
@@ -268,8 +285,8 @@ function add_named_structs!(found::Vector{Int}, names::TextTable, type::Int)
         add_named_structs!(found, names, get_element_type(names, type))
     elseif is_address_type(names, type)
         add_named_structs!(found, names, get_address_target(names, type))
-    elseif is_tuple_type(names, type)
-        for part in get_part_types(names, type)
+    elseif holds_tuples(names, type)
+        for part in list_tuple_types(names, type)
             add_named_structs!(found, names, part)
         end
     elseif !is_plain_type(type) && !is_function_type(names, type) && !is_union_type(names, type)

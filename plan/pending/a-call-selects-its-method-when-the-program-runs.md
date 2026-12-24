@@ -542,7 +542,7 @@ plans ran.
 **The steps for the JSON editor** are those that lead to "Port 4" in
 [the picture of the language plans](../../documentation/requirement/plan-map.md#the-language-up-to-the-json-editor): steps 2 to 4 of this plan, steps 3 and 4 of plan C, steps 2 to 5 of
 [plan A](the-language-gets-the-values-of-julia.md), steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), steps 2 to 6 of
-[the operations](an-operation-is-a-call-of-a-function.md), steps 3 and 4 of [the window](a-program-opens-a-window.md), and part 2 of the converter in the repository of projectured.
+[the operations](an-operation-is-a-call-of-a-function.md), steps 3 and 4 of [the window](../done/a-program-opens-a-window.md), and part 2 of the converter in the repository of projectured.
 
 ## 17. The design of step 2
 
@@ -2076,7 +2076,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 | Part on `main` | What can start |
 |---|---|
-| 2 | `Ref`, step 4 of [the window](a-program-opens-a-window.md) |
+| 2 | `Ref`, step 4 of [the window](../done/a-program-opens-a-window.md) |
 | 3 | the dictionaries, step 4 of [plan C](the-program-gets-its-memory-back.md); the index of an array of unknown elements in step 5 of the operations; the tuples of each length, part 6.2 of step 2 of [plan A](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples) |
 | 4 | `Type{T}` and `Val{key}` in step 6 of the operations |
 | 5 | the cells, step 3 of the port, when the other steps that they need are ready too |

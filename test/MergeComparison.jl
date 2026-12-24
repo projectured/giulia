@@ -98,6 +98,10 @@ function has_same_names(program, content, old_program, old)
     end
 end
 
+"Whether two structs differ only in the numbers of their fields. Each new field has the name of the old one."
+has_separate_fields(program, content, old_program, old) =
+    all(side -> side !== nothing && side.definition isa StructDefinition, (content, old)) && has_same_names(program, content, old_program, old)
+
 "The things that some programs have, or that a definition of them names."
 list_things(programs...) = union((keys(table) for program in programs for table in (program.contents, program.names))...)
 
@@ -131,6 +135,8 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         end
         # A function that an agent removes can come back with one of its methods.
         is_decided && part == PART_PLACE && continue
+        # An agent gave the struct of the source a field of its own, because another struct of the target has the old one.
+        is_decided && part == PART_CONTENT && has_separate_fields(merged, new, source, from) && continue
         is_owner = part == PART_CONTENT && any(content -> content !== nothing && content.definition === nothing, (from, into))
         # One side deleted the line of a function, and the other one gave it another set: a conflict.
         has_new_set(program) = any(base -> !is_version(program, get_part(program, thing, PART_KEEPS), get_part(base, thing, PART_KEEPS)), bases)
@@ -197,7 +203,7 @@ end
 Make random edits, requests and merges in three branches. Stop at the first fault. Return how often each kind of step came.
 """
 function compare_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:edits, :refused, :requests, :stopped_requests, :merges, :conflicts, :decisions, :unclear, :same_types))
+    counts = Dict(name => 0 for name in (:edits, :refused, :requests, :stopped_requests, :merges, :conflicts, :field_conflicts, :decisions, :unclear, :same_types))
     programs, origins, branches = [make_checked_program(Giulia.EMPTY_PROGRAM.program)], Dict(1 => Int[]), [1, 1, 1]
     function try_edit(checked, arguments, input)
         try
@@ -274,6 +280,7 @@ function compare_merges(random, step_count)
             end
             if merged === nothing
                 counts[:conflicts] += 1
+                counts[:field_conflicts] += any(conflict -> conflict.part == Compiler.CONFLICT_STRUCT, conflicts)
                 if any(conflict -> conflict.part == PART_NAME, conflicts)
                     # An agent gives each thing one name in both branches, and merges again later.
                     for (thing, name) in target.program.names

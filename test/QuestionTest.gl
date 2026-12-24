@@ -1422,6 +1422,89 @@ function test_question_call_of_a_method_of_a_struct_has_its_facts()
            describe_reads_and_effect(program, "change_checked(Vector{Int})") == describe_numbers([FACT_NO, FACT_YES])
 end
 
+# A call of a struct without the braces of its type parameters has the facts of the call with them
+
+const PARAMETER_STRUCTS_TEXT = """
+struct Box{T}
+    value::T
+end
+mutable struct Holder{T}
+    value::T
+end
+struct Pair{A,B}
+    first::A
+    second::B
+end
+const Other = Box
+mutable struct Counter
+    count::Int
+end
+"""
+
+# A call without braces, the same call with them, the objects that its result holds, and the bytes that it makes.
+struct BraceCase
+    call::String
+    named_call::String
+    held::Int
+    bytes::Int
+end
+
+function list_brace_cases()::Vector{BraceCase}
+    return [BraceCase("Box(counter)", "Box{Counter}(counter)", 1, 0),
+            BraceCase("Other(counter)", "Box{Counter}(counter)", 1, 0),
+            BraceCase("Holder(counter)", "Holder{Counter}(counter)", 1, 16),
+            BraceCase("Holder(1)", "Holder{Int}(1)", 0, 16),
+            BraceCase("Pair(1, counter)", "Pair{Int,Counter}(1, counter)", 1, 0),
+            BraceCase("Box(Box(counter))", "Box{Box{Counter}}(Box{Counter}(counter))", 1, 0),
+            BraceCase("[Box(counter)]", "[Box{Counter}(counter)]", 1, 56),
+            BraceCase("(Holder(counter), 1)", "(Holder{Counter}(counter), 1)", 1, 16),
+            BraceCase("Box(1)", "Box{Int}(1)", 0, 0)]
+end
+
+# What the summary of a method with one argument says about its call: the fact values, and the objects that it changes, gives and holds.
+function describe_call_summary(program::Program, slot::String)::String
+    summary = read_slot_summary(program, slot)
+    return combine_texts([make_flag_text(summary.is_known), " values ", describe_numbers(summary.values), " changed ", make_number_text(summary.changed),
+                          " given ", make_number_text(summary.given), " held ", make_number_text(summary.held)])
+end
+
+# The first call whose summary is not that of the call with braces, or whose held objects are not the expected ones, or "".
+function find_first_wrong_brace_case(cases::Vector{BraceCase})::String
+    for entry in cases
+        program = make_program_of_text(combine_texts([
+            PARAMETER_STRUCTS_TEXT, "function make(counter::Counter)\n return ", entry.call, "\nend\n",
+            "function make_named(counter::Counter)\n return ", entry.named_call, "\nend\n"]))
+        found = describe_call_summary(program, "make(Counter)")
+        if length(list_methods_with_errors(program)) != 0 || found != describe_call_summary(program, "make_named(Counter)")
+            return combine_texts([entry.call, ": ", found])
+        elseif read_slot_summary(program, "make(Counter)").held != entry.held
+            return combine_texts([entry.call, " holds other objects: ", found])
+        end
+        wrong_bytes = find_first_wrong_bytes(program, [BytesCase("make(Counter)", entry.bytes), BytesCase("make_named(Counter)", entry.bytes)])
+        if wrong_bytes != ""
+            return combine_texts([entry.call, ": ", wrong_bytes])
+        end
+    end
+    return ""
+end
+
+function test_question_call_of_a_struct_without_braces_has_the_facts_of_the_call_with_them()
+    return find_first_wrong_brace_case(list_brace_cases()) == ""
+end
+
+# The errors of a condition that changes the counter through the new value.
+function describe_changing_condition()::String
+    program = combine_texts([
+        PARAMETER_STRUCTS_TEXT, "function is_ready(counter::Counter)\n box = Box(counter)\n box.value.count = box.value.count + 1\n return true\nend\n",
+        "function get_count(counter::Counter)\n requires(is_ready(counter))\n return counter.count\nend\n"])
+    return describe_errors_of_slot(find_slot_errors(check_text(program)), "get_count(Counter)")
+end
+
+function test_question_condition_can_not_change_an_argument_through_a_struct_without_braces()
+    return describe_changing_condition() ==
+           "2: a `requires` keeps `reads_only` of `condition`, and this call can change counter: in is_ready(Counter), an assignment changes a value"
+end
+
 # A declaration of an effect
 
 function make_shape_types_text()::String
@@ -2257,6 +2340,600 @@ function test_question_method_without_a_step_of_an_open_type_has_exact_types()
         end
     end
     return true
+end
+
+# The depth of the calls of a method is the longest way through the calls
+
+# A declared depth cuts a cycle of calls: 50 calls of `sum_down` can wait, and then the two of `add_two`. Between two of the 20 calls of `go_first`, a call of each
+# of the two others can wait. The last call can be one of `add_one`. The search comes to `go_second` before the number of `go_third`, so it needs a second walk. The
+# declared depth of `walk_sizes` cuts its cycle, and `walk_other` calls a method that selects its method. The search needs a second walk for the way of `walk_back`.
+const CALL_DEPTHS_TEXT = """
+const LIMIT = ScopedValue(1)
+struct Circle
+    size::Int
+end
+struct Square
+    size::Int
+end
+function get_size(shape::Circle)::Int
+    return shape.size
+end
+function get_size(shape::Square)::Int
+    return shape.size
+end
+function add_one(count::Int)::Int
+    return count + LIMIT[]
+end
+function add_two(count::Int)::Int
+    return add_one(add_one(count))
+end
+function choose_way(count::Int)::Int
+    if count > 5
+        return add_one(count)
+    end
+    return add_two(count)
+end
+function check_count(count::Int)::Int
+    requires(add_two(count) > 0)
+    return count
+end
+function call_closure(count::Int)::Int
+    step = () -> add_two(count)
+    return step()
+end
+function start_task(count::Int)
+    return @async add_two(count)
+end
+function count_down(count::Int)::Int
+    if count == 0
+        return add_two(count)
+    end
+    return count_down(count - 1)
+end
+function call_down(count::Int)::Int
+    add_two(count)
+    return count_down(count)
+end
+function find_size(shape::Any)::Int
+    return get_size(shape)
+end
+function call_value(step::Function)::Int
+    return step()
+end
+const MOST_CALLS = 20
+function sum_down(count::Int)::Int
+    declares(ends, depth = 50)
+    if count == 0
+        return add_two(count)
+    end
+    return sum_down(count - 1)
+end
+function use_sum(count::Int)::Int
+    return sum_down(count) + 1
+end
+function go_first(count::Int)::Int
+    declares(ends, depth = MOST_CALLS)
+    if count == 0
+        return 0
+    end
+    return go_third(count - 1) + go_second(count - 1)
+end
+function go_second(count::Int)::Int
+    return go_third(count)
+end
+function go_third(count::Int)::Int
+    return go_first(add_one(count))
+end
+function go_measured(count::Int)::Int
+    declares(ends, measure = count)
+    if count == 0
+        return 0
+    end
+    return go_measured(count - 1)
+end
+function walk_sizes(count::Int)::Int
+    declares(ends, depth = 5)
+    if count == 0
+        return 0
+    end
+    return walk_other(count) + walk_back(count)
+end
+function walk_back(count::Int)::Int
+    return walk_sizes(count - 1)
+end
+function walk_other(count::Int)::Int
+    find_size(Circle(count))
+    return walk_sizes(count - 1)
+end
+"""
+
+# A method and the depth of its calls, or 0 when the compiler does not know it.
+struct DepthCase
+    slot::String
+    depth::Int
+end
+
+function find_numbers_of(program::Program, slots::Vector{String})::Vector{Int}
+    numbers = Int[]
+    for slot in slots
+        push!(numbers, get_number!(program.names, slot))
+    end
+    return numbers
+end
+
+# The first method whose depth is not the expected one, or "". One search finds all of them.
+function find_first_wrong_depth(program::Program, cases::Vector{DepthCase})::String
+    slots = String[]
+    for entry in cases
+        push!(slots, entry.slot)
+    end
+    numbers = find_numbers_of(program, slots)
+    found = find_call_depths!(program, numbers)
+    for index in 1:length(cases)
+        depth = get_call_depth(found, numbers[index])
+        if depth != cases[index].depth
+            return combine_texts([cases[index].slot, ": ", make_number_text(depth)])
+        end
+    end
+    return ""
+end
+
+function test_question_depth_of_the_calls_is_the_longest_way_through_the_calls()
+    program = make_program_of_text(CALL_DEPTHS_TEXT)
+    cases = [DepthCase("get_size(Circle)", 1), DepthCase("add_one(Int)", 1), DepthCase("add_two(Int)", 2), DepthCase("choose_way(Int)", 3),
+             DepthCase("check_count(Int)", 3), DepthCase("call_closure(Int)", 4), DepthCase("start_task(Int)", 1), DepthCase("count_down(Int)", 0),
+             DepthCase("call_down(Int)", 0), DepthCase("find_size(Any)", 0), DepthCase("call_value(Function)", 0)]
+    return length(list_methods_with_errors(program)) == 0 && find_first_wrong_depth(program, cases) == ""
+end
+
+# A measure gives no number.
+function test_question_declared_depth_gives_a_cycle_of_calls_its_depth()
+    program = make_program_of_text(CALL_DEPTHS_TEXT)
+    return find_first_wrong_depth(program, [
+        DepthCase("sum_down(Int)", 52), DepthCase("use_sum(Int)", 53), DepthCase("go_first(Int)", 61), DepthCase("go_second(Int)", 63),
+        DepthCase("go_third(Int)", 62), DepthCase("go_measured(Int)", 0), DepthCase("walk_sizes(Int)", 0), DepthCase("walk_other(Int)", 0),
+        DepthCase("walk_back(Int)", 0)]) == ""
+end
+
+function list_part_texts(parts::Vector{CausePart})::Vector{String}
+    texts = String[]
+    for part in parts
+        push!(texts, part.text)
+    end
+    return texts
+end
+
+# What each step of the way from a method to the reason of its depth does. The search starts at the methods in `earlier`. Each question about the steps has its
+# answer after the summary.
+function describe_depth_way(program::Program, slot::String, earlier::Vector{String})::String
+    numbers = find_numbers_of(program, earlier)
+    number = get_number!(program.names, slot)
+    push!(numbers, number)
+    get_answer_of(program, ASK_SUMMARY, slot)
+    return join_texts(list_part_texts(list_depth_parts(program, find_call_depths!(program, numbers), number)), "; ")
+end
+
+# A method, and the steps of its way.
+struct WayCase
+    slot::String
+    way::String
+end
+
+function find_first_wrong_depth_way(program::Program, cases::Vector{WayCase})::String
+    for entry in cases
+        way = describe_depth_way(program, entry.slot, String[])
+        if way != entry.way
+            return combine_texts([entry.slot, ": ", way])
+        end
+    end
+    return ""
+end
+
+# The way takes the call that goes deepest, and not the first one. An unknown depth has the way to the method that is the reason. The compiler has no text about a
+# call that selects its method.
+function test_question_depth_has_the_way_to_its_reason()
+    program = make_program_of_text(CALL_DEPTHS_TEXT)
+    return find_first_wrong_depth_way(program, [
+        WayCase("add_one(Int)", ""), WayCase("choose_way(Int)", "calls add_two(Int); calls add_one(Int)"),
+        WayCase("call_down(Int)", "calls count_down(Int); calls count_down(Int), which is in the same cycle of calls"),
+        WayCase("find_size(Any)", "calls select get_size(Any); "), WayCase("call_value(Function)", "calls a value, whose code the run finds"),
+        WayCase("go_measured(Int)", "calls go_measured(Int), which is in the same cycle of calls")]) == ""
+end
+
+# In a cycle that a declared depth cuts, the way of a known depth ends at the cycle, and that of an unknown one goes through it.
+function test_question_way_of_a_depth_goes_through_a_cycle_only_to_an_unknown_one()
+    program = make_program_of_text(CALL_DEPTHS_TEXT)
+    way = "calls walk_other(Int); calls find_size(Any); calls select get_size(Any); "
+    back = combine_texts(["calls walk_sizes(Int); ", way])
+    return find_first_wrong_depth_way(program, [
+        WayCase("use_sum(Int)", "calls sum_down(Int); calls sum_down(Int), which is in the same cycle of calls"),
+        WayCase("walk_sizes(Int)", way), WayCase("walk_back(Int)", back)]) == "" &&
+           describe_depth_way(program, "walk_back(Int)", ["add_one(Int)", "walk_sizes(Int)"]) == back
+end
+
+# A depth that rests on a declared one says so. A method with a declared depth ends by the declaration, as one with a measure.
+function test_question_declared_depth_is_a_promise()
+    program = make_program_of_text(CALL_DEPTHS_TEXT)
+    slots = ["sum_down(Int)", "use_sum(Int)", "add_two(Int)", "go_measured(Int)"]
+    numbers = find_numbers_of(program, slots)
+    found = find_call_depths!(program, numbers)
+    promises = String[]
+    for number in numbers
+        push!(promises, describe_depth_promise(found, number))
+    end
+    return join_texts(promises, "; ") == "the declarations of the cycle of calls; a promise in what the method calls; ; " &&
+           find_first_slot_without_end(program, ["sum_down(Int)", "go_third(Int)"], FACT_DECLARED_YES) == "" &&
+           read_end_value(program, "use_sum(Int)") == FACT_YES && read_end_value(program, "walk_other(Int)") == FACT_UNKNOWN
+end
+
+# The parts of a pair have another type, so `sum_parts` is in no cycle of calls. Two calls of `count_parts` with an `Int` can wait, and then two with a `String`.
+const EXACT_DEPTHS_TEXT = """
+struct Pair{T}
+    first::T
+    second::T
+end
+function sum_parts(value::Int)::Int
+    return value
+end
+function sum_parts(pair::Pair{T})::Int where {T}
+    return sum_parts(pair.first) + sum_parts(pair.second)
+end
+function sum_all()::Int
+    return sum_parts(Pair(Pair(1, 2), Pair(3, 4)))
+end
+function count_parts(value::T, count::Int)::Int where {T}
+    declares(ends, depth = 2)
+    if count == 0
+        return 1
+    elseif count == 2
+        return count_parts("b", 1)
+    end
+    return count_parts(value, count - 1)
+end
+function count_all()::Int
+    return count_parts(1, 3)
+end
+"""
+
+# Each exact code of a method with type parameters has a depth of its own. A method without types is no code.
+function test_question_each_exact_code_of_a_method_has_its_own_depth()
+    program = make_program_of_text(EXACT_DEPTHS_TEXT)
+    cases = [DepthCase("sum_all()", 4), DepthCase("sum_parts(Pair) where {Pair{Int}}", 3), DepthCase("sum_parts(Pair) where {Int}", 2),
+             DepthCase("sum_parts(Int)", 1), DepthCase("count_all()", 5), DepthCase("count_parts(Any, Int) where {Int}", 4),
+             DepthCase("count_parts(Any, Int) where {String}", 2), DepthCase("sum_parts(Pair)", 0)]
+    return length(list_methods_with_errors(program)) == 0 && find_first_wrong_depth(program, cases) == ""
+end
+
+# The compiler says how many bytes a call can make, or why it can not
+
+const MADE_BYTES_TEXT = """
+struct Point
+    x::Int
+    y::Int
+end
+mutable struct Counter
+    total::Int
+    is_open::Bool
+end
+mutable struct Small
+    a::Int8
+    b::Int32
+    c::Bool
+end
+mutable struct Empty
+end
+struct Flags
+    first::Bool
+    second::Int32
+    third::Nothing
+end
+function make_point(n::Int)::Point
+    return Point(n, n)
+end
+function make_counter(n::Int)::Counter
+    return Counter(n, true)
+end
+function make_small(n::Int)::Small
+    return Small(Int8(1), Int32(2), true)
+end
+function make_no_field(n::Int)::Empty
+    return Empty()
+end
+function make_two(n::Int)::Int
+    first = make_counter(n)
+    second = make_counter(n + 1)
+    return first.total + second.total
+end
+function make_list(n::Int)::Vector{Int}
+    return [n, n + 1, n + 2]
+end
+function make_no_element(n::Int)::Vector{Int}
+    return Int[]
+end
+function make_points(n::Int)::Vector{Point}
+    return [Point(n, n)]
+end
+function make_flags(n::Int)::Vector{Bool}
+    return [n > 1, false]
+end
+function make_flag_items(n::Int)::Vector{Flags}
+    return [Flags(true, Int32(2), nothing), Flags(true, Int32(2), nothing)]
+end
+function make_room(n::Int)::Vector{Int32}
+    return Vector{Int32}(undef, 11)
+end
+struct Wide
+    total::Int
+    is_open::Bool
+end
+function make_wide(n::Int)::Vector{Wide}
+    return [Wide(n, true), Wide(n, false)]
+end
+function make_group(n::Int)::Vector{Counter}
+    return [make_counter(n)]
+end
+function put_named(n::Int)::Any
+    return ((first = n, last = n), n)
+end
+function make_large(n::Int)::Int
+    return length(Vector{Int}(undef, 17592186044410))
+end
+function use_most(n::Int)::Int
+    return make_large(n) + make_large(n)
+end
+function use_large(n::Int)::Int
+    return make_large(n) + make_large(n) + make_large(n)
+end
+function check_count(n::Int)::Int
+    requires(length([n]) > 0)
+    return n
+end
+function check_room(n::Int)::Int
+    requires(length([n]) + length(Vector{Int}(undef, n)) > 0)
+    return n
+end
+function measure_loop(n::Int)::Int
+    while n > 0
+        declares(ends, measure = n + length([n]))
+        n = n - 1
+    end
+    return n
+end
+function refuse_count(n::Int)::Int
+    if n > 0
+        return length(Vector{Int}(undef, -1000))
+    end
+    return length([n])
+end
+function put_any(n::Int)::Any
+    return n
+end
+function put_literal(n::Int)::Any
+    return 5
+end
+function put_tuple(n::Int)::Any
+    return (n, n > 1)
+end
+function put_nested(n::Int)::Any
+    return (n, (n > 1, n))
+end
+function put_point(n::Int)::Any
+    return Point(n, n)
+end
+function put_flags(n::Int)::Any
+    return Flags(n > 1, Int32(n), nothing)
+end
+function put_parts(n::Int)::Tuple{Any,Any}
+    return (n, Point(n, n))
+end
+function choose(n::Int)::Int
+    if n > 0
+        return make_counter(n).total
+    end
+    return length(make_list(n))
+end
+function share(n::Int)::Int
+    total = 0
+    add = () -> (total = total + n)
+    add()
+    add()
+    return total
+end
+function leave(n::Int)::Int
+    if n > 100
+        error(string(n))
+    end
+    return length(make_list(n))
+end
+function loop_calls(n::Int)::Int
+    sum = 0
+    for index in 1:n
+        sum = sum + make_counter(index).total
+    end
+    return sum
+end
+function loop_makes(n::Int)::Int
+    while n > 0
+        n = n - length([n])
+    end
+    return n
+end
+function loop_nothing(n::Int)::Int
+    sum = 0
+    for index in 1:n
+        sum = sum + make_point(index).x
+    end
+    return sum + length([n])
+end
+function copy_items(items::Vector{Int})::Vector{Int}
+    declares(makes, bytes = 8 * length(items) + 48)
+    return copy(items)
+end
+function use_copy(n::Int)::Int
+    return length(copy_items([n]))
+end
+const MOST_BYTES = 100
+function fix_items(items::Vector{Int})::Vector{Int}
+    declares(makes, bytes = MOST_BYTES)
+    return copy(items)
+end
+function use_fixed(n::Int)::Int
+    return length(fix_items([n]))
+end
+function make_text(n::Int)::String
+    return "\$n"
+end
+function grow(n::Int)::Int
+    if n == 0
+        return 0
+    end
+    return length([n]) + grow(n - 1)
+end
+function cut(n::Int)::Int
+    declares(makes, bytes = 1000)
+    if n == 0
+        return 0
+    end
+    return length([n]) + cut_other(n - 1)
+end
+function cut_other(n::Int)::Int
+    return cut(n) + length([n])
+end
+function use_cut(n::Int)::Int
+    return cut(n) + 1
+end
+function call_value(f::Function)::Int
+    return f(1)::Int
+end
+"""
+
+# A method, and the most bytes that a call of it makes, or `UNKNOWN_BYTES`.
+struct BytesCase
+    slot::String
+    bytes::Int
+end
+
+# The first method whose bytes are not the expected ones, or "". One search finds all of them.
+function find_first_wrong_bytes(program::Program, cases::Vector{BytesCase})::String
+    slots = String[]
+    for entry in cases
+        push!(slots, entry.slot)
+    end
+    numbers = find_numbers_of(program, slots)
+    found = find_call_bytes!(program, numbers)
+    for index in 1:length(cases)
+        bytes = get_call_bytes(found, numbers[index])
+        if bytes != cases[index].bytes
+            return combine_texts([cases[index].slot, ": ", make_number_text(bytes)])
+        end
+    end
+    return ""
+end
+
+# The size of a struct is that of LLVM, with 8 bytes for its type. An array has 48 bytes and those of its elements. No program has room for more than 2^48 bytes, so
+# a larger sum is unknown.
+function test_question_objects_and_arrays_have_their_bytes()
+    program = make_program_of_text(MADE_BYTES_TEXT)
+    cases = [BytesCase("make_point(Int)", 0), BytesCase("make_counter(Int)", 24), BytesCase("make_small(Int)", 24), BytesCase("make_no_field(Int)", 8),
+             BytesCase("make_two(Int)", 48), BytesCase("make_list(Int)", 72), BytesCase("make_no_element(Int)", 48), BytesCase("make_points(Int)", 64),
+             BytesCase("make_flags(Int)", 56), BytesCase("make_flag_items(Int)", 64), BytesCase("make_room(Int)", 96),
+             BytesCase("refuse_count(Int)", UNKNOWN_BYTES), BytesCase("make_wide(Int)", 80), BytesCase("make_group(Int)", 80),
+             BytesCase("make_large(Int)", 140737488355328), BytesCase("use_most(Int)", 281474976710656), BytesCase("use_large(Int)", UNKNOWN_BYTES)]
+    return length(list_methods_with_errors(program)) == 0 && find_first_wrong_bytes(program, cases) == ""
+end
+
+# A box has the bytes of its value, and a tuple in a tuple has a box of its own. The box of a number of the text is a constant. The variable that a closure shares
+# has a box.
+function test_question_boxes_have_the_bytes_of_their_values()
+    program = make_program_of_text(MADE_BYTES_TEXT)
+    return find_first_wrong_bytes(program, [
+        BytesCase("put_any(Int)", 16), BytesCase("put_literal(Int)", 0), BytesCase("put_tuple(Int)", 40), BytesCase("put_nested(Int)", 80),
+        BytesCase("put_point(Int)", 24), BytesCase("put_flags(Int)", 16), BytesCase("put_parts(Int)", 40), BytesCase("put_named(Int)", UNKNOWN_BYTES),
+        BytesCase("share(Int)", 16)]) == ""
+end
+
+# A condition of the method and a measure make their values too. Both sides of an `if` count, and what only an exception needs does not. The compiler does not know
+# how often a loop runs, and how often the methods of a cycle call each other.
+function test_question_bytes_of_a_method_are_those_of_all_its_steps()
+    program = make_program_of_text(MADE_BYTES_TEXT)
+    return find_first_wrong_bytes(program, [
+        BytesCase("check_count(Int)", 56), BytesCase("check_room(Int)", UNKNOWN_BYTES), BytesCase("measure_loop(Int)", UNKNOWN_BYTES),
+        BytesCase("choose(Int)", 96), BytesCase("leave(Int)", 72), BytesCase("loop_calls(Int)", UNKNOWN_BYTES), BytesCase("loop_makes(Int)", UNKNOWN_BYTES),
+        BytesCase("loop_nothing(Int)", 56), BytesCase("make_text(Int)", UNKNOWN_BYTES), BytesCase("grow(Int)", UNKNOWN_BYTES),
+        BytesCase("call_value(Function)", UNKNOWN_BYTES)]) == ""
+end
+
+# A caller reads a declared number, and not an expression of the arguments. In a cycle of calls, the declared number cuts the cycle. The bytes that rest on a
+# declaration say so.
+function test_question_declared_number_of_bytes_reaches_the_callers()
+    program = make_program_of_text(MADE_BYTES_TEXT)
+    cases = [BytesCase("copy_items(Vector{Int})", UNKNOWN_BYTES), BytesCase("use_copy(Int)", UNKNOWN_BYTES), BytesCase("fix_items(Vector{Int})", 100),
+             BytesCase("use_fixed(Int)", 156), BytesCase("cut(Int)", 1000), BytesCase("cut_other(Int)", 1056), BytesCase("use_cut(Int)", 1000)]
+    numbers = find_numbers_of(program, ["fix_items(Vector{Int})", "use_fixed(Int)", "cut(Int)", "cut_other(Int)", "use_cut(Int)", "make_list(Int)", "make_point(Int)"])
+    found = find_call_bytes!(program, numbers)
+    promises = String[]
+    for number in numbers
+        push!(promises, describe_bytes_promise(found, number))
+    end
+    called = "a promise in what the method calls"
+    return find_first_wrong_bytes(program, cases) == "" &&
+           join_texts(promises, "; ") == join_texts(["the declaration", called, "the declaration", called, called, "", ""], "; ")
+end
+
+# The first method whose way to the reason of its bytes has other steps, or "".
+function find_first_wrong_bytes_way(program::Program, cases::Vector{WayCase})::String
+    for entry in cases
+        number = get_number!(program.names, entry.slot)
+        way = join_texts(list_part_texts(list_byte_parts(program, find_call_bytes!(program, [number]), number)), "; ")
+        if way != entry.way
+            return combine_texts([entry.slot, ": ", way])
+        end
+    end
+    return ""
+end
+
+function test_question_unknown_number_of_bytes_has_the_way_to_its_reason()
+    program = make_program_of_text(MADE_BYTES_TEXT)
+    list = "makes a value of the type `Vector{Int}`, "
+    unknown = combine_texts([list, "and the compiler does not know how many bytes"])
+    in_loop = combine_texts([list, "in a loop"])
+    return find_first_wrong_bytes_way(program, [
+        WayCase("make_two(Int)", ""), WayCase("choose(Int)", ""), WayCase("cut(Int)", ""), WayCase("loop_calls(Int)", "calls make_counter(Int), in a loop"),
+        WayCase("loop_makes(Int)", in_loop), WayCase("measure_loop(Int)", in_loop), WayCase("check_room(Int)", unknown),
+        WayCase("use_large(Int)", "calls make_large(Int), and the sum of the bytes is too large"),
+        WayCase("make_text(Int)", "makes a value of the type `String`, and the compiler does not know how many bytes"),
+        WayCase("grow(Int)", "calls grow(Int), which is in the same cycle of calls"), WayCase("copy_items(Vector{Int})", unknown),
+        WayCase("fix_items(Vector{Int})", unknown),
+        WayCase("use_copy(Int)", "calls copy_items(Vector{Int}); declares `makes` with bytes that depend on its arguments"),
+        WayCase("use_fixed(Int)", "calls fix_items(Vector{Int}); declares `makes`"), WayCase("cut_other(Int)", "calls cut(Int); declares `makes`"),
+        WayCase("call_value(Function)", "calls a value, whose code the run finds; ")]) == ""
+end
+
+const BROKEN_SETS_TEXT = """
+function make_list(n::Int)::Int
+    keeps(makes_nothing)
+    return length([n])
+end
+function use_list(n::Int)::Int
+    return make_list(n) + length([n, n])
+end
+function climb(n::Int)::Int
+    keeps(makes_nothing)
+    if n == 0
+        return length([n])
+    end
+    return climb_other(n - 1)
+end
+function climb_other(n::Int)::Int
+    return climb(n) + length([n])
+end
+"""
+
+# A caller reads the word of a set as a yes, also when the method breaks it. The number of the method itself is that of its own steps.
+function test_question_caller_of_a_method_that_breaks_its_set_reads_no_bytes()
+    program = make_program_of_text(BROKEN_SETS_TEXT)
+    return join_texts(list_methods_with_errors(program), "; ") == "climb(Int); make_list(Int)" && find_first_wrong_bytes(program, [
+        BytesCase("make_list(Int)", 56), BytesCase("use_list(Int)", 64), BytesCase("climb(Int)", 112), BytesCase("climb_other(Int)", 56)]) == ""
 end
 
 # A fact that rests on a promise says so, and a caller reads what a method keeps
