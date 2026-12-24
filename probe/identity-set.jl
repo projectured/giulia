@@ -6,7 +6,7 @@
 #
 # The probe has three forms of the set. In the first one, the table and the methods have type parameters. In the second one, the table holds each key as a
 # value of the type `Any`, and no method has a type parameter. In the third one, the set holds its keys, and the hashes and the places stand in an index
-# without type parameters. Each test runs in stock Julia, with the `IdSet` of Julia and with each form, and then in Giulia with each form. The first start
+# without type parameters. The design has the third form. Each test runs in stock Julia, with the `IdSet` of Julia and with each form, and then in Giulia with each form. The first start
 # compiles the server from the seed, which takes about 100 s. Each later start takes a moment.
 #
 # A time is the difference of two commands, one with 100 rounds more than the other, and each one is the least of 6. So it is right to a few ns. More

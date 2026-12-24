@@ -1218,7 +1218,7 @@ prices = Dict(Name("Pear") => 3)                    # Julia then does not find N
 
 ### Dictionaries
 
-- **`Dict{K,V}` and `IdDict{K,V}`** have the form of section 9. `Set{T}` and `IdSet{T}` hold only the table of the keys, and no dictionary ([changed on 2026-12-24](#idset-comes-first)). The abstract types are `AbstractDict{K,V}` and `AbstractSet{T}`.
+- **`Dict{K,V}` and `IdDict{K,V}`** have the form of section 9. `Set{T}` and `IdSet{T}` hold only the keys and their index, and no dictionary ([changed on 2026-12-24](#idset-comes-first)). The abstract types are `AbstractDict{K,V}` and `AbstractSet{T}`.
 - **Each entry keeps its hash.** So a larger table calls no function of the program.
 - **An exception in an own `hash` or `==`** leaves the dictionary as it was, because the dictionary first looks for the key and then changes.
 - **`get!(make, dictionary, key)`** looks for the key again after the call of `make`, because `make` can change the dictionary.
@@ -1246,7 +1246,8 @@ place of the loop would need a correction at each move.
 
 ### `IdSet` comes first
 
-> **Status (2026-12-24):** the owner asked for this design and approved it on the same day. The points are proposals of the assistant, which the owner approved with it. Nothing is built, and the build needs a word of the owner.
+> **Status (2026-12-24):** the owner asked for this design and approved it on the same day. The points are proposals of the assistant, which the owner approved with it. After the second run of the probe,
+> the owner also approved the index without a type parameter in place of a table with one, and its limit of the time. Nothing is built.
 
 **The problem.** The next goal is that the tests of the cells of the editor run in Giulia ([the roadmap](../../documentation/requirement/delivery-roadmap.md)). They need `IdSet`, a set that asks "is it the
 same object?" with `===`. The cells use it at one place, when a cell has more than 32 dependencies:
@@ -1264,38 +1265,52 @@ end
 **The answer: yes, as plain code of the library, with no change of the compiler.** It needs `===`, `objectid` and own methods of `push!` and `in`, which exist. For the cells, it also needs part 3 of
 [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the probe below shows.
 
-**The table of keys** is the one form that all four share. It is the form of section 9 without the values:
+**The index** is the one form that all four share. It is the form of section 9 without the keys and the values, so it has no type parameter:
 
 ```julia
-mutable struct KeyTable{K}
-    keys::Vector{K}                 # in the order in which the program put them in
-    hashes::Vector{UInt32}          # the hash of each key; 0 says that the key was removed
-    places::Vector{UInt32}          # for a hash, the number of its key in `keys`; 0 says that the place is empty
+mutable struct KeyIndex
+    hashes::Vector{UInt32}          # the hash of each key, in the order of the keys; 0 says that the key was removed
+    places::Vector{UInt32}          # for a hash, the number of its key; 0 says that the place is empty
     count::Int                      # the keys that are there
     added::Int                      # the new keys since the start, for the exception of a loop (decision 1 above)
 end
 
 mutable struct IdSet{T} <: AbstractSet{T}
-    table::KeyTable{T}
+    keys::Vector{T}                 # in the order in which the program put them in
+    index::KeyIndex
+end
+
+# in `in` and in `push!`, with the hash of the key:
+place = find_place(set.index, hash, 0)              # the first place with this hash, or 0
+while place != 0
+    set.keys[Int(set.index.places[place])] === key && return true
+    place = find_place(set.index, hash, place)      # goes on behind the last place
 end
 ```
 
 | Type | What it holds | How it finds a key |
 |---|---|---|
-| `IdSet{T}` | a `KeyTable{T}` | `objectid` and `===` |
-| `Set{T}` | a `KeyTable{T}` | `hash` and `isequal` |
-| `IdDict{K,V}` | a `KeyTable{K}`, and a `Vector{V}` with the values in the same order | `objectid` and `===` |
+| `IdSet{T}` | a `Vector{T}` with the keys, and an index | `objectid` and `===` |
+| `Set{T}` | the same | `hash` and `isequal` |
+| `IdDict{K,V}` | a `Vector{K}` with the keys, a `Vector{V}` with the values in the same order, and an index | `objectid` and `===` |
 | `Dict{K,V}` | the same | `hash` and `isequal` |
 
+- **The search in the index has only exact types,** also when only the run knows the type of the key. Then only the comparison of two keys has open types.
+- **The loop over the keys with one hash stands in the text of `in` and `push!`,** because one more call with an open key costs about 18 ns.
+- **The search goes on from its last place.** A search that starts again for each key with the same hash costs the same for `IdSet`. But a program can write a bad own `hash` for a `Dict`, and then it needs about n²/2 steps for n keys with one hash.
 - **No key has the hash 0,** because 0 marks a removed key. The hash has 31 bits of the number of the key, and the highest of its 32 bits is always 1. This holds for `objectid` and for an own `hash`.
-- **Part 4.2 adds to the table:** a second function that finds a key, the remove, the function that closes the gaps, and the loop. A growth in part 4.1 moves no key. When the table closes its gaps, `IdDict` and `Dict` must move their values in the
-  same way, so this function must say where each key goes. The session of part 4.2 decides how.
+- **Part 4.2 adds to the index:** the remove, the function that closes the gaps, and the loop. A growth in part 4.1 moves no key. The session of part 4.2 decides the form of each one, and it named these points:
+  - The function that closes the gaps moves the hashes and gives the old number of each key that stays. One function then moves the keys and the values by these numbers.
+  - A comparison asks `===` first and then `isequal`, as in Julia.
+  - An own `isequal` can throw or change the same dictionary. So `push!` changes nothing before the search ends, and a method reads `index.places` again after each comparison.
+  - A test with 2,000 keys and a constant own `hash` has a limit of the time.
 
 **The points:**
 
 | Point | Proposal | Rejected |
 |---|---|---|
 | The set and the dictionary | A set has no values. The first design of the dictionaries said that a set holds a dictionary whose values are `nothing`. | A set that holds a dictionary. `IdSet` then needs `IdDict` first, and that is most of part 4. The `IdSet` of Julia holds no dictionary either. |
+| The shared form | An index without a type parameter. Its code is made one time and not for each type of the keys. | A table with a type parameter that holds the keys too. It was the first form. With open keys, each step of its search has open types, and it needs about 4 times the time of Julia. |
 | The order | The order in which the program put the keys in, as decision 9 says for the others. The `IdSet` of Julia 1.14 has this order too, so the tests compare it directly. | |
 | The growth | 8 places at first, and two times the places when two thirds are full. The hashes stay, so a growth asks no `objectid` again. | |
 | `==` of two sets | It is in this part: two sets with the same keys are equal, as in Julia. | Without it, `==` compares two sets as objects and gives `false`, where Julia gives `true`. No message says so. |
@@ -1317,51 +1332,16 @@ After 2^31 objects, the numbers start again. This does no harm, because the set 
 **What the probe showed.** [identity-set.jl](../../probe/identity-set.jl) has 14 tests. The `IdSet` of Julia passes each one but the control, which must fail. The probe ran on a6d062ec, and on 0f91af28 of the branch
 `general-codes`, which has the most of part 3 of the type parameters. That branch has no operator `in` and no own `iterate` yet. So `item in set` was the call of a plain function there, and the test with a loop did not run.
 
-| | A table with type parameters, as above | A table with keys of the type `Any` | An index without type parameters, as below |
+| | An index, as above | A table with type parameters | A table with keys of the type `Any` |
 |---|---|---|---|
 | exact keys: numbers, texts, both kinds of structs, 10,000 objects with searches of the memory between | pass | pass | pass |
-| keys of an abstract type, as in the cells, without part 3 | refused | pass | refused |
+| keys of an abstract type, as in the cells, without part 3 | not tried | refused | pass |
 | the same with part 3 | pass | pass | pass |
-| a key of another type; two equal sets | pass | **wrong** | pass |
-| one `push!` or `in` with exact keys; Julia needs 27 to 33 ns | 5 to 17 ns | 39 to 54 ns | 9 to 13 ns |
-| the same with keys of an abstract type; Julia needs 30 to 36 ns | **132 to 144 ns** | 50 to 58 ns | 68 to 72 ns |
+| a key of another type; two equal sets | pass | pass | **wrong** |
+| one `push!` or `in` with exact keys; Julia needs 27 to 33 ns | 9 to 13 ns | 5 to 17 ns | 39 to 54 ns |
+| the same with keys of an abstract type; Julia needs 30 to 36 ns | 68 to 72 ns | **132 to 144 ns** | 50 to 58 ns |
 
 The times come from six runs at a load average of 10 to 16, and those of the index from the last two. One run gave 57 ns for Julia, and the table leaves this number out.
-
-**A proposal after the approval, which waits for the owner: an index in place of the table.** With keys of an abstract type, the approved form needs about 4 times the time of Julia. Its own condition says at most two times. The run selects
-the method, and its general code then does each step of the search with open types. An index without the keys has only exact types, so its search is exact code, and only the comparison of two keys has open types:
-
-```julia
-mutable struct KeyIndex             # the table of the keys without its keys, so it has no type parameter
-    hashes::Vector{UInt32}
-    places::Vector{UInt32}
-    count::Int
-    added::Int
-end
-
-mutable struct IdSet{T} <: AbstractSet{T}
-    keys::Vector{T}
-    index::KeyIndex
-end
-
-# in `in` and in `push!`, with the hash of the key:
-place = find_place(set.index, hash, 0)              # the first place with this hash, or 0
-while place != 0
-    set.keys[Int(set.index.places[place])] === key && return true
-    place = find_place(set.index, hash, place)      # goes on behind the last place
-end
-```
-
-- **The gain:** 68 to 72 ns in place of 132 to 144 ns with open keys, and the code of the index is made one time and not for each type of the keys.
-- **The cost:** `in` and `push!` have the loop over the keys with one hash in their own text. With a function for this loop they need about 18 ns more, because this is the cost of one more call with an open key. And the keys stand beside the index, so a
-  remove must change both.
-- **The search goes on from its last place.** The first form of it counted the keys with the same hash and started again for each one. This costs the same for `IdSet`. But a program can write a bad own `hash` for a `Dict`, and then a search among
-  n keys with one hash needs about n²/2 steps in place of n. The session of part 4.2 found this.
-- **What the session of part 4.2 says about `Dict` and `Set`:** it sees no reason against the index. The function that closes the gaps moves the hashes and gives the old number of each key that stays, and one function then moves the keys and the
-  values by these numbers. A comparison asks `===` first and then `isequal`, as in Julia. An own `isequal` can throw or change the same dictionary, so `push!` changes nothing before the search ends, and a method reads `index.places` again after
-  each comparison. A test with 2,000 keys and a constant own `hash` has a limit of the time.
-- **It needs 1.9 to 2.4 times the time of Julia with open keys,** so it does not always keep the condition of part 4.1 either. With this form, the condition would be: at most the time of Julia with exact keys, and at most 2.5 times with open keys.
-- **For the cells alone, the difference is small:** they use the set only for a cell with more than 32 dependencies. `Dict` and `Set` would keep the same form, and the editor uses them more often.
 
 - **The cells wait for part 3 in any case.** They also need a field with the type `Type{T}`, which is part 4 of the type parameters. So `IdSet` makes them wait for nothing new.
 - **If part 3 comes late,** the table with keys of the type `Any` can run the cells before it. It gives up the check of the type of a key, and `==` with it, and `Dict` can not keep it. So this plan does not take it, unless the owner says that the cells
@@ -1370,7 +1350,7 @@ end
 **Limits:**
 
 - **A method that uses a set of objects can not declare `same_result`,** because `objectid` of an object can give another number each time. The result of the set does not depend on the number, but the compiler does not know this.
-- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key, and a removed value of a `Dict`, would stay alive until the table closes its gaps. This is a question for part 4.2.
+- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key, and a removed value of a `Dict`, would stay alive until the index closes its gaps. This is a question for part 4.2.
 - **The probe has no two keys with the same hash.** The numbers of objects count up from 1, so their hashes differ. The test of part 4.1 looks for such keys: among 200,000 whole numbers, it can expect about 9 pairs.
 
 ### The parts of step 4
@@ -1465,7 +1445,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
   - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
-    the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most two times the time of Julia; and a program without a set has the
+    the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most the time of Julia with exact keys, and at most 2.5 times this time with keys of an open type; and a program without a set has the
     same machine code as before. *Needs* part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and the own methods of `in` on `main`. It does not need `Pair`, `hash` or `iterate`.
   - *Part 4.2, and the whole part, are done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
