@@ -9,19 +9,28 @@ make_start(start, rounds) = "\nfunction run_probe(text::String)\n    $start([\"$
 const ROUNDS_TEXT = replace(read_measure("Rounds"), "Int32(1), bytes" => "Int32(2), bytes")
 make_measure(name, start, rounds) = () -> (ROUNDS_TEXT * "\n" * read_measure(name) * make_start(start, rounds), "run_probe", "")
 
-function make_lean(source)
-    old = "    return ask_tree(program, type).kind == NODE_ABSTRACT_TYPE\n"
-    count(old, source) == 1 || error("the method `is_abstract_type` changed")
-    return replace(source, old => "    text = ask(program, ASK_TREE, type)\n    return text != \"\" && get_byte(text, 1) == NODE_ABSTRACT_TYPE\n")
+function make_facts_text(kind)
+    line = "            append_field!(bytes, ask(program, ASK_CODE, definition.slot))\n"
+    occursin(line, COMPILE_TEXT) || error("the text of `compile_text` changed")
+    # `ask` alone gives an empty text for a question that nobody answered, so the text finds the answer first and stops when there is none.
+    return replace(COMPILE_TEXT, line => """
+        find_answer!(program, get_question!(program, $kind, definition.slot))
+        facts_text = ask(program, $kind, definition.slot)
+        if facts_text == ""
+            error("a method has no facts")
+        end
+        append_number_field!(bytes, ncodeunits(facts_text))
+""" * line)
 end
 
 "For each program: its text, the function that starts it, and its argument."
 const PROGRAMS = Dict(
     "compiler" => () -> (CompilerInJulia.SOURCE * "\n" * COMPILE_TEXT, "compile_text", CompilerInJulia.SOURCE),
-    # The same work, but `is_abstract_type` reads only the kind of the tree, and not the tree.
-    "lean" => () -> (make_lean(CompilerInJulia.SOURCE) * "\n" * COMPILE_TEXT, "compile_text", CompilerInJulia.SOURCE),
+    # The same work, and the local facts or the summary of each method: what the code of a method costs more when it reads them.
+    "local-facts" => () -> (CompilerInJulia.SOURCE * "\n" * make_facts_text("ASK_LOCAL_FACTS"), "compile_text", CompilerInJulia.SOURCE),
+    "facts" => () -> (CompilerInJulia.SOURCE * "\n" * make_facts_text("ASK_SUMMARY"), "compile_text", CompilerInJulia.SOURCE),
     # The same program for a small input, to look at single samples.
-    "small" => () -> (make_lean(CompilerInJulia.SOURCE) * "\n" * COMPILE_TEXT, "compile_text", read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)),
+    "small" => () -> (CompilerInJulia.SOURCE * "\n" * COMPILE_TEXT, "compile_text", read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)),
     "tree" => make_measure("BinaryTree", "run_binary_tree", 40),
     "sort" => make_measure("Quicksort", "run_quicksort", 40),
     "bodies" => make_measure("Bodies", "run_bodies", 500),

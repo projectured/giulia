@@ -112,7 +112,9 @@ function make_narrower_method(random, program)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
     body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
-    return "function $(write_method_head(definition.name, arguments))$written\n$body"
+    # The definition says whether the name is one of the language, such as `Base.iterate`.
+    language_names = startswith(definition.text, "function Base.") ? [definition.name] : String[]
+    return "function $(write_method_head(definition.name, language_names, arguments))$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."

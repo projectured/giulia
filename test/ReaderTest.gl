@@ -562,7 +562,8 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("a[1, b = 2]", ""), make_refused_return("1:3", ""), make_refused_return("1:2:3", ""),
         make_refused_return("Vector{Int}(a)", ""), make_refused_return("Cvoid", "a type is"),
         make_refused_return(":end", "a symbol has the form"), make_refused_return(":+", "a symbol has the form"),
-        make_refused_return(":(a)", "a symbol has the form")])
+        make_refused_return(":(a)", "a symbol has the form"), make_refused_return(":(=)", "a symbol has the form"),
+        make_refused_return(":(.=)", "a symbol has the form"), make_refused_return(":(::)", "a symbol has the form")])
 end
 
 # `undef` stands only as the first value of a new array with a count of elements.

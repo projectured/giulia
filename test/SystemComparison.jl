@@ -492,22 +492,40 @@ end
 """
 Run random programs in which each state has the results of some functions, and make random edits. Julia runs the same
 programs, one step for each step of the process. After each edit, another agent makes new code in its own branch, and
-deletes the old code of the store. Return how many steps were equal and how many differed, and how many
-edits the programs took and refused.
+deletes the old code of the store. An edit can give `advance` a call without an end. Then the process must say that its stack is full, and Julia must
+throw a `StackOverflowError`. The process waits for a change of its code after that, so the edits of this program end. Return how many steps were equal,
+how many differed, how many ended with a full stack, and how many edits the programs took and refused.
 """
 function compare_runs(random, program_count, edit_count)
-    counts = Dict(name => 0 for name in (:equal, :different, :taken, :refused))
+    counts = Dict(name => 0 for name in (:equal, :different, :stack_full, :taken, :refused))
+    is_stack_full(line) = contains(line, "\"fault\": \"stack_full\"")
     for _ in 1:program_count
         with_open_server(; draw_seed = make_seed_source(1)) do server, send
             text = make_random_steps(random)
             first(send("set", "main"; input = text)) == 0 || error("the program is not correct:\n$text")
             send("branch", "other", "main")
             send("set", "other"; input = "function test_steps()\n return advance(make_state()).count == 1\nend")
-            with_run(server, "main") do process
+            with_run(server, "main"; seconds = 300) do process
+                "The next line of the program. Each line has a limit of its own, because a slow machine can need more than 30 s for all edits together."
+                function read_line()
+                    time = @elapsed line = with_time_limit(() -> readline(process), process)
+                    isempty(line) || return line
+                    wait(process)
+                    error(time >= 30 ? "the program gave no line in 30 s" : "the program ended, with the exit code $(process.exitcode) and the signal $(process.termsignal)")
+                end
                 state = nothing
                 steps = load_steps(get_checked_program(server.store, "main"))
                 first_type = steps.type                                    # the process prints the names of its first fields
                 show(state) = "\"state\": $(write_state(convert_state(first_type, state)))}"
+                "The next state in Julia, or `nothing` when the call is too deep for the stack."
+                function find_next_state()
+                    try
+                        return steps.advance(state)
+                    catch exception
+                        exception isa StackOverflowError || rethrow()
+                        return nothing
+                    end
+                end
                 versions = [get_program(server.store, "main")]
                 for edit_index in 0:edit_count
                     place = "after $edit_index edits"
@@ -527,20 +545,27 @@ function compare_runs(random, program_count, edit_count)
                         push!(versions, get_program(server.store, "main"))
                         send("set", "other"; input = last(send("show", "main"))), send("test", "other"), send("collect")
                     end
-                    while is_state((line = readline(process);))
+                    while is_state((line = read_line();))
                         state = steps.advance(state)
                         compare_state(line, state)
                     end
+                    # A step of the same code can call too deep for the state that it got.
+                    is_stack_full(line) && find_next_state() === nothing && (counts[:stack_full] += 1; break)
                     new_steps = load_steps(get_checked_program(server.store, "main"))
                     can_take = new_steps !== nothing && new_steps.form == steps.form
                     compare_results("$place: does the program take the edit? $line", contains(line, "\"changed\""), can_take) || (counts[:different] += 1)
                     counts[can_take ? :taken : :refused] += 1
                     can_take && (steps = new_steps)
                     state = edit_index == 0 ? steps.make_state() : convert_state(steps.type, state)
-                    edit_index == 0 && compare_state(readline(process), state)
+                    edit_index == 0 && compare_state(read_line(), state)
                     # One step or more after each edit, so that an edit does not hide the one before it.
-                    state = steps.advance(state)
-                    compare_state(readline(process), state)
+                    next_state, line = find_next_state(), read_line()
+                    if next_state === nothing
+                        counts[compare_results("$place: is the stack full? $line", is_stack_full(line), true) ? :stack_full : :different] += 1
+                        break
+                    end
+                    state = next_state
+                    compare_state(line, state)
                 end
             end
         end
@@ -636,6 +661,18 @@ function compare_with_twin(random, command_count)
     seed = Ref(UInt64(0))
     draw_seed() = seed[]
     with_server(server -> with_server(; draw_seed) do twin
+        # The server keeps the checked program of each branch. A read of the store alone would check the whole program again.
+        read_definitions(branch) = make_named_program(remove_group_lines(Giulia.remove_head(ask_server(server, "show", branch).text))).definitions
+        # What a branch has in the store: its texts, the keys of its machine code, and its tests with a kept result. The answers do not show a lost row, because
+        # the server compiles lost code again and has the results of each branch in its memory too.
+        function read_stored_parts(branch)
+            (; store) = server
+            (; checked) = server.branches[branch]
+            texts = Dict(thing => content.text for (thing, content) in get_program(store, branch).contents)
+            code = intersect(Set(key for (key,) in run_query!(store.database, "SELECT key FROM code")), values(checked.keys))
+            tests = filter(slot -> haskey(checked.keys, slot) && Giulia.is_test(checked.program, slot), keys(checked.program.definitions))
+            return (; texts, code, results = filter(test -> Giulia.find_result(server, checked, test) !== nothing, tests))
+        end
         function ask(arguments...; input = "")
             seed[] = rand(random, UInt64)
             answer, expected = (ask_server(one, arguments...; input) for one in (server, twin))
@@ -646,7 +683,7 @@ function compare_with_twin(random, command_count)
         branches = ["main"]
         for index in 1:command_count
             branch, choice = rand(random, branches), rand(random)
-            old_definitions = get_named_program(server.store, branch).definitions
+            old_definitions = read_definitions(branch)
             if choice < 0.15 && length(branches) < 6
                 ask("branch", "agent-$index", branch)
                 push!(branches, "agent-$index")
@@ -659,13 +696,13 @@ function compare_with_twin(random, command_count)
                 answer = ask("merge", source, branch, "--all")
                 if !answer.is_good
                     counts.conflicts[] += 1
-                    definitions = get_named_program(server.store, source).definitions
+                    definitions = read_definitions(source)
                     slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                     removed = filter(slot -> !haskey(definitions, slot), slots)
                     ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
                 end
             else
-                definitions = get_named_program(server.store, branch).definitions
+                definitions = read_definitions(branch)
                 slots = sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition])
                 slot = rand(random, slots)
                 # A function goes with its methods, or only one method goes.
@@ -674,7 +711,7 @@ function compare_with_twin(random, command_count)
             if contains(ask("test", branch).text, "\"outcome\": \"time_over\"")
                 # The command made a method that calls itself without an end. The store keeps no result of a test that ran out of its time, so such a test
                 # uses its whole time at each later command. The branch takes its old definitions back, and the round ends in its time.
-                definitions = get_named_program(server.store, branch).definitions
+                definitions = read_definitions(branch)
                 slots = sort!([slot for (slot, old) in old_definitions if !haskey(definitions, slot) || definitions[slot].text != old.text])
                 if !isempty(slots)
                     ask("set", branch; input = join((old_definitions[slot].text for slot in slots), "\n"))
@@ -685,7 +722,11 @@ function compare_with_twin(random, command_count)
             rand(random) < 0.3 || continue
             foreach(name -> ask("test", name), branches)
             ask_collect() = ask_server(server, "collect").text
+            stored_parts = map(read_stored_parts, branches)
             counts.deleted[] += parse(Int, match(r"\"programs\": (\d+)", ask_collect())[1])
+            for (branch, before, after) in zip(branches, stored_parts, map(read_stored_parts, branches)), part in keys(before)
+                before[part] == after[part] || (println("the branch $branch has other $part in the store after `collect`"); counts.different[] += 1)
+            end
             # Nothing more goes, and each test that a branch has is still answered.
             answer = ask_collect()
             nothing_deleted = """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}"""
@@ -693,6 +734,8 @@ function compare_with_twin(random, command_count)
             counts.kept_work[] += count(name -> endswith(ask("test", name).text, "\"compiled\": [], \"ran\": []}\n"), branches) == length(branches)
             compare_results("in the code file", find_code_faults(server.store), []) || (counts.different[] += 1)
         end
+        # The store still has all that a compiler without an answer needs to check each program.
+        foreach(branch -> get_checked_program(server.store, branch), branches)
     end; draw_seed)
     return map(getindex, counts)
 end

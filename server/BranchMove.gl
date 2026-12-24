@@ -200,9 +200,9 @@ function make_waiting_reason(entry::Int)
     return combine_texts(["waiting commit ", make_number_text(entry)])
 end
 
-# Let `collect` keep a program, until `keep_no_program!` gets the same reason.
+# Let `collect` keep a program, until `keep_no_program!` gets the same reason. The same reason for a program two times is one row.
 function keep_program!(store::Store, program::Int, reason::String)
-    statement = prepare_query!(store, QUERY_KEEP_PROGRAM, "INSERT INTO kept VALUES (?, ?)")
+    statement = prepare_query!(store, QUERY_KEEP_PROGRAM, "INSERT OR IGNORE INTO kept VALUES (?, ?)")
     bind_number!(statement, 1, program)
     bind_text!(statement, 2, reason)
     run_statement!(statement)

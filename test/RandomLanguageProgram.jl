@@ -51,7 +51,7 @@ mutable struct LanguageGenerator
     const planned::Vector{Tuple{String,Vector{String}}}      # the own methods of comparisons that come after the function: the name and the types
     const parameter_structs::Vector{ParameterStruct}
     const passed_types::Vector{String}       # the types of the elements of each loop that calls `iterate`
-    const can_add_structs::Bool              # whether the program can still get the structs for these loops
+    can_add_structs::Bool                    # whether the program can still get the structs for these loops
     const open_random::MersenneTwister       # the random numbers for the operations with open types
     open_share::Float64                      # how many values of an operation get an open type
     closed_names::Vector{String}             # the functions of the language whose calls have only values of exact types
@@ -217,6 +217,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     append!(parts, (make_named_helpers(type) for type in setdiff(filter(has_open_part, types), named_types)))
     append!(parts, make_passed_struct.(generator.passed_types))
+    generator.can_add_structs = false        # a request to an instance of the program can use only the structs that are here
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) *
            join(make_field_description(place) for place in 1:maximum(owner -> length(owner.field_types), generator.structs; init = 0)) * make_open_descriptions(generator), runs, generator

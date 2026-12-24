@@ -457,7 +457,7 @@ A report has one limit here. When a changed function leaves an array with anothe
 
 At the safety level 2, the run also checks each `maintains`
 ([decision 175](../../design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). [StructCheck.gl](../../../compiler/StructCheck.gl) writes the
-code. A call that makes a value calls the condition at once. Each other step puts the value into a list of the machine first, and the end of the method checks it:
+code. A call that makes a value calls the condition at once, also a call in a `requires`, a `provides` or a measure. Each other step puts the value into a list of the machine first, and the end of the method checks it:
 
 ```text
 function drop!(list::List)                    mark = the number of the newest value in the list, in the frame
@@ -626,7 +626,8 @@ of the machine, which computes the size, takes the memory and writes the bytes.
 - **An empty text between two values** gets no part. `string(text)` and `"$text"` of one text are that text itself, because no program can see the
   difference.
 - **A text with values among the values of another text** gives its own parts to the row (`list_joined_parts`), because the values run in the same order. So `string("a", "$x b")` makes one text.
-- **`join_parts` writes the text of a number** into its own frame, and with more than 16 parts into memory of the C library. It uses `write_float_text` of
+- **`join_parts` and `print_parts` go through the row one time** and write the text of each part that is no text (`write_parts`). A text needs one comparison there. A part that is a name or a value of an open type becomes a plain part in the same step.
+- **The text of a number goes** into the frame of the entry, and with more than 16 parts into memory of the C library. To open a part can end the run, so in such a long row all parts are open before this memory is there. It uses `write_float_text` of
   [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
   makes no value and starts no search. This holds for `println("line $index")` too: the row has the parts of the text, and no `String` is made. All values run before the call, so an exception in one
@@ -643,7 +644,7 @@ The print of a struct, an array, a tuple or a value of an open type is code of t
 - **The compiler makes the tree of `language show(IO, Label)`** from the type (`make_print_tree`). It is one `write` with the name and the plain fields, and a call of `show` for each other field. So a program holds only the print of the types that it prints.
 - **`language show(IO, Any)` asks the run process about the value:** `%ask(question, value, index)` gives its form, the count of its parts and three more facts, `%part(value, index)` a field, and `%part_type(type, index)` the type that an array gives its elements. They are the
   entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h). `ismutable` and `isbits` of a value of an open type are two more questions of `describe_value`.
-- **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_parts` puts the name of now in its place. In a test it also writes a row for the name
+- **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_part` puts the name of now in its place. In a test it also writes a row for the name
   into the record ([store.md](../server/store.md#what-both-forms-share)).
 - **An `IOContext`** holds what a print must know of the values around it: the values that are not finished yet, for a value that holds itself, and the known type of the elements of an array. A print makes one only where the print of a part can depend on it.
   Each key of a program is one `IOContext` more, with the output, the context before it, the key and the value, so `Base.get` goes from one to the next. `IOContext(io, other)` is `%take_keys(io, other)`, which keeps the chain of `other`.

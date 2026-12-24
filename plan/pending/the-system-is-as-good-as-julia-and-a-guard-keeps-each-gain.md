@@ -1358,7 +1358,7 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
 - [x] The native code (23.2).
 - [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
-- [x] The towers of Hanoi in the measures, against Julia and against C, on the branch `hanoi-measure` ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)). Its records and its land are open.
+- [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 - [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
 - [ ] The notes in the product, on the branch `write-notes`. **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and the land are open.
@@ -1587,6 +1587,31 @@ writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes bef
 | with a text for each print | 3,100,279, +23.7 % | 66,816 kB | 0.89 |
 
 So the exact run before a land finds both faults with the count of the instructions, and it does not need the run of the times for this.
+
+**The first records,** from the exact run on the merge with `own-show` and the tuples of each length: the file has 239,713 bytes, a round needs 2,723,441 instructions, and the work takes no memory. These are 8.7 % more
+instructions than the 2,506,406 on 39fd2f2b. The merge with `own-show` alone has the same count, so the cause is there. No row guarded a print before.
+
+**The cause of the 8.7 %** is the commit ee6df909 of `own-show`. Before each print, `print_parts` in `runtime/Machine.c` now calls `open_parts` in `runtime/ShownValue.h`. It tests the kind of each part of the line, because a part
+can be a value of an open type or the name of a type. A line of Hanoi has only texts and one `Int`, so no test finds work. The code of `print_steps` for LLVM is the same as before. The proof is a build of the same commit without this
+one call: a round needs 2,440,885 instructions, and the output is the same. So the call takes 69 instructions for each of the 4,095 lines, and the other changes since 39fd2f2b save about 16. A print with a value of an open type needs
+the call.
+
+**The repair** (the owner approved it on 2026-12-24) goes through the parts of a line one time: `write_parts`, which already had a loop over all parts, opens the few parts that need it. The compiler and the code of a program do not
+change, so no new seed is needed. A text with values in it uses the same loop. The numbers for one line of Hanoi, as the least and the median of 9 runs of 1,000 rounds on a machine with work of others:
+
+| Form | Instructions | Cycles, least | Cycles, median |
+| --- | --- | --- | --- |
+| `open_parts` before each print | 665 | 130.3 | 131.1 |
+| no `open_parts` (wrong for open values, only a limit) | 596 | 118.8 | 120.4 |
+| **as built:** one loop, in its callers (`inline`), first a comparison with `PART_TEXT` | 602 | 120.0 | 121.0 |
+| the same, but first a comparison with the kinds that must be opened | 615 | 121.9 | 124.4 |
+| the same, not `inline` | 620 | 121.6 | 123.0 |
+| the memory for the texts from a function with the mark `RARE` in each print | 531 | 141.8 | 142.4 |
+
+A round needs 2,465,455 instructions in place of 2,723,440, also fewer than the 2,506,406 before `own-show`.
+
+**An instruction count alone can say the wrong thing.** The last row has the fewest instructions and is the slowest. A call of a function with the mark `RARE` makes the C compiler prefer small code around it, and then it copies a text with `rep movsb`,
+which counts as one instruction and needs many cycles. So a change of the C code that makes a count much smaller needs a look at the cycles too (`perf stat -e cycles:u,instructions:u`).
 
 ### 23.8 A fault in the design of the read, and other forms
 

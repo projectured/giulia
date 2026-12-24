@@ -101,13 +101,14 @@ function move_branch_state!(server::Server, branch::String, known::BranchState, 
     end
 end
 
-"What a request for the tests of a branch gave. `obstacles` holds the tests that can not run."
+"What a request for the tests of a branch gave. `obstacles` holds the tests that can not run. `faults` says why the server could not make some machine code."
 struct TestReport
     checked::CheckedProgram
     results::Vector{TestResult}
     obstacles::Dict{String,String}
     compiled::Vector{String}
     ran::Vector{String}
+    faults::Vector{MachineCodeException}
 end
 
 """
@@ -131,14 +132,40 @@ function run_state_tests!(server::Server, state::BranchState)
         known
     end
     waiting = filter(test -> !haskey(known_results, test), tests)
-    isempty(waiting) && return TestReport(checked, [known_results[test] for test in tests], obstacles, [], [])
-    new_results, compiled = run_checked_tests(server, checked, waiting)
+    isempty(waiting) && return TestReport(checked, [known_results[test] for test in tests], obstacles, [], [], [])
+    (; new_results, compiled, ran, unmade, faults) = run_waiting_tests(server, checked, waiting)
     @lock store.lock begin
         add_results!(server, checked, new_results)
         foreach(result -> is_kept(checked, result) && isempty(result.inputs) && (results[result.test] = result), new_results)
     end
     foreach(result -> known_results[result.test] = result, new_results)
-    return TestReport(checked, [known_results[test] for test in tests], obstacles, compiled, waiting)
+    filter!(test -> !haskey(unmade, test), tests)
+    return TestReport(checked, [known_results[test] for test in tests], merge(obstacles, unmade), compiled, ran, faults)
+end
+
+"""
+Run tests of a checked program. A test that reaches a function without machine code does not run, and `unmade` names this function. The others run.
+"""
+function run_waiting_tests(server::Server, checked::CheckedProgram, waiting::Vector{String})
+    unmade, faults, compiled = Dict{String,String}(), MachineCodeException[], String[]
+    ran = waiting
+    while !isempty(ran)
+        try
+            new_results, made = run_checked_tests(server, checked, ran)
+            return (; new_results, compiled = [compiled; made], ran, unmade, faults)
+        catch exception
+            exception isa MachineCodeException || rethrow()
+            is_unmade(slot) = checked.keys[slot] in exception.keys
+            blocked = Dict(test => first(filter(is_unmade, sort!(collect(reached)))) for test in ran
+                           for reached in (find_reached_slots(checked.checks, [test]),) if any(is_unmade, reached))
+            # Without the code that calls a test, no test can run.
+            isempty(blocked) && rethrow()
+            report_fault!(server, "the server could not make some machine code", exception)
+            merge!(unmade, blocked), push!(faults, exception), append!(compiled, exception.compiled)
+            ran = filter(test -> !haskey(blocked, test), ran)
+        end
+    end
+    return (; new_results = TestResult[], compiled, ran, unmade, faults)
 end
 
 run_branch_tests!(server::Server, branch::String) = run_state_tests!(server, get_branch_state!(server, branch))
