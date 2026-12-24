@@ -2792,7 +2792,7 @@ approved with the plan.**
 
 ## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
 
-**Built** in step 2 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
+**Built** in step 2 of [the plan of the window](../../plan/done/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
 [Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [CFunction.gl](../../compiler/CFunction.gl)). **Proposals** 1 to 4 and 7 of
 the plan, which the owner approved on 2026-12-22. The other points are proposals of the assistant in the work on the step.
 
@@ -3376,7 +3376,7 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 
 ## 147. A read of the memory of C is one instruction, and its function counts as a C function
 
-**Built** in step 3 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([CMemory.gl](../../compiler/CMemory.gl),
+**Built** in step 3 of [the plan of the window](../../plan/done/a-program-opens-a-window.md) ([CMemory.gl](../../compiler/CMemory.gl),
 [LlvmText.gl](../../compiler/LlvmText.gl), [Summary.gl](../../compiler/Summary.gl), [Machine.c](../../runtime/Machine.c)). **Proposal** 5 of the plan, which the owner
 approved on 2026-12-22, and proposals of the assistant in the work on the step.
 
@@ -4324,7 +4324,7 @@ runs the tests, and only then moves the branch ([server.md](../package/server/se
 
 ## 179. The compiler knows a `Ref` by its name and its form
 
-**Built** in step 4 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([reference.gl](../../library/library/reference.gl), [CFunction.gl](../../compiler/CFunction.gl)).
+**Built** in step 4 of [the plan of the window](../../plan/done/a-program-opens-a-window.md) ([reference.gl](../../library/library/reference.gl), [CFunction.gl](../../compiler/CFunction.gl)).
 **The owner** decided on 2026-12-24 that the compiler knows a `Ref` by its name and its form. The other points are choices of the assistant.
 
 - **`Ref` is a struct of the library,** with one field and three methods, and no type of the compiler. The type parameters give all that it needs, so a program without the library pays nothing.
