@@ -100,7 +100,8 @@ this program, and reads from the store only what the holder does not have.
   program of its holder only when the branch still has it with its newest check, and no `collect` changed the store since. Else it reads from the
   store, and the server ends the holder. For a read, the holder takes the newest program itself, and stays.
 - **Its memory.** A holder searches for free memory when no request came for 100 ms, no copy of it runs, and the requests took 64 MB since the last
-  search. The next holder of an edit also searches before its first request, when it has 128 MB more than after the last search. Before the search the
+  search. The next holder of an edit also searches before its first request, when it has 128 MB more than after the last search. The holder before it
+  and the process of the edit share its memory, so it first waits up to 1 s for the end of each one. The agent has its answer then. Before the search the
   holder drops the texts of the answers that no question names, and after it the holder gives its free pages back to the system.
 - **How many.** A holder ends after 10 minutes without a request. The holder that waited longest ends when a new one would be one more than 8.
   A branch with a name longer than 200 bytes gets no holder.
