@@ -1,0 +1,23 @@
+# The towers of Hanoi: many short lines of output, each with a number and two texts in it. A round prints the 4,095 steps that move 12 disks from one
+# tower to another one. `Hanoi.c` does the same work in C.
+
+# Prints the steps that move `count` disks, and returns how many steps it printed.
+function print_steps(count::Int, from::String, to::String, other::String)::Int
+    if count == 0
+        return 0
+    end
+    before = print_steps(count - 1, from, other, to)
+    println("Move disk $count from $from to $to")
+    return before + 1 + print_steps(count - 1, other, to, from)
+end
+
+# The number at the end also goes through `println`, because `write_number` calls `write` of C, which does not wait for the lines in the buffer.
+function run_hanoi(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    total = 0
+    for round in 1:rounds
+        total = total + print_steps(12, "A", "C", "B")
+    end
+    println(total)
+    return 0
+end
