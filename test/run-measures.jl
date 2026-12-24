@@ -337,6 +337,29 @@ function measure_renames()
     end
 end
 
+"""
+Give a field another name many times, in a program of `FUNCTION_COUNT` functions where only the run finds the field in `CALLER_COUNT` of them. The answer lists these uses. The old name comes back after each
+measure.
+"""
+function measure_field_renames()
+    get_body(index) = index <= CALLER_COUNT ? "item.size + $index" : "$index"
+    program = EXAMPLE * "abstract type Item end\nstruct Label <: Item\n    size::Int\nend\nstruct Icon <: Item\n    size::Int\nend\n" *
+              join("function read_$index(item::Item)\n    return $(get_body(index))\nend\n" for index in 1:FUNCTION_COUNT-8)
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = program)
+        samples = RequestSamples()
+        warm_count, counted_count = SMALL_EDIT_RUNS
+        for index in 1:warm_count+counted_count
+            answer = Ref("")
+            measure_run!(() -> answer[] = send_edit(server.folder, "rename", "Label.size", "height"), samples, server, index, warm_count)
+            listed = count("\"tests\": 0}", answer[]) + parse(Int, something(match(r"\"open_uses\": (\d+)", answer[]), ["0"])[1])
+            listed == CALLER_COUNT || push!(CHECK_FAILURES, "the answer to a new name of a field has $listed open uses in place of $CALLER_COUNT")
+            send_edit(server.folder, "rename", "Label.height", "size")
+        end
+        return make_request_results("a rename of a field with $CALLER_COUNT open uses, $FUNCTION_COUNT functions", samples)
+    end
+end
+
 "Make the edit many times, each time from a program after which another agent made `edit_count` edits."
 function measure_late_edits(edit_count)
     with_counted_server(; program = REACHING_PROGRAM) do server
@@ -966,7 +989,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "whole-texts" => [measure_whole_texts], "renames" => [measure_renames],
+                "quiet-edits" => [measure_quiet_edits], "whole-texts" => [measure_whole_texts], "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
                 "long-chain" => [measure_long_chain], "work" => [measure_work]]
