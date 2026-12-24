@@ -3,7 +3,7 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "FieldNameTest", "FieldNameServerTest", "OpenFieldTest", "OpenOperationTest", "HashTest", "IterateTest", "TypeParameterFormTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
+                    "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "StreamTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "FieldNameTest", "FieldNameServerTest", "OpenFieldTest", "OpenOperationTest", "HashTest", "IterateTest", "TypeParameterFormTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
                     "MergeTest", "BuildTest", "PrintTest", "WriteTest", "ShowTest", "TextOrderTest", "ShowErrorTest", "OwnPrintTest", "OwnComparisonTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "ReaderProgramTest", "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest", "BranchRuleTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
@@ -19,10 +19,11 @@ const FILES_ONLY_ON_GITHUB = ["CloneTest", "TestProgramTest", "ReaderProgramTest
                               "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest", "CheckedProgramTest", "FaultsTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
-# The files that can use more memory than the others, in MB. The files that hold the program of the whole compiler have 4,500 MB, because this program grows with the
-# compiler: it needs about 1,900 MB with 2,748 functions. The summaries of `SelfCompileTest` need 850 MB more and its two edits 350 MB, and a round of
-# `KeptAnswerTest` needs up to 1,100 MB more. The rest is the memory of Julia. The peaks are about 3,500 MB and 4,000 MB.
-const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 4500, "SelfCompileTest" => 4500)
+# The files that can use more memory than the others, in MB. These files hold the program of the whole compiler, which grows with the compiler: it needs about
+# 1,900 MB with 2,748 functions. The summaries of `SelfCompileTest` need 850 MB more and its two edits 350 MB. Before a round, the process of `KeptAnswerTest`
+# has about 3,180 MB with 4,461 functions and 3,230 MB with 4,543, and a round needs 300 to 1,650 MB more, as its random edits are. The rest is the memory of Julia.
+# The peaks are about 3,500 MB and 4,600 MB. `QuestionTest` needs 3,250 to 3,500 MB, so the common limit is too near.
+const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 5000, "QuestionTest" => 4500, "SelfCompileTest" => 4500)
 
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
 
@@ -62,17 +63,6 @@ function check_names(names)
     for name in names
         name in TEST_FILES || isfile(name) || (println(stderr, "there is no test file $name. The test files are $(join(TEST_FILES, ", "))"); exit(2))
     end
-end
-
-"""
-The files of a part, such as `2/3` for the second of three parts. Of three parts, each one takes each third file, so all of them get some of the long files,
-which come first. Stop the command when the text is no part, or when the part has no file.
-"""
-function select_part(files, text)
-    found = match(r"^(\d+)/(\d+)$", text)
-    number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
-    1 <= number <= min(count, length(files)) || (println(stderr, "there is no part $text of $(length(files)) files. A part is a text such as 2/3"); exit(2))
-    return files[number:count:end]
 end
 
 """

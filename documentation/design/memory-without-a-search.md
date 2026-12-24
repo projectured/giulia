@@ -6,7 +6,7 @@ This document says how a program could get memory back before a search, and how 
 built.** It is the result of a discussion with the owner on 2026-12-22. The owner approved [the
 plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) on the same day, with its proposals P1 to P11. The names of functions, types and
 restrictions are those of the plan, and nobody used them yet. [The open arenas](#an-open-arena) came to this document on 2026-12-24, with the
-proposals P12 to P18, which the owner approved on that day.
+proposals P12 to P18, which the owner approved on that day. On the same day the owner dropped the [early release](#early-release-at-the-end-of-a-call).
 
 ## The goals
 
@@ -31,6 +31,7 @@ The result must be a part of the language, and not a tool for one kind of progra
 | Each loan is visible in the text | the owner |
 | A loan is a call of a function, and not an operator | the owner asked for it, and the assistant agreed |
 | Only the compiler decides that a write in an open arena needs no check, and no word of a program does | the owner |
+| No early release at the end of a call: the facts for its proof cost more than the searches | the assistant proposed it, and the owner agreed on 2026-12-24 |
 
 Everything else in this document is a proposal of the assistant. The owner approved P1 to P11 of the plan with the plan, and P12 to P18 on 2026-12-24.
 
@@ -53,7 +54,7 @@ Each part is useful alone, and each one needs less from the programmer than the 
 
 | Part | Who needs it | What the programmer writes |
 | --- | --- | --- |
-| [early release](#early-release-at-the-end-of-a-call) at the end of a call | each program | nothing |
+| [early release](#early-release-at-the-end-of-a-call) at the end of a call, which is dropped | each program | nothing |
 | [arenas](#an-arena) | programs with tasks, or with data that dies together | `Arena`, `enter`, `try_enter`, `close` |
 | [open arenas](#an-open-arena) | a piece of work that reads the rest of the program and leaves little behind | `run_in_arena`, `make_beside` |
 | [wrappers](#the-wrappers) | code that must not search | `Owned`, `Counted`, `lend`, `share` |
@@ -62,6 +63,10 @@ Each part is useful alone, and each one needs less from the programmer than the 
 One rule is below all of them: **a reference can point only to a value that lives at least as long as the value that holds it.**
 
 ## Early release at the end of a call
+
+**This part is dropped.** In the compiler, the facts for its proof cost about 20 times as much as all searches of the run
+([the second probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#97-the-probe-again-on-the-main-of-2026-12-24)). [An open arena](#an-open-arena) aims at
+the same memory and needs no proof for each value. The rest of this section says what the idea was.
 
 ```julia
 function count_words(text::String)::Int
@@ -324,10 +329,11 @@ pages of a region never go back to the system.
 ## Open questions
 
 [The plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided) answers each question that the discussion left open. Two
-questions needed a measurement, which was step 1 of the plan. The owner did not decide about its proposal yet:
+questions needed a measurement, which was step 1 of the plan. Its answers led to the decision to drop the early release:
 
 1. **How much dies early?** The share of the bytes that die before the call that made them returns, and the part of this share that the compiler can
    show, decide the value of the early release. In the compiler, the proof reaches
-   more than one half of the bytes with a release of each value on its own, and almost none with a release of the whole memory of a call.
+   about one half of the bytes with a release of each value on its own, and almost none with a release of the whole memory of a call. But the
+   facts for this proof cost about 20 times as much as all searches of the run.
 2. **Two kinds of values in one call.** Values that end with the call and values that stay need different pages, or a copy of the values that stay.
    Which way is better? The probe proposes different pages. A copy of the result reaches 33 to 35 % of the bytes.

@@ -796,6 +796,18 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a text with a space in front of its first group line is no good answer without the definitions" begin
+        text = "# group motion.gl\n\nfunction double(x::Int)\n    return 2 * x\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for input in (" " * text, "\t" * text, "\n " * text, replace(text, r"^(?=.)"m => "    ")), form in ((), ("--whole",))
+                    @test send("set", "main", form...; input) == (1, """{"error": "the line `# group motion.gl` has a space in front of it; write it at the start of the line"}\n""")
+                end
+                @test first(send("set", "main"; input = "\n" * text)) == 0 && contains(last(send("show", "main")), text)
+            end
+        end
+    end
+
     @testset "a new method in an older program brings its deleted struct back with the names of the fields, as in the server in Julia" begin
         side = "struct Side\n    s::Int\nend\n"
         point = "struct Point\n    x::Int\n    y::Side\nend\n"
@@ -3857,6 +3869,77 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             change_answer!(folder, reverse(change))
             with_new_server(folder) do send
                 @test all(((arguments, input),) -> first(send(arguments...; input)) == 0, requests[2:4])
+            end
+        end
+    end
+
+    # LLVM can not read the stored text of a function here, so this function gets no machine code.
+    @testset "a function without machine code takes the result only from the tests that reach it" begin
+        mktempdir() do folder
+            settings = "copy limit=0"                                                          # each function has code of its own
+            bad_names = ["get_bad", "get_worse"]
+            input = """
+                function get_bad()
+                    return 77001
+                end
+                function get_worse()
+                    return 77002
+                end
+                function get_good()
+                    return 1
+                end
+                function use_bad()
+                    return get_bad() + get_good()
+                end
+                function test_bad()
+                    return use_bad() == 77002
+                end
+                function test_worse()
+                    return get_worse() == 77002
+                end
+                function test_both()
+                    return get_bad() < get_worse()
+                end
+                function test_good()
+                    return get_good() == 1
+                end
+                function test_failed()
+                    return get_good() == 2
+                end
+                """
+            "Change the stored text for LLVM of the two functions, and delete all machine code."
+            function change_code!(changes...)
+                for (before, after) in changes
+                    run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE number IN (SELECT answer FROM states WHERE question % 64 = ?)", before, after,
+                                    Giulia.CompilerInJulia.ASK_CODE)
+                end
+                run_store_query(folder, "DELETE FROM code")
+            end
+            count_blocks() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM code")))
+            good_count = with_new_server(folder; settings) do send
+                @test contains(last(send("set", "main"; input)), "\"passed\": 4, \"problems\": [{\"test\": \"test_failed()\"")
+                count_blocks()
+            end
+            change_code!("i64 77001" => "i64 7700x", "i64 77002" => "i64 7700y")
+            with_new_server(folder; settings) do send
+                code, text = send("test", "main", "--again")
+                answer = read_json_answer((code, text))
+                @test code == 1 && startswith(text, "{\"error\": \"a fault in the server: the machine code of get_")
+                @test contains(answer["error"], r"^a fault in the server: the machine code of get_(bad|worse)\(\): .*LLVM: .*; the machine code of 1 more could not be made$"s)
+                @test answer["passed"] == 1 && [problem["test"] for problem in answer["problems"]] == ["test_failed()"] && answer["ran"] == ["test_failed()", "test_good()"]
+                @test [(entry["test"], entry["error_in"]) for entry in answer["blocked"]] in
+                      [[("test_bad()", "get_bad()"), ("test_both()", name), ("test_worse()", "get_worse()")] for name in ("get_bad()", "get_worse()")]
+                @test isempty(intersect(answer["compiled"], ["get_bad()", "get_worse()"])) && "use_bad()" in answer["compiled"]
+                # The good code stays, so the next run makes no code.
+                @test count_blocks() == good_count - 2 && ask_json(send, "test", "main", "--again")["compiled"] == []
+                # A branch takes no edit when a test has no result.
+                @test first(send("branch-settings", "main", "tests=no-worse")) == 0
+                code, text = send("set", "main"; input = "function test_other()\n    return get_worse() > 1\nend")
+                @test code == 1 && contains(text, "\"setting\": \"tests=no-worse\", \"tests\": [\"test_other()\"]") && contains(text, "the machine code of get_worse(): ")
+            end
+            change_code!("i64 7700x" => "i64 77001", "i64 7700y" => "i64 77002")
+            with_new_server(folder; settings) do send
+                @test contains(last(send("test", "main")), "{\"passed\": 4, \"problems\": [{\"test\": \"test_failed()\"")
             end
         end
     end

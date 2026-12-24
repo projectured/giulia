@@ -88,13 +88,17 @@ has_equal_method(merged, program, thing) = is_method(get_part(program, thing, PA
     other != thing && all(part -> is_version(merged, get_part(merged, other, part), get_part(program, thing, part)), (PART_CONTENT, SIDE_PARTS...))
 end
 
-"Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names."
+"""
+Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names. `program` is the merged one, and a thing of the old
+content can have two names: the one in `old_program`, and the one in `program`. An agent reads the new name of a field that the other side renamed. When the other side has
+the field in another struct, the merge gives this struct a new field with the old name.
+"""
 function has_same_names(program, content, old_program, old)
-    get_name(program, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(program.names, number.match, ""))
+    list_names(name, programs...) = (number = match(r"~\w+", name); number === nothing ? [lstrip(name, '.')] : [get(program.names, number.match, "") for program in programs])
     # Another name of a thing would give the members of a union another order, so both texts take the names of the first program.
     text, old_text = sort_union_members(program.names, content.text), sort_union_members(merge(old_program.names, program.names), old.text)
     return hide_names(text) == hide_names(old_text) && all(zip(find_content_names(text), find_content_names(old_text))) do (name, old_name)
-        name == old_name || get_name(program, name) == get_name(old_program, old_name)
+        name == old_name || only(list_names(name, program)) in list_names(old_name, old_program, program)
     end
 end
 
@@ -304,8 +308,10 @@ function compare_merges(random, step_count)
                     # One slot can have two conflicts, when the source has another method under the number of the one of the target.
                     has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
                     # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct.
+                    # A decision can delete a group and keep a definition that the source has in it.
+                    is_full_group = exception isa EditException && any(name -> exception.message == "the group $name is not empty", resolutions.removed)
                     exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method|, and the text has a") ||
-                        is_name_unclear(exception, texts) || has_two_texts || rethrow()
+                        is_name_unclear(exception, texts) || has_two_texts || is_full_group || rethrow()
                     counts[:unclear] += 1
                     continue
                 end

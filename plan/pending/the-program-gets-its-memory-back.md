@@ -1442,6 +1442,28 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       program got an error about another type. Only a variable with a name takes its type from the pass before now.
     - **The merge with the tuples whose count only the run knows** ([decision 194](../../documentation/design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)):
       an own `iterate` can give such a tuple, and `iterate` of the language takes one. A program with a tuple of one part showed that the loop read the state after the body, and Julia reads it before. The state has a hidden variable now.
+  - **The checks before the land of these two parts,** on 2026-12-24, in one entry with the type parameters and the functions of arrays and texts. A complete run at `e5812f06`: 94 of 96 files pass in both rounds. The two others had
+    no difference between the systems, and both pass now:
+    - `ProofTest` did not reach each case any more, because the random programs use `isequal` now. It has another seed, 3337.
+    - `KeptAnswerTest` used more than its 4,500 MB. The program of the compiler grew by about 50 MB, and the rest is the chance of the random edits. A round has nine edits in place of ten and starts again at 768 MB,
+      and the limit is 5,000 MB. The file needs up to 4,600 MB and 12.1 % of the budget.
+    - The comparisons found two faults of the random programs, and none of the language: a request with a struct that its program does not have, and a new method of `iterate` without `Base.`.
+  - **The first entry was red,** on 2026-12-24 with the state `befe816a`: 7 of its 25 jobs on GitHub failed, and nothing came to `main`. The comparisons found more than the local rounds, because they have more seeds:
+    - **Fault 47, also on `main`:** a `requires`, a `provides` and a measure that make a struct with a `maintains` had no step for it ([StructStep.gl](../../compiler/StructStep.gl)). The command `uses` did not name their function, and at the
+      safety level 2 the function did not compile. They have the step now.
+    - **Fault 48, also on `main`:** the reader accepted a bracket in the line of a `do`, after its arguments, as in `do box (f(x))`. Julia refuses it, and the reader does so now.
+    - **Fault 35, also on `main`:** the types of a shown union can have another order than in Julia. The comparison `instances` accepts that now, as the comparison `language` does. The fault stays open.
+    - **Fault 49, only on this branch:** the obstacle of an exact code whose method has an error depended on earlier questions. The session of the type parameters repaired it.
+    - **Fault 53, only on this branch,** found after the entry: a circle of a method with a type parameter and another method had no error, and its tests were blocked without a reason. The session of the type parameters repaired it.
+    - **Fault 56, only on this branch,** found after the entry: a default value of a keyword that does not fit blocked a test without a message in the answer of the edit. The call stops with a `MethodError` now, as in Julia. The same session
+      repaired it.
+    - **Two limits of the machine:** a test with 300,000 exceptions probably needed more than its second of processor time on the slow machine, and it needs only 17,000 now. The comparison `harmless` used more than its 7,000 MB. The session of the
+      facts made it smaller, and it needs 4,884 MB here.
+    - **One cost of the repairs:** the compiler compiles its own source with 9 searches for free memory in place of 8, because the source is larger and passes a step. This costs 4.6 % more instructions, and the largest memory is
+      4 % smaller. A fixed source costs the same as before.
+  - **The local test files need 159.2 % of the budget** at the commit `befe816a`, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
+  - **The costs** are in the reasons of [record.tsv](../../measure/record.tsv). For a fixed source, the compiler needs 0.1 % more. The rows grow with the source of the compiler, and each executable has one or two pages more. The two rows of the memory of
+    16 programs move by up to 50 kB from run to run, because they are the maximum of 16 processes. Three rounds show no increase from these two parts, so their records stay.
   - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
   - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
