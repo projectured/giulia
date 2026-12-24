@@ -1323,8 +1323,10 @@ After 2^31 objects, the numbers start again. This does no harm, because the set 
 | keys of an abstract type, as in the cells, without part 3 | refused | pass | refused |
 | the same with part 3 | pass | pass | pass |
 | a key of another type; two equal sets | pass | **wrong** | pass |
-| one `push!` or `in` with exact keys, three runs; Julia needs 27 to 31 ns | 5 to 14 ns | 39 to 44 ns | 7 to 16 ns |
-| the same with keys of an abstract type; Julia needs 30 to 32 ns | **132 to 135 ns** | 53 to 58 ns | 64 to 72 ns |
+| one `push!` or `in` with exact keys; Julia needs 27 to 33 ns | 5 to 17 ns | 39 to 54 ns | 9 to 13 ns |
+| the same with keys of an abstract type; Julia needs 30 to 36 ns | **132 to 144 ns** | 50 to 58 ns | 68 to 72 ns |
+
+The times come from six runs at a load average of 10 to 16, and those of the index from the last two. One run gave 57 ns for Julia, and the table leaves this number out.
 
 **A proposal after the approval, which waits for the owner: an index in place of the table.** With keys of an abstract type, the approved form needs about 4 times the time of Julia. Its own condition says at most two times. The run selects
 the method, and its general code then does each step of the search with open types. An index without the keys has only exact types, so its search is exact code, and only the comparison of two keys has open types:
@@ -1341,12 +1343,24 @@ mutable struct IdSet{T} <: AbstractSet{T}
     keys::Vector{T}
     index::KeyIndex
 end
+
+# in `in` and in `push!`, with the hash of the key:
+place = find_place(set.index, hash, 0)              # the first place with this hash, or 0
+while place != 0
+    set.keys[Int(set.index.places[place])] === key && return true
+    place = find_place(set.index, hash, place)      # goes on behind the last place
+end
 ```
 
-- **The gain:** 64 to 72 ns in place of 132 to 135 ns with open keys, and the code of the index is made one time and not for each type of the keys.
-- **The cost:** `in` and `push!` have the loop over the keys with one hash in their own text. With a function for this loop they need 82 ns, because one more call with an open key costs about 18 ns. And the keys stand beside the index, so a
+- **The gain:** 68 to 72 ns in place of 132 to 144 ns with open keys, and the code of the index is made one time and not for each type of the keys.
+- **The cost:** `in` and `push!` have the loop over the keys with one hash in their own text. With a function for this loop they need about 18 ns more, because this is the cost of one more call with an open key. And the keys stand beside the index, so a
   remove must change both.
-- **It needs 2.0 to 2.3 times the time of Julia with open keys,** so it does not always keep the condition of part 4.1 either. With this form, the condition would be: at most the time of Julia with exact keys, and at most 2.5 times with open keys.
+- **The search goes on from its last place.** The first form of it counted the keys with the same hash and started again for each one. This costs the same for `IdSet`. But a program can write a bad own `hash` for a `Dict`, and then a search among
+  n keys with one hash needs about n²/2 steps in place of n. The session of part 4.2 found this.
+- **What the session of part 4.2 says about `Dict` and `Set`:** it sees no reason against the index. The function that closes the gaps moves the hashes and gives the old number of each key that stays, and one function then moves the keys and the
+  values by these numbers. A comparison asks `===` first and then `isequal`, as in Julia. An own `isequal` can throw or change the same dictionary, so `push!` changes nothing before the search ends, and a method reads `index.places` again after
+  each comparison. A test with 2,000 keys and a constant own `hash` has a limit of the time.
+- **It needs 1.9 to 2.4 times the time of Julia with open keys,** so it does not always keep the condition of part 4.1 either. With this form, the condition would be: at most the time of Julia with exact keys, and at most 2.5 times with open keys.
 - **For the cells alone, the difference is small:** they use the set only for a cell with more than 32 dependencies. `Dict` and `Set` would keep the same form, and the editor uses them more often.
 
 - **The cells wait for part 3 in any case.** They also need a field with the type `Type{T}`, which is part 4 of the type parameters. So `IdSet` makes them wait for nothing new.

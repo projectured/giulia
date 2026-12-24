@@ -229,21 +229,18 @@ mutable struct KeyIndex
     end
 end
 
-function find_number(index::KeyIndex, hash::UInt32, skipped::Int)::Int
+function find_place(index::KeyIndex, hash::UInt32, last::Int)::Int
     places = index.places
     mask = length(places) - 1
-    place = (Int(hash) & mask) + 1
-    number = Int(places[place])
-    left = skipped
-    while number != 0
-        if index.hashes[number] == hash
-            if left == 0
-                return number
-            end
-            left = left - 1
+    place = (last & mask) + 1
+    if last == 0
+        place = (Int(hash) & mask) + 1
+    end
+    while places[place] != UInt32(0)
+        if index.hashes[Int(places[place])] == hash
+            return place
         end
         place = (place & mask) + 1
-        number = Int(places[place])
     end
     return 0
 end
@@ -282,14 +279,12 @@ end
 
 function Base.in(key::S, set::IdSet{T})::Bool where {T, S}
     hash = mix_identity(objectid(key))
-    skipped = 0
-    number = find_number(set.index, hash, 0)
-    while number != 0
-        if set.keys[number] === key
+    place = find_place(set.index, hash, 0)
+    while place != 0
+        if set.keys[Int(set.index.places[place])] === key
             return true
         end
-        skipped = skipped + 1
-        number = find_number(set.index, hash, skipped)
+        place = find_place(set.index, hash, place)
     end
     return false
 end
@@ -299,14 +294,12 @@ function Base.push!(set::IdSet{T}, key::S) where {T, S}
         throw(ArgumentError("the key has another type than the set"))
     end
     hash = mix_identity(objectid(key))
-    skipped = 0
-    number = find_number(set.index, hash, 0)
-    while number != 0
-        if set.keys[number] === key
+    place = find_place(set.index, hash, 0)
+    while place != 0
+        if set.keys[Int(set.index.places[place])] === key
             return set
         end
-        skipped = skipped + 1
-        number = find_number(set.index, hash, skipped)
+        place = find_place(set.index, hash, place)
     end
     push!(set.keys, key)
     add_hash!(set.index, hash)
