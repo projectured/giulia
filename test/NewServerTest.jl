@@ -1909,6 +1909,27 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "an error in the call with the default values blocks the callers, and each request has an answer" begin
+        types = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\n"
+        label = "function label(shape::Box)\n    return measure(shape)\nend\n"
+        two = "function measure(shape::Box, scale::Any = 1)\n    return shape\nend\nfunction measure(shape::Shape, scale::Int)::Any\n    return shape\nend\n"
+        function check_answers(methods, blocked_count, method)
+            mktempdir() do folder
+                with_new_server(folder) do send
+                    for text in (types * methods * label, "function other()\n    return 1\nend\n")
+                        code, answer = send("set", "main"; input = text)
+                        @test code == 0 && contains(answer, "\"errors\": [], \"blocked_count\": $blocked_count, ")
+                    end
+                    @test endswith(last(send("show", "main", "label")), "\"errors\": [], \"blocked_by\": \"$method\"}\n")
+                end
+            end
+        end
+        # The call with the default value fits two methods. The method with the default value has no error of its own, and it blocks each caller.
+        check_answers(two, 1, "measure(Box, Any)")
+        # The method calls itself without the default value, so the way to the error comes back to it.
+        check_answers(replace(two, "return shape" => "return measure(shape)"; count = 1), 2, "measure(Box, Any)")
+    end
+
     @testset "a broken condition gives the reason of the server in Julia" begin
         program = """
             function get_share(part::Int, whole::Int)

@@ -357,10 +357,14 @@ function show_exact_messages(bound::BoundProgram, messages::Vector{ExactMessage}
     return shown
 end
 
-# The definition whose error stops a function that is not valid. A slot that the compiler makes stands for the definition that blocks it.
+# The definition whose error stops a function that is not valid. A slot that the compiler makes stands for the definition that blocks it. The call with the default
+# values at the end of `default f(Int)` can have an error that no definition on the way has. The walk then ends at the method with these default values: the way
+# has no other slot, or it comes back to a slot.
 function find_error_slot(bound::BoundProgram, slot::Int)
+    names = bound.program.names
+    visited = Int[]
     while true
-        if is_exact_slot(bound.program.names, slot) && count_errors(bound, slot, true) > 0
+        if is_exact_slot(names, slot) && count_errors(bound, slot, true) > 0
             return slot
         end
         definition = find_blocking_method(bound.program, slot)
@@ -368,16 +372,26 @@ function find_error_slot(bound::BoundProgram, slot::Int)
             slot = definition
         end
         is_function = find_function_name(bound.program, slot) != 0
-        if count_errors(bound, slot, is_function) > 0
+        if has_number(visited, slot) || count_errors(bound, slot, is_function) > 0
             return slot
         end
+        push!(visited, slot)
+        obstacle = 0
         if is_function
             answer = ask_function_answer(bound, slot)
-            slot = answer.obstacle
+            obstacle = answer.obstacle
         else
             layout = ask_layout(bound.program, slot)
-            slot = layout.obstacle
+            obstacle = layout.obstacle
         end
+        if obstacle == 0
+            definition = find_made_definition(bound.program, slot)
+            if definition != 0
+                return definition
+            end
+            return slot
+        end
+        slot = obstacle
     end
 end
 
