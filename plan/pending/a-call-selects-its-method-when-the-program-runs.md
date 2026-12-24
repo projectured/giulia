@@ -2481,6 +2481,13 @@ function of the exact code names the method and does not ask for the body of the
 method, or none when an earlier question had asked for the body. Both servers take the obstacle from the answer about the function first now (`find_answered_obstacle`). *Rejected:* a question
 for the body in each case, because it costs a check of a code that no call can run.
 
+**The circle of two methods that hid its error,** on 2026-12-24 (fault 53), on the same branch. In `f(x::T)` with `a = f(x)` and `return s(1)`, and `s(x::Int)` with `return f(Box(1))`, the exact
+code `f(Any) where {Box{Int}}` calls itself and has the error. `s(Int)` is blocked by this code, and `f(Any)` by `s(Int)`. The rule of `write_blocked_code` said that a method that is not valid
+blocks its exact codes. So the exact code named `f(Any)`, and nobody had an error. A method without an error of its own blocks only an exact code with a valid body now. The error stands at the
+call `f(x)`, and `s(Int)` is blocked by the exact code. After the repair of this call, the circle through `s` has its error. *Checked:* 5,100 random programs with up to four functions in
+circles. Each blocked function leads to a message, and each order of the edits gives the same checks. The package also got a check for an exact code that only an obstacle names, because the walk
+to the error stopped with a fault there.
+
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
 in place of 4.3 %. The new test files cost about 7 %.

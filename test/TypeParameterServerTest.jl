@@ -398,6 +398,31 @@ end
         end
         @test contains(ask("explain", "test_back()"), "test_back() can not run, because make_broken() has an error")
         @test contains(ask("show", "stay"), "\"errors\": [], \"blocked_by\": null") && contains(ask("test"), "\"passed\": 1")
+        # The exact code has the error, and it blocks a method that blocks its own method. So the method must not hide the error.
+        for (argument, name, caller) in ((1, "step(value::Int)", "step(1)"), ("open_value(1)", "step(value::Any)", "walk(Box(1))"))
+            answer = ask("set"; input = """
+                struct Box{T}
+                    value::T
+                end
+                function open_value(value)::Any
+                    return value
+                end
+                function walk(value::T) where {T}
+                    first = walk(value)
+                    return step($argument)
+                end
+                function $name
+                    return walk(Box(1))
+                end
+                function test_walk()
+                    $caller
+                    return true
+                end
+                """)
+            message = "{\"slot\": \"walk(Any)\", \"line\": 2, \"message\": \"with T = Box{Int}: walk(Any) calls itself and has no written result type\"}"
+            @test (caller, count("walk(Any) calls itself", answer), contains(answer, message)) == (caller, 1, true)
+            @test (caller, contains(ask("explain", "test_walk()"), "test_walk() can not run, because walk(Any) where {Box{Int}} has an error")) == (caller, true)
+        end
     end
 end
 
