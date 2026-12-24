@@ -40,6 +40,15 @@ const OLD_VALUE_PROGRAM = """
         label::Any
         is_seen::Bool
     end
+    mutable struct Slot
+        text::String
+        label::Any
+        shape::Shape
+        type::DataType
+        function Slot(text::String)
+            return new(text)
+        end
+    end
     mutable struct Chain
         next::Union{Nothing,Chain}
         label::Any
@@ -295,6 +304,13 @@ const OLD_VALUE_PROGRAM = """
         @test find_old_values(elements * "shapes[2] = Box(1)\nnothing"; old = ["Label"], pairs) == [("Box", 1, ["shapes[2]"])]
     end
 
+    @testset "a field without a value has the address 0" begin
+        pairs = ["Shape" => "Box"]
+        @test find_old_values("slot = Slot(\"a\")\nslots = [slot, Slot(\"b\")]\nnothing"; old = ["Label"], pairs) == []
+        @test find_old_values("slot = Slot(\"a\")\nslot.label = Label(\"b\")\nnothing"; old = ["Label"], pairs) == [("Label", 1, ["slot.label"])]
+        @test find_old_values("slot = Slot(\"a\")\nslot.shape = Box(1)\nnothing"; old = ["Label"], pairs) == [("Box", 1, ["slot.shape"])]
+    end
+
     @testset "the ways through random graphs lead to the values, and the count is that of the program" begin
         for seed in 1:12
             instance = start_instance(compiled; has_backup = false)
@@ -311,16 +327,16 @@ const OLD_VALUE_PROGRAM = """
 
     @testset "a value of `DataType` names the new description of its type" begin
         instance = start_instance(compiled; has_backup = false)
-        evaluate!(instance, "type = Point\nvalues = Any[]\npush!(values, Point)\npair = (1, Point)\ntypes = [Point, Int]\nempty = (Vector{Any}(undef, 2), Vector{DataType}(undef, 2))\npoint = Point(1)")
-        check() = evaluate!(instance, "(type === Point, values[1] === Point, pair[2] === Point, types[1] === Point, typeof(point) === Point, types[2] === Int)").text
-        @test check() == "(true, true, true, true, true, true)"
+        evaluate!(instance, "type = Point\nvalues = Any[]\npush!(values, Point)\npair = (1, Point)\ntypes = [Point, Int]\nempty = (Vector{Any}(undef, 2), Vector{DataType}(undef, 2))\nslots = [Slot(\"a\"), Slot(\"b\")]\nslots[2].type = Point\npoint = Point(1)")
+        check() = evaluate!(instance, "(type === Point, values[1] === Point, pair[2] === Point, types[1] === Point, typeof(point) === Point, types[2] === Int, slots[2].type === Point)").text
+        @test check() == "(true, true, true, true, true, true, true)"
         # The same description at another place of the code file.
         slot = Compiler.TYPE_SLOT_START * "Point"
         code = Compiler.read_code(compiled.questions, get_answer(compiled.questions, Compiler.ASK_CODE, slot))
         offset = add_code_block!(compiled, Compiler.fill_slot_numbers(code.text, [number_slot!(compiled, compiled.questions.names.texts[name]) for name in code.slots]))
         @test offset != compiled.offsets[slot]
         @test first(send_update!(instance, 2; entries = [compiled.slot_numbers[slot], offset])) == 0
-        @test check() == "(true, true, true, true, true, true)"
+        @test check() == "(true, true, true, true, true, true, true)"
         stop_instance(instance)
     end
 
