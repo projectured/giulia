@@ -1612,6 +1612,16 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
 
 These rows hold the three branches together: `names-as-values`, `four-signs` and this step. Each row that is worse needs the word of the owner before the land.
 
+**The random comparisons on this commit,** each from the seed 1000, with no difference: `prints` 24 rounds, `instances` 8, `language` 16, `executables` 8, `builds` 8, `structs` 16, `type-parameters` 8, `numbers` 24, `operations` 16, `library` 16 and `programs` 24.
+A process of `executables` or `builds` needs up to 4,025 MB, because it holds the program of the compiler.
+
+**Open before the land:**
+
+- [ ] The other kinds: `printer`, `reader`, `memory`, `questions`, `agents`, `servers`, `store`, `proof`, `collect`, `binder`, `merges`, `small-merges`, `tasks`, `scopes`, `loads`, the other 16 rounds of `builds`, and the round `instances` 202612400200.
+- [ ] The test files that run only on GitHub, again after the repair of the build.
+- [ ] One more run of all local files for the budget.
+- [ ] The merge with the entries that land before. The operation `OPERATION_LAST_INDEX` gets the number 39 there, and `is_comparison` in `compiler/OpenOperation.gl` gets the upper end `OPERATION_IS_LESS`, which has the number 38 here. Then the seed comes again.
+
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
 
