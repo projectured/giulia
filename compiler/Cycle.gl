@@ -242,7 +242,7 @@ function find_call_sets(graph::CallGraph, has_single_slots::Bool)
                         is_waiting[member] = false
                         push!(members, member)
                     end
-                    if has_single_slots || is_call_cycle(graph, members)
+                    if has_single_slots || length(members) > 1 || has_own_call(graph, slot)
                         push!(sets, members)
                     end
                 end
