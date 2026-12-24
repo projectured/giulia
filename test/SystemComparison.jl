@@ -654,6 +654,9 @@ function compare_with_twin(random, command_count)
     seed = Ref(UInt64(0))
     draw_seed() = seed[]
     with_server(server -> with_server(; draw_seed) do twin
+        # The server keeps the checked program of each branch. A read of the store alone would check the whole program again.
+        read_definitions(branch) = make_named_program(remove_group_lines(Giulia.remove_head(ask_server(server, "show", branch).text))).definitions
+        read_stored_texts(branch) = Dict(thing => content.text for (thing, content) in get_program(server.store, branch).contents)
         function ask(arguments...; input = "")
             seed[] = rand(random, UInt64)
             answer, expected = (ask_server(one, arguments...; input) for one in (server, twin))
@@ -664,7 +667,7 @@ function compare_with_twin(random, command_count)
         branches = ["main"]
         for index in 1:command_count
             branch, choice = rand(random, branches), rand(random)
-            old_definitions = get_named_program(server.store, branch).definitions
+            old_definitions = read_definitions(branch)
             if choice < 0.15 && length(branches) < 6
                 ask("branch", "agent-$index", branch)
                 push!(branches, "agent-$index")
@@ -677,13 +680,13 @@ function compare_with_twin(random, command_count)
                 answer = ask("merge", source, branch, "--all")
                 if !answer.is_good
                     counts.conflicts[] += 1
-                    definitions = get_named_program(server.store, source).definitions
+                    definitions = read_definitions(source)
                     slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                     removed = filter(slot -> !haskey(definitions, slot), slots)
                     ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
                 end
             else
-                definitions = get_named_program(server.store, branch).definitions
+                definitions = read_definitions(branch)
                 slots = sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition])
                 slot = rand(random, slots)
                 # A function goes with its methods, or only one method goes.
@@ -692,7 +695,7 @@ function compare_with_twin(random, command_count)
             if contains(ask("test", branch).text, "\"outcome\": \"time_over\"")
                 # The command made a method that calls itself without an end. The store keeps no result of a test that ran out of its time, so such a test
                 # uses its whole time at each later command. The branch takes its old definitions back, and the round ends in its time.
-                definitions = get_named_program(server.store, branch).definitions
+                definitions = read_definitions(branch)
                 slots = sort!([slot for (slot, old) in old_definitions if !haskey(definitions, slot) || definitions[slot].text != old.text])
                 if !isempty(slots)
                     ask("set", branch; input = join((old_definitions[slot].text for slot in slots), "\n"))
@@ -703,7 +706,9 @@ function compare_with_twin(random, command_count)
             rand(random) < 0.3 || continue
             foreach(name -> ask("test", name), branches)
             ask_collect() = ask_server(server, "collect").text
+            stored_texts = map(read_stored_texts, branches)
             counts.deleted[] += parse(Int, match(r"\"programs\": (\d+)", ask_collect())[1])
+            map(read_stored_texts, branches) == stored_texts || (println("a branch has other texts in the store after `collect`"); counts.different[] += 1)
             # Nothing more goes, and each test that a branch has is still answered.
             answer = ask_collect()
             nothing_deleted = """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}"""
@@ -711,6 +716,8 @@ function compare_with_twin(random, command_count)
             counts.kept_work[] += count(name -> endswith(ask("test", name).text, "\"compiled\": [], \"ran\": []}\n"), branches) == length(branches)
             compare_results("in the code file", find_code_faults(server.store), []) || (counts.different[] += 1)
         end
+        # The store still has all that a compiler without an answer needs to check each program.
+        foreach(branch -> get_checked_program(server.store, branch), branches)
     end; draw_seed)
     return map(getindex, counts)
 end
