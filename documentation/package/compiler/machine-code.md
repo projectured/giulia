@@ -44,7 +44,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
   The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
   fields of a struct or the type of the elements of an array, with the slots of their types. It holds no name, so the code is the same in each
-  store. The print of a value and `objectid` of a value of an open type read it ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
+  store. `Base.Condition` and `IOContext` can change only in this language, so they have 1 in the place of the number for `objectid`, and `ismutable` reads it. The print of a value, `ismutable`, `isbits` and `objectid` of a value of an open type read this part ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 - **Boxes.** A value in a place of an open type is an address with the number of its type before it
   ([decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A number, a `Bool`, an address for C, a type and a struct that can not change get a box there: a value of its own in
   a page, as a struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the
@@ -124,7 +124,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   only this code.
 - **The methods of the language.** `a + b` of two numbers is one or more instructions in the code of the caller, with the change of each number into the type of the result before them
   ([decision 165](../../design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values)). `a != b` of two structs has the made slot
-  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, and `isless` of two numbers
+  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, `isless` of two numbers, `isequal` and `hash`, and `iterate` of an array, a text or a tuple
   ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
   [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
   A caller can hold a copy of such a code, as of each small function.
@@ -196,7 +196,8 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
-| `compute_open_object_id` | for `objectid` of a value of an open type |
+| `compute_open_object_id` | for `objectid` of a value of an open type, and of a type |
+| `compute_open_hash` | for `hash` of a value of an open type that is no array and no tuple. For these two it gives the seed with the count and the names, and the tree `language hash(Any, UInt64)` adds the elements |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
 | `collect_tuple` | makes an open tuple from values and from the elements of lists, as in `(steps..., step)` |
@@ -298,7 +299,7 @@ end
   only on the program and its inputs, and not on the copy limit or on the kind of the run. The code of a request follows the same rule.
 - **The loops.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when
   more passes follow. The passes of a block hold no call, so LLVM keeps what the loop reads in registers, and it can use vector instructions in a
-  loop over an array. A `while` loop and a loop over a text count the passes that their block has left in a value at their head.
+  loop over an array. A `while` loop, a loop over a text and a loop that calls `iterate` count the passes that their block has left in a value at their head.
 - **The number.** It is read and written with atomic forms, so LLVM does not keep it in a register, and a 0 that the run process writes reaches
   the next check. The run process gives it 2^62, so the code does not reach 0 by itself. With the setting `GIULIA_SEARCH_EACH_CHECKS` of the tests,
   `arrive_at_check` starts a search ([memory.md](../runtime/memory.md#the-settings-of-the-tests)).
@@ -456,7 +457,7 @@ A report has one limit here. When a changed function leaves an array with anothe
 
 At the safety level 2, the run also checks each `maintains`
 ([decision 175](../../design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). [StructCheck.gl](../../../compiler/StructCheck.gl) writes the
-code. A call that makes a value calls the condition at once. Each other step puts the value into a list of the machine first, and the end of the method checks it:
+code. A call that makes a value calls the condition at once, also a call in a `requires`, a `provides` or a measure. Each other step puts the value into a list of the machine first, and the end of the method checks it:
 
 ```text
 function drop!(list::List)                    mark = the number of the newest value in the list, in the frame
@@ -538,6 +539,13 @@ content of an argument know the address 0 too.
 `for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
 addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
 
+## A loop that calls `iterate`
+
+`for item in items` over a value of the program has the code of the `while` that its meaning is
+([decision 205](../../design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)). The value, the result of the last call and the state lie in three variables without a name in the text. The
+call `iterate(items)` stands before the loop. The head tests `next !== nothing`, the body reads `next[1]` and then `next[2]`, and `iterate(items, state)` stands at the end of a pass, where a `continue` goes too. The calls are those of each other
+place: a caller can hold a copy of a small `iterate`, and a value of an open type calls `select iterate(Shape)`. When `iterate(items)` always gives `nothing`, the loop is only this call.
+
 ## The memory of C
 
 `unsafe_load` is one `load` and `unsafe_store!` one `store` of LLVM, with the type of the address and with the alignment of one byte. A place moves the address with
@@ -606,7 +614,7 @@ The print of a struct, an array, a tuple or a value of an open type is code of t
 - **A call of `show` or `print` selects its method** as each other call does. Without an own method, it is `language show(IO, Label)` for an exact type, and `language show(IO, Any)` for an open one. An own method of `show` is also the `print` of the value.
 - **The compiler makes the tree of `language show(IO, Label)`** from the type (`make_print_tree`). It is one `write` with the name and the plain fields, and a call of `show` for each other field. So a program holds only the print of the types that it prints.
 - **`language show(IO, Any)` asks the run process about the value:** `%ask(question, value, index)` gives its form, the count of its parts and three more facts, `%part(value, index)` a field, and `%part_type(type, index)` the type that an array gives its elements. They are the
-  entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h).
+  entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h). `ismutable` and `isbits` of a value of an open type are two more questions of `describe_value`.
 - **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_part` puts the name of now in its place. In a test it also writes a row for the name
   into the record ([store.md](../server/store.md#what-both-forms-share)).
 - **An `IOContext`** holds what a print must know of the values around it: the values that are not finished yet, for a value that holds itself, and the known type of the elements of an array. A print makes one only where the print of a part can depend on it.

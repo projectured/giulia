@@ -62,7 +62,7 @@ has_same_definition(program, other, thing) = Giulia.get_hash(get(program.content
 const RANDOM_NAMES = Dict("struct" => ["A", "B", "C"], "abstract" => ["T", "U"], "function" => ["f", "g", "h", "i"], "constant" => ["k", "l", "m"],
                           "field" => ["a", "b", "c"])
 # The functions of the language that get own methods, with the numbers of their arguments.
-const OWN_METHODS = ["==" => 2, "==" => 2, "!=" => 2, "<" => 2, "isless" => 2, "-" => 1, "length" => 1, "getindex" => 2]
+const OWN_METHODS = ["==" => 2, "==" => 2, "!=" => 2, "<" => 2, "isless" => 2, "isequal" => 2, "-" => 1, "length" => 1, "getindex" => 2]
 choose_name(random, kind) = rand(random, RANDOM_NAMES[rand(random) < 0.03 ? rand(random, sort!(collect(keys(RANDOM_NAMES)))) : kind])
 
 """

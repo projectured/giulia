@@ -90,6 +90,33 @@ const PRINT_PROGRAM = """
     function test_lines()
         return show_lines(1, 3) == 3
     end
+
+    mutable struct Tally
+        total::Int
+    end
+
+    # Its `show` prints a line of its own.
+    struct Talker
+        tally::Tally
+    end
+
+    function Base.show(io::IO, talker::Talker)
+        println("shown")
+        return print(io, "talker ", talker.tally.total)
+    end
+
+    function add!(tally::Tally)
+        tally.total = tally.total + 1
+        return tally.total
+    end
+
+    function show_changes()
+        tally = Tally(0)
+        print(tally, " ", add!(tally), "\n")
+        println("\$tally ", tally, " ", add!(tally), "|", string(tally, add!(tally)))
+        println(Talker(tally), " ", add!(tally))
+        return tally.total
+    end
     """
 
 @testset "print" begin
@@ -229,6 +256,9 @@ const PRINT_PROGRAM = """
                 evaluate(code, options...) = ask("evaluate", "first", code, options...)
                 answer = evaluate("show_lines(1, 2)")
                 @test (answer["outcome"], answer["value"], answer["output"]) == ("passed", "2", "line 1\nline 2\n")
+                # All values of a print come first, and then their texts. An own `show` that prints a line itself does so before the text of the call goes out.
+                answer = evaluate("show_changes()")
+                @test (answer["value"], answer["output"]) == ("4", "Tally(1) 1\nTally(1) Tally(3) 2|Tally(3)3\nshown\ntalker 4 4\n")
                 @test !haskey(evaluate("1 + 1"), "output")                                                  # the text is that of one request
                 @test evaluate("test_lines()")["output"] == "line 1\nline 2\nline 3\n"
                 @test evaluate("print(1, \"é\\t\", 'x', 2.0, :a, true, nothing, 1.5f0)\nprintln()\nprint()")["output"] == "1é\tx2.0atruenothing1.5\n"

@@ -389,7 +389,7 @@ types of the values.
 |---|---|
 | `nameof(T)`, `nameof(f)` | the name as a symbol |
 | `supertype(T)`, `S <: T` | the type above, and the test |
-| `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `ismutable` | a `Bool` |
+| `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `ismutable` | a `Bool`. `ismutable` is built, with `isbits` ([decision 203](../../documentation/design/architecture-decisions.md#203-ismutable-and-isbits-ask-for-the-type-of-a-value-and-give-the-answer-of-julia)). |
 | `subtypes(T)` | the types directly below, in the order of their texts, as in Julia |
 | `list_argument_types(f, place)` | the types that the methods of `f` have at a place, each one once, in the order of their texts |
 
@@ -654,7 +654,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     `show`, 7 % for the seed, and 6 % for the rows of the compiler and the builds. The owner accepted 2.1 % for `show main wrap` after an edit of 100 functions apart. For its older source of 2bb1785, the compiler needs 0.4 % more instructions, inside measure 6.
   - *The cost in memory of the tests:* a process of the comparison `questions` needs more memory: 6,119 MB for the round 1022, and up to 5,947 MB for the other
     rounds. The branches before this one needed 4,997 to 5,244 MB. The cause is not measured. The compiler, which this comparison holds as a program, has 73 functions more. The runner gives such a process 6.5 GB now.
-- [ ] **Step 6: questions about types.** Section 9.
+- [ ] **Step 6: questions about types.** Section 9. `ismutable` and `isbits` came first, on 2026-12-24, because the cells of the editor use them. The other functions are open.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
 - [ ] **Step 7: the proof and the measures.** Section 12, with a report in this plan. It comes after the JSON editor, as the last step of each language plan.
@@ -770,7 +770,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 14. Not in this plan
 
-- **`iterate`, `isempty`, `hash`, `isequal`, `string` and each other function of the library.** They are ordinary functions, so a program can add a method already when the library has them (step 5 of plan A).
+- **`isempty`, `string` and each other function of the library.** They are ordinary functions, so a program can add a method already when the library has them (step 5 of plan A). `iterate`, `hash` and `isequal` stood here too. They are functions of
+  the language with own methods since 2026-12-24, by part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 - **Methods of `convert`.** The editor has 10, such as one from a number to a `Spacing`. A place with a type converts only a number, a `Bool` and a `Char`. Step 3 of the port needs none of them, and the owner decides about them before the JSON editor.
 - **`x[end]`.** Step 4 of plan A brings it. On a struct it calls `lastindex(x)`, with the rule of section 4.
 - **Arithmetic of arrays,** such as `[1, 2] + [3, 4]`. It comes into the library when a program needs it.

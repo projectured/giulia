@@ -2430,9 +2430,114 @@ forms of such a call only by the written name. The checker now refuses each such
 - **The helpers of two more comparisons did not know a struct or a code with type parameters:** `binder` did not find the definition of an exact code, and the model of `instances` had no print for a struct with
   type parameters below `AbstractString`.
 
+**The faults of the stops that the tests after the land found,** on 2026-12-24, on the branch `stops-in-exact-codes`. A session that searches for faults found the first three, and two probes with
+many small programs found the others:
+
+- **A stop in a value of a `with` lost the edit.** The pair `DEPTH => value` became the stop, and the check then wrote the slot of the scoped value into the kind of this stop. The values of a pair are now parts of the
+  call around it (`list_strict_parts` of `Stop.gl`), as those of a keyword are.
+- **A stop behind an `end` lost the edit** when the object of the index has no name, as in `[1, 2, 3][end - length(value)]`. The stop took the place of the index, and the code of `end` did not find the object. The stop
+  now keeps the object for the `end`, as the index does. The same fault came when the object itself has no last index, such as a struct or `nothing`. The stop now stands at the `end`, where Julia throws.
+- **`T(1)` with an array type for `T` made an array with one element.** The node of `Vector{Int}(undef, count)` keeps only the count, so both calls looked the same. The call is now a `MethodError`, as in Julia. `T()`
+  and `T([1])` with an array type stop the run with a message about what to write.
+- **`setfield!(slot, :value, value)` with a stop in the last value** was an error of the check, because the name of the field counted as a value.
+- **`T()` with a number, a character, an array or an address for `T`** stopped the compiler. It is a `MethodError` for a number and a character.
+- **A default value that has no method for the type of the call was an error of each exact code of the method,** also for a call that gives the value itself, as `f(:a, 2)` for `f(x::T, y::Int = length(x)) where {T}`. The
+  code that computes the default value has a check of its own, so an exact code does not check it again.
+- **Six stops say now that Julia throws a `MethodError`:** a value of a `with` and an element of `Int[value]` that has no change to the type of the place, a call of a value that is no function in `with` and in
+  `disable_sigint`, and a call of a type of the language with a wrong count of values.
+
+A table of about 135 forms in `test/TypeParameterFormTest.jl` puts a stop into each form of the language and compares with stock Julia. It fails when a new kind of node or a new function of the language has no form
+in it, so each new form gets its test.
+
+**Seven faults after the merge with the tuples,** on 2026-12-24, on the branch `exact-codes-land`. `KeptAnswerTest`, the matrix of operations and types, the new forms in the two tables, and the tests of
+`CheckerTest.gl` found them:
+
+- **An index whose object has an error of its own stopped the compiler,** such as `T(other)[1]`. The object has no type then, so the search for its last index gives no answer (`lacks_methods`).
+- **An assignment to an element of a value that is no array** gave the text of `convert`, or a message that no `catch` takes. It is now a `MethodError` of `setindex!`, as in Julia, also for a text, a tuple and a
+  number (`has_no_element_change`).
+- **`[1, 2][end] = "a"` stopped the compiler.** The `end` asks for the object of the index, and the stop of an assignment did not keep it. Julia computes such an object before the new element, and each other one
+  after it. `list_strict_parts` has both orders now, so the calls before a stop are those of Julia.
+- **`a < b` and `a <= b` name `isless`** in the text of the error, as in Julia. Before, only `a > b` and `a >= b` did.
+- **`round(value, other)` without a type as its first value** lost this value in the text of the error.
+- **The `return` of a stop behind a call without a value stopped the compiler,** as in `return push!(nothing, 1)[1]`. The facts of the method read the slot in the stop as a type.
+- **An argument whose type is not in the language, such as `x::Type{Int}`,** blocked no caller any more, because an exact code with an error answers for itself. But this error is one of the definition in each of its
+  codes, so `find_blocking_method` gives the definition for it (`names_unchecked_argument`).
+
+**A known value beside an open one,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. For `f(rows::Vector, other::Int)`, the call `f([1, 2], other)` threw a `MethodError` when only the run knows
+the type of `other`. A place of a method accepts a list of type numbers in the run, and this list has no number for a type that leaves a part open, such as `Vector` or `Box{<:Real}`. But the compiler knows the type of
+the known value, so the types of the call now decide each place where all the values fit (`compute_methods_block`). The run compares numbers only for the other places. One rule replaces the one for tuples alone. A table of
+about 900 calls with 27 types of a parameter compares it with stock Julia, and the random programs with type parameters have such calls too (`make_known_calls`).
+
+**A type parameter with two places in one limit,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. `f(rows::Vector{<:Tuple{T,T}}) where {T}` accepted a `Vector{Tuple{Int,String}}`, and stock
+Julia has no method for this call. The slot of the method already lost the fact: it was `f(Vector{<:Tuple{Any,Any}})`. A table with 29 heads and about 80 calls shows the rule of Julia:
+
+- The places of `T` as the type of a value, a part of a tuple or a member of a union form groups. The arguments are one group. Each limit is a group of its own: a limit in braces, and that of another type parameter.
+- `T` must be one exact type when one group has two places of it or more, and `T` stands nowhere in braces. `Vararg{T}` counts as two, and a union counts as its member with the most places.
+- Two groups do not add up. `f(a::T, b::Vector{<:Tuple{T}})` takes `f(1, [("a",)])`, with a union for `T`.
+
+The slot of the method, the match of a call and the comparison of two methods now use this one rule (`count_group_uses`, `fit_limit!`). The random methods and the random pairs of equal methods have such types too. The
+general code of part 3 needs the same rule in the run.
+
+**A question beside a type that does not exist,** on 2026-12-24, on the branch `exact-codes-land`. The fault is on `main`. An edit deletes the struct `Circle`, a method `area(circle::Circle)` stays, and a function has
+`hasmethod(area, Tuple{typeof(value)})`. Then each test of the branch stopped with "the machine code has no function", also a test without the question. The block `has area(Any)` needs the number of `Circle`, which no
+code gives. The method now blocks the function that asks, as it blocks a function that calls it (`find_question_obstacle`). One function names the types whose numbers the block needs, for the check and for the block
+(`list_numbered_types`). An error in the body of a method blocks no question. The errors behind the print functions (`LanguageError.gl`) are another case: they are errors of the caller, and this one has its error
+at the method.
+
+**Open: the limit of a struct in the order of two methods,** found on 2026-12-24 by the session of the tuples. The fault is on `main`, and it is rare. For `struct Box{T<:Union{Int,String}}`, stock Julia compares two methods
+without the limit of the struct, and the compiler puts this limit into `Box{<:Real}` first:
+
+| Methods | The call `take(Box(1))` in Julia | The compiler |
+|---|---|---|
+| `take(::Box{<:Union{Int,Float64}})` and `take(::Box)` | a `MethodError`, because no method wins | the first method |
+| `take(::Box{<:Real})` and `take(::Box)` | the second method | the first method |
+
+A limit below that of the struct, as `Item{<:Integer}` for `struct Item{T<:Real}`, has the right order. The repair comes after the land of `exact-codes-land`.
+
+**An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
+number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
+
+**A `MethodError` only where Julia has no method,** on 2026-12-24, on the branch `stops-as-julia`. An exact code threw a `MethodError`, which a `catch` takes, where stock Julia gives a value or throws another exception.
+`has_no_method` of `Stop.gl` looked only whether a type is one of the program. A matrix of about 190 operations and 30 types, with 43,420 calls, compared each such stop with stock Julia. It found these cases, and now no other:
+
+- **A type of the program below `Number`, `AbstractString`, `AbstractChar`, `IO` or `Function`** has the methods of Julia for this supertype: `length(Money(1))` is 1, `Money(1) + 1` throws an `ErrorException`, and
+  `push!(Money[], 1)` calls the constructor (`has_methods_above`). For the change of a type, such a type is in the group of the numbers or of the texts (`get_conversion_group`).
+- **Operations that take all values:** `fetch(x)`, `f ∘ g`, `x |> f` and `<(x)`. Two symbols have an order, and a change to `Nothing` throws an `ErrorException`.
+- **An own method of a function of the language,** such as `Base.length`, whose value does not fit the place: `true && length(row)`.
+- **A value of an `invoke` that has not the written type:** Julia throws a `TypeError`.
+
+Each of these places is a stop now that no `catch` takes, as for each other thing that Julia has and the language does not have yet. The price: for a type below one of the five supertypes, the code stops also where Julia
+does throw a `MethodError`, as for `Money(1) + Compute(1)`. A type without such a supertype keeps its `MethodError`. `Int("a")` is a `MethodError` now too.
+
+**A method in a circle with its own exact code,** on 2026-12-24, on the branch `circle-of-exact-codes`. For `g(x::P) where {P}` with only `return g(nothing)`, the edit had no error and one blocked function, and before the
+repair of the walk to an error the server never answered. The check of `g(Any)` asked what blocks `g(Any) where {Nothing}`, and this question asked for the check of `g(Any)` again, so the method blocked itself. An exact code
+answers for itself now (`find_blocking_method`), and a method that an exact code blocks does not hide the error of this code (`write_blocked_code`). The error is `with P = Nothing: g(Any) calls itself and has no written result
+type`. The same repair names the real reason when the exact code is blocked by the error of another function.
+
+**The obstacle of an exact code that did not depend only on the program,** on 2026-12-24 (fault 49), on the branch `blocked-exact-codes`. When the method has an error, the answer about the
+function of the exact code names the method and does not ask for the body of the exact code. `find_blocking_method` asked for this body also outside of the questions. So the obstacle was the
+method, or none when an earlier question had asked for the body. Both servers take the obstacle from the answer about the function first now (`find_answered_obstacle`). *Rejected:* a question
+for the body in each case, because it costs a check of a code that no call can run.
+
+**The circle of two methods that hid its error,** on 2026-12-24 (fault 53), on the same branch. In `f(x::T)` with `a = f(x)` and `return s(1)`, and `s(x::Int)` with `return f(Box(1))`, the exact
+code `f(Any) where {Box{Int}}` calls itself and has the error. `s(Int)` is blocked by this code, and `f(Any)` by `s(Int)`. The rule of `write_blocked_code` said that a method that is not valid
+blocks its exact codes. So the exact code named `f(Any)`, and nobody had an error. A method without an error of its own blocks only an exact code with a valid body now. The error stands at the
+call `f(x)`, and `s(Int)` is blocked by the exact code. After the repair of this call, the circle through `s` has its error. *Checked:* 5,100 random programs with up to four functions in
+circles. Each blocked function leads to a message, and each order of the edits gives the same checks. The package also got a check for an exact code that only an obstacle names, because the walk
+to the error stopped with a fault there.
+
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
 in place of 4.3 %. The new test files cost about 7 %.
+
+**The default value of a keyword that does not fit an exact code,** on 2026-12-24 (fault 56), on the branch `default-of-a-keyword`. In `scale(x::T; factor::Int = x)`, the call `scale(Box(1))` gives a box
+for a number. An exact code has no error of types, so the check said nothing. But the code of the keywords passed the box to the code with the body, which takes a number. The result was code that
+LLVM refuses, or a run that crashed or gave a wrong value, as for `y::Vector{T} = [1]`. For the refused code, the edit had no error, and only the blocked test had the message of LLVM. The code of the keywords tests each default value of an exact code
+now. Stock Julia computes all default values first, and then its hidden method with the body does not take them. So the exception is a `MethodError`, and not the `TypeError` for a wrong value that the
+call gives. The machine code has no such test when the value always fits. When the value never fits, each definition that leads to the call gets the warning `the keyword factor needs Int, x gives Box,
+so the run stops there`. *Rejected:* an error in the check, because the types of an exact code give no error at any other place. *Checked:* random methods with default values of arguments and keywords,
+beside stock Julia. In 1,440 programs, 4,959 calls do the same, or end in both. *Open:* a call with keywords that leaves out an argument whose default value does not fit still ends without an
+exception, with the text `there is no …`.
 
 **The memory of the kinds:** `harmless` needs 6,275 MB in a process with four rounds from the seed 1000, and 5,672 MB with `main`. So its number in `MEMORY_OF_KINDS` is 6.5 now. `questions` needs up to 4,541 MB with 75
 edits for each round, which is not more than with `main` (5,307 MB with other seeds). `reports` needs 5,677 MB, `instances` 4,281 MB, `builds` 3,837 MB and `executables` 3,770 MB.
