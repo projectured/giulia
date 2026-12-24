@@ -1796,6 +1796,14 @@ The file of a small program with `--small` has 196,699 bytes, one page more than
   seeds 1000 and 1001.
 - **Rejected:** the error in `ASK_BODY` of each caller. An own `show` that prints a value of an open type would wait for itself.
 
+**The checks of the repairs, at 0893b60d and with the new seed at 1dfbeea0:** 28 near test files pass with 8,206 checks, and so do `SelfCompileTest`, `KeptAnswerTest`, `BuildTest`, `CollectTest`, `TestProgramTest`, `SeedTest` and `CloneTest`, the last
+one with 12.0 % of the budget. The old seed needed 14.3 %, more than its limit, so the branch has a new one with 4,318 functions in 4,114,919 bytes. The random comparisons have no difference from the seed 3000: `prints` 8 rounds,
+`printer` 16, `programs` 8, `language` 6, `servers` 3, `type-parameters` 4, `operations` 4, `structs` 4 and `questions` 2, and `again` 3 rounds from the seed 1000.
+
+**The exact measures of 1dfbeea0 against 83ff6dfb:** no row of instructions and no size changed by more than 0.6 %. The largest memory of the compiler that compiles its source grew by 0.9 %. The memory that one of 16 programs has
+alone went from 148 to 152 kB. That is the spread of the runs, because one commit gave 156 to 200 kB. So the two tables above hold for the last code, with these last digits: a build without an edit has 874 M instructions, +26.3 %, and
+one after an edit 970 M, +23.1 %.
+
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
@@ -1804,7 +1812,11 @@ The file of a small program with `--small` has 196,699 bytes, one page more than
 - [x] The merge with the last commit of `later-search`, 5bc118e4, about the answer of `profile`. It changes only the run process in C, and not the seed. `own-show` enters the queue only when `later-search` is on `main`.
 - [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
 - [x] After the last merge: all test files, 21 kinds of random comparisons, and the exact measures against the table above.
-- [ ] The word of the owner for the new values, and then their records.
+- [x] The repair of the three faults, with a new seed, the near test files, the comparisons and the exact measures.
+- [x] The word of the owner for the new values, and then their records. **The owner, 2026-12-24:** "Yes", to the question about the values of 1dfbeea0 against `main`, their records, the land of `own-show` and the push. The question
+  named each worse row that the tables above have, with a build without an edit at +26.3 % and one after an edit at +23.1 %.
+
+**For stores of trials:** a store that a build of this branch before 0893b60d used can hold wrong kept results. `giulia test --again` corrects them. `main` never had such a build.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
