@@ -3102,13 +3102,14 @@ end
         function use_sum(count::Int)::Int
             return sum_down(count) + 1
         end
-        # Between two of the 20 calls of `go_first`, a call of each of the two others can wait. The last call can be one of `add_one`.
+        # Between two of the 20 calls of `go_first`, a call of each of the two others can wait. The last call can be one of `add_one`. The search comes to
+        # `go_second` before the number of `go_third`, so it needs a second walk.
         function go_first(count::Int)::Int
             declares(ends, depth = MOST_CALLS)
             if count == 0
                 return 0
             end
-            return go_second(count - 1) + go_third(count - 1)
+            return go_third(count - 1) + go_second(count - 1)
         end
         function go_second(count::Int)::Int
             return go_third(count)
@@ -3124,13 +3125,16 @@ end
             end
             return go_measured(count - 1)
         end
-        # The declared depth cuts the cycle, and the other method of the cycle calls one that selects its method.
+        # The declared depth cuts the cycle, and `walk_other` calls a method that selects its method. The search needs a second walk for the way of `walk_back`.
         function walk_sizes(count::Int)::Int
             declares(ends, depth = 5)
             if count == 0
                 return 0
             end
-            return walk_other(count)
+            return walk_other(count) + walk_back(count)
+        end
+        function walk_back(count::Int)::Int
+            return walk_sizes(count - 1)
         end
         function walk_other(count::Int)::Int
             find_size(Circle(count))
@@ -3142,14 +3146,15 @@ end
     depths = ["get_size(Circle)" => 1, "add_one(Int)" => 1, "add_two(Int)" => 2, "choose_way(Int)" => 3, "check_count(Int)" => 3, "call_closure(Int)" => 4,
               "start_task(Int)" => 1, "count_down(Int)" => 0, "call_down(Int)" => 0, "find_size(Any)" => 0, "call_value(Function)" => 0,
               "sum_down(Int)" => 52, "use_sum(Int)" => 53, "go_first(Int)" => 61, "go_second(Int)" => 63, "go_third(Int)" => 62, "go_measured(Int)" => 0,
-              "walk_sizes(Int)" => 0, "walk_other(Int)" => 0]
+              "walk_sizes(Int)" => 0, "walk_other(Int)" => 0, "walk_back(Int)" => 0]
     @test read_call_depths(program, first.(depths)) == last.(depths)
-    "The way from a method to the reason of its depth: what each step does."
-    function read_way(slot)
+    "The way from a method to the reason of its depth: what each step does. The search starts at the methods in `earlier`."
+    function read_way(slot, earlier = String[])
         number = Compiler.get_number!(program.names, slot)
+        numbers = [Compiler.get_number!(program.names, other) for other in [earlier; slot]]
         # Each question about the steps has its answer after the summary.
         get_answer(program, Compiler.ASK_SUMMARY, slot)
-        return [part.text for part in Compiler.list_depth_parts(program, Compiler.find_call_depths!(program, [number]), number)]
+        return [part.text for part in Compiler.list_depth_parts(program, Compiler.find_call_depths!(program, numbers), number)]
     end
     @test read_way("add_one(Int)") == []
     # The way takes the call that goes deepest, and not the first one.
@@ -3161,7 +3166,9 @@ end
     @test read_way("go_measured(Int)") == ["calls go_measured(Int), which is in the same cycle of calls"]
     # In a cycle that a declared depth cuts, the way of a known depth ends at the cycle, and that of an unknown one goes through it.
     @test read_way("use_sum(Int)") == ["calls sum_down(Int)", "calls sum_down(Int), which is in the same cycle of calls"]
-    @test read_way("walk_sizes(Int)") == ["calls walk_other(Int)", "calls find_size(Any)", "calls select get_size(Any)", ""]
+    way = ["calls walk_other(Int)", "calls find_size(Any)", "calls select get_size(Any)", ""]
+    @test read_way("walk_sizes(Int)") == way
+    @test read_way("walk_back(Int)") == read_way("walk_back(Int)", ["add_one(Int)", "walk_sizes(Int)"]) == ["calls walk_sizes(Int)"; way]
     # A depth that rests on a declared one says so.
     @test list_promised_depths(program, ["sum_down(Int)", "use_sum(Int)", "add_two(Int)", "go_measured(Int)"]) == ["sum_down(Int)", "use_sum(Int)"]
     # A method with a declared depth ends by the declaration, as one with a measure.
