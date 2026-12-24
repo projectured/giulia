@@ -171,6 +171,19 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
         end
     end
 
+    # An edit that changes a struct and a method of its name changes the list of its fields and methods two times.
+    @testset "the fields of a struct keep the order of its text" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                send("set", "main"; input = "struct First\nend\nstruct Second\nend\nstruct Row\n a::Int\n b::First\n c::Int\nend\nfunction Row(value::First)\n return 1\nend")
+                @test contains(last(send("bind", "main", "First", "Second")), "\"slot\": \"Row(Second)\"")
+            end
+            process, differences = start_with_spoiled_tables(() -> start_new_server(folder; seed = 1), folder)
+            kill(process, Base.SIGKILL), wait(process)
+            @test isempty(differences)
+        end
+    end
+
     # A constant whose value is in a row belongs to the number of the computed tables, so a new one needs its place in the list.
     @testset "the constants in the number of the computed tables" begin
         folder = dirname(@__DIR__)

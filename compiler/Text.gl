@@ -245,3 +245,18 @@ function remove_number!(numbers::Vector{Int}, number::Int)
         end
     end
 end
+
+# Remove each entry with a number, and keep the order of the others.
+function remove_in_order!(numbers::Vector{Int}, number::Int)
+    count = 0
+    for index in 1:length(numbers)
+        entry = numbers[index]
+        if entry != number
+            count = count + 1
+            numbers[count] = entry
+        end
+    end
+    while length(numbers) > count
+        pop!(numbers)
+    end
+end

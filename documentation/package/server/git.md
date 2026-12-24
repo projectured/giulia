@@ -36,6 +36,9 @@ end
   `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. The function has no number, because it is no thing of the program. These lines stand before all others,
   in the order of their texts.
 
+- **A method of a type in braces** has these types in its line, such as `51{12}(Int) r4t8m2x6cv` for `function Box₅₁{Point₁₂}(value::Int)`. So it has another line than
+  the method `function Box₅₁(value::Int)`.
+
 - **The files say all about a program** but the keys of the places, and the programs that it was made from as a whole. The commits say these.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
   order of the files. Otherwise its place is there.

@@ -359,7 +359,7 @@ function is_ambiguous_for_array(program::Program, call::Int, method::Int)
     if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH || !can_be_array(names, given[1])
         return false
     end
-    types = get_slot_types(names, method)
+    types = find_limit_types(program, method)
     if !can_be_array(names, types[1])
         return false
     elseif name == NAME_PUSH || !has_array_member(names, types[1])

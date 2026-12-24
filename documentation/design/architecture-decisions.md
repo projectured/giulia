@@ -201,7 +201,8 @@ last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-o
 - **Why:** with only one common program, a merge dropped a resolution without a message. A test shows this
   case.
 - **Cost:** a merge can ask for a resolution that is not necessary.
-- **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict.
+- **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict. When the use got one
+  thing on one side and another one on the other side, it is a conflict, because the merge can not know which one it means.
 - **Both versions of a conflict have the names of the merged program.** An agent can change one of them and send it back.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), and 100,000 random steps in which a second description of the rules gave the same versions and the same
   conflicts.
@@ -1510,7 +1511,8 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   only with the same count.
 - **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
   A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
-  texts that the store got since the holder read its program.
+  texts that the store got since the holder read its program. For the same reason a question reads its records again when it read them for an earlier
+  request: another branch can have stored one.
 - **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
   locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
 - **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
@@ -1768,7 +1770,8 @@ end
   1. A delete on one side and a new condition on the other side give a conflict of the content, as a delete and a new body do.
   2. A condition where only open names got their things is no edit. The name that counts is the one of the source, also when the target gave the thing another name. Otherwise
      a call that an agent changed from `g` to `u` looks as if the open name `g` got its thing, when the target has the function `u` under the name `g`.
-     When the target changed nothing, it gets such a condition of the source, as it gets such a body.
+     When the target changed nothing, it gets such a condition of the source, as it gets such a body. When both sides gave an open name a thing, and the two things
+     are not the same, the condition conflicts, as a body does.
   3. When the merged parts do not make a definition that the reader accepts, the definitions conflict, and the merged program keeps the definition of
      the target. This occurs when the name of the result of a `provides` of one side is a name in the body of the other side. A conflict shows the
      merged parts with the source version of each part in conflict, or the whole definition of the source for a conflict of the content.
@@ -3325,20 +3328,24 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   minutes, and 326 of them were random comparisons and runs with faults.
 - **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
   changes the budget.
-- **Seven test files run only on GitHub,** because they cost much and each one tests a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
-  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest` and `ReaderComparisonTest`. **The owner**, on
+- **Nine test files run only on GitHub,** because they cost much and each one tests a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+  `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `CheckedProgramTest` and `FaultsTest`. **The owner**, on
   2026-12-23. The budget does not count them, and the check of each day also gives the share of all files.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
 - **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
   session whose land added the most makes room. The second of two runs counts, because the first run of new code also pays for the work of Julia to compile it.
 - **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
-- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The count of a night
-  takes about 30 minutes on GitHub.
+- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The one of a night
+  is the most rounds that a night makes.
+- **A comparison of a night ends itself after 45 minutes,** and says how many rounds it made. **The owner**, on 2026-12-24. Without this, GitHub stopped 18 of 27 kinds
+  at the limit of the job in the night of 2026-12-23, so each of them opened an issue without a count, also the ones without a difference. A night with fewer rounds
+  than the short comparison does not pass, so that a kind that nearly stopped is seen.
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
-- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A runner on the machine of the agents, because a
+- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A smaller count of a night for each slow kind, because
+  its speed changes with each change of the compiler, and a count that is too large opens a false issue again. A runner on the machine of the agents, because a
   pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
   fault of a night. A complete run on this machine before each land, because on 2026-12-22 a land waited 10 minutes for free cores. The queue of GitHub, because
   a public repository needs an organization for it. A second try for each red run, because it hides the tests that fail by chance.
@@ -3420,8 +3427,8 @@ needed a new folder.
 - **Rejected:** a number for each type parameter in the store. The number would say nothing that the place does not say, and each merge would compare one table more. A slot with the names of the
   type parameters: two agents who write the same method with `T` and with `S` would then get two methods. A slot from the rules of Julia for the equality of two types: the compiler does not have
   them, and it would need them for each edit. An error for a struct with the name `Shared`, `Closure` or `Typeof`: three names that a program of Julia can have would then be wrong here.
-- **Cost:** some pairs of texts are one method in Julia and get two slots, for example `f(a::A, b::A) where {S, A<:Vector{S}}` and `f(a::A, b::A) where {A<:Vector}`. Part 2 of the step, which knows the
-  subtypes, must give an error for such a pair.
+- **Cost:** some pairs of texts are one method in Julia and get two slots, for example `f(a::A, b::A) where {S, A<:Vector{S}}` and `f(a::A, b::A) where {A<:Vector}`. The check of the definition gives an error
+  for such a pair ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)).
 - **Shown by:** `compare_slots` of [SlotComparison.jl](../../test/SlotComparison.jl), which compares the slots of random methods with the types of stock Julia, and the
   comparison of the readers, whose random texts have each new form.
 
@@ -4151,6 +4158,36 @@ corrections. The other points are proposals of the assistant in the work on the 
   Giulia, and a `rename` of the function repairs it.
 - **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) print: the comparison `executables` compares the output of a file with that of stock Julia, and `instances` the field `output`.
+
+## 174. A call gives a method with type parameters exact types, and the compiler makes the code for them
+
+**Built** in part 2 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-2)
+([BracesType.gl](../../compiler/BracesType.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl), [GeneralCheck.gl](../../compiler/GeneralCheck.gl), [Stop.gl](../../compiler/Stop.gl),
+[ExactMessage.gl](../../compiler/ExactMessage.gl)). The owner approved the design of the step on 2026-12-22, and decided on 2026-12-23 that the methods of a type in braces are in this part. **Decisions of the
+assistant** in the work: the points below. [language.md](../package/compiler/language.md#type-parameters) has the rules.
+
+- **A type with braces and an exact code are made things,** as a closure is. The tree of `Box{Int}` is the tree of `Box` with `Int` in the place of `T`, and the tree of `f(Vector) where {Int}` is that of the
+  method. So the layout, the checker and the code for LLVM see only trees without type parameters.
+- **A type parameter of a call gets its type as in Julia,** and a method is compared with another one by the calls that it accepts: one accepts fewer calls when each call with unknown types that fits it also fits
+  the other one.
+- **The definition has a check of its own, with unknown types.** So an agent reads an error at the edit of the method, also when nothing calls it. The check says only what holds for each type.
+- **A place where the types of an exact code do not fit is a stop, and no error.** Julia compiles such a code too, and throws at the place. An error would refuse a program that Julia runs. Each
+  definition that leads to the stop gets a warning, which says each step of the way.
+- **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it.
+- **The called type of `Box{Int}(3)` is one more value of the call.** So the match and the comparison of two methods need no other rule for a method of a type in braces, and the default constructor is one of the
+  methods.
+- **Two methods that accept the same calls are an error,** also when their slots are different. Julia keeps only the later one. This pays the cost that
+  [decision 150](#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name) names.
+- **A union in braces with a member below another one is an error,** and the message has the type to write. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`, and the compiler compares two
+  types in braces by their texts.
+- **Rejected:** a tree with type parameters in each later step, with the types beside it. The layout, the description, the checker and the writer of the code would each need a second form of the rules.
+- **Rejected:** a check of the exact codes only. A method that nothing calls would then have no check, and one fault would give one error for each type.
+- **Rejected:** a new type for each such union, as another type than in Julia. A value of the one would then not fit a place of the other, and the message would not say why.
+- **Cost:** a method has one code for each list of types that a call gives, so more code to make and to keep. A call above 5 types inside each other stops the run. A call with a value of an open type waits for
+  part 3, with the general code.
+- **Shown by:** [TypeParameterTest.jl](../../test/TypeParameterTest.jl) and the random comparison `type-parameters`, which compare random types, selections, constructors and equal methods with stock Julia, [StopTest.jl](../../test/StopTest.jl) for the
+  stops and the warnings, [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl) for the answers of both servers, and the random programs of
+  [RandomTypeParameter.jl](../../test/RandomTypeParameter.jl).
 
 ## 175. A run at level 2 checks the condition of a struct where a method ends or calls
 

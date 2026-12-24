@@ -190,6 +190,28 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a method of a type in braces" begin
+        row = "struct Row{T}\n    items::Vector{T}\n    size::Int\nend\n\n"
+        make = "function Row{T}(size::Int) where {T}\n    requires(size > 0)\n    return Row{T}(T[], size)\nend"
+        with_program("struct Car\n    speed::Int\nend\n\n" * row * make * "\n\nfunction use()\n    return Row{Car}(3).size\nend") do store, edit
+            # One branch gives the struct, a type and the type parameter new names, and the other one changes the condition and writes two more methods.
+            edit("a", "rename", "Row", "List"), edit("a", "rename", "Car", "Truck")
+            edit("a", "set"; input = replace(make, "Row" => "List", r"\bT\b" => "K"))
+            edit("b", "set"; input = replace(make, "size > 0" => "size > 1"))
+            edit("b", "set"; input = "function Row{Car}(text::String)\n    return Row{Car}(ncodeunits(text))\nend\n\nfunction Row{Vector{T}}(item::T) where {T}\n    return Row{Vector{T}}([[item]], 1)\nend")
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            shown = show(store, "a")
+            @test all(text -> contains(shown, text), ("function List{K}(size::Int) where {K}\n    requires(size > 1)\n    return List{K}(K[], size)\nend", "function List{Truck}(text::String)\n    return List{Truck}(ncodeunits(text))\nend",
+                                                      "function List{Vector{T}}(item::T) where {T}\n    return List{Vector{T}}([[item]], 1)\nend", "return List{Truck}(3).size"))
+            merge_branch!(store, "a", "b")
+            @test show(store, "b") == shown
+            # Both branches change the same method, and each one names the type parameter in its own way.
+            edit("a", "set"; input = "function List{K}(size::Int) where {K}\n    requires(size > 1)\n    return List{K}(K[], size + 1)\nend")
+            edit("b", "set"; input = "function List{S}(size::Int) where {S}\n    requires(size > 1)\n    return List{S}(S[], size + 2)\nend")
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["List{#1}(Int)"]
+        end
+    end
+
     @testset "a type parameter in the parts of a method" begin
         first_text = "function get_first(list::Vector{T}, other::S) where {T, S<:T}\n    requires(list[1] isa T)\n    return other\nend"
         with_program(first_text) do store, edit
@@ -477,6 +499,14 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a deleted struct with a new method, when an open name in the struct got its thing" begin
+        with_program("struct Box\n    side::Edge\nend") do store, edit
+            edit("a", "delete", "Box"), edit("b", "set"; input = "struct Edge\n    size::Int\nend\nfunction Box(x::Int)\n    return Box(Edge(x))\nend")
+            merge_branch!(store, "a", "b")
+            @test contains(show(store, "b"), "struct Box\n    side::Edge\nend") && isempty(find_errors(store, "b"))
+        end
+    end
+
     @testset "both branches make something with the same name" begin
         with_program("function f(x::Int)\n    return x\nend") do store, edit
             # Two methods of one function with the same types are a conflict. Equal ones are not.
@@ -628,7 +658,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(13), 200)
+    counts = compare_merges(MersenneTwister(19), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3
 end
 

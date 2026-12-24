@@ -3,7 +3,7 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "TaskTest", "RandomTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "OpenFieldTest", "OpenOperationTest", "ProgramRunTest", "CodeTest",
+                    "SelfCompileTest", "TaskTest", "RandomTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "TypeParameterTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "OpenFieldTest", "OpenOperationTest", "TypeParameterFormTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
                     "MergeTest", "BuildTest", "PrintTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest", "BranchRuleTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
@@ -15,7 +15,8 @@ const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest",
 
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and each one tests a part that
 # few branches change. The testing guide says which branch runs one of them by its name before its land.
-const FILES_ONLY_ON_GITHUB = ["CloneTest", "ProofTest", "KeptAnswerTest", "CollectTest", "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest"]
+const FILES_ONLY_ON_GITHUB = ["CloneTest", "ProofTest", "KeptAnswerTest", "CollectTest", "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest",
+                              "CheckedProgramTest", "FaultsTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")

@@ -212,6 +212,23 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(ask("uses", "length(Stack)"), "count_items(Stack)")
             @test contains(ask("show", "length(Stack)"), "\"callers\": [\"count_items(Stack)\"]")
             ask("delete", "count_items", "get_wrong")
+            # A call through a method of the language or of a default value is a call of the own method, also when this method or the caller has an error or
+            # waits for one.
+            ask("set"; input = "struct Card\n    rank::Int\nend\nfunction get_wrong()\n    return missing_name\nend\n" *
+                               "function Base.:(==)(card::Card, rank::Int)\n    return card.rank == rank\nend\n" *
+                               "function Base.isless(card::Card, rank::Int)\n    return card.rank < rank\nend\n" *
+                               "function count_points(card::Card, factor::Int = 2)\n    return card.rank * factor\nend\n" *
+                               "function is_other(card::Card)\n    return card != 2\nend\nfunction is_below(card::Card)\n    get_wrong()\n    return card < 2\nend\n" *
+                               "function count_twice(card::Card)\n    get_wrong()\n    return count_points(card)\nend")
+            for body in ("true", "missing_name", "get_wrong()")
+                ask("set"; input = "function Base.:(==)(card::Card, rank::Int)\n    return $body\nend\nfunction Base.isless(card::Card, rank::Int)\n    return $body\nend\n" *
+                                   "function count_points(card::Card, factor::Int = 2)\n    return $body\nend")
+                for (method, caller) in ("==(Card, Int)" => "is_other(Card)", "isless(Card, Int)" => "is_below(Card)", "count_points(Card, Int)" => "count_twice(Card)")
+                    @test contains(ask("show", method), "\"callers\": [\"$caller\"]")
+                    @test contains(ask("uses", method), "\"slot\": \"$caller\"")
+                end
+            end
+            ask("delete", "is_other", "is_below", "count_twice", "count_points", "==(Card, Int)", "isless(Card, Int)", "get_wrong", "Card")
             # A function that calls itself is one of its callers.
             ask("set"; input = "function count_down(x::Int)::Int\n    if x == 0\n        return 0\n    end\n    return count_down(x - 1)\nend")
             @test contains(ask("show", "count_down"), "\"callers\": [\"count_down(Int)\"]")

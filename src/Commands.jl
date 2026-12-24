@@ -388,7 +388,8 @@ end
 function find_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
     # A slot without a definition is no function of the program, so it does not count.
-    blocked_count = count(!is_made_slot, keys(find_obstacles(checked))) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
+    blocked_count = count(!is_made_slot, keys(find_obstacles(checked))) -
+        count(((slot, check),) -> check isa FunctionCheck && !isempty(check.errors) && !is_made_slot(slot), checked.checks)
     warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
                 for warning in describe_warnings(checked, slot)]
     return (; errors = sort!(errors; by = Tuple), blocked_count, warnings = sort!(warnings; by = Tuple))
@@ -482,6 +483,7 @@ describe_warnings(checked::CheckedProgram, slot::String) =
 
 function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
     isempty(messages) && return []
+    is_exact_slot(slot) && return describe_exact_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_exact_errors : Compiler.list_exact_warnings)
     lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
@@ -490,6 +492,15 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
         Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
     end
     return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
+end
+
+"The messages about an exact code of a method with type parameters. They stand at definitions, because an exact code has no text."
+function describe_exact_messages(checked::CheckedProgram, slot::String, list_messages)
+    messages = @lock COMPILER_LOCK begin
+        (; bound, program) = use_questions!(checked)
+        [(; slot = program.names.texts[message.slot], message.line, message.message) for message in list_messages(bound, Compiler.get_number!(program.names, slot))]
+    end
+    return show_names(checked, messages)
 end
 
 describe_conflict(conflict::MergeConflict) =
@@ -538,7 +549,10 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     line = is_function_line ? (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])) : (; slot, group, text)
     haskey(checks, definition_slot) || return show_names(checked, line)
     check = checks[definition_slot]
-    errors = [(; error.line, error.message) for error in describe_errors(checked, definition_slot)]
+    # The own check of a method with type parameters does not find the errors of its exact codes.
+    exact_slots = filter(other -> is_exact_slot(other) && checks[other].definition == definition_slot, keys(checks))
+    exact_errors = sort!([error for other in exact_slots for error in describe_errors(checked, other)]; by = Tuple)
+    errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); exact_errors]]
     check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))

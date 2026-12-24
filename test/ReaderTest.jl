@@ -424,7 +424,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                      "const Cell = Box{Any}", "const Size = Int", "const Boxes = Vector{Box{<:Item}}", "const Any2 = Vector",
                      "function f(x::T)::T where {T}\n return x::T\nend", "function f(x::T) where T<:Int\n return T(x)\nend", "function f(::Type{T}, ::Val{K}) where {T, K}\n return Box{T}(K)\nend",
                      "function f(x::T, y)\n return T\nend", "function f(x::T) where {T}\n return map(x, y::T -> T[y])\nend", "function f()\n return Val{:dark}() === Val(:dark) || Val{-1}() === Val{true}()\nend",
-                     "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend")
+                     "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend", "function Box{T}(x::T; k::T = 1)::Box{T} where {T}\n return new(x)\nend",
+                     "function Box{Vector{T},Val{:a},Int}() where {T<:Item}\n return 1\nend", "function Channel{Int}(x)\n return x\nend")
             @test isempty(find_read_errors(text))
         end
         # A type has one form, and so do the type parameters of a method.
@@ -439,11 +440,18 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                 "function f(x::T) where {Int<:T<:Any}\n return x\nend" => "write a type parameter as", "struct Box{}\nend" => "write a type parameter as",
                                 "function f(x::T) where {T, T}\n return x\nend" => "there are two type parameters with the name T", "function f(x::S) where {S<:T, T}\n return x\nend" => "the limit of S can name only the type parameters before it, and not T",
                                 "function f(x::T) where {T<:Vector{T}}\n return x\nend" => "the limit of T can name only the type parameters before it, and not T",
+                                "function f(x::Vector{S}) where {T, S<:Union{Nothing,T}}\n return x\nend" => "`Union{Nothing,T}`: a union with the type parameter T can not be a limit",
+                                "function f(x::Vector{<:Union{T,Int}}) where {T}\n return x\nend" => "`Union{T,Int}`: a union with the type parameter T can not be a limit",
+                                "struct Two{T, S<:Union{Nothing,T}}\n one::T\n two::S\nend" => "`Union{Nothing,T}`: a union with the type parameter T can not be a limit",
                                 "struct Box{Int}\nend" => "Int has a meaning here", "function f(x) where {T, Any}\n return x\nend" => "Any has a meaning here", "function f(T::T) where {T}\n return 1\nend" => "`T` is a type parameter here, so it can not be a variable",
                                 "struct Box{T} <: T\nend" => "T is no abstract type", "struct Box{T} <: Base{<:T}\nend" => "write each type in the braces here", "struct Box <: Any{Int}\nend" => "nothing stands in braces behind `Any`",
                                 "struct Box <: Vector{Int}\nend" => "Vector is no abstract type", "function f(x::T{Int}) where {T}\n return x\nend" => "T is a type parameter, so nothing stands in braces behind it",
                                 "function f(x::Vector{T} where {T})\n return x\nend" => "a type has no `where` of its own", "const Boxes = Vector{Box{T}} where {T}" => "a type has no `where` of its own",
-                                "function Box{T}(x) where {T}\n return x\nend" => "a method of a type in braces", "f(x::T) where {T} = x" => "write the function with `function`",
+                                "function Box{T} end" => "write a method of a type in braces as `function Box{T}(value) where {T}`", "function Box{T}{S}(x) where {T, S}\n return x\nend" => "a method of a type in braces",
+                                "function Box{}(x)\n return x\nend" => "a method of a type in braces", "function Box{Int; T}(x)\n return x\nend" => "a method of a type in braces", "function Box{Int T}(x)\n return x\nend" => "a method of a type in braces",
+                                "function Box{<:Item}(x)\n return x\nend" => "write each type in the braces here", "function Box{:a}(x)\n return x\nend" => "`Val` takes a symbol",
+                                "function T{Int}(x) where {T}\n return x\nend" => "T is a type parameter, so nothing stands in braces behind it", "function Int{T}(x) where {T}\n return x\nend" => "Int is a type of the language",
+                                "function Vector{T}(x) where {T}\n return x\nend" => "Vector is a type of the language", "function length{T}(x) where {T}\n return x\nend" => "length is a function of the language", "f(x::T) where {T} = x" => "write the function with `function`",
                                 "function f(x::Vector{:a})\n return x\nend" => "`Val` takes a symbol", "function f(x::Val{Int})\n return x\nend" => "`Val` takes a symbol", "function f(x::Val{K})\n return x\nend" => "`Val` takes a symbol",
                                 "function f(x::Type{Int,Int})\n return x\nend" => "a type is", "function f(x::Ptr{<:Int})\n return x\nend" => "a type is", "function f(x::Union{Int,<:Item})\n return x\nend" => "a type is",
                                 "function f(x::length{Int})\n return x\nend" => "nothing stands in braces behind `length`")
@@ -459,6 +467,15 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("struct Box{Box}\n x::Box\n function Box(x::Box) where {Box}\n  return new{Box}(x)\n end\nend\nabstract type Item{Item} end\nfunction f(x::f) where {f}\n return f\nend"))
         # A method in a struct does not see the type parameters of the struct, as in Julia.
         @test isempty(find_read_errors("struct Box{T}\n x::T\n function Box(T::Int)\n  return new{Int}(T)\n end\nend"))
+    end
+
+    @testset "the slot of a method of a type in braces" begin
+        find_slot(signature) = get_slot(only(read_definitions("function $signature\n return 1\nend")))
+        for (signature, slot) in ("Box{T}(x) where {T}" => "Box{#1}(Any)", "Box{T}(x::T) where {T<:Item}" => "Box{#1<:Item}(#1)", "Box{T,S}(x::S) where {S, T}" => "Box{#1,#2}(#2)", "Box{Int}(x)" => "Box{Int}(Any)",
+                                  "Box{Vector{T}}() where {T}" => "Box{Vector{#1}}()", "Box{T}(x::S) where {T, S<:T}" => "Box{#1}(#1)", "Box{T}(x::S, y::S) where {T, S<:T}" => "Box{#1}(#2<:#1, #2)",
+                                  "Box{T}(x; k::T = 1) where {T}" => "Box{#1}(Any)", "Box{T,Int}(x::Vector{T}) where {T}" => "Box{#1,Int}(Vector{#1})")
+            @test find_slot(signature) == slot
+        end
     end
 
     @testset "the slot of a method has no name of a type parameter" begin
@@ -716,9 +733,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                      "function maintains(list::List)\n return true\nend", "function Base.maintains(list::List)\n return true\nend")
             @test is_rejected(text, 1, form)
         end
-        for type in ("Int", "Vector{Int}", "Box{Int}", "Any", "String")
+        for type in ("Int", "Vector{Int}", "Any", "String")
             @test is_rejected("maintains($type, value -> true)", 1, "a `maintains` names a struct of the program")
         end
+        @test is_rejected("maintains(Box{Int}, value -> true)", 1, "a `maintains` of a struct with type parameters is not in the language yet")
         @test is_rejected("maintains(List, list -> list.count > 0)\nmaintains(List, list -> list.count < 9)", 2,
                           "the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions")
         @test is_rejected("maintains(List, list -> has_all(item -> item > 0, list))", 1, "a condition and a `declares` hold no closure")
