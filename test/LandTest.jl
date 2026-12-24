@@ -1,4 +1,4 @@
-# The command that lands a branch, `.github/land.sh`, and the check of the budget after the lands, `check-budget.sh`. A repository in a folder stands for
+# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, and the check of the budget after the lands, `check-budget.sh`. A repository in a folder stands for
 # GitHub, and a program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not
 # pass, and each other one is green. For the check, a program `julia` gives the text of the file `answer`, with the next line of the file
 # `shares` in the place of `SHARE`.
@@ -162,6 +162,25 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             @test isempty(read_state(run_git).entries)
         end
     end
+end
+
+@testset "the jobs of an entry make each round of its comparisons one time" begin
+    folder = dirname(@__DIR__)
+    # The jobs come from the text of the workflow, with one more kind that needs 1,000 s.
+    share_command = match(r"^ +times='.*?^ +share_kinds\(\) \{.*?^          \}$"ms, read(joinpath(folder, ".github", "workflows", "tests.yml"), String)).match
+    kinds = ["slow"; [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]]
+    share(kinds) = readlines(`bash -euo pipefail -c $(replace(share_command, "times='" => "times=' slow 1000"; count = 1) * "\nkinds='$(join(kinds, ' '))'\nshare_kinds")`)
+    jobs = share(kinds)
+    works = sort!(reduce(vcat, [split(chopprefix(job, "run-comparisons.jl ")) for job in jobs]))
+    @test length(kinds) > 30 && all(startswith("run-comparisons.jl "), jobs)
+    @test unique(first.(split.(works, ':'))) == sort(kinds)
+    for kind in kinds
+        parts = [work for work in works if first(split(work, ':')) == kind]
+        @test parts == [kind] || length(parts) > 1 && parts == ["$kind:$part/$(length(parts))" for part in eachindex(parts)]
+    end
+    @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["numbers", "queues"]) == ["run-comparisons.jl numbers queues"]
+    # Together the parts have the seeds of the whole comparison.
+    @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
 end
 
 @testset "the budget after the lands" begin

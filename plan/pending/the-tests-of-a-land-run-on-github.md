@@ -278,6 +278,12 @@ work in place of 1,630.
 kinds. Now `times` has the seconds of the runs of two days for 27 kinds, and the count of the jobs follows their sum: about 300 s for a job while eight jobs are enough, and about 450 s with
 more. All kinds need 14 jobs. The short comparison `builds` has 20 rounds in place of 24.
 
+**A comparison that needs more than 450 s alone has parts in different jobs.** `collect` was alone in a job of the entry own-show, and the job reached 15 minutes. With this branch, its programs have own `show` methods and prints,
+and its 24 rounds need 758 s on the machine of the owner, about two times as long as on `main`. A list of the jobs can not help, because one kind was the smallest piece of work. Now `run-comparisons.jl` has
+the option `--part 2/3`, as `runtests.jl` has it, and the workflow gives such a kind parts of at most 300 s, such as `collect:2/3`. The count of the rounds stays in `COMPARISONS`, and all parts together make each round one time.
+[LandTest.jl](../../test/LandTest.jl) checks this with the text of the workflow. `collect` counts 850 s and has three parts, not two: a runner can be two times slower than another one, and a job with a half of `collect` would then reach the limit again.
+All kinds need 15 jobs.
+
 **The check of each day makes up to four runs.** The second run of `main` gave 123.8 %, the third one 116.0 % and the fourth one 117.2 %. So when the second run is over the limit, the files run
 again, at most two times, until two runs differ by less than 1 point. It has 3 processes in place of 4: with 4 of them, the system ended processes because the 8 GB were full, and
 `FaultsTest` did not pass.

@@ -38,15 +38,20 @@ jobs:
           kinds=
           # A job works for about 75 s before its tests, ends after 15 minutes, and GitHub runs 20 jobs at a time. So the jobs share the comparisons: each one,
           # with the longest first, goes to the job with the least time. A job gets about 300 s, as the parts of the test files, while eight jobs are
-          # enough. Else there are more jobs, with about 450 s for each one, because a runner can be two times slower than another one. All kinds need
-          # 14 jobs. `times` has the seconds on GitHub, and a kind without a number counts 100 s.
-          times=' questions 440 collect 430 language 360 proof 280 executables 280 printer 230 memory 225 builds 220 merges 210 conditions 180 harmless 170 tasks 155
+          # enough. Else there are more jobs, with about 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
+          # than 450 s alone has parts of at most 300 s, such as `collect:2/3`, and together they make all its rounds. All kinds need 15 jobs.
+          # `times` has the seconds on GitHub, and a kind without a number counts 100 s.
+          times=' collect 850 questions 440 language 360 proof 280 executables 280 printer 230 memory 225 builds 220 merges 210 conditions 180 harmless 170 tasks 155
             binder 150 reader 150 queries 140 library 140 reports 135 again 135 servers 125 store 125 exchange 125 programs 120 forms 115 texts 110 operations 110 numbers 30
             queues 25 '
           times=$(tr -s '\n ' ' ' <<< "$times")
           share_kinds() {
             for kind in $kinds; do
-              if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then echo "${BASH_REMATCH[1]} $kind"; else echo "100 $kind"; fi
+              seconds=100
+              if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then seconds=${BASH_REMATCH[1]}; fi
+              if [ $seconds -le 450 ]; then echo "$seconds $kind"; continue; fi
+              count=$(((seconds + 299) / 300))
+              for ((part = 1; part <= count; part++)); do echo "$((seconds / count)) $kind:$part/$count"; done
             done | sort -rn | awk '{ seconds[NR] = $1; name[NR] = $2; sum += $1 }
                                    END { count = int((sum + 299) / 300)
                                          if (count > 8) { count = int((sum + 449) / 450); if (count < 8) count = 8 }
@@ -120,8 +125,9 @@ jobs:
         run: |
           if [[ "$WORK" != run-comparisons.jl* ]]; then julia --project test/$WORK --limit 360 2>&1 | tee tests.txt; exit; fi
           is_equal=true
-          for kind in ${WORK#run-comparisons.jl}; do
-            julia --project test/run-comparisons.jl "$kind" --limit 360 2>&1 | tee -a tests.txt || is_equal=false
+          for work in ${WORK#run-comparisons.jl}; do
+            IFS=: read -r kind part <<< "$work"
+            julia --project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 360 2>&1 | tee -a tests.txt || is_equal=false
           done
           $is_equal
       - name: The summary
