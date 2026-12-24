@@ -2380,10 +2380,15 @@ forms of such a call only by the written name. The checker now refuses each such
   in it that fits no method was an error. A hidden type now stays hidden behind a test (`set_tested_type!`), so the own check reports no error there that is not sure. The check of an exact code finds each real one.
 - **A gap of `main`: `show` left out a caller,** when each caller of a method has an error before its call and the call goes to a slot that the compiler makes, as `default add_size(Int)` or
   `count_items(Vector) where {Int}`. No question leads from the method to such a slot, so the answers about the callers name it now (`list_code_slots`).
+- **A gap of `main`: a new check lost the answers about some slots that the compiler makes.** With another compiler or other settings, the server checks a program again. It listed the questions for the store before
+  it asked for the answers about the made slots, so an answer that the store confirmed there got no row. A warning about an exact code that only a function with an error calls was then missing. The list comes now
+  after these answers (`answer_all_made_slots!`).
+- **A gap of `main`: `collect` deleted code that the server in Julia keeps:** that of the default values, the exact codes and the selections that only a function with an error calls. Such a function has no code, so
+  its slots come now from the answer about it (`add_made_slots!`). The code stays for the edit that repairs the function.
 - **A fault of the merge on `main`,** which the random programs of this branch reached first: one side deleted a struct, the other side wrote a method of it, and an open name in the struct got its thing. The merge
   deleted the struct and kept the method. The branch `small-merge-proof` has the repair and its test.
-- **Three faults of the helpers of the tests:** the random signatures of the slots made a limit that the reader refuses, the check of the objects did not read a tuple type that Julia writes with `Vararg{Int, 5}`,
-  and the comparison of the executables did not order the types of a union with braces.
+- **Five faults of the helpers of the tests:** the random signatures of the slots made a limit that the reader refuses, the check of the objects did not read a tuple type that Julia writes with `Vararg{Int, 5}`,
+  the comparison of the executables did not order the types of a union with braces, and the comparison of the selections wrote `Tuple{}` as `Tuple` and knew no winner for a call with an open `NamedTuple`.
 
 **A union with a type parameter can not be a limit,** as `S<:Union{Nothing,T}` or `Vector{<:Union{Nothing,T}}`. The round 8011 of `type-parameters` found that stock Julia 1.14.0-beta2.37 contradicts itself there
 for a type that leaves its braces open, such as `Vector`:
