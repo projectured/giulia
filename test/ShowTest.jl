@@ -182,6 +182,7 @@ const SHOWN_VALUES = [
     "[Circle(1), Circle(2)]", "Quoted(\"q\")", "[Quoted(\"q\")]", "(Quoted(\"q\"), 1)", "Any[Quoted(\"q\")]", "width", "[width]", "Holder(width, [true], :kind)",
     "Union{Nothing,Bool}[true, nothing]", "Union{Nothing,Float32}[1.5f0, nothing]", "Union{Bool,Float32}[1.5f0, true]", "Union{Nothing,Vector{Bool}}[[true], nothing]", "Union{Nothing,UInt8}[UInt8(1), nothing]",
     "Tuple{Union{Nothing,Bool},Union{Nothing,Float32}}[(true, 1.5f0), (nothing, nothing)]", "Union{Nothing,Tuple{Bool,Int}}[(true, 1), nothing]",
+    "Tuple{Vararg{Float32}}[(1.5f0,), (1.5f0, 2.5f0), ()]", "Tuple{Int,Vararg{Bool}}[(1, true), (2,)]", "Union{Nothing,Tuple{Vararg{Bool}}}[(true, false), nothing]",
     "[Only(nothing, Empty())]", "Any[[Only(nothing, Empty())]]", "[(Only(nothing, Empty()), 1)]", "[Box(nothing)]", "Choice(UInt16(7), 1.5f0, true)", "[Choice(UInt16(7), 1.5f0, true)]", "Choice(nothing, nothing, nothing)",
     "Money(3)", "[Money(3)]", "Mask(3)", "(Mask(3), 1)", "Name(\"n\")", "Any[Name(\"n\")]", "Letter(3)", "[Letter(3)]", "Coin(3)", "Any[Coin(3), 1]", "Mark(3)", "[Mark(3)]",
     "Cell(1)", "Cell(true)", "Cell(1.5f0)", "Cell(\"a\")", "Cell(Cell(UInt8(1)))", "Cell{Any}(1)", "Cell([true])", "Cell((1, true))", "[Cell(1), Cell(2)]", "Cell{Int}[]",
