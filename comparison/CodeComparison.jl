@@ -102,18 +102,91 @@ function write_calls(find_type, make_value, slot, call_count)
     return String(take!(io))
 end
 
-function compare_with_julia(_, program, make_value; call_count = 5)
-    @test isempty(find_errors(program))
-    @test find_code_differences(program, make_value; call_count) == []
+"A random value of a type of the language, as a value of Julia."
+function make_random_value(random, find_type, type)
+    type == "Int" && return rand(random, (-1, 0, 1, 2, 100, typemax(Int), typemin(Int), rand(random, Int)))
+    type == "Bool" && return rand(random, Bool)
+    julia_type = find_type(type)
+    return julia_type((make_random_value(random, find_type, describe_type(field_type)) for field_type in fieldtypes(julia_type))...)
 end
 
-with_store(action) = action(nothing)
+"A program with a struct of 80 fields, a struct of two such structs, and functions with 30 choices."
+function make_large_program()
+    fields = join(" x$i::Int\n y$i::Bool\n" for i in 1:40)
+    chain(count, value) = join((i == 1 ? " if" : " elseif") * " x == $i\n  return $(value(i))\n" for i in 1:count) * " end\n"
+    return """
+        struct Large
+        $fields
+        end
+        struct Two
+         first::Large
+         second::Large
+        end
+        function make_constant()
+         return Large($(join(("$(i * 1000), $(isodd(i))" for i in 1:40), ", ")))
+        end
+        function make_zero()
+         return Large($(join(("0, false" for i in 1:40), ", ")))
+        end
+        function swap(x::Two)
+         return Two(x.second, Large($(join(("x.first.x$i + $i, x.first.y$i" for i in 1:40), ", "))))
+        end
+        function choose(x::Int)
+        $(chain(30, i -> i * i * 7919))
+         return 0 - x
+        end
+        function choose_call(x::Int)
+        $(chain(30, i -> "choose(x + $i) * $i"))
+         return 0 - x
+        end
+        function make_two(x::Int)
+         return swap(Two(make_zero(), swap(Two(make_constant(), make_zero())).first))
+        end
+        """
+end
+
+"A program with structs without data, alone and as the fields of other structs."
+const DATALESS_PROGRAM = """
+    struct Empty
+    end
+    struct Pair
+     first::Empty
+     second::Empty
+    end
+    struct Mixed
+     empty::Pair
+     value::Int
+     last::Empty
+    end
+    function make_pair(x::Bool)
+     return Pair(Empty(), Empty())
+    end
+    function ignore(x::Int)
+     pair = make_pair(x < 3)
+     return x
+    end
+    function pass(pair::Pair, x::Int)
+     if x < 3
+      return pair
+     end
+     return make_pair(true)
+    end
+    function mix(mixed::Mixed)
+     return Mixed(pass(mixed.empty, mixed.value), ignore(mixed.value) + 1, Empty())
+    end
+    """
 
 function compare_chosen_code()
     random = MersenneTwister(4)
-    make_value(find_type, type) = type == "Int" ? rand(random, (-1, 0, 50, 98, 99, 100, typemax(Int), typemin(Int))) : find_type(type)(rand(random, 0:120), rand(random, -3:3))
-    compare_with_julia(nothing, make_program(EXAMPLE), make_value; call_count = 20)
-    load_test_definitions("CodeTest", "large structs and long chains of if", "structs without data")
+    make_value(find_type, type) = make_random_value(random, find_type, type)
+    make_near_value(find_type, type) = type == "Int" ? rand(random, -3:40) : make_value(find_type, type)
+    make_state_value(find_type, type) =
+        type == "Int" ? rand(random, (-1, 0, 50, 98, 99, 100, typemax(Int), typemin(Int))) : find_type(type)(rand(random, 0:120), rand(random, -3:3))
+    for (text, make_argument, call_count) in ((EXAMPLE, make_state_value, 20), (make_large_program(), make_near_value, 50), (DATALESS_PROGRAM, make_value, 5))
+        program = make_program(text)
+        @test isempty(find_errors(program))
+        @test find_code_differences(program, make_argument; call_count) == []
+    end
 end
 
 "Compare `count` random programs with exact types only: the types of the results, and the values of 5 calls of each function."

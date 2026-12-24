@@ -1155,3 +1155,24 @@ function test_language_text_of_random_uint8()
     text = make_value_lines(append_uint8_value!, UInt64(88172645463325252), 10000)
     return is_long_text(text, 35709, UInt64(1028070342) << 32 | UInt64(159611783))
 end
+
+function test_language_wide_structs()
+    first = make_wide_block(0)
+    second = make_wide_block(38)
+    changed = exchange_wide_blocks(WidePair(first, second))
+    if changed.first !== second || exchange_wide_blocks(changed).first !== changed.second
+        return false
+    end
+    return join_texts([write_wide_block(changed.first), write_wide_block(changed.second)], "") == join_texts([
+        "39 true 390 false 3900 false; 40 false 400 false 4000 false; 41 true 410 true 4100 false; 42 false 420 true 4200 false; 43 true 430 true 4300 false; 44 false 440 true 4400 false; 45 true 450 true 4500 false; 46 false 460 true 4600 false; ",
+        "8 false 80 false 800 false; 7 true 70 false 700 false; 6 false 60 false 600 false; 5 true 50 false 500 false; 4 false 40 false 400 false; 3 true 30 false 300 false; 2 false 20 false 200 false; -49 true -490 false -4900 true; "
+    ], "")
+end
+
+function test_language_structs_without_data()
+    changed = change_mixed_dataless(MixedDataless(make_dataless_pair(false), 2, Dataless()))
+    if changed !== MixedDataless(DatalessPair(Dataless(), Dataless()), 3, Dataless())
+        return false
+    end
+    return change_mixed_dataless(changed).value == 4 && pass_dataless_pair(changed.pair, 5) === changed.pair && Dataless() === Dataless()
+end

@@ -1,5 +1,5 @@
 # The proof with a large program and the measures of the executables: part 4 and the measures of section 9 of the plan
-# `a-program-becomes-an-executable.md`. The large program is the compiler with `compile_text` of `SelfCompileTest.jl`, and the start function
+# `a-program-becomes-an-executable.md`. The large program is the compiler with `compile_text` of `CompilerExecutable.jl`, and the start function
 # `compile_file`, which reads a file and writes what `compile_text` gives for its text.
 #
 #   julia --project probe/executable-measures.jl [<runs of the compiler>]

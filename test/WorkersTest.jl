@@ -1,5 +1,5 @@
-# The test command: a file that ends in a bad way gives a result with its name, and no process stays. The budget of all files, and the limit of
-# the instructions of one file.
+# The test command: a file that ends in a bad way gives a result with its name, and no process stays. The limits of one file, and the count of
+# its instructions.
 
 include(joinpath(@__DIR__, "TestFiles.jl"))
 
@@ -121,12 +121,12 @@ read_group(path) = parse(Int, read(path * ".group", String))
             # The start of a process takes some seconds on a full machine, so only the files that never end have a short time.
             groups = [filter(path -> (basename(path) in ENDLESS_FILES) == is_endless, paths) => limit for (is_endless, limit) in (true => 8, false => 60)]
             answer = join(asyncmap(((group, limit),) -> read(ignorestatus(make_test_command("--processes", 5, "--limit", limit, "--memory", 700, group...)), String), groups))
-            answers = Dict(found[1] => rstrip(found[2] * found[3]) for found in eachmatch(r"^(\w+\.jl) +(.*?) +[\d.]+ s(?: +[\d.]+ %)?$(.*?)(?=^\w+\.jl |^\d)"ms, answer))
+            answers = Dict(found[1] => rstrip(found[2] * found[3]) for found in eachmatch(r"^(\w+\.jl) +(.*?) +[\d.]+ s(?: +\d+ % of the limit)?$(.*?)(?=^\w+\.jl |^\d)"ms, answer))
             @testset "$name" for name in basename.(paths)
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
-            # A run of chosen files shows no share of the budget for all of them.
-            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 7 checks, [\d.]+ s$"m)
+            # A machine that can not count shows no instructions.
+            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s(, [\d,]+ G instructions)?$"m) && contains(answer, r"^4 of 6 files did not pass, 7 checks, [\d.]+ s(, [\d,]+ G instructions)?$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
     end
@@ -214,20 +214,14 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test !uses_server("no-file.jl")
     end
 
-    @testset "the budget of all files, and the limit of one file" begin
-        make_result(name, instructions) = JobResult(Job(name, `true`), "", String[], "", 1.0, 0, instructions, 1)
-        make_results(shares) = [make_result("File$index", round(Int, share * BUDGET)) for (index, share) in enumerate(shares)]
-        @test describe_budget(make_results(fill(0.1, 9))) == (; share = "90.0 %", lines = String[], is_over = false)
-        @test describe_budget(make_results([0.09, 0.095, 0.1, 0.085, 0.08, 0.075, 0.07, 0.065, 0.06, 0.06, 0.05, 0.089])) ==
-              (; share = "91.9 %", lines = ["the budget is nearly full. The files with the largest cost: File3 10.0 %, File2 9.5 %, File1 9.0 %, File12 8.9 %, File4 8.5 %"],
-               is_over = false)
-        @test describe_budget(make_results([0.5, 0.3, 0.25])) ==
-              (; share = "105.0 %", lines = ["the test files are over the budget. The files with the largest cost: File1 50.0 %, File2 30.0 %, File3 25.0 %"], is_over = true)
-        # The files that only GitHub runs do not count, and the run says the share of all files too.
-        @test describe_budget([make_results([0.4, 0.3]); make_result("CloneTest", BUDGET ÷ 2)]) ==
-              (; share = "70.0 %", lines = ["with the files that only GitHub runs: 120.0 % of the budget"], is_over = false)
-        @test describe_budget([make_result("File1", 10^9), make_result("File2", nothing)]) ==
-              (; share = nothing, lines = ["this machine can not count instructions, so the command checks no budget"], is_over = false)
+    @testset "a file has a limit, and the sum of all files has none" begin
+        make_result(name, instructions) = JobResult(make_test_job(name), "", String[], "", 1.0, 0, instructions, 1)
+        @test format_share("NamesTest", INSTRUCTION_LIMIT) == format_share("CloneTest", INSTRUCTIONS_OF_FILES["CloneTest"]) == "100 % of the limit"
+        @test format_share("NamesTest", INSTRUCTION_LIMIT ÷ 3) == "33 % of the limit" && keys(INSTRUCTIONS_OF_FILES) ⊆ TEST_FILES
+        @test describe_sum([make_result("NamesTest", 3 * INSTRUCTION_LIMIT), make_result("CloneTest", 10^9)]) == ", 1,288 G instructions"
+        @test describe_sum([make_result("NamesTest", 10^9), make_result("CloneTest", nothing)]) == ""
+        # Only a larger limit of its own changes the limit of a file.
+        @test make_test_job("CloneTest").own_instructions > INSTRUCTION_LIMIT && make_test_job("NamesTest").own_instructions == 0
         # The memory of a job of its own holds when it is over the limit of all jobs.
         @test run_job(Job("own", `sleep 0.5`; own_memory = 2^30); time_limit = 10, memory_limit = 1).fault == ""
         @test run_job(Job("common", `sleep 0.5`; own_memory = 1); time_limit = 10, memory_limit = 2).fault == "over the limit of 0 MB of memory"
@@ -238,6 +232,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
             @test 0 < small.instructions < 10^9
             work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:4 * 10^8; s += j % 7; end; s); f()"`
             @test run_job(Job("large", work); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == "over the limit of 1 G instructions"
+            @test run_job(Job("own", work; own_instructions = 10^12); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == ""
         end
     end
 
