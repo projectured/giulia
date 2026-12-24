@@ -435,7 +435,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
     @testset "a test that uses the memory of C runs each time" begin
         with_server() do server
             set_without_tests(server, "main", C_MEMORY_PROGRAM)
-            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"outside_count\": 1, \"problems\": [], ")
             @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end
@@ -474,7 +474,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [])
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true)
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)

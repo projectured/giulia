@@ -102,6 +102,42 @@ end
     end
 end
 
+const TYPE_PARAMETER_STORE_PROGRAM = """
+    mutable struct Slot{T}
+        value::T
+        count::Int
+    end
+    function get_value(slot::Slot{T}) where {T}
+        return getfield(slot, :value)
+    end
+    function set_value!(slot::Slot{T}, value::T) where {T}
+        setfield!(slot, :value, value)
+        return isdefined(slot, :value) && hasfield(Slot{T}, :value) && fieldtype(Slot{T}, :value) === T
+    end
+    function read_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function test_value()
+        slot = Slot("a", 1)
+        return set_value!(slot, "b") && get_value(slot) == "b" && get_value(Slot(3, 1)) == 3
+    end
+    function test_name()
+        return read_field(Slot(4, 1), :value) === 4
+    end
+    """
+
+@testset "a new name of a field of a struct with type parameters changes its uses in the methods with type parameters" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = TYPE_PARAMETER_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,")
+        ask("rename", "Slot.value", "content")
+        answer = ask("test")
+        @test contains(answer, "\"compiled\": []") && find_test_lists(answer) == (["test_name"], ["test_name"])
+        @test contains(ask("show", "get_value"), "return getfield(slot, :content)")
+        shown = ask("show", "set_value!")
+        @test contains(shown, "setfield!(slot, :content, value)") && contains(shown, "isdefined(slot, :content) && hasfield(Slot{T}, :content) &&") && contains(shown, "fieldtype(Slot{T}, :content) === T")
+    end
+end
+
 @testset "a symbol beside its struct is a use of the field" begin
     with_both_servers() do ask
         ask("set"; input = FIELD_STORE_PROGRAM)

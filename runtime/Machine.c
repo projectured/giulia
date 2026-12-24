@@ -89,12 +89,14 @@ static struct {
     int64_t kind, first, second;
 } thrown;
 
+static void copy_reason(const Text *reason) { snprintf(fault_text, sizeof fault_text, "%.*s", (int)reason->count, reason->bytes); }
+
 // Whether a fault is an exception. The others are the limits of the language, and the broken declarations. Julia computes the power of a float
 // with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_NOT_YET: return false;
     default: return true;
     }
 }
@@ -450,6 +452,18 @@ static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, co
     add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
 }
 
+// Lists the calls of each task that waits. The task that runs called the machine last, and each other one called it before the switch to the next task.
+static RARE void list_waiting_tasks(const TaskLine *tasks, WaitingTasks *list) {
+    if (!read_waiting_calls) return;
+    const TaskRecord *oldest = tasks->records, *first = &tasks->first_record;
+    while (oldest && oldest->next) oldest = oldest->next;
+    for (const TaskRecord *record = first; record; record = record == first ? oldest : record->before) {
+        const char *const *entry = record == tasks->current ? entry_stack : record->entry_stack;
+        if (list->count < WAITING_TASK_LIMIT) add_calls(&list->calls[list->count], *entry - 1, true, entry + 1, record->stack.end);
+        list->count++;
+    }
+}
+
 // The exceptions that need no memory of the run: a full stack, and the stop by a person. Each one is one value for the process, outside of the region.
 static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "InterruptException";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
@@ -463,6 +477,7 @@ static EmptyException full_stack_exception, interrupt_exception;
 static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
     if (is_exception(kind)) fault.calls = thrown_calls;
+    if (kind == FAULT_WAIT) list_waiting_tasks(get_machine(table)->tasks, &fault.tasks);
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
     case FAULT_NO_NUMBER:
@@ -528,7 +543,8 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(get_machine(table)))); break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
-        if (first) snprintf(fault_text, sizeof fault_text, "%.*s", (int)((const Text *)first)->count, ((const Text *)first)->bytes);
+    case FAULT_NOT_YET:
+        if (first) copy_reason((const Text *)first);
         set_fault(strlen(fault_text));
         fault.first = 0;
         break;
@@ -591,6 +607,10 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     Machine *machine = get_machine(table);
     if (kind == FAULT_DECLARES && first < 0) first = -first;            // the word of a test
     if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
+    if (kind == FAULT_METHOD && first) {
+        copy_reason((const Text *)first);
+        first = 0;
+    }
     if (kind == FAULT_CALL) {
         kind = write_call_reason(table, first, second);
         first = second = 0;
@@ -1501,10 +1521,24 @@ void check_task_use(char **table, const char *function_name, bool is_wait) {
     if (is_wait) check_same_result(table, function_name);
 }
 
-// What a clock gives depends on the machine, so a function of the clock is an effect outside of the program, as a C function, and as `errormonitor`.
+// `errormonitor` can write to the standard error, which is an effect outside of the program, as a C function.
 void check_outside_effect(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+_Noreturn void throw_argument_error(char **table, const char *message) {
+    const int64_t *types = get_machine(table)->tasks->types;
+    throw_exception(table, make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, message)));
+}
+
+static const TypeDescription *describe_array(char **table, const Array *array) { return find_description(table, get_type(array), (const char *)array); }
+
+int64_t find_element_size(char **table, const Array *array) { return describe_array(table, array)->size; }
+
+// Whether the elements of an array have the type `Float64`.
+bool has_floats(char **table, const Array *array) {
+    return find_julia_part(describe_array(table, array))->count == get_machine(table)->tasks->types[FLOAT64_TYPE];
 }
 
 // The exception of `sleep(seconds)` for a number below 0, for `NaN`, and for one whose milliseconds do not fit into a `UInt64`, as in Julia.
@@ -2709,6 +2743,11 @@ static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *
 
 #include "OpenOperation.h"
 
+// An element that has no value yet ends the run, as an index of it does.
+void check_element(char **table, const Array *array, const char *element) {
+    if (find_undefined(table, find_julia_part(describe_array(table, array))->count, element) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
+}
+
 // The entries of the machine for the code of a program. A `catch` or a `finally` near the end of the stack can have no stack for a function, so the
 // entry of `take_exception` gives an exception that is there itself: 256 is the place of `exception` in the machine.
 _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
@@ -2792,6 +2831,9 @@ MAKE_OPEN_ENTRY(read_time, "");
 MAKE_OPEN_ENTRY(read_clock, "");
 MAKE_OPEN_ENTRY(add_waiter, "");
 MAKE_OPEN_ENTRY(monitor_task, "");
+MAKE_OPEN_ENTRY(draw_number, "");
+MAKE_OPEN_ENTRY(fill_array, "");
+MAKE_OPEN_ENTRY(seed_numbers, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -2822,6 +2864,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .parse_number = enter_parse_number,
+                     .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
                      .take_called_field = enter_take_called_field, .write_called_field = enter_write_called_field, .ask_fields = enter_ask_fields,
                      .list_field_names = enter_list_field_names,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
@@ -3669,8 +3712,18 @@ void check_memory(char **table) {
 // Copies of the process keep what this function does.
 void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
 
-// Gives the text of each `print` of the next runs to a function of the process.
-void set_output(TakeOutput *take_output) { machine.take_output = take_output; }
+// Gives the text of each `print` of the next runs to a function of the process. `finish` writes what this function kept, or it is NULL.
+static void (*finish_kept_output)(bool is_signal);
+
+void set_output(TakeOutput *take_output, void (*finish)(bool is_signal)) {
+    machine.take_output = take_output;
+    finish_kept_output = finish;
+}
+
+// Writes the text of the program that is still in a buffer: before the program waits, so that a reader sees all lines, and before a signal ends the process.
+void finish_output(bool is_signal) {
+    if (finish_kept_output) finish_kept_output(is_signal);
+}
 
 // The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
@@ -3700,6 +3753,9 @@ void prepare_pages(size_t size, void (*leave)(void)) {
 
 // Each run after this one continues with all that the runs before it made: the values, the marks of the last search, and the fixed values.
 void keep_region(void) { is_region_kept = true; }
+
+// Whether the next run continues with what another run made.
+bool has_run_before(void) { return is_region_kept && has_kept_run; }
 
 // Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack` is that of the first task of the run.
 void start_run(Program *program, const CallStack *stack) {

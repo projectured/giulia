@@ -303,7 +303,8 @@ function make_defined_type_tree(names::TextTable, name::Int)
         for field in ["result", "exception", "backtrace", "code", "first", "last", "next", "holder", "given"]
             add_field!(fields, names, field, NAME_ANY)
         end
-        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record"]
+        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record",
+                      "random1", "random2", "random3", "random4", "random5"]
             add_field!(fields, names, field, NAME_INT)
         end
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
@@ -523,8 +524,10 @@ function is_basic_type(type::Int)
     return type >= FIRST_TYPE && type <= NAME_STRING
 end
 
+# Whether a type is that of the arrays with one type of elements. `Vector{<:Item}` is the type of more than one, so it is an open type.
 function is_vector_type(names::TextTable, type::Int)
-    return starts_with(get_text(names, type), "Vector{")
+    text = get_text(names, type)
+    return starts_with(text, "Vector{") && get_byte(text, 8) != 60
 end
 
 function is_union_type(names::TextTable, type::Int)
@@ -677,6 +680,8 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
                 collect_named_types!(found, names, part)
             end
         end
+    elseif is_unknown_type(names, type)
+        collect_named_types!(found, names, get_unknown_limit(names, type))
     elseif (type < FIRST_TYPE || type > LAST_TYPE) && !is_function_type(names, type) && !has_number(found, type)
         push!(found, type)
     end
@@ -695,5 +700,23 @@ function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::In
     for part in get_type_arguments(names, type)
         push!(parts, replace_named_type(names, part, from, to))
     end
-    return make_braces_type(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
+    return add_type_arguments(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
+end
+
+# A type with more types in its braces: `Slot{Int,String}` for `Slot{Int}` and `String`, which is `Bin{String}` with `const Bin = Slot{Int}`. A type with a limit in
+# its braces takes no more types. The result is then no type of the program, and its definition gets an error.
+function add_type_arguments(names::TextTable, type::Int, arguments::Vector{Int})
+    if !has_braces(names, type)
+        return make_braces_type(names, type, arguments)
+    end
+    parts = get_type_arguments(names, type)
+    for part in parts
+        if is_limit(names, part)
+            return make_braces_type(names, type, arguments)
+        end
+    end
+    for argument in arguments
+        push!(parts, argument)
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
 end

@@ -7,11 +7,15 @@
 # method fits. Two or more lines are methods that fit, where none accepts fewer types than the others. When the language has instructions for the
 # types, its method is one of them, as in `push!(colors, color)`.
 #
-# For the slot of a call with values of open types, such as `select f(T)`, it is the slot of the first list of types without a winner, or "". So a new method
-# of `f` runs the check of a caller again only when it changes this list or the result type of the call.
+# For the slot of a call with values of open types, such as `select f(T)`, it is the slot of the first list of types without a winner, or "", or the error of a call whose
+# method the run process can not select. So a new method of `f` runs the check of a caller again only when it changes this answer or the result type of the call.
 function compute_selection(program::Program, slot::Int)
     names = program.names
     if has_slot_start(names, slot, SELECT_SLOT_START)
+        problem = describe_form_problem(program, get_inner_slot(names, slot))
+        if problem != ""
+            return make_call_error([problem])
+        end
         list = find_slot_without_winner(program, get_inner_slot(names, slot))
         if list == 0
             return ""
@@ -24,7 +28,7 @@ function compute_selection(program::Program, slot::Int)
     types = get_slot_types(names, slot)
     is_in_place = find_language_method(names, find_function_name(program, slot), types) == LANGUAGE_IN_PLACE
     for method in list_best_methods(program, slot)
-        push!(texts, get_text(names, method))
+        push!(texts, get_text(names, find_called_slot(program, method, find_function_name(program, slot), types)))
         is_in_place = is_in_place && meets_language_method(program, method, types)
     end
     if length(texts) == 0
@@ -56,16 +60,20 @@ function list_best_methods(program::Program, slot::Int)
     if refused != 0 && has_number(fitting, refused)
         return [refused]
     end
+    if length(fitting) < 2
+        return fitting
+    end
+    signatures = list_compared_signatures(program, fitting)
     best = Int[]
-    for method in fitting
+    for index in 1:length(fitting)
         is_best = true
-        for other in fitting
-            if other != method && accepts_fewer_types(program, other, method)
+        for other in 1:length(fitting)
+            if other != index && accepts_fewer_types(program, signatures[other], signatures[index])
                 is_best = false
             end
         end
         if is_best
-            push!(best, method)
+            push!(best, fitting[index])
         end
     end
     return best
@@ -75,8 +83,9 @@ end
 function list_fitting_methods(program::Program, call::Int)
     types = get_slot_types(program.names, call)
     fitting = Int[]
-    for method in list_call_methods(program, find_function_name(program, call), length(types))
-        if fits_types(program, types, get_slot_types(program.names, method))
+    name = find_function_name(program, call)
+    for method in list_call_methods(program, name, length(types))
+        if fits_method(program, name, types, method)
             push!(fitting, method)
         end
     end
@@ -88,12 +97,12 @@ function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
     names = program.names
     types = get_slot_types(names, call)
     for method in fitting
-        if has_same_numbers(types, get_slot_types(names, method))
+        if has_same_numbers(types, get_method_types(program, method))
             return 0
         end
     end
     for method in list_call_methods(program, find_function_name(program, call), length(types))
-        if has_unchecked_type(names, method) && !has_number(fitting, method)
+        if has_unchecked_type(program, method) && !has_number(fitting, method)
             return method
         end
     end
@@ -101,32 +110,9 @@ function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
 end
 
 # Whether the checker refuses a type in the slot of a method.
-function has_unchecked_type(names::TextTable, method::Int)
-    for type in get_slot_types(names, method)
-        if describe_unchecked_type(names, type) != ""
-            return true
-        end
-    end
-    return false
-end
-
-# The first method with an argument whose type has a name for a type in it, such as `Cell` of `const Cell = Box{Any}`, or 0. The checker refuses this name.
-function find_method_with_type_name(program::Program, methods::Vector{Int})
-    for method in methods
-        for type in get_slot_types(program.names, method)
-            if has_type_name(program, type)
-                return method
-            end
-        end
-    end
-    return 0
-end
-
-function has_type_name(program::Program, type::Int)
-    named = Int[]
-    collect_named_types!(named, program.names, type)
-    for name in named
-        if is_type_name(ask_tree(program, name))
+function has_unchecked_type(program::Program, method::Int)
+    for type in get_method_types(program, method)
+        if describe_unchecked_type(program.names, type) != ""
             return true
         end
     end
@@ -145,13 +131,6 @@ function fits_types(program::Program, types::Vector{Int}, method_types::Vector{I
     return true
 end
 
-# Whether the method in the slot `method` accepts fewer types than the one in the slot `other`, which has the same number of arguments.
-function accepts_fewer_types(program::Program, method::Int, other::Int)
-    method_types = get_selecting_types(program.names, method)
-    other_types = get_selecting_types(program.names, other)
-    return fits_types(program, method_types, other_types) && !fits_types(program, other_types, method_types)
-end
-
 # ------------------------------------------------------------------------------------------------------------- the default constructor
 
 # A struct without an inner method has a default constructor: the made slot `new Row(String, Int)`, with the types of the fields. Its tree is
@@ -166,7 +145,7 @@ end
 
 # The methods of a name: those of `ASK_METHODS`, and the default constructor of a struct.
 function list_methods(program::Program, name::Int)
-    methods = read_lines(program, ask(program, ASK_METHODS, name))
+    methods = ask_methods(program, name)
     constructor = find_default_constructor(program, name)
     if constructor != 0
         push!(methods, constructor)
@@ -174,25 +153,59 @@ function list_methods(program::Program, name::Int)
     return methods
 end
 
-# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method.
-function find_default_constructor(program::Program, name::Int)
-    if !has_layout(program, name)
-        return 0
-    end
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
-        if calls_new(program.names, ask_tree(program, method))
-            return 0
+# Whether a method of a struct calls `new`.
+function has_inner_method(program::Program, name::Int)
+    for method in ask_methods(program, name)
+        if has_call_of_new(ask(program, ASK_TREE, method))
+            return true
         end
     end
-    slot = get_slot!(program.names, name, ask_layout(program, name).field_types)
+    return false
+end
+
+# Whether the text of a tree has a call of `new`, or of `new{T}`. The checker asks this for each call of a struct, so it makes no tree. After the kind of
+# a node comes its name with a zero byte.
+function has_call_of_new(text::String)
+    place = 1
+    while place <= ncodeunits(text)
+        kind = get_byte(text, place)
+        place = place + 1
+        if kind != NODE_END
+            first = place
+            while get_byte(text, place) != 0
+                place = place + 1
+            end
+            if kind == NODE_CALL && place >= first + 3 && get_byte(text, first) == 110 && get_byte(text, first + 1) == 101 && get_byte(text, first + 2) == 119 &&
+               (place == first + 3 || get_byte(text, first + 3) == 123)
+                return true
+            end
+            place = place + 1
+        end
+    end
+    return false
+end
+
+# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method. The values of `Box(3)` give the type
+# in the braces of a struct with type parameters.
+function find_default_constructor(program::Program, name::Int)
+    if is_function_type(program.names, name) || is_tuple_type(program.names, name) || ask(program, ASK_LAYOUT, name) == ""
+        return 0
+    elseif is_abstract_type(program, name)
+        return find_open_constructor(program, name)
+    elseif !has_layout(program, name) || has_inner_method(program, name) || has_braces(program.names, name) && has_inner_method(program, get_type_family(program.names, name))
+        return 0
+    end
+    slot = get_slot!(program.names, name, ask_stored_layout(program, name).field_types)
     return make_selection_slot(program.names, NEW_SLOT_START, slot)
 end
 
 # The default constructor of a struct for a call that no method fits, when it can change each value that does not fit into the type of its field, or 0. In
-# Julia, this is a method of its own, whose arguments have the type `Any`, so each other method wins.
+# Julia, this is a method of its own, whose arguments have the type `Any`, so each other method wins. A call without the braces of a struct with type parameters
+# has no such method.
 function find_changing_constructor(program::Program, slot::Int, types::Vector{Int})
-    constructor = find_default_constructor(program, find_function_name(program, slot))
-    if constructor == 0
+    name = find_function_name(program, slot)
+    constructor = find_default_constructor(program, name)
+    if constructor == 0 || is_abstract_type(program, name)
         return 0
     end
     if fits_places(program, types, get_slot_types(program.names, constructor))
@@ -204,6 +217,7 @@ end
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
 # `default f(Int)` is `f(Int)`, as in Julia. The method `language ==(Color, Color)` is `==(Color, Color)`, and `first DEPTH()` is `DEPTH[]`.
 function get_shown_method(names::TextTable, method::Int)
+    method = get_general_slot(names, method)
     if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
         return get_inner_slot(names, method)
     elseif has_slot_start(names, method, FIRST_SLOT_START)
@@ -235,7 +249,7 @@ function make_constructor_tree(program::Program, slot::Int)
     if !has_layout(program, name)
         return make_node(NODE_NONE, 0, Node[])
     end
-    layout = ask_layout(program, name)
+    layout = ask_stored_layout(program, name)
     is_general = takes_each_value(names, call)
     arguments = Node[]
     values = Node[]
@@ -264,12 +278,12 @@ const DEFAULT_SLOT_START = "default "
 function list_call_methods(program::Program, name::Int, count::Int)
     names = program.names
     methods = Int[]
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
+    for method in ask_methods(program, name)
         types = get_slot_types(names, method)
         if length(types) == count
             push!(methods, method)
         elseif length(types) > count && count_required_arguments(ask_tree(program, method)) <= count
-            push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, name, copy_first_types(types, count))))
+            push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count))))
         end
     end
     constructor = find_default_constructor(program, name)
@@ -307,9 +321,9 @@ function find_default_method(program::Program, slot::Int)
     call = get_inner_slot(names, slot)
     types = get_slot_types(names, call)
     name = find_function_name(program, call)
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
+    for method in ask_methods(program, name)
         method_types = get_slot_types(names, method)
-        if length(method_types) > length(types) && has_same_numbers(copy_first_types(method_types, length(types)), types) &&
+        if length(method_types) > length(types) && find_function_name(program, method) == name && has_same_numbers(copy_first_types(method_types, length(types)), types) &&
            count_required_arguments(ask_tree(program, method)) <= length(types)
             return method
         end
@@ -329,6 +343,7 @@ function make_default_tree(program::Program, slot::Int)
         return make_node(NODE_NONE, 0, Node[])
     end
     tree = ask_tree(program, method)
+    put_exact_types!(names, slot, tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
     count = length(get_slot_types(names, call))
@@ -354,7 +369,7 @@ function make_default_tree(program::Program, slot::Int)
     if is_value_method(tree)
         return make_made_function(tree, arguments, statements, make_node(NODE_VALUE_CALL, 0, values))
     end
-    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, tree.name, values))
+    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, find_call_name(names, tree), values))
 end
 
 # ------------------------------------------------------------------------------------------------------------- a call with open values
@@ -483,7 +498,7 @@ function has_open_type(program::Program, types::Vector{Int})
 end
 
 # Whether a value can have a type that is below both types. A type has one chain of supertypes, so two types meet only when one is below the other. Two tuple
-# types meet when their parts do.
+# types meet when their parts do, and two types with braces when they share a value, as `Box` and `AbstractBox{Int}` share each `Box{Int}`.
 function can_meet(program::Program, type::Int, other::Int)::Bool
     names = program.names
     if is_subtype(program, type, other) || is_subtype(program, other, type)
@@ -494,16 +509,18 @@ function can_meet(program::Program, type::Int, other::Int)::Bool
                 return true
             end
         end
+        return false
     elseif is_union_type(names, other)
         for member in get_member_types(names, other)
             if can_meet(program, type, member)
                 return true
             end
         end
-    elseif is_tuple_type(names, type) && is_tuple_type(names, other)
-        return can_tuples_meet(program, type, other)
+        return false
+    elseif (is_tuple_type(names, type) || is_tuple_type(names, other)) && !is_unknown_type(names, type) && !is_unknown_type(names, other)
+        return is_tuple_type(names, type) && is_tuple_type(names, other) && can_tuples_meet(program, type, other)
     end
-    return false
+    return find_shared_type(program, type, other) != 0
 end
 
 # The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`. A method with a type that the checker
@@ -520,9 +537,10 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     types = get_slot_types(names, call)
     written = list_written_places(names, call)
     possible = Int[]
-    for method in list_call_methods(program, find_function_name(program, call), length(types))
-        method_types = get_slot_types(names, method)
-        can_fit = length(method_types) == length(types)
+    name = find_function_name(program, call)
+    for method in list_call_methods(program, name, length(types))
+        method_types = find_widest_types(program, method)
+        can_fit = length(method_types) == length(types) && fits_called_type(program, name, method)
         for index in 1:length(types)
             if can_fit && has_number(written, index)
                 can_fit = is_subtype(program, types[index], method_types[index])
@@ -530,15 +548,23 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
                 can_fit = can_fit && can_meet(program, types[index], method_types[index])
             end
         end
-        if can_fit || has_unchecked_type(names, method)
+        if can_fit || has_unchecked_type(program, method)
             push!(possible, method)
         end
     end
     constructor = find_general_constructor(program, call, possible)
-    if constructor != 0
-        push!(possible, constructor)
+    if constructor == 0
+        return possible
     end
-    return possible
+    kept = Int[]
+    for method in possible
+        # In Julia, a type in braces has only the second default constructor.
+        if !is_exact_constructor(program, method)
+            push!(kept, method)
+        end
+    end
+    push!(kept, constructor)
+    return kept
 end
 
 # The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A
@@ -547,7 +573,7 @@ end
 function find_general_constructor(program::Program, call::Int, methods::Vector{Int})
     names = program.names
     name = find_function_name(program, call)
-    if !has_layout(program, name) || find_byte(get_text(names, name), 123) != 0
+    if !has_layout(program, name)
         return 0
     end
     constructor = find_default_constructor(program, name)
@@ -621,6 +647,24 @@ end
 # At most this many lists of types for each call, so that the search for a list without a winner has a bound.
 const MEET_LIST_LIMIT = 64
 
+# Why the run process can not select the method of a call with values of open types, or "". It compares a type only with the names in its description.
+function describe_form_problem(program::Program, call::Int)
+    names = program.names
+    types = get_slot_types(names, get_positional_slot(names, call))
+    for method in find_possible_methods(program, call)
+        method = get_positional_slot(names, method)
+        method_types = get_method_types(program, method)
+        has_parameters = length(ask_signature(program, method).parameters) > 0
+        for index in 1:length(types)
+            if !is_exact_type(program, types[index]) && (has_parameters || !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index]))
+                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[index]),
+                    NOT_IN_RUN_YET])
+            end
+        end
+    end
+    return ""
+end
+
 # The slot `f(M)` of the first list of types `M` that a call with values of open types can have, where two methods or more fit and none of them
 # accepts fewer types than the others, or 0. The lists are the meets of the call with each pair of methods that can fit it and of which none
 # accepts fewer types. When a list of exact types has no winner, two methods that fit it are such a pair, and their meets are above it and
@@ -631,13 +675,16 @@ function find_slot_without_winner(program::Program, call::Int)
     types = get_selecting_types(names, call)
     name = find_function_name(program, call)
     methods = find_possible_methods(program, call)
+    signatures = list_compared_signatures(program, methods)
+    method_types = Vector{Int}[]
+    for method in methods
+        push!(method_types, get_method_types(program, get_positional_slot(names, method)))
+    end
     asked = Int[]
     for index in 1:length(methods)
-        method = methods[index]
         for later in (index + 1):length(methods)
-            other = methods[later]
-            if !accepts_fewer_types(program, method, other) && !accepts_fewer_types(program, other, method)
-                for list in list_meet_lists(program, types, get_selecting_types(names, method), get_selecting_types(names, other))
+            if is_covered(program, signatures[index], signatures[later]) == is_covered(program, signatures[later], signatures[index])
+                for list in list_meet_lists(program, types, method_types[index], method_types[later])
                     slot = copy_keywords(names, call, get_slot!(names, name, list))
                     if !has_number(asked, slot)
                         if length(asked) == MEET_LIST_LIMIT
@@ -702,7 +749,8 @@ function list_members(names::TextTable, type::Int)
     return [type]
 end
 
-# The lower of two types, or 0 when none of them is below the other one. The type 0 is below no type. Two tuple types can meet in a type below both.
+# The lower of two types, or 0 when none of them is below the other one. The type 0 is below no type. Two tuple types, and two types with braces, can meet in a
+# type below both.
 function find_lower_type(program::Program, type::Int, other::Int)
     if type == 0 || other == 0
         return 0
@@ -741,14 +789,14 @@ function compute_select_result_type(program::Program, slot::Int)
     errors = String[]
     for method in methods
         text = ask(program, ASK_RESULT_TYPE, method)
-        if program.needed != 0 || text == ""
+        if program.needed != 0 || text == "" || text == NO_FUNCTION
             return ""
         elseif is_call_error(text)
             push!(errors, get_call_error(text))
             continue
         end
         type = get_number!(names, text)
-        if type == NAME_NOTHING
+        if type == NAME_NOTHING || text == NEVER_RESULT
             gives_value = gives_value && never_comes_back(program, method)
         else
             joined = join_results(program, joined, type)

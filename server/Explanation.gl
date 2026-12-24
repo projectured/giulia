@@ -100,6 +100,7 @@ function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestRes
         write_number_field!(writer, "signal", result.signal)
     end
     write_waiting_calls!(writer, bound, result.calls)
+    write_waiting_tasks!(writer, bound, result.tasks)
 end
 
 # The kept result of a test, or that of a new run.
@@ -113,7 +114,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0)))
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0)))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
@@ -167,12 +168,13 @@ function get_slot_name(program::TracedProgram, slot::String)
     return get_number!(program.bound.program.names, slot)
 end
 
-# The slots of the functions that the function in a slot calls. A slot of a selection or of a default constructor calls those of its code.
+# The slots of the functions that the function in a slot calls. A slot of a selection or of a default constructor calls those of its code. The description of
+# the type of a function names the code that a call of its value runs, and the code that makes such a value names the type.
 function list_called_slots(bound::BoundProgram, slot::Int)
     names = bound.program.names
-    if is_c_slot(names, slot) || is_type_slot(names, slot)
+    if is_c_slot(names, slot) || is_type_slot(names, slot) && !is_function_type(names, get_slot_type(names, slot))
         return Int[]
-    elseif has_made_code(names, slot)
+    elseif is_type_slot(names, slot) || has_made_code(names, slot)
         called = Int[]
         for code_slot in read_code(bound.program, find_question_text!(bound.program, ASK_CODE, slot)).slots
             if code_slot != slot
@@ -363,14 +365,15 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
         files = Int[]
         for index in 1:length(programs)
             program = programs[index]
-            # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
+            # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal
+            # code is another one. One that only one program has keeps its normal code there.
             reached = program.slots
             if result.outcome == OUTCOME_FAILED
                 reached = find_traced_slots(program, changed, test)
             end
             traced = String[]
             for slot in reached
-                if !starts_with(slot, SELECT_SLOT_START) || has_text(changed, slot)
+                if !starts_with(slot, SELECT_SLOT_START) || is_used_in_each(programs, slot) && !has_text(normal, slot)
                     push!(traced, slot)
                 end
             end
@@ -378,6 +381,11 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             normal_slots = String[]
             for slot in normal
                 push!(normal_slots, slot)
+            end
+            for slot in program.slots
+                if starts_with(slot, SELECT_SLOT_START) && !is_used_in_each(programs, slot)
+                    push!(normal_slots, slot)
+                end
             end
             for slot in program.data
                 push!(normal_slots, slot)
@@ -423,6 +431,9 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     bytes = UInt8[]
     for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result, can_print]
         append_word!(bytes, word)
+    end
+    for program in [programs[1], new_program]
+        append_word!(bytes, Int(declares_outside_effect(program.bound.program, get_slot_name(program, test))))
     end
     append_bytes!(bytes, request)
     ending = run_program([read_link("/proc/self/exe"), "compare-test-runs", make_code_path(files[1])], bytes)
@@ -906,7 +917,7 @@ end
 
 # A call with the values of its arguments, as the program wrote it.
 function describe_call(bound::BoundProgram, call::TracedCall)
-    return show_call(get_text(bound.program.names, call.slot), call.arguments)
+    return show_call(bound.program, call.slot, call.arguments)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first

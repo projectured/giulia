@@ -46,14 +46,20 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
         return find_setfield_type!(checker, node)
     end
     is_good = false
+    is_hidden = false
     if node.name == NAME_ISDEFINED
-        is_good = check_known_type!(checker, node.children[1], "`isdefined`") != 0
+        is_good = get_checked_type(checker, node.children[1], check_known_type!(checker, node.children[1], "`isdefined`")) != 0
     else
         is_good = check_asked_type!(checker, node)
     end
     type = 0
     if is_good
         type = get_asked_type(checker.program, node)
+        if type != 0 && is_open_type(checker.program, type) && names_unknown_type(names, type)
+            # Each exact code of the method knows the type.
+            is_hidden = true
+            type = 0
+        end
         fault = describe_asked_fault(checker.program, node.name, type)
         if fault != ""
             add_check_error!(checker, node, fault)
@@ -71,6 +77,8 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
         return NAME_INT
     elseif node.name != NAME_FIELDNAMES
         return NAME_BOOL
+    elseif is_hidden
+        return 0
     elseif type == 0
         # Only the run knows how many names the tuple has.
         return NAME_ANY
@@ -197,11 +205,11 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
             add_check_error!(checker, name, combine_texts(["the symbol holds the field ~", get_text(names, name.name), " of one struct, and only the run knows the type here; ",
                 "write the name without its number"]))
         else
-            add_check_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ~", get_text(names, name.name)]))
+            add_sure_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ~", get_text(names, name.name)]))
         end
         return false
     elseif place == 0 && struct_type != 0 && node.name == NAME_FIELDTYPE
-        add_check_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ", get_text(names, name.name)]))
+        add_sure_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ", get_text(names, name.name)]))
         return false
     end
     return true
@@ -254,7 +262,7 @@ end
 function find_getfield_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    type = find_value_type!(checker, node.children[1])
+    type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
     if node.children[2].kind == NODE_FIELD_NAME
         if !check_field_owner!(checker, node, type)
             type = 0
@@ -270,7 +278,7 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
             add_check_error!(checker, node, "`NamedTuple()` has no part")
             return 0
         end
-        return find_common_type(parts)
+        return find_chosen_type(checker, parts)
     end
     struct_type = find_field_struct(program, type)
     if struct_type == 0
@@ -297,6 +305,11 @@ function find_any_field_type!(checker::FunctionChecker, node::Node, type::Int)
         add_check_error!(checker, node, combine_texts([get_text(names, type), " has no field"]))
         return 0
     end
+    for field_type in types
+        if names_unknown_type(names, field_type)
+            return get_hidden_type(names)
+        end
+    end
     return find_widest_type(checker.program, types)
 end
 
@@ -304,7 +317,7 @@ end
 function find_setfield_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    type = find_value_type!(checker, node.children[1])
+    type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
     name = node.children[2]
     name_type = find_field_name_type!(checker, name)
     found = find_value_type!(checker, node.children[3])
@@ -331,7 +344,7 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
     elseif struct_type != 0 && field_type == 0 && find_any_field_type!(checker, node, struct_type) == 0
         return 0
     elseif struct_type != 0 && !get_layout!(checker, struct_type).is_mutable
-        add_check_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
+        add_sure_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
         return 0
     elseif field_type != 0 && found != 0 && !can_meet(program, found, field_type)
         add_check_error!(checker, node, combine_texts(["the field ", get_text(names, name.name), " is ", get_text(names, field_type), ", ", describe_value(checker, node.children[3]),

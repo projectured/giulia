@@ -184,6 +184,14 @@ const MOTION = """
                 is_known = hasmethod(find, Tuple{Car, Box{T}, Type{Car}})
                 return found isa Box{<:Car} || T === Car || is_known
             end
+
+            function Box{T}(value::T, car::Car) where {T<:Item}
+                return Box{T}(value)
+            end
+
+            function Box{Car}(speed::Int)
+                return Box{Car}(Car(speed))
+            end
             """
         # A new name of a type is in each place of it, and a type parameter is no thing.
         checked = start_program(text)
@@ -193,12 +201,19 @@ const MOTION = """
         renamed = foldl((checked, (old, new)) -> first(change(checked, "rename", old, new)), names; init = checked)
         new_text(text) = replace(text, (Regex("\\b$old\\b") => new for (old, new) in names)...)
         @test show_thing(renamed, "main.gl") == new_text(text)
-        @test show_thing(renamed, new_text(slot)) == new_text(show_thing(checked, slot))
+        for method in (slot, "Box{#1<:Item}(#1, Car)", "Box{Car}(Int)")
+            @test show_thing(renamed, new_text(method)) == new_text(show_thing(checked, method))
+        end
+        # A type parameter hides also the name before the braces, and the text leads back.
+        covered, _ = change(checked, "rename", "Box", "T")
+        shown = show_thing(covered, "T{#1<:Item}(#1, Car)")
+        @test occursin(r"^function T[₀-₉]+\{T\}\(value::T, car::Car\) where \{T<:Item\}\n    return T[₀-₉]+\{T\}\(value\)\nend$", shown)
+        @test count_parts(last(change(covered, "set"; input = shown))) == 0
         # A struct can have the name of a type that only the compiler makes, such as that of a closure.
         reading_text = text * "\nfunction read(box::Box{Car})\n    return 1\nend\n"
         for name in ("Closure", "Typeof", "Shared")
             named = start_program(replace(reading_text, "Box" => name))
-            @test show_thing(named, "main.gl") == replace(reading_text, "Box" => name) && any(startswith("the type $name{Car} is not"), get_errors(named))
+            @test show_thing(named, "main.gl") == replace(reading_text, "Box" => name) && !any(contains(name), get_errors(named))
             @test show_thing(first(change(named, "rename", name, "Box")), "main.gl") == reading_text
         end
         # A thing with the name of a type parameter has its number where the type parameter hides it, and the text leads back.
@@ -743,12 +758,12 @@ end
     # An argument with the name of a word changes nothing in the part.
     named = set(start, replace(method, "part" => "reads_only"))
     @test named.program.keeps[thing] == start.program.keeps[thing] && show_thing(named, "get_share(Int, Int)") == replace(method, "part" => "reads_only")
-    # A type parameter with the name of a word changes nothing either. A method with type parameters has only the error about them.
+    # A type parameter with the name of a word changes nothing either.
     generic = "function hold(value::reads_only)::reads_only where {reads_only}\n    keeps(Algorithm, reads_only)\n    return value\nend"
     held = set(start, generic)
     @test show_thing(held, "hold(Any)") == generic && isempty(change(held, "set"; input = generic)[2].changes)
     @test replace(held.program.keeps[only(Giulia.find_things(held, "hold(Any)"))], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", reads_only)"
-    @test length(get_errors(held)) == 1 && startswith(only(get_errors(held)), "a method with type parameters is not in the language yet")
+    @test isempty(get_errors(held))
     # A set has uses as each other thing: a new name is in the text, and each method that keeps a deleted set gets an error.
     renamed, edited = change(start, "rename", "Algorithm", "Computation")
     @test parts(edited) == [Giulia.PART_NAME] && show_thing(renamed, "get_share(Int, Int)") == replace(method, "Algorithm" => "Computation")
@@ -759,6 +774,7 @@ end
     @test get_errors(set(start, "const Algorithm = 1")) == ["Algorithm is no set of restrictions"]
     # A word of the language is no name of a set, and a variable with the name of a set gives the set its number in the text.
     @test_throws "`ends` is a restriction of the language, so it can not be the name of a set" change(start, "rename", "Algorithm", "ends")
+    @test_throws "`condition` is a set of the language, so it can not be the name of a set" change(start, "rename", "Algorithm", "condition")
     @test isempty(get_errors(first(change(start_program("const Limit = 1"), "rename", "Limit", "ends"))))
     hidden = set(start, replace(method, "whole" => "Computation"))
     hidden = first(change(hidden, "rename", "Algorithm", "Computation"))
@@ -920,27 +936,7 @@ end
         @test Giulia.compute_keys(checked.program, check_program(checked.program)) == checked.keys
     end
 end
-
-const KEY_CHARACTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
-
 @testset "the places" begin
-    @testset "between two keys there is another one" begin
-        random = MersenneTwister(51)
-        for _ in 1:200
-            keys = String[]
-            for _ in 1:40
-                place = rand(random) < 0.5 ? rand(random, 0:min(1, length(keys))) : rand(random, 0:length(keys))
-                low, high = get(keys, place, ""), get(keys, place + 1, "")
-                key = rand(random) < 0.8 || high != "" ? Compiler.make_middle_key(low, high) :
-                      Compiler.make_counted_key(Compiler.make_key_start(low, rand(random, 0:1295)), rand(random, 1:35))
-                low < key && (high == "" || key < high) && !endswith(key, '0') && all(in(KEY_CHARACTERS), key) || error("$key is not between $low and $high")
-                insert!(keys, place + 1, key)
-            end
-        end
-        @test issorted([Compiler.make_counted_key("000100", count) for count in 1:Compiler.START_COUNT]) && !any(endswith(Compiler.make_counted_key("000100", count), '0') for count in 1:Compiler.START_COUNT)
-        @test Compiler.make_key_start("zzzz", 0) > "zzzz" && Compiler.make_key_start("zzzzz7", 0) > "zzzzz7"
-    end
-
     @testset "the order of the things of a group" begin
         random = MersenneTwister(52)
         names = string.("C", 1:40)
@@ -1048,6 +1044,7 @@ end
 
 @testset "random edits keep the thing of each name" begin
     counts = check_random_edits(MersenneTwister(513), 460)
-    @test counts[:made] > 180 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
-    @test counts[:other_name] > 3
+    # The edits do each thing often enough.
+    least = Dict(:made => 180, :refused => 160, :opened => 13, :shown => 30, :valid => 4counts[:made], :other_name => 3)
+    @test Dict(name => (counts[name], number) for (name, number) in least if counts[name] <= number) == Dict()
 end

@@ -499,6 +499,15 @@ Their number is fixed. Each part ends with its test files green and one commit. 
   comparison `proof` did not know that stock Julia stops at a condition without a `Bool`.
 - [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.
 
+### Methods with type parameters
+
+`main` got the own check of a method with type parameters, and exact codes that stop because of their types, while this step was in work. The merge of 2026-12-24 brought both together:
+
+- `getfield`, `setfield!`, `isdefined`, `hasfield` and `fieldtype` know the fields of `Slot{T}` in the own check of a method, as `slot.value` does. So a new name of the field changes
+  these uses too, and a field that the struct does not have for any `T` is an error of the method.
+- For a value of the type `T` alone, the own check says nothing. Each exact code finds the field. When its type has no such field, `getfield(x, :size)` throws a `FieldError`, as in Julia.
+- The four helpers of this step have the numbers 93 to 96, and those of the random numbers have 97 to 99. The entries of the machine stay: 143 to 145 and 159 to 162.
+
 ## 18. The design of the fields without a value
 
 Section 17 is the design of step 5, the lists, which is on a branch of its own.

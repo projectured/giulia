@@ -741,45 +741,6 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a definition with a type parameter, and a name for a type, have one error each, as in the server in Julia" begin
-        program = """
-            abstract type Item end
-            struct Box{T<:Item}
-                value::T
-            end
-            const Cell = Box{Item}
-            function is_same(a::T, b::T) where {T<:Item}
-                return a === b
-            end
-            function read(box::Cell)
-                return box.value
-            end
-            function count()
-                return 1
-            end
-            function test_count()
-                return count() == 1
-            end
-            """
-        requests = [("set", "main") => program, ("show", "main", "Cell") => "", ("show", "main", "is_same(#1<:Item, #1)") => "", ("uses", "main", "Box") => "", ("uses", "main", "Item") => "",
-                    ("test", "main") => "", ("rename", "main", "Box", "Case") => "", ("show", "main", "Cell") => ""]
-        ask_all(ask) = [chomp(ask(arguments...; input)) for (arguments, input) in requests]
-        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        make_error(slot, line, start) = """{"slot": "$slot", "line": $line, "message": "$start is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"}"""
-        errors = [make_error("Box", 1, "a struct with type parameters"), make_error("Cell", 1, "a name for a type"), make_error("is_same(#1<:Item, #1)", 1, "a method with type parameters")]
-        @test all(error -> contains(julia_answers[1], error), errors) && count("\"message\"", julia_answers[1]) == 3
-        @test contains(julia_answers[2], "\"text\": \"const Cell = Box{Item}\"") && contains(julia_answers[3], "where {T<:Item}")
-        @test all(contains(julia_answers[4], "\"$slot\"") for slot in ("Cell",)) && all(contains(julia_answers[5], "\"$slot\"") for slot in ("Box", "Cell", "is_same(#1<:Item, #1)"))
-        @test contains(julia_answers[6], "\"passed\": 1, \"problems\": []") && contains(julia_answers[8], "\"text\": \"const Cell = Case{Item}\"")
-        mktempdir() do folder
-            with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
-                @test answers[[1:5; 7:8]] == julia_answers[[1:5; 7:8]]
-                @test contains(answers[6], "\"passed\": 1, \"problems\": []")
-            end
-        end
-    end
-
     @testset "a struct keeps its methods when the server checks a program again with other settings" begin
         # No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must
         # bring them into its line all the same, or the next call of `Span(Int)` finds only the fields.
@@ -817,6 +778,34 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         mktempdir() do folder
             with_new_server(folder) do send
                 @test [chomp(last(send(arguments...; input))) for (arguments, input) in requests] == julia_answers
+            end
+        end
+    end
+
+    @testset "a new method in an older program brings its deleted struct back with the names of the fields, as in the server in Julia" begin
+        side = "struct Side\n    s::Int\nend\n"
+        point = "struct Point\n    x::Int\n    y::Side\nend\n"
+        # Each branch starts from the program 2. It deletes some things, and then a request that read the program 2 adds a method.
+        requests = [["set", "main", "--from", "1"] => "$side$point\nconst quiet = restrictions(reads_only)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n",
+                    ["branch", "good", "main"] => "", ["delete", "good", "--from", "2", "Point"] => "",
+                    ["set", "good", "--from", "2"] => "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n",
+                    ["show", "good", "Point"] => "", ["show", "good", "--numbers"] => "",
+                    # Only the struct that comes back uses `Side`, and only the line of the function uses `quiet`. So nothing else brings these two names.
+                    ["branch", "bad", "main"] => "", ["set", "bad", "--from", "2", "--whole"] => "# group main.gl\n\nconst A = 1\n",
+                    ["set", "bad", "--from", "2"] => "function Point(x::Bool)\n    return new(1, nothing)\nend\nfunction f(x::Bool)\n    return 2\nend\n",
+                    ["show", "bad", "--numbers"] => ""]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = [chomp(last(send(arguments...; input))) for (arguments, input) in requests]
+                @testset "the struct has no error" begin
+                    @test contains(answers[4], "\"errors\": []") && contains(answers[5], "struct Point\\n    x::Int\\n    y::Side\\nend")
+                    @test answers[1:6] == julia_answers[1:6]
+                end
+                @testset "the struct and the line of the function have an error" begin
+                    @test contains(answers[9], "{\"slot\": \"Point\", \"line\": 3, \"message\": \"Side₁ was deleted\"}") && contains(answers[9], "quiet₄ was deleted")
+                    @test answers[7:10] == julia_answers[7:10]
+                end
             end
         end
     end
@@ -1164,9 +1153,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
                 @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
                 # What a test writes to the standard output is not in the answers of the processes that run it.
-                @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"problems\": [], \"blocked\": []")
+                @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"outside_count\": 3, \"problems\": [], \"blocked\": []")
                 answer = last(send("set", "output"; input = replace(OUTPUT_PROGRAM, "return write_text(text)" => "return write_text(text) + 1", ">= Int32(0)" => "< Int32(0)")))
-                @test contains(answer, "\"passed\": 2, \"problems\": [{\"test\": ")
+                @test contains(answer, "\"passed\": 2, \"outside_count\": 3, \"problems\": [{\"test\": ")
                 @test contains(last(send("explain", "output", "test_write()")), "\"first_difference\": {\"call\": " *
                                "\"compute_size(\\\"hello from a test\\\\n\\\")\", \"place\": \"result\", \"before\": \"18\", \"now\": \"19\"")
                 @test contains(last(send("explain", "output", "test_puts()")), "{\"call\": \"test_puts()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
@@ -1796,6 +1785,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test (method, find_breaks(method)) == (method, write_steps("condition", [("maintains(List)", line, step) for (name, line, step) in steps if name == method]))
                 end
                 @test all(name -> find_breaks(name) === nothing, ("read_list", "rename!", "clear!", "use_range", "maintains(List)"))
+                # These methods call the condition, and the lines of its uses are those of the steps.
+                callers = sort!(unique(first.(steps)))
+                @test contains(last(send("show", "main", "maintains(List)")), "\"callers\": [$(join(("\"$name\"" for name in callers), ", "))], ")
+                uses = last(send("uses", "main", "maintains(List)"))
+                @test sort!([String(found[1]) for found in eachmatch(r"\"slot\": \"([^\"]*)\"", uses)]) == callers
+                @test contains(uses, "\"slot\": \"add_later(List)\", ") && contains(uses, "add = (item::Int) -> push!(list.items, item)") && !contains(uses, "add(1)")
                 # The exception of a broken condition can leave the method, and the way of a caller ends at the step that can break the condition.
                 @test contains(last(explain("use_range")), "\"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], \"cause\": [" *
                       "{\"method\": \"use_range()\", \"line\": 2, \"step\": \"calls Range(Int)\"}, " *
@@ -2075,15 +2070,15 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # The edit that gives the test its effect shows the error, and the test is blocked by its own error. The other test runs.
         @test contains(julia_answers[1], "\"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": " *
-                                         "\"get_parent() can have an effect outside of the program, and a test has none unless it declares `outside_effect`\"}]")
+                                         "\"a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}]")
         @test contains(julia_answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
-        @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
+        @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"outside_count\": 1, \"problems\": [], \"blocked\": []")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
                 @test answers[[1, 3]] == julia_answers[[1, 3]]
                 @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
-                @test contains(answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
+                @test contains(answers[4], "\"passed\": 2, \"outside_count\": 1, \"problems\": [], \"blocked\": []")
             end
         end
     end
@@ -2215,6 +2210,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 level_1 = last(send("test", "main", "--safety", "1"))
                 @test contains(level_1, "\"passed\": 2, \"problems\": []")
                 @test contains(level_1, "\"compiled\": [\"ccall((:getppid, LIBC))\", \"sum_sources(Vector{Source})\", \"test_sources()\", \"test_sum()\"]")
+                # A C function without the pure declaration can give something else each time, so the results are not kept.
+                @test contains(last(send("test", "main", "--safety", "1")), "\"compiled\": [], \"ran\": [\"test_sources()\", \"test_sum()\"]")
                 @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": []")
                 # A request declares nothing. A run that stopped leaves no declaration active for the next request.
                 send("start", "main", "first")
@@ -2235,14 +2232,114 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a test that sleeps declares an outside effect, and its sleep counts for its time limit" begin
-        program(first) = "function pause(seconds::Float64)\n    sleep(seconds)\n    return time() > 1.0\nend\nfunction test_pause()\n$first    return pause(0.01)\nend\n"
+    @testset "a test has a clock of its own and keeps its result, and one that declares the effect has the clocks of the system and runs each time" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function wait_long(seconds::Float64)
+                start = time()
+                tasks = [(@async sleep(seconds)), (@async sleep(2.0 * seconds))]
+                for task in tasks
+                    wait(task)
+                end
+                return time() - start
+            end
+            function test_wait()
+                return wait_long(1.0e6) >= 2.0e6
+            end
+            function test_start()
+                return time() == 1.7672256e9
+            end
+            function test_system()
+                declares(outside_effect)
+                return time() > 1.78e9 && ccall((:getppid, LIBC), Int32, ()) != Int32(0)
+            end
+            """
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("test", "main"), ask("set", "main"; input = "function test_start()\n    return time() == 1.0\nend"),
+                               ask("set", "main"; input = "function test_start()\n    declares(outside_effect)\n    sleep(3600)\n    return true\nend")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        again = "\"passed\": 3, \"outside_count\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": [\"test_system()\"]"
+        check_answers(answers) = contains(answers[1], "\"passed\": 3, \"outside_count\": 1, \"problems\": []") && contains(answers[2], again) && contains(answers[3], again) &&
+                                 contains(answers[4], "\"test\": \"test_start()\", \"outcome\": \"failed\"") && contains(answers[5], "\"test\": \"test_start()\", \"outcome\": \"time_over\"") &&
+                                 contains(answers[5], "\"passed\": 2, \"outside_count\": 2")
+        @test check_answers(julia_answers)
         mktempdir() do folder
             with_new_server(folder) do send
-                @test contains(last(send("set", "main"; input = program(""))), "pause(Float64) can have an effect outside of the program, and a test has none unless it declares `outside_effect`")
-                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n"))), "\"passed\": 1, \"problems\": []")
-                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n    sleep(3600)\n"))), "{\"test\": \"test_pause()\", \"outcome\": \"time_over\"")
+                @test check_answers(ask_all((arguments...; input = "") -> last(send(arguments...; input))))
+                # The report runs the test again with the same clock.
+                send("set", "main"; input = "function test_start()\n    return time() == 1.7672256e9\nend")
+                send("set", "main"; input = "function test_start()\n    return wait_long(5.0) == 1.0\nend")
+                @test contains(last(send("explain", "main", "test_start()")), "{\"call\": \"wait_long(5.0)\", \"result\": \"10.000004053115845\"}")
+                # A result that the store keeps at a safety level does not hold for the same test with the declaration.
+                send("set", "main"; input = "function test_start()\n    return time() == 1.7672256e9\nend")
+                for level in 0:2
+                    @test contains(last(send("test", "main", "--safety", string(level))), "\"passed\": 3, \"outside_count\": 1, \"problems\": []")
+                end
+                send("set", "main"; input = "function test_start()\n    declares(outside_effect)\n    return time() == 1.7672256e9\nend")
+                for level in 0:2
+                    answer = last(send("test", "main", "--safety", string(level)))
+                    @test contains(answer, "\"passed\": 2, \"outside_count\": 2, \"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\"")
+                    @test contains(answer, "\"ran\": [\"test_start()\", \"test_system()\"]")
+                end
             end
+        end
+    end
+
+    @testset "when each task waits for another one, the answer has the calls of each task" begin
+        program = """
+            function wait_in_task(condition::Base.Condition)
+                wait(condition)
+                return 1
+            end
+            function wait_with(count::Int)
+                condition = Base.Condition()
+                tasks = Task[]
+                for number in 1:count
+                    push!(tasks, @async wait_in_task(condition))
+                end
+                wait(tasks[count])
+                return true
+            end
+            function test_two()
+                return wait_with(1)
+            end
+            function test_many()
+                return wait_with(29)
+            end
+            """
+        in_test(name, count) = "{\"calls\": [{\"method\": \"wait_with(Int)\", \"expression\": \"wait(tasks[count])\"}, {\"method\": \"test_$name()\", \"expression\": \"wait_with($count)\"}]}"
+        in_task = "{\"calls\": [{\"method\": \"wait_in_task(Base.Condition)\", \"expression\": \"wait(condition)\"}, " *
+                  "{\"method\": \"closure 1 of wait_with(Int)()\", \"expression\": \"wait_in_task(condition)\"}]}"
+        reason = "\"outcome\": \"stopped\", \"reason\": \"each task waits for another one\", "
+        with_both_servers() do ask
+            ask("set"; input = program)
+            answer = ask("test")
+            @test contains(answer, "{\"test\": \"test_many()\", $reason\"tasks\": [" * join([in_test("many", 29); fill(in_task, 19)], ", ") * "], \"more_tasks\": 10, \"used\": ")
+            @test contains(answer, "{\"test\": \"test_two()\", $reason\"tasks\": [$(in_test("two", 1)), $in_task], \"used\": ")
+            @test contains(ask("explain", "test_two()"), "{\"test\": \"test_two()\", $reason\"tasks\": [$(in_test("two", 1)), $in_task], \"passed_in\": null")
+        end
+    end
+
+    @testset "the report of a test that now reaches a task, a closure or an operation of an open type" begin
+        functions = """
+            function run_closure(count::Int)
+                add = value -> value + count
+                return add(1)
+            end
+            function run_task(count::Int)
+                tasks = [(@async count + 1), (@async sleep(count))]
+                for task in tasks
+                    wait(task)
+                end
+                return count
+            end
+            """
+        write_tests(closure, task) = "function test_closure()\n    return $closure\nend\nfunction test_task()\n    return $task\nend\n"
+        with_both_servers() do ask
+            ask("set"; input = functions * write_tests("true", "true"))
+            ask("set"; input = write_tests("run_closure(5) == 1", "run_task(5) == 1"))
+            @test contains(ask("explain", "test_closure()"), "{\"call\": \"test_closure()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\", \"callers\": []}")
+            answer = ask("explain", "test_task()")
+            @test contains(answer, "\"first_difference\": {\"call\": \"test_task()\"") && contains(answer, "{\"call\": \"run_task(5)\", \"result\": \"5\"}")
         end
     end
 

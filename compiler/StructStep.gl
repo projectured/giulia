@@ -83,7 +83,10 @@ function find_struct_steps!(checker::FunctionChecker)
     checker.shared_reads = list_shared_reads(held)
     add_struct_steps!(checker, held, body)
     for step in checker.struct_steps
-        add_slot!(checker, get_condition_slot(checker.program.names, step.type))
+        condition = get_condition_slot(checker.program.names, step.type)
+        # As each caller, the function asks for the type of what it calls, so the condition finds its callers.
+        ask(checker.program, ASK_RESULT_TYPE, condition)
+        add_slot!(checker, condition)
     end
 end
 

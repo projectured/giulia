@@ -450,7 +450,7 @@ runs again. [Decision 141](../../documentation/design/architecture-decisions.md#
 | Part | Test | What it shows |
 |---|---|---|
 | another processor | [NewServerTest.jl](../../test/NewServerTest.jl), "on another processor, only the tests that give C a float or take one run again" | A program has four tests: one without C, one with `strlen`, one with `fabs`, and one that gives `memcmp` the address of a struct whose field is a struct with two floats. All three C functions have the pure declaration. After the move, the last two tests run again and compile. The others keep their results and compile nothing. |
-| a float in the signature, and one in a struct | [LanguageTest.jl](../../test/LanguageTest.jl), "the code of a function says that C gets or gives a float" | The rule gives the right answer for 11 types of an argument and for 3 types of a result, and for a function that holds a copy of the one with the call. |
+| a float in the signature, and one in a struct | [CodeTextTest.gl](../../test/CodeTextTest.gl), `test_code_text_says_that_c_gets_a_float` and the two tests beside it | The rule gives the right answer for 11 types of an argument and for 3 types of a result, and for a function that holds a copy of the one with the call. |
 | two C compilers | [TestRunTest.jl](../../test/TestRunTest.jl), "two C compilers give one version, and a change of a source gives another one" | The second compiler is a script that calls `cc` with another optimization. The two files `giulia` differ, and their versions are equal. |
 
 The first test does not run on a second processor. It changes the text of the machine in the store, so the server finds no code and no result of its own processor. Section 9.1 has the runs on

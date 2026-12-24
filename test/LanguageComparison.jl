@@ -4,7 +4,7 @@
 load_helpers("Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
@@ -87,7 +87,7 @@ const JULIA_TOKENS = [
     "\n# c\n"; "\r"; "\t"; "end end"; "9223372036854775808"; "-9223372036854775808"; "- 1"; "x ? 1 : 2";
     "for x in" ; "while x"; "for i in 1:2"; "break"; "continue"; "\"\""; "\"\\n\""; "\"\\\$\\\\\""; "\"a\$b\""; "\"\"\"a\"\"\""; "\"é\\x\""; "'a'"; "x[1]"; "x[1] ="; "x.y ="; "Int[]";
     "Vector{Int}[]"; "[1, 2]"; "[x -1]"; "[x - 1]"; "Vector{"; "Ptr{UInt8}"; "Ptr{Cvoid}"; "Ptr{Ptr{State}}(x)"; "C_NULL"; "Cint"; "Cdouble(x)"; "const x ="; "mutable struct"; "xor"; "push!(x, 1)"; "error(\"a\")";
-    "x -> x"; "x ->"; "() -> 1"; "(x, y)"; "((x, y),) ->"; "x, y ="; "(1, 2)"; "for (x, y) in"; "Tuple{Int,Int}"; "NTuple{4,Int}"; "(x, y) ->"; "f(x) do y"; "do\n"; "do x, y\n"; "function (x)"; "function g(x)"; "where {T}"; "where {T, S<:Item}"; "where T"; "{T}"; "{T, S<:Item}"; "{<:Item}"; "<:"; "::T"; "T"; "Box{T}"; "Box{Int}(x)"; "Val{:a}"; "Val{:a}()"; "Type{T}"; "new{T}(x)"; "const A = Int"; "const A = Box{Int}"; "<: Base{T}"; "abstract type A{T} end"; "T[]"; "struct A{T}"; "g(x) ="; "x.f(1)"; "f(1)(2)"; "x::Int"; "begin\n";
+    "x -> x"; "x ->"; "() -> 1"; "(x, y)"; "((x, y),) ->"; "x, y ="; "(1, 2)"; "for (x, y) in"; "Tuple{Int,Int}"; "NTuple{4,Int}"; "(x, y) ->"; "f(x) do y"; "do\n"; "do x, y\n"; "function (x)"; "function g(x)"; "where {T}"; "where {T, S<:Item}"; "where T"; "{T}"; "{T, S<:Item}"; "{<:Item}"; "<:"; "::T"; "T"; "Box{T}"; "Box{Int}(x)"; "function Box{T}(x) where {T}"; "function Box{Int}("; "Val{:a}"; "Val{:a}()"; "Type{T}"; "new{T}(x)"; "const A = Int"; "const A = Box{Int}"; "<: Base{T}"; "abstract type A{T} end"; "T[]"; "struct A{T}"; "g(x) ="; "x.f(1)"; "f(1)(2)"; "x::Int"; "begin\n";
     ">>>"; "<<"; ">>"; "!="; "!x"; "x:y"; "ccall((:f, L), Int, (Int,), 1)"; "(:f, L)"; "(Int,)"; "end"; "function f()"; "return";
     "\"\$"; "\$("; "\$a"; "\"\$(a)b\""; "\"\$a \$(b + 1)\""; "string(";
     "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)";
@@ -112,7 +112,6 @@ function describe_reading(reading)
 end
 
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
-print_text(text) = Compiler.print_definitions(read_text(text))
 
 # A new line is possible after these tokens.
 const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
@@ -271,7 +270,8 @@ function is_no_winner(program_module, reason::AbstractString)
         pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
         length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
         call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(first(split(found[2], ';')))]
-        choices = [isconcretetype(call_type) ? [call_type] : filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
+        # The list lacks some exact types, such as those of named tuples. A type of the call stands for them: what both methods accept has one winner.
+        choices = [[filter(type -> type <: call_type, list_exact_types(program_module)); call_type] for call_type in call_types]
         # Only the methods that have a keyword take part in a call with keywords.
         find_winner(types) = contains(found[2], ';') ? which(Core.kwcall, Tuple{NamedTuple,typeof(function_value),types...}) : which(function_value, Tuple{types...})
         for types in Iterators.product(choices...)
@@ -316,14 +316,15 @@ function is_missing_operation(program_module, reason::AbstractString)
     return has_method(function_value, (get_type(type) for type in found.captures[2:3] if type !== nothing)...)
 end
 
-"The exact types of the values of a program of the generator: its structs, and the types of the language that a value of an open type can have."
+"The exact types of the values of a program of the generator: those with a description, its structs, and the types of the language that a value of an open type can have."
 function list_exact_types(program_module)
     types = Any[Nothing, Int, String, Bool, Float64, Symbol, Vector{Int}, Vector{String}, Tuple{}, @NamedTuple{}]
+    isdefined(program_module, :describe) && append!(types, filter(isconcretetype, [fieldtype(method.sig, 2) for method in methods(program_module.describe)]))
     for name in names(program_module; all = true)
         value = getglobal(program_module, name)
         value isa DataType && isconcretetype(value) && !(value <: Function) && parentmodule(value) === program_module && push!(types, value)
     end
-    return types
+    return unique(types)
 end
 
 """
@@ -336,11 +337,13 @@ function compare_selections(random, program, text, program_module)
     compared = no_winner = different = 0
     families = Dict(found[1] => length(collect(eachmatch(r"\ba\d+\b", found[2]))) for found in eachmatch(r"^function (h\d+)\((.*)\)::"m, text))
     isempty(families) && return (; compared, no_winner, different)
-    exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing"]
+    # Each type of a struct with type parameters has its own description.
+    exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing";
+                   [found[1] for found in eachmatch(r"^function describe\(value::(P\d.*), depth::Int\)"m, text)]]
     for (name, argument_count) in sort!(collect(families))
         for _ in 1:8
             types = [rand(random, exact_types) for _ in 1:argument_count]
-            call = "$name($(join(types, ", ")))"
+            call = "$name($(join(write_slot_type.(types), ", ")))"
             selected = Set(normalize_signature.(filter(!isempty, split(get_answer(program, Compiler.ASK_SELECTION, call), '\n'))))
             winner, fitting = find_julia_selection(program_module, name, types)
             compared += 1
@@ -365,7 +368,7 @@ call. The module is newer than the world of the caller.
 """
 function find_julia_selection(program_module, name, types)
     return Base.invokelatest() do
-        get_type(type) = type == "Int" ? Int : type == "String" ? String : type == "Nothing" ? Nothing : getglobal(program_module, Symbol(type))
+        get_type(type) = Core.eval(program_module, Meta.parse(type))
         function_value, signature = getglobal(program_module, Symbol(name)), Tuple{get_type.(types)...}
         winner = try
             which(function_value, signature)
@@ -380,16 +383,42 @@ end
 
 "The text of the slot of a method of stock Julia, as the compiler writes it, with the members of a union in the order of their names."
 function write_julia_signature(name, method)
-    write_type(type) = type === Any ? "Any" : type === Int ? "Int" : type isa Union ? "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}" :
-                       string(nameof(type))
+    function write_type(type)
+        type === Int && return "Int"
+        type === Tuple{} && return "Tuple{}"
+        type isa Union && return "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}"
+        type isa DataType && type <: Vector && return "Vector{$(write_type(eltype(type)))}"
+        type isa TypeVar && return "<:$(write_type(type.ub))"
+        if type <: NamedTuple && type !== NamedTuple
+            names, parts = Base.unwrap_unionall(type).parameters
+            return "NamedTuple{$(join([map(repr, names)...; write_type(parts)], ","))}"
+        end
+        parts = type isa DataType ? write_type.(type.parameters) : String[]
+        return isempty(parts) ? string(nameof(type)) : "$(nameof(type)){$(join(parts, ","))}"
+    end
     return "$name($(join(write_type.(fieldtypes(method.sig)[2:end]), ", ")))"
+end
+
+"The text of an exact type of a program as it stands in a slot: `P1{NamedTuple{:a,Tuple{Int}}}` for `P1{@NamedTuple{a::Int}}`."
+function write_slot_type(type)
+    contains(type, "@NamedTuple{") || return type
+    parts = strip.(get_braces_parts(type))
+    startswith(type, "@NamedTuple{") || return "$(first(split(type, '{'))){$(join(write_slot_type.(parts), ","))}"
+    names, types = first.(split.(parts, "::"; limit = 2)), [contains(part, "::") ? last(split(part, "::"; limit = 2)) : "Any" for part in parts]
+    return "NamedTuple{$(join([":" .* names; "Tuple{$(join(write_slot_type.(types), ","))}"], ","))}"
 end
 
 "The text of the slot of a method, with the members of a union in the order of their names."
 function normalize_signature(text)
     found = match(r"^([^(]*)\((.*)\)$", strip(text))
     found === nothing && return String(strip(text))
-    normalize_type(type) = (type = strip(type); startswith(type, "Union{") ? "Union{$(join(sort!(normalize_type.(split_top_level(type[7:end-1]))), ","))}" : String(type))
+    function normalize_type(type)
+        type = String(strip(type))
+        contains(type, '{') || return type
+        parts = normalize_type.(get_braces_parts(type))
+        startswith(type, "Union{") && sort!(parts)
+        return "$(first(split(type, '{'))){$(join(parts, ","))}"
+    end
     return "$(found[1])($(join(normalize_type.(split_top_level(found[2])), ", ")))"
 end
 

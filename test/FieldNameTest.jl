@@ -454,6 +454,93 @@ const FIELD_QUESTION_PROGRAM = FIELD_NAME_PROGRAM * """
     @test only(run_calls(program, ["run_compared" => ""])).text == "truetruefalse"
 end
 
+# A struct with type parameters, and methods with type parameters: each exact code of a method knows the fields of its types.
+const TYPE_PARAMETER_FIELD_PROGRAM = FIELD_NAME_PROGRAM * """
+    struct Box{T}
+        value::T
+    end
+    mutable struct Slot{T}
+        value::T
+        count::Int
+    end
+    function get_size(x::T) where {T}
+        return getfield(x, :size)
+    end
+    function get_value(box::Box{T}) where {T}
+        return getfield(box, :value)
+    end
+    function get_field(x::T, name::Symbol) where {T}
+        return getfield(x, name)
+    end
+    function set_value!(slot::Slot{T}, value::T) where {T}
+        setfield!(slot, :count, getfield(slot, :count) + 1)
+        return setfield!(slot, :value, value)
+    end
+    function set_field!(x::T, name::Symbol, value) where {T}
+        return setfield!(x, name, value)
+    end
+    function show_facts(x::T, name::Symbol) where {T}
+        text = string(fieldcount(T), hasfield(T, name), hasfield(T, :value), isdefined(x, name), isdefined(x, :value))
+        for field in fieldnames(T)
+            text = string(text, " ", field, isdefined(x, field))
+        end
+        return text
+    end
+    function get_type(x::Slot{T}) where {T}
+        return fieldtype(Slot{T}, :value)
+    end
+    function run_symbols(text::String)
+        slot = Slot("a", 1)
+        shown = string(get_value(Box(5)) + 1, get_value(Box("b")), get_value(Box(Box(7))).value, get_size(make_label()), get_size(make_sheet()))
+        return string(shown, set_value!(slot, "c"), slot.value, slot.count, get_type(Slot(1, 2)) === Int, get_type(slot) === String)
+    end
+    function run_facts(text::String)
+        name = Symbol(text)
+        shown = string(isdefined(Box(5), :value), isdefined(Box(5), :size), isdefined(Slot("a", 1), name), hasfield(Box{Int}, :value), hasfield(Slot{String}, name))
+        return string(shown, show_facts(Box(5), name), " ", show_facts(Slot("a", 1), name), " ", show_facts(make_label(), name), " ", show_facts(make_sheet(), name))
+    end
+    function run_names(text::String)
+        name = Symbol(text)
+        slot = Slot(3, 4)
+        shown = string(show(get_field(slot, name)), show(get_field(Slot("a", 1), name)))
+        return string(shown, show(set_field!(slot, name, 8)), show(get_field(slot, name)))
+    end
+    function run_box(text::String)
+        return show(get_field(Box(text), Symbol(text)))
+    end
+    function run_missing(text::String)
+        try
+            return string("no end", get_size(Box(5)))
+        catch exception
+            return string("a catch ", exception isa FieldError)
+        end
+    end
+    """
+
+@testset "the functions find the fields of a struct with type parameters, also in a method with type parameters" begin
+    calls = ["run_symbols" => ""; [call => text for call in ("run_facts", "run_names", "run_box") for text in ("value", "count", "size", "")]; "run_missing" => ""]
+    program = compile_program(TYPE_PARAMETER_FIELD_PROGRAM)
+    @test find_differences(program, TYPE_PARAMETER_FIELD_PROGRAM, calls) == []
+    @test [result.text for result in run_calls(program, ["run_symbols" => "", "run_missing" => ""])] == ["6b734cc2truetrue", "a catch true"]
+end
+
+# What the checker says about the body of a method with the arguments `box::Box{T}`, `slot::Slot{T}`, `x::T` and `name::Symbol` for each type `T`.
+const TYPE_PARAMETER_BODIES = [
+    "return getfield(box, :size)" => ["Box{T} has no field size"],
+    "return getfield(slot, :size)" => ["Slot{T} has no field size"],
+    "setfield!(box, :value, x)\nreturn 0" => ["Box{T} is no `mutable struct`, so its fields can not change"],
+    "setfield!(slot, :size, x)\nreturn 0" => ["Slot{T} has no field size"],
+    "return fieldcount(name)" => ["`fieldcount` needs a type, name gives Symbol"],
+    "return getfield(slot, name) + getfield(box, :value) + getfield(x, :size) + getfield(x, name)" => String[],
+    "setfield!(slot, :value, 5)\nsetfield!(slot, name, x)\nsetfield!(x, :value, box)\nreturn 0" => String[],
+    "return (fieldnames(T)[1], fieldtype(T, name), fieldcount(typeof(slot)), hasfield(T, :size), isdefined(x, :size), isdefined(slot, name))" => String[]]
+
+@testset "the check of a method with type parameters finds what is wrong for each type" begin
+    check(body) = [Compiler.show_function_types(message) for (_, _, message) in
+                   find_errors(ask_about("$(TYPE_PARAMETER_FIELD_PROGRAM)function f(box::Box{T}, slot::Slot{T}, x::T, name::Symbol) where {T}\n$body\nend\n"))]
+    @test [body => found for (body, expected) in TYPE_PARAMETER_BODIES for found in [check(body)] if found != expected] == []
+end
+
 # Julia does what this program asks for, and the language does not have it. No `catch` takes such an end.
 const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
     @noinline function change_maybe!(sheet::Union{Nothing,Sheet}, new_value)

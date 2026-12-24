@@ -186,6 +186,16 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "at the end of the time, only the pieces that ended have a result" begin
+        # The piece 3 does not end. The pieces 4 to 6 did not start.
+        script = """for piece; do [ \$piece = 3 ] && sleep 1000; echo "$(RESULT_MARK)\$piece: the text of \$piece"; done"""
+        results = PieceResult[]
+        seconds = @elapsed process_results = run_pieces(result -> push!(results, result), pieces -> `sh -c $script sh $pieces`, 1:6; process_count = 1, piece_count = 4,
+                                                        time_limit = 60, memory_limit = 2^30, end_time = time() + 3)
+        @test [(result.name, result.text, result.fault) for result in results] == [("1", "the text of 1", ""), ("2", "the text of 2", "")]
+        @test [result.fault for result in process_results] == [ENDED_BY_TIME] && seconds < 30
+    end
+
     @testset "the parts of the files have each file one time" begin
         @test select_part(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"] && select_part(TEST_FILES, "1/1") == TEST_FILES
         @test sort!(reduce(vcat, [choose_files(String[], "$number/3") for number in 1:3])) == sort(TEST_FILES)

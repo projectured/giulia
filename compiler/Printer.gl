@@ -539,6 +539,8 @@ function print_signature!(printer::Printer, node::Node)
         print!(printer, "(")
         print_list!(printer, [node.children[1].children[1]], 1, 0)
         print!(printer, ")")
+    elseif node.kind == NODE_FUNCTION && find_made_type(printer.names, node) != 0
+        print_name!(printer, find_made_type(printer.names, node))
     elseif node.kind == NODE_FUNCTION
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0

@@ -386,7 +386,8 @@ end
 
 # End a request whose code made an edit and ended well. The instance waits while this process stores the edit as `set` does, and then gets the word: keep
 # when the edit took effect, or drop, also after a fault in this process. The tests of the new program run after the word, so the instance waits only for
-# the store. The instance answers the word; without that answer, the instance is gone.
+# the store. When the branch has the setting `tests`, they decide whether the edit takes effect, so the instance waits for them too. The instance answers the word; without
+# that answer, the instance is gone.
 function end_edited_request!(store::Store, holder::Holder, connection::Int, branch::String)
     edit = holder.edit
     edited = edit.programs[1]

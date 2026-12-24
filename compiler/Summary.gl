@@ -135,6 +135,7 @@ const WRITES_WORD = "writes"
 # The word for the fact "ends", a yes, and the name of its value: the measure, an expression of the arguments that gives an `Int`.
 const ENDS_WORD = "ends"
 const MEASURE_WORD = "measure"
+const MEASURE_USER = "a measure"             # a measure in an error
 # The word for the fact "the same result each time", a yes. Such a method has no effect outside of the program, so the word says this too, and
 # `outside_effect` says a no about this fact.
 const SAME_RESULT_WORD = "same_result"
@@ -311,6 +312,11 @@ function is_test_method(program::Program, slot::Int, tree::Node)
            ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
 end
 
+# Whether the method in a slot declares `outside_effect`. A test that does has the clocks of the system, and it runs each time.
+function declares_outside_effect(program::Program, slot::Int)
+    return find_declared_value(program.names, ask_tree(program, slot).children[3], FACT_NO_OUTSIDE_EFFECT) == FACT_NO
+end
+
 # Whether a value of a fact comes from a declaration of the method.
 function is_declared_value(value::Int)
     return value == FACT_DECLARED_YES || value == FACT_DECLARED_NO
@@ -385,11 +391,6 @@ function make_called_summary(summary::Summary, is_in_cycle::Bool)
         called.thrown = String[]
     end
     return called
-end
-
-function has_outside_effect(summary::Summary)
-    value = summary.values[FACT_NO_OUTSIDE_EFFECT]
-    return value == FACT_NO || value == FACT_DECLARED_NO || value == FACT_ONLY_PRINTS
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the local facts
@@ -543,7 +544,7 @@ function add_variable_step!(facts::LocalFacts, checker::FunctionChecker, kind::I
 end
 
 # A step for each call of a method in a condition and in a measure, of the method or of a loop, after the steps of its body. Such a call changes
-# nothing, which the rule of a condition makes sure of. The run of the method makes these calls too, so the fact that the method ends reads them.
+# nothing, because a condition keeps the set `condition`. The run of the method makes these calls too, so the fact that the method ends reads them.
 function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node)
     names = checker.program.names
     for statement in tree.children[3].children
@@ -848,7 +849,7 @@ function add_block_steps!(facts::LocalFacts, checker::FunctionChecker, block::No
     facts.is_leaving = is_leaving
 end
 
-# The conditions of a method only read, which their own check makes sure of, so they add no step here. `add_side_steps!` adds a step for
+# The conditions of a method keep the set `condition`, so they only read, and they add no step here. `add_side_steps!` adds a step for
 # each of their calls and of their exceptions.
 function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, statement::Node)
     kind = statement.kind
@@ -1131,7 +1132,7 @@ end
 # such element.
 function add_undefined_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
     names = checker.program.names
-    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker.program, get_element_type(names, type))
+    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker, get_element_type(names, type))
         add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
     end
 end
@@ -1425,8 +1426,10 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_make!(facts, checker, NAME_GETFIELD, node)
     elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0 && !is_exact_type(program, node.type)
         for field_type in list_open_field_types(program, node.name, type)
-            if find_boxed_type(checker, field_type, NAME_ANY) != 0
-                add_make_step!(facts, checker, STEP_MAKE_BOX, field_type, node)
+            # A field with the type of an open type parameter, as `value::T` of `box::Box`, can have each type that needs a box.
+            opened = open_filled_type(program.names, field_type)
+            if is_unknown_type(program.names, field_type) || find_boxed_type(checker, opened, NAME_ANY) != 0
+                add_make_step!(facts, checker, STEP_MAKE_BOX, opened, node)
             end
         end
     end
@@ -1764,6 +1767,19 @@ end
 function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     kind = node.kind
+    if kind == NODE_STOP
+        for part in node.children
+            add_value_steps!(facts, checker, part)
+        end
+        if node.target == STOP_METHOD
+            add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+        elseif node.target == STOP_TYPE
+            add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        elseif node.target == STOP_FIELD
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+        end
+        return 0
+    end
     if kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
@@ -2000,6 +2016,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     name = node.name
     if is_task_name(name) || is_wait_name(name)
         return add_task_steps!(facts, checker, node)
+    elseif is_random_name(name)
+        return add_random_steps!(facts, checker, node)
     elseif is_language_function(name) && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
     elseif name == NAME_AND || name == NAME_OR
@@ -2033,7 +2051,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
-    elseif node.target == 0 && node.type != 0 && (name == NAME_NEW || has_layout(program, name))
+    elseif node.target == 0 && node.type != 0 && (is_name_of_new(program.names, name) || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.
         layout = ask_layout(program, node.type)
@@ -2852,7 +2870,7 @@ end
 
 # Find the types of the exceptions, and the first step of each fact without a promise whose part of the value rests on one: a call of a method that declares
 # the fact, or that calls such a method. The fact "throws nothing" has its step from `find_thrown_types!`. A condition only reads and has no effect outside,
-# by the rule of a condition, which accepts a promise. So a call in a condition whose method is unknown for such a fact rests on one too.
+# because it keeps the set `condition`, whose rule accepts a promise. So a call in a condition whose method is unknown for such a fact rests on one too.
 function add_promises!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
     find_thrown_types!(solution, facts, summaries)
     for step in 1:length(facts.kinds)
@@ -3355,16 +3373,16 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
-    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name)
+    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name) || is_random_name(name)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function, the clock and a print do not. `sleep` and `errormonitor` change
-# the tasks, and have an effect outside of the program too.
+# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock and a random number do, because
+# the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
 function changes_run_memory(name::Int)
-    return name != NAME_CCALL && name != NAME_TIME && name != NAME_TIME_NS && !is_print_name(name)
+    return name != NAME_CCALL && !is_print_name(name)
 end
 
 # A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no
@@ -3611,12 +3629,6 @@ function is_each_field_in(fields::Vector{String}, others::Vector{String})
     return true
 end
 
-# A summary for a call about which nothing is known, for a rule: the call changes nothing that the compiler knows, and its result can be or
-# hold each object that the call reaches.
-function make_reaching_summary()
-    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, FACT_UNKNOWN, false, Int[], Int[], false, [ANY_EXCEPTION], String[], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
-end
-
 # The objects that some objects hold.
 function compute_contents(solution::FactSolution, objects::Int)
     found = 0
@@ -3675,32 +3687,7 @@ function add_contents!(solution::FactSolution, objects::Int, bits::Int)
     return is_changed
 end
 
-# ----------------------------------------------------------------------------------------------------------------- the rule of a condition
-
-# A condition only reads: it changes no value that existed before it, it does not change the memory of the run, and it has no effect outside of
-# the program. A condition also ends: each method that it calls ends. Each step of a condition that breaks this gets an error at its node, and
-# so does a call of a method about which the compiler can not say this. A condition with an error of its own is not checked, and neither is one of a
-# method with an error in its arguments, because the names of the condition have no types.
-function check_conditions_only_read!(checker::FunctionChecker)
-    if length(checker.argument_types) < length(checker.tree.children[1].children)
-        return
-    end
-    for statement in checker.tree.children[3].children
-        if is_condition(statement) && !has_error_inside(checker, statement)
-            user = "`requires`"
-            if statement.kind == NODE_PROVIDES
-                user = "`provides`"
-            end
-            variables = list_argument_names(checker)
-            types = copy(checker.argument_types)
-            if statement.name != 0
-                push!(variables, statement.name)
-                push!(types, checker.result_type)
-            end
-            check_condition_reads!(checker, statement, statement.children[1], user, variables, types)
-        end
-    end
-end
+# ------------------------------------------------------------------------------------------------------ the names of the variables of an error
 
 # The name of each argument of the method, 0 for one without a name.
 function list_argument_names(checker::FunctionChecker)
@@ -3737,129 +3724,6 @@ function has_error_inside(checker::FunctionChecker, node::Node)
         end
     end
     return false
-end
-
-# The rule for an expression of a side statement: a condition, or the measure of a method or of a loop. `user` names it in an error. The
-# variables that the expression can read are the arguments of its local facts, and `variables` has their names: the arguments of the method, the
-# name of the result of a `provides`, and for the measure of a loop each variable of the method. `types` has their types.
-function check_condition_reads!(checker::FunctionChecker, statement::Node, expression::Node, user::String, variables::Vector{Int},
-                                types::Vector{Int})
-    program = checker.program
-    argument_count = length(variables)
-    facts = make_local_facts(argument_count, argument_count)
-    set_argument_objects!(facts, program, types)
-    add_value_steps!(facts, checker, expression)
-    found = Summary[]                        # the summary of each call
-    summaries = Summary[]                    # the same, with a summary that the solution can read for a call about which nothing is known
-    for step in 1:length(facts.kinds)
-        if facts.kinds[step] == STEP_CALL || facts.kinds[step] == STEP_START
-            text = ask(program, ASK_SUMMARY, facts.slots[step])
-            if program.needed != 0
-                return
-            end
-            summary = make_called_summary(read_summary(text), false)
-            push!(found, summary)
-            if !summary.is_known
-                summary = make_reaching_summary()
-            end
-            push!(summaries, summary)
-            facts.places[step] = length(summaries)
-        end
-    end
-    solution = make_fact_solution(facts)
-    solve_local_facts!(solution, facts, summaries)
-    for step in 1:length(facts.kinds)
-        kind = facts.kinds[step]
-        node = find_node(statement, facts.nodes[step])
-        changed = 0
-        if kind == STEP_STORE
-            changed = get_changing(solution, solution.values[facts.targets[step]]) & solution.arguments
-        end
-        if changed != 0
-            names = describe_objects(program.names, variables, changed)
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
-        elseif kind == STEP_CALL
-            check_called_summary!(checker, statement, user, variables, facts, step, solution, found[facts.places[step]])
-        elseif kind == STEP_EFFECT && has_effect_outside(facts.sources[step])
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
-                "` has an effect outside of the program"]))
-        elseif kind == STEP_EFFECT
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
-                "` changes the memory of the run"]))
-        elseif kind == STEP_RUN_READ && is_maintained_condition(checker.tree)
-            name = facts.slots[step]
-            if name == 0
-                name = facts.sources[step]
-            end
-            insert_check_error!(checker, node, combine_texts(["a ", user, " gives the same result each time, and ",
-                describe_no_step(program.names, name, FACT_SAME_RESULT)]))
-        end
-    end
-end
-
-function check_called_summary!(checker::FunctionChecker, statement::Node, user::String, variables::Vector{Int}, facts::LocalFacts, step::Int,
-                               solution::FactSolution, summary::Summary)
-    program = checker.program
-    node = find_node(statement, facts.nodes[step])
-    method = get_text(program.names, facts.slots[step])
-    if !summary.is_known && has_outside_effect(summary)
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
-        return
-    elseif !summary.is_known
-        # A method that the compiler can not check has its own error, and this error blocks the method of the condition.
-        if checker.obstacle == 0 && has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the call ",
-                get_text(program.names, get_inner_slot(program.names, facts.slots[step])),
-                " selects its method when the program runs; test each value of an open type with `isa` first"]))
-        elseif checker.obstacle == 0 && method == OPEN_CALL_SLOT
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say what ", method,
-                " changes; write the condition without the call"]))
-        elseif checker.obstacle == 0
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say what ", method,
-                " changes; the method can declare `", READS_ONLY_WORD, "`"]))
-        end
-        return
-    end
-    changed = compute_changed_objects(solution, facts, step, summary.changed) & solution.arguments
-    if changed != 0 && summary.values[FACT_READS_ONLY] == FACT_DECLARED_NO
-        # The changed objects of a method that declares can hold each object that the call reaches, so their names say nothing here.
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and ", method, " declares `", WRITES_WORD, "`"]))
-    elseif changed != 0 && summary.changes_run
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change ",
-            describe_objects(program.names, variables, changed), " and the memory of the run"]))
-    elseif changed != 0
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change ",
-            describe_objects(program.names, variables, changed)]))
-    elseif summary.changes_run
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change the memory of the run"]))
-    elseif has_outside_effect(summary)
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
-    elseif has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
-        check_selected_summary!(checker, node, user, get_inner_slot(program.names, facts.slots[step]), summary)
-    elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether ", method,
-            " has an effect outside of the program; the method can declare `", NO_OUTSIDE_EFFECT_WORD, "`"]))
-    elseif summary.values[FACT_ENDS] != FACT_YES && summary.values[FACT_ENDS] != FACT_DECLARED_YES && checker.obstacle == 0
-        insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that ", method, " ends"]))
-    elseif is_maintained_condition(checker.tree) && summary.values[FACT_SAME_RESULT] != FACT_YES && summary.values[FACT_SAME_RESULT] != FACT_DECLARED_YES && checker.obstacle == 0
-        insert_check_error!(checker, node, combine_texts(["a ", user, " gives the same result each time, and ", method, describe_no(FACT_SAME_RESULT, true)]))
-    end
-end
-
-# A call that selects its method only reads, because the set of its function has this word. The set can have the two other words of a condition too.
-function check_selected_summary!(checker::FunctionChecker, node::Node, user::String, call::Int, summary::Summary)
-    names = checker.program.names
-    if checker.obstacle != 0
-        return
-    end
-    name = get_text(names, find_function_name(checker.program, call))
-    if summary.values[FACT_NO_OUTSIDE_EFFECT] != FACT_YES
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether the call ", get_text(names, call),
-            " has an effect outside of the program; the function `", name, "` can keep `", NO_OUTSIDE_EFFECT_WORD, "` too"]))
-    elseif summary.values[FACT_ENDS] != FACT_YES
-        insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that the call ", get_text(names, call),
-            " ends; the function `", name, "` can keep `", ENDS_WORD, "` too"]))
-    end
 end
 
 function describe_write(checker::FunctionChecker, node::Node)
@@ -3922,7 +3786,7 @@ function check_declared_exceptions!(checker::FunctionChecker)
     end
 end
 
-# The measure of each loop of a method and of its closures follows the rule of a condition. A closure is in the text of its method, so the check of the method
+# The measure of each loop of a method and of its closures keeps the set `condition`. A closure is in the text of its method, so the check of the method
 # gives the errors of the loops in its closures. The check of the code of a closure knows its variables and its calls.
 function check_loop_measures!(checker::FunctionChecker)
     program = checker.program
@@ -3953,12 +3817,12 @@ function check_own_measures!(checker::FunctionChecker)
         statement = loop.children[2].children[1]
         if checker.program.needed == 0 && !has_error_inside(checker, statement)
             measure = get_loop_measure(loop)
-            check_condition_reads!(checker, statement, measure, MEASURE_WORD, list_read_variables(checker, measure), checker.variable_types)
+            check_expression_facts!(checker, statement, measure, MEASURE_USER, find_word_facts(CONDITION_SET), list_read_variables(checker, measure), checker.variable_types)
         end
     end
 end
 
-# The rule of a method that declares `ends`. Its measure follows the rule of a condition. The measure also calls no method of the cycle of
+# The rule of a method that declares `ends`. Its measure keeps the set `condition`. The measure also calls no method of the cycle of
 # calls of its method: the run computes the measure before it compares it, so such a call does not end. The measures count for the cycles of
 # calls, and the compiler does not show that a measure gets smaller. So a method in no cycle of calls gets a warning, and so does a method
 # whose cycle of calls has a cycle without a measure.
@@ -3978,7 +3842,8 @@ function check_declared_end!(checker::FunctionChecker)
             for value in statement.children
                 check_measure_calls!(checker, statement, get_argument(value), members)
                 if program.needed == 0 && !has_error_inside(checker, statement)
-                    check_condition_reads!(checker, statement, get_argument(value), MEASURE_WORD, list_argument_names(checker), checker.argument_types)
+                    check_expression_facts!(checker, statement, get_argument(value), MEASURE_USER, find_word_facts(CONDITION_SET), list_argument_names(checker),
+                                            checker.argument_types)
                 end
                 if program.needed != 0
                     return
@@ -4016,13 +3881,13 @@ function check_measure_calls!(checker::FunctionChecker, statement::Node, express
 end
 
 # A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
-# that is the cause, and so does a test, which declares it without a statement. Such a test can print, because the run process takes its text. A `declares`
-# that the compiler does not need gets a warning.
+# that is the cause. A `declares` that the compiler does not need gets a warning, and so does the `outside_effect` of a test that only prints: the run
+# process takes the text of a test. A test without a `declares` keeps the set `test` (`check_test_effect!`).
 function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     program = checker.program
     body = checker.tree.children[3]
     declared = find_declared_value(program.names, body, FACT_NO_OUTSIDE_EFFECT)
-    if declared == 0 && !is_test
+    if declared == 0
         return
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
@@ -4031,11 +3896,8 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     end
     summary = read_summary(text)
     value = summary.values[FACT_NO_OUTSIDE_EFFECT]
-    if declared == FACT_YES && value == FACT_ONLY_PRINTS || declared != FACT_NO && value == FACT_NO
+    if declared == FACT_YES && (value == FACT_ONLY_PRINTS || value == FACT_NO)
         ending = combine_texts([", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
-        if declared == 0
-            ending = combine_texts([", and a test has none unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
-        end
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ending)
     elseif declared == FACT_YES && value == FACT_YES
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")
