@@ -1,6 +1,6 @@
 # The methods with type parameters in both servers: what an answer says about them, the warnings about a call that stops the run, and the errors.
 
-load_helpers("Example", "NamedProgram", "NewServerUse", "ServerUse")
+load_helpers("Example", "HistoryComparison", "NamedProgram", "NewServerUse", "ServerUse")
 
 const LARGEST_PROGRAM = """
     struct Label
@@ -892,5 +892,21 @@ end
         @test contains(answer, warning("width")) && contains(answer, error)
         answer = ask("set"; input = "function find_size()\n    return 1\nend")
         @test contains(answer, warning("width")) && contains(answer, error) && !contains(answer, "find_nothing")
+    end
+end
+
+# The random comparison `histories` of `run-comparisons.jl` does such edits with much work.
+@testset "after an edit, an older slot of a method blocks no function, and each blocked test has an error" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            # The struct, the method, a written result type, the calls with a keyword, and the number of the blocked tests. No other test fails.
+            for (row, method, has_result, has_keyword, count) in ((1, 1, false, false, 0), (1, 2, false, false, 0), (2, 6, false, true, 8), (1, 6, false, true, 0), (2, 2, false, true, 8), (1, 7, true, true, 0),
+                                                                  (2, 2, true, false, 6), (1, 18, true, false, 6), (1, 2, true, false, 0), (1, 14, true, false, 6), (1, 11, true, false, 0))
+                _, answer = set_state(send, "main", RowState(row, method, has_result, has_keyword, "get_item"))
+                found = read_branch(send, "main", answer)
+                @test length(found.blocked) == count && isempty(found.problems) && found.blocked_count >= length(list_waiting(found))
+                @test startswith(found.errors, count == 0 ? "[]" : "[{")
+            end
+        end
     end
 end

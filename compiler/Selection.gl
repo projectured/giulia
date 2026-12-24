@@ -393,7 +393,8 @@ end
 # The tree of the method in a slot `default f(Int)`: the first arguments of its method, an assignment of each other one with its default value in the
 # order of the definition, and the call with all values. The slot `default f(Int; k::Int)` also takes the keywords that a call gives, and gives them to
 # the call. As in Julia, this call selects its method, which can be another one, and the selected method computes the default values of its other
-# keywords, tests the values of those that the call gives, and throws for a keyword that it does not have.
+# keywords, tests the values of those that the call gives, and throws for a keyword that it does not have. As for the method itself, only a slot with a type for each type parameter has
+# a code. An edit of the type parameters leaves the older slots in the store, and an error in one of them would block each call that can select the method.
 function make_default_tree(program::Program, slot::Int)
     names = program.names
     call = get_positional_slot(names, slot)
@@ -402,6 +403,9 @@ function make_default_tree(program::Program, slot::Int)
         return make_node(NODE_NONE, 0, Node[])
     end
     tree = ask_tree(program, method)
+    if length(get_type_parameters(tree)) != count_exact_types(names, slot)
+        return make_node(NODE_NONE, 0, Node[])
+    end
     put_exact_types!(names, slot, tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)

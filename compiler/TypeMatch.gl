@@ -100,6 +100,13 @@ function get_exact_types(names::TextTable, slot::Int)
     return types
 end
 
+function count_exact_types(names::TextTable, slot::Int)
+    if !is_exact_slot(names, slot)
+        return 0
+    end
+    return length(get_exact_types(names, slot))
+end
+
 # The largest number of types inside each other in the list of an exact code: `Box{Box{Int}}` has 3. A method can call itself with `Box(x)`, then with `Box(Box(x))`,
 # and so on, so without a limit the list of its exact codes has no end.
 const TYPE_DEPTH_LIMIT = 5
@@ -246,7 +253,7 @@ end
 # The tree of an exact code, or a `NODE_NONE` when an edit took the type parameters or the method away.
 function make_exact_tree(program::Program, slot::Int)
     tree = ask_tree(program, get_general_slot(program.names, slot))
-    if !has_type_parameters(tree) || length(get_type_parameters(tree)) != length(get_exact_types(program.names, slot))
+    if !has_type_parameters(tree) || length(get_type_parameters(tree)) != count_exact_types(program.names, slot)
         return make_node(NODE_NONE, 0, Node[])
     end
     put_exact_types!(program.names, slot, tree)

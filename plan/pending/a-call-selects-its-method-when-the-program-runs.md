@@ -2936,6 +2936,18 @@ What the language has for open values then does the work: a field by its name, a
   - *The names of the types that a run makes had no limit* (fault 62, found by the session "Giulia adversarial"). A method that gives `Two{T,T}(value, value)` in a loop makes a name that is two times as long in each step:
     2.8 GB after 25 steps, outside of the memory limit of a run, so an executable could take the memory of the machine. Now all these names have at most 16 MB together, which is 256 bytes for each of the 65,536 types.
     The number of 16 MB is a proposal of the assistant. The run counts the bytes before it writes a name. Stock Julia has no such limit. An instance makes no type, so it stops at the first one and answers the next request.
+  - *An older slot of a method blocked the functions that select the method* (fault 63, found by the session "Giulia adversarial"). An edit gives `get_item(row::Row, place::Int = 1)` a type parameter. The slot
+    `default get_item(Row)` of the old text has a fault from then on, because the general code answers for it now. The slot stays in the store, and no call reaches it. The server looked for the functions behind a selection
+    by the types of the call only, so this slot blocked each function that selects `get_item`, and no error said why. Slots with keywords and codes for type parameters did the same, also for a function that is a
+    value. Now a slot that the compiler makes from a method blocks a caller only when the selection can call exactly this code (`list_value_slots` and `can_select` in `server/ShowAnswer.gl`), and the tree and the
+    result type of a slot whose method changed its form are empty. *Rejected:* a removal of the old slots from the store at each edit. Another branch or an older program can use them, and `collect` removes them.
+    *Rejected:* only an error text for the old slot. The message would then name a method that the program does not have. The random comparison `histories` compares a branch after edits, new names and merges with a
+    new branch. With the old rule, it finds the fault after 6 edits. In about half of the states, a test is blocked rightly by an error of another function, and two wrong rules that block too little fail there.
+  - *The last call of a default slot wrote code for a type that does not exist* (fault 64, found by the comparison `histories`). `struct Row` has no type parameters, and the method is
+    `get_item(row::Row{T}, place::Int = 1) where {T}`. With a written result type, or with a keyword that the method does not have, the check of `default get_item(Row)` had no error, and the compiler ended at the layout of
+    `Row{T}`. The method is the obstacle of such a slot now.
+  - *An error in a default value, after the method lost its type parameter,* ended the edit with a fault in the server (fault 65, found by the session "Giulia adversarial", also on `main`). The cause is that of fault 63:
+    the default slot of the old text asked for the types of a method that has no type parameters now. The repair of fault 63 repairs it too.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
