@@ -2327,9 +2327,9 @@ gaps, runs the comparisons on the final `main`, and writes the report.
 **The gap.** A random comparison says nothing about a form that its programs do not have. This is how the fault of `Box(counter)` stayed hidden in step 9. The programs whose facts stock Julia checks
 (`RandomLanguageProgram.jl` and the objects of `KeptObjects.jl`) have no `catch`, no `Ref`, no scoped value and no task. The comparisons `scopes` and `tasks` have such programs, but they compare only the results.
 
-- [ ] **Part 1: the four forms.** The random programs of objects get `catch`, `Ref`, scoped values and tasks, and stock Julia checks the facts of their methods. For each form, a fault on purpose shows that the check finds it.
+- [x] **Part 1: the four forms.** The random programs of objects get `catch`, `Ref`, scoped values and tasks, and stock Julia checks the facts of their methods. For each form, a fault on purpose shows that the check finds it.
 - [ ] **Part 2: the rounds.** The night run on GitHub makes them on a commit with part 1: `questions`, `language`, `conditions`, `again`, `memory`, `structs` and `tasks`. Each red seed gets a cause. A fault of a fact is repaired here, and
-  another one goes to the session of its part.
+  another one goes to the session of its part. *The 13 red seeds of the night run before part 1 have their causes, below. The night run on `main` makes the rounds with part 1 after the land.*
 - [ ] **Part 3: the measures 1 to 3** on the final `main`, with the probes `fact-costs.jl` and `declaration-costs.jl` and the test of measure 2.
 - [ ] **Part 4: the report** in this section. Then the plan moves to `plan/done/`.
 
@@ -2381,6 +2381,11 @@ A summary also names the scoped values that the method can reach, and a new task
 The check in stock Julia now also reads the arguments after a call that throws, the parts of a `Memory`, and what a task holds: its function, its result and its scoped values. A `fetch` or a `wait` makes the objects of a
 method unknown, so only `run_objects` calls the methods with them. For each form, a summary that says too little about its methods gives a difference. The programs
 have two scoped values with objects. A wrong rule in the compiler, where each `with` hides all scoped values and not only its own, gave a difference in 2 of 12 programs. 400 programs with the right rule had none.
+
+**The checks of the merged code** (59dd4a76, with main a5975da4 and equal-and-hash bead666e): the test files of the change pass, but `CloneTest`, which needs a new seed. `questions` with 3 rounds and `conditions` with 3
+rounds have no difference, and `comparison/compare.jl language` has none. Before the merge, `language` with 4 rounds, `scopes` with 6, `tasks` with 4, `memory` with 2 and `structs` with 4 had none. The check of each
+definition of the compiler takes 1.05 s, the local facts 0.33 s and the summaries 1.84 s, the median of 3 rounds on a machine with other work. This is 2.06 times the time of the check, and the limit is 3 times. After step 10
+it was 2.0 times.
 
 **A limit that this part found.** At the safety level 2, the run compares the content of the arguments at the start and at the end of a method that declares `reads_only` or `writes`. It does not look at the scoped values.
 So the run ends for the call `run_action(Action(() -> rename!(item)))` below, whose value changes an object of the argument, and not for `run_action(Action(rename_current!))`, whose value changes the object of `CURRENT`:
