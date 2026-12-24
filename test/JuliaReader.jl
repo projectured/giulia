@@ -492,7 +492,7 @@ function describe_value(value)
     check(head === :call)
     is_condition_type(args[1]) && return describe_call("Base.Condition", args[2:end]; has_keywords = false)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
-    args[1] in (:(Base.isempty), :(Base._wait2)) && return describe_call(string(args[1]), args[2:end]; has_keywords = false)
+    args[1] in (:(Base.isempty), :(Base._wait2), :(Random.seed!)) && return describe_call(string(args[1]), args[2:end]; has_keywords = false)
     if Meta.isexpr(args[1], :curly)
         # `Ptr{T}(address)`, `Vector{T}(undef, count)`, `Val{:dark}()`, `Box{Int}(3)` and `new{T}(3)`.
         family = args[1].args[1]
@@ -514,6 +514,7 @@ function describe_value(value)
     args[1] === :with && return describe_with(args)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
+    args[1] === :rand && return describe_random(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
     values = map(describe_value, args[2:end])
@@ -522,6 +523,16 @@ function describe_value(value)
     check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
+end
+
+"`rand()` has at most two values, and the first one can be a range without a step."
+function describe_random(args)
+    check(length(args) <= 3 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+    values = map(args[2:end]) do value
+        value === args[2] && Meta.isexpr(value, :call, 3) && value.args[1] === :(:) || return describe_value(value)
+        return join_parts(":", map(describe_value, value.args[2:end])...)
+    end
+    return join_parts("rand", values...)
 end
 
 "A call of a function or of a type with its values and its keywords."

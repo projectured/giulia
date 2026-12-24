@@ -4,7 +4,8 @@
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
 > its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
-> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is next. It is the last of five language plans for the port of the projectured editor.
+> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is in work: the owner approved its design on 2026-12-23
+> ([section 21](#21-the-deterministic-tests-step-3)). It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -162,7 +163,7 @@ end
 ```
 
 - **A check counts down a word of the thread.** When the word goes below 0, the thread saves its registers on the stack of its task and calls the run process. Outside of a test
-  the word is large, and in a test it is 10,000 at the start of each turn, so the run process counts the turns and not each check. A stop writes 0 into the word of each thread that
+  the word is large. In a test with tasks of `@spawn` it is 10,000 at the start of each turn, so the run process counts the turns and not each check. A stop writes 0 into the word of each thread that
   runs, again and again until the thread stops, because the thread can write over it once (the owner, 2026-12-20, after the probe of step 1).
 - **Four things write 0 into the word:** a search for free memory, the copy for a backup, the check before an update, and a stop of a task.
 - **The compiler places the checks from the text of the function,** and not LLVM. So the code for the report of a fault has the same checks as the normal code.
@@ -211,8 +212,9 @@ SDL_SetEventFilter(filter, C_NULL)
 
 ### What the system gives
 
-- **The order.** All tasks of a test run on one thread, also those of `@spawn`. The tasks that can run stand in a line. The first one runs until it waits, ends or calls `yield`, or until it passed 10,000 checks. Then it goes to the
-  end of the line. The number of the checks depends only on the program, and never on the machine or its load.
+- **The order.** All tasks of a test run on one thread, also those of `@spawn`. The tasks that can run stand in a line. The first one runs until it waits, ends or calls `yield`. Then it goes to the
+  end of the line. A task of `@spawn` also goes there after 10,000 checks, and a task of `@async` does not ([section 21](#three-changes-of-the-approved-plan)).
+  The number of the checks depends only on the program, and never on the machine or its load.
 - **The clock.** It starts at 2026-01-01 00:00:00 UTC. Each read of the clock moves it by 1 µs. When all tasks wait, it jumps to the next timer. So `sleep(10)` needs no real time, and a loop that looks at the clock ends.
 - **The random numbers.** Each test starts with the same numbers.
 - **A temporary folder.** It is empty at the start, and `mktempdir` and `tempname` give paths in it. It is deleted after the test.
@@ -355,11 +357,15 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     same day.
   - [x] **Part 2:** `@async`, locks, channels, timers and the stop of a task. [Section 20](#20-the-tasks-on-one-thread-part-2-of-step-2) has the design and its six parts. **Done on 2026-12-23.**
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder, and the word for a function of the library that is an input.
+  [Section 21](#21-the-deterministic-tests-step-3) has the design and its six parts.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
 - [ ] **Step 4: processes, sockets and watched files.** Section 7, and `@cfunction` of section 8.
   *Done when* each function of section 4 has a test, and a test that starts a program has an error without `declares(outside_effect)`.
 - [ ] **Step 5: threads.** `@spawn`, the pools, atomic values, the search and the table of selections with many threads, and `--threads`.
+  The turns of 10,000 checks in a test come here, for the tasks of `@spawn`. A `while` loop will read a page and count no passes
+  ([the plan of the speed](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md)). So the read of an atomic value counts as a check, and also `istaskdone`, `isready`, `isopen` and
+  `islocked`. If they do not count, `while !istaskdone(task) end` holds the only thread of a test for ever (a proposal of the assistant).
   *Done when* the second part of the proof holds.
   *Needs* step 2 of plan B, and the search of plan C.
 - [ ] **Step 6: instances and updates.** Sections 10 and 11.
@@ -445,6 +451,7 @@ The probe has four parts, and each is a word of its command line:
 - **The list of waits** is one list of `epoll`. The time of the next timer is the limit of `epoll_pwait2`, `pidfd_open` gives the end of a program, and `inotify` gives the change of a
   file. One thread waits in the list, and the other threads without a task sleep.
 - **A test** runs on one thread. Its tasks stand in a line, a turn ends after 10,000 checks, and the clock of the test jumps to the next timer when all tasks wait.
+  The system has such turns only for the tasks of `@spawn` ([section 21](#three-changes-of-the-approved-plan)).
 - **The backup** works as in the run process of today: a `fork` before the request, and a pipe that says how the request ended. The copy then makes a new list of waits, gives an
   exception to each task in a C function and to each task that waits for a program, and starts new threads.
 
@@ -602,7 +609,7 @@ of the files.
 
 ### What part 1 does not do
 
-The turns of 10,000 checks in a test, the stop of a task, a thread in a C function, `finally` and Ctrl-C come with the tasks and the exceptions. The time limit of a run still
+The stop of a task, a thread in a C function, `finally` and Ctrl-C come with the tasks and the exceptions. The turns of 10,000 checks in a test come with `@spawn` in step 5. The time limit of a run still
 stops the thread with a signal at any instruction.
 
 ### Done when
@@ -760,7 +767,7 @@ A new file `runtime/Task.c` has the line, the switch and the stacks.
 
 - **`schedule(task, exception; error = true)`** ends the wait of a task with this exception. A task that did not start yet fails with it.
 - **Ctrl-C** writes 0 into the word of the checks. At the next check, the first task gets the `InterruptException`. When another task computes at this moment, it goes to the end of the line, and the first task runs.
-  This is the one case in which a task gives way at a check. The turns of 10,000 checks come with step 3.
+  This is the one case in which a task gives way at a check. The turns of 10,000 checks come with `@spawn` in step 5.
 - **A second Ctrl-C** before the first one arrived ends the process, because a C function can hold the thread for ever.
 - **`giulia run`** ends when the exception leaves the step, and between two steps at once.
 - **During `finally` and inside `disable_sigint`** a stop waits until the end of the block (section 6). The machine counts these blocks for each task, and a handler takes the count back as it takes the
@@ -1011,7 +1018,7 @@ The checks of the whole part, on 2026-12-23, with the code of all branches befor
 - **`giulia` does not export the names of the functions of the tasks,** because the server calls none of them. This makes the file one page smaller, and a `ccall` of a program does not find such a function.
 - **The start needs 5,103 more instructions,** because the run process uses 8 more functions of the C library, for a sleep, the timer and Ctrl-C, and the system finds each one at the start.
 
-**Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
+**Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the turns of 10,000 checks (step 5), the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.
 
 ### How a channel gets the type of its values
@@ -1033,3 +1040,178 @@ braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the para
 **The owner, on 2026-12-23.** Both are macros in Julia, and [the plan of the macros](the-macros-are-a-program-of-their-own.md) gives them. The editor has 4 uses of `@lock` and none of `@sync`, and
 `lock(owned) do … end` does the same work as `@lock`. One difference: a `return` in the `do` block leaves only the block. Until then, the reader refuses both with a message that names the other form.
 **Rejected:** a rule for each one in the parser, the printer and the checker, which goes away again when the macros come.
+
+## 21. The deterministic tests: step 3
+
+**Status: the owner approved this design on 2026-12-23,** with its three changes of the plan and its six parts. The other points are proposals of the assistant inside of it. It builds [section 9](#9-a-test-is-deterministic) for tasks on one thread.
+
+```julia
+function test_save()
+    folder = mktempdir()                         # an empty folder of this test, with the same name in each run
+    path = joinpath(folder, "a.txt")
+    task = @async begin
+        sleep(10)                                # needs no real time: the clock of the test jumps
+        write(path, read("person.json", String)) # `person.json` is an input of the result
+    end
+    wait(task)
+    return filesize(path) == filesize("person.json")
+end
+```
+
+Today this test can not be written: the language has no files, and `sleep` needs `declares(outside_effect)`. After step 3 it needs no statement, it does not wait for the 10 seconds, and the store keeps its
+result until `person.json` has other bytes.
+
+### Three changes of the approved plan
+
+These three points differ from sections 4 and 9. **The owner approved them on 2026-12-23.**
+
+**1. A task of `@async` gives way only when it waits, also in a test.** Section 9 says that a task goes to the end of the line after 10,000 checks. Section 20 then took the order of stock Julia with one thread, where only
+a wait lets another task run. With turns, a test could show what no run of Julia can show:
+
+```julia
+for index in 1:20000                             # two tasks do this, and `compute_step` gives 1; Julia gives 40,000
+    before = total
+    total = before + compute_step(index)         # a turn that ends in this call loses the additions of the other task
+end
+```
+
+Stock Julia with one thread gave 40,000 in 100 runs. With a `yield()` after each 10,000 calls of `compute_step`, which does what a turn does, it gave 29,999.
+
+`@async` keeps a task on the thread of its maker, so in Julia this loop is right without a lock. The turns come with `@spawn` in step 5, for the tasks of `@spawn` only. There, Julia has no fixed order either.
+*What it costs:* `while !istaskdone(task) end` without a wait ends at the time limit of the test. In Julia with one thread it never ends.
+
+**2. `now()` and `Dates` are not in step 3.** The source of the editor names `Dates` in 80 places, and nearly all of them compute with dates or write them. Only `Dates.now`, with two uses, reads the clock. So `Dates` is a part of the library that stands
+on `time()`, and it needs nothing else of this plan. It gets a plan of its own when the port needs it.
+
+**3. Random numbers get only the forms that the editor uses:** `rand()`, `rand(n)`, `rand(1:6)`, `rand(values)`, the last two with a count, and `Random.seed!(number)`. The source of the editor has one use, a key from the system, which
+is the outside. Its tests have 11 uses of `rand` and 3 of `randn`. `randn`, `Xoshiro` and `shuffle` wait until a program needs them.
+
+### The word for an input is no new word
+
+Section 9 left open how a function of the library says that it is an input. **The proposal: nobody says it.** The run process does the work itself, so it knows each input.
+
+- **The language gets a few functions for files and random numbers,** each one an entry of the run process, as `sleep` and `time` are today. The library makes `open`, `read`, `readdir` and the others from them, as plain code. No
+  function of the library calls C for a file.
+- **The compiler already has a kind of step that fits:** `objectid` of a value that can change. It changes the memory of the run, gives another result each time, and is no effect outside. A read of the clock, a random number and
+  a read of a file get the same facts:
+
+| Step | `reads_only` | `no_outside_effect` | `same_result` | In a test |
+|---|---|---|---|---|
+| `time()`, `time_ns()`, `sleep`, and the new `rand()` | no | **yes**; the clock has a no today | no | the clock and the numbers of the test |
+| a read of a file, a question about a path, a list of a folder | no | yes | no | an input |
+| a write of a file | no | no, but one that a test can have | no | only in the temporary folder |
+| a `ccall` without the pure declaration | no | no | no | needs `declares(outside_effect)`, as today |
+
+- **A write has the value that a print has** ([decision 173](../../documentation/design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)): an effect of a method that a test can have, because the run process
+  holds it. The compiler can not know the folder, so the run decides. `FACT_ONLY_PRINTS` gets a name that fits both.
+- **A condition still can not read the clock or a file,** because it must only read.
+
+**Rejected:** a constant beside a `ccall`, as `LIBC_open_is_input = true`. A program could then call a C function an input that nobody records, and the store would keep a wrong result.
+
+### The clock
+
+- **It starts at 2026-01-01 00:00:00 UTC,** each read moves it by 1 µs, and it jumps to the first time in the list of the tasks that sleep when no task can run. `sleep`, `Timer` and `time_ns` use the same clock.
+- **The run process gets one word that says which clock it has.** `run-tests` and the traced run of a report set it for a test. `giulia run`, an instance and an executable have the real clock.
+- **A test with `declares(outside_effect)`** has the real clock and writes to each folder. It runs each time, and the answer has `"outside_count"`, the number of these tests. Today the store keeps the result of such a test when it calls no C function.
+- **When each task waits,** the answer lists the tasks, each one with the calls that wait. At most 20 tasks have their calls, and the others are a number.
+
+### Files
+
+| Part | Functions |
+|---|---|
+| whole files | `read(path, String)`, `read(path)`, `write(path, text)`, `write(path, bytes)`, `readlines`, `eachline` |
+| parts of a file | `open(path, mode)` and `open(path, mode) do file`, `read`, `readline`, `readuntil`, `write`, `print`, `println`, `eof`, `seek`, `position`, `truncate`, `flush`, `close` |
+| questions | `isfile`, `isdir`, `ispath`, `islink`, `filesize`, `mtime`, `stat`, `readdir`, `walkdir`, `realpath`, `pwd` |
+| changes | `mkdir`, `mkpath`, `rm`, `cp`, `mv`, `touch`, `chmod`, `symlink` |
+| temporary | `tempdir`, `tempname`, `mktempdir` |
+| names of paths | `joinpath`, `dirname`, `basename`, `splitext`, `splitdir`, `splitpath`, `abspath`, `normpath`, `relpath`, `isabspath` |
+
+- **An error is the exception of Julia,** `SystemError` or `IOError`, with its text.
+- **A file has the type `IOStream`.** The supertype `IO` is also a part of step 4 of [the plan of the values](the-language-gets-the-values-of-julia.md). That step has started, so it adds `IO`, and
+  this one only uses it. A file then needs one method that writes bytes, and `print(file, x)` and `show(file, x)` reach it.
+- **A file that nobody closes stays open until the end of the run.** Julia closes it when the search for free memory finds it, and Giulia runs no code there.
+- **`homedir()` and `ENV`** read environment variables, which are the outside. They come with step 4.
+
+### Files as inputs of a test
+
+- **The record of a test gets one more kind of name,** beside `selected f(M)` and `type Box`: a question about a path. The key of such a name is the answer. So a result holds when each function has its code and each question has its answer:
+
+| Name in the record | Its key |
+|---|---|
+| `read person.json` | the hash of the bytes |
+| `kind person.json` | none, a file, a folder or a link |
+| `size person.json`, `time person.json` | the number |
+| `list examples` | the hash of the names |
+| `folder` | the folder of the agent, when the test asks for `pwd()` or `abspath` |
+
+- **A test reads a copy.** The first read of a file takes all its bytes into memory, and the hash is that of this copy. So the record holds exactly what the test could see, also when another process writes the file at this moment.
+- **The command sends the folder of the agent** with each request that can run a test. A relative path in a record belongs to the folder of the request that asks, so two agents with equal files share a result.
+- **One request reads each file once,** also when 100 tests used it. Part 4 measures the hash first, because 100 files of 100 KB must take at most 20 ms.
+- **`/proc`, `/sys`, `/dev`, a pipe and a socket** are the outside.
+
+### The temporary folder
+
+- **A test sees the folder `/tmp/giulia-test`,** and `mktempdir()` gives `/tmp/giulia-test/jl_1`, then `jl_2`. The real folder has another name in each run, and the run process puts it in the place of the first part of a path. So a test that
+  compares or prints such a path has the same result each time, and 20 tests at the same time do not meet.
+- **The time of a file there** comes from the clock of the test. So `mtime` gives the same number in each run.
+- **The run process makes the folder at the first use** and deletes it after the test, also after a crash.
+- **A write to another place ends the run,** at each safety level: ``the test `test_save()` has no effect outside of the program unless it declares `outside_effect`, and its run wrote the file /home/agent/a.txt``. A link that leaves the
+  folder counts as another place.
+- **A C function does not know the name `/tmp/giulia-test`.** A test that gives such a path to C has `declares(outside_effect)` for the C function already, and then its paths are the real ones.
+
+**Rejected:** a folder with a random name, as in Julia. The name would be in texts of the test, and the result would then depend on the run. **Rejected:** a file system of its own for each test, from the kernel. It needs a right that
+some systems do not give.
+
+### The random numbers
+
+- **They are those of Julia** for the same seed, and each task has its own numbers, which come from those of its maker. So a test compares them with stock Julia. The code is a copy from Julia, with its notice.
+- **A test starts as after `Random.seed!(0)`.** Each other run starts with numbers from the system.
+
+### The parts of step 3
+
+Each part ends with green tests, the documents up to date and one commit. Each part can come to `main` alone.
+
+- [x] **Part 1: the clock of a test.** The clock, the jump, the facts of `time`, `time_ns` and `sleep`, the rule that a test with `declares(outside_effect)` runs each time, and the list of the tasks that wait.
+  *Done when* 1,000 tests that each call `sleep(10)` need at most 1 s in all.
+- [ ] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
+- [ ] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above.
+- [ ] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server.
+- [x] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks. **Built on 2026-12-23,** before part 2, which waits for `IO` and `write` of the plan of the values.
+- [ ] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
+
+**What part 1 built (2026-12-23), with the decisions of the assistant:**
+
+- **The clock is one number in the line of the tasks** ([Task.c](../../runtime/Task.c)), so `time()`, `time_ns()`, `sleep` and a timer of the library read one clock. A time that the clock can not reach stays a sleep, and the test
+  ends at its limit, as before.
+- **The request of `run-tests` has a second number for each test:** whether it declares `outside_effect`. The traced run of a report has this number for each of its two programs, and the profile has the word too, so a profile of a
+  test shows what the test does. No new entry of the run process, no helper and no kind of question.
+- **`tasks` and `more_tasks`** are in the answers of `test` and `explain`. The first entry is the task of the test. `giulia run`, an instance and an executable give only the reason.
+- **A test that called C without the pure declaration had to declare the effect before,** and its result could stay when the C function was declared pure later. Such a test now runs each time.
+- **Two older faults of `giulia explain` are repaired with it,** because the test of the clock found them. When a changed test reached a task for the first time, the server in the language ended with `the index 1 is outside`: it did not
+  follow the description of the type of a closure to its code. When a changed test reached a call such as `+(Any, Int)` for the first time, both servers said `the run called a function that the test did not call before`: a call that
+  selects its method had code only when both programs have it.
+- **A small merge does not follow a function that is only a value to its methods.** The repair of `giulia explain` made `list_called_slots` follow the type of such a function, and the merge uses the same function. For `apply(total, 1)`, the
+  merge then named only `total(Int)` as missing, and not `total` with each method. `SmallMergeTest` found it, and `list_reached_slots` in [MergeReport.gl](../../server/MergeReport.gl) now stops at a type.
+- **The code of a test says that it declares the effect.** A test passed at the safety level 0 with its own clock, and then got `declares(outside_effect)`. Its machine code stayed equal, so the server showed the kept result and did not
+  run it. The text of the code now has the line `; a test with the clocks of the system`, so the two forms have two keys. Rejected: a look at the declaration of each test before the store is asked, because it costs 5,000 instructions
+  for each test of the program after each edit.
+- **`outside_count` counts only the tests that ran,** because the store keeps no result of such a test. The count over all tests made an edit in a program with 1,000 other tests 6.5 % more expensive.
+- **Measured:** 1,000 tests that each call `sleep(10)` need 0.83 s in all with the compile of their 1,042 functions, and 0.13 s when they run again, while 7 other jobs ran on the machine.
+
+**What part 5 built (2026-12-23), with the decisions of the assistant:**
+
+- **The generator is a copy of the rules of Julia in C** ([Random.c](../../runtime/Random.c)): the numbers of 64 bits, the ranges, the arrays of floats with their 8 generators in turn, the seeds with SHA-256, and the state of a new
+  task. The compiler has the forms in [Random.gl](../../compiler/Random.gl), because a function of the library can not have the type of the elements of an array yet.
+- **Three entries of the run process** and not two: one number, one array, one seed. The code makes the float of `rand()` from a number of the full range.
+- **A test that declares `outside_effect` starts with numbers of the system,** as it has the clock of the system. It runs each time.
+- **A seed holds in an instance for the later requests,** and a request that fails gives its numbers back, because the state is a part of the memory that a backup keeps.
+- **`Random.seed!` gives no value.** Julia gives the generator, which is no value of the language.
+- **Refused with a message:** a range with a step, a range of another type than `Int`, `rand(Bool)`, and two counts.
+- **The comparison `tasks`** has random numbers, elements, arrays and seeds in the tasks of its programs.
+- **Proof:** 24 rounds of the comparison `tasks` with 1,961 calls, and 5,000 seeds with 20 steps each for the C file alone, gave the results of stock Julia. Random faults in [Random.gl](../../compiler/Random.gl) showed two gaps of the
+  tests, which are closed: the array that a drawn element belongs to, and the call of `rand` that the report of a failed test names. The faults that no test finds change nothing that a program can see.
+
+**Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
+
+**What it needs:** about 10 entries of the run process, 7 for files and 3 for random numbers, and no new kind of question if the keys of the inputs can come from the server alone. Part 4 checks this first. The names of the language are in the
+seed, so a part with new names needs a new seed only when [CloneTest.jl](../../test/CloneTest.jl) passes its limit.
