@@ -121,6 +121,8 @@ A holder, an instance, a test, a program and an executable keep the limits of de
 - Large pages of the system (`MADV_HUGEPAGE`) gave no gain in a probe, so they are not built.
 - The read of the free memory keeps the error number of the last call of C. Without this, one of 69 test files failed: a search came between `mkdir` and the read of its error number.
 - With 9,200 functions, both forms gave the same answers to 7 requests, and stores with the same 990,789 rows.
+- The checks of the merge with 3eac233d on 2026-12-24: 75 of 77 test files passed at once. `HolderTest` passes after the correction of one expected answer, and `CloneTest` uses 11.5 % of the budget with a new seed, in place of
+  13.8 %. The seven comparisons `servers`, `store`, `collect`, `queries`, `loads`, `builds` and `instances` found no difference. No exact row differs from the run on the base by more than the spread between two runs.
 
 ## 5. The divided check
 
@@ -167,7 +169,7 @@ The probe measures all three, and step 3 builds the best one.
 
 Each step lands alone, after its own word of the owner.
 
-- [ ] **Step 1: the later search.** *Built on 2026-12-23 on the branch `later-search`. Measures 1 and 2 hold. Measure 3 and the land are open.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
+- [ ] **Step 1: the later search.** *Built on 2026-12-23 on the branch `later-search`. Measures 1 to 3 hold. The land is open.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
   check with 36,800 functions, which is more than the simulation IDE has without the library. *Done when* measures 1 to 3 hold, and the plan has the number of the memory. When the check needs more than 4 GB, the plan
   stops for a decision of the owner about the region.
 - [ ] **Step 2: the probe of the divided check.** A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
