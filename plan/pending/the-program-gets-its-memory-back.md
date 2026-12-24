@@ -17,6 +17,8 @@
 >
 > **The design of step 4, the scoped values and the dictionaries, is written and approved by the owner on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
 > Part 1, `WeakRef` and `@noinline`, is done on 2026-12-22.
+>
+> **`IdSet` comes before the dictionaries,** as part 4.1 of step 4. The owner approved [its design](#idset-comes-first) on 2026-12-24.
 
 ## 1. The goal
 
@@ -1216,7 +1218,7 @@ prices = Dict(Name("Pear") => 3)                    # Julia then does not find N
 
 ### Dictionaries
 
-- **`Dict{K,V}` and `IdDict{K,V}`** have the form of section 9. `Set{T}` and `IdSet{T}` hold a dictionary whose values are `nothing`, as in Julia. The abstract types are `AbstractDict{K,V}` and `AbstractSet{T}`.
+- **`Dict{K,V}` and `IdDict{K,V}`** have the form of section 9. `Set{T}` and `IdSet{T}` hold only the table of the keys, and no dictionary ([changed on 2026-12-24](#idset-comes-first)). The abstract types are `AbstractDict{K,V}` and `AbstractSet{T}`.
 - **Each entry keeps its hash.** So a larger table calls no function of the program.
 - **An exception in an own `hash` or `==`** leaves the dictionary as it was, because the dictionary first looks for the key and then changes.
 - **`get!(make, dictionary, key)`** looks for the key again after the call of `make`, because `make` can change the dictionary.
@@ -1244,7 +1246,7 @@ place of the loop would need a correction at each move.
 
 ### `IdSet` comes first
 
-> **Status (2026-12-24):** the owner asked for this design, and has not approved it. Nothing is built. Each point is a proposal of the assistant.
+> **Status (2026-12-24):** the owner asked for this design and approved it on the same day. The points are proposals of the assistant, which the owner approved with it. Nothing is built, and the build needs a word of the owner.
 
 **The problem.** The next goal is that the tests of the cells of the editor run in Giulia ([the roadmap](../../documentation/requirement/delivery-roadmap.md)). They need `IdSet`, a set that asks "is it the
 same object?" with `===`. The cells use it at one place, when a cell has more than 32 dependencies:
@@ -1293,7 +1295,7 @@ end
 
 | Point | Proposal | Rejected |
 |---|---|---|
-| The set and the dictionary | A set has no values. This changes one sentence of "Dictionaries" above, "`Set{T}` and `IdSet{T}` hold a dictionary whose values are `nothing`". | A set that holds a dictionary. `IdSet` then needs `IdDict` first, and that is most of part 4. The `IdSet` of Julia holds no dictionary either. |
+| The set and the dictionary | A set has no values. The first design of the dictionaries said that a set holds a dictionary whose values are `nothing`. | A set that holds a dictionary. `IdSet` then needs `IdDict` first, and that is most of part 4. The `IdSet` of Julia holds no dictionary either. |
 | The order | The order in which the program put the keys in, as decision 9 says for the others. The `IdSet` of Julia 1.14 has this order too, so the tests compare it directly. | |
 | The growth | 8 places at first, and two times the places when two thirds are full. The hashes stay, so a growth asks no `objectid` again. | |
 | `==` of two sets | It is in this part: two sets with the same keys are equal, as in Julia. | Without it, `==` compares two sets as objects and gives `false`, where Julia gives `true`. No message says so. |
@@ -1424,7 +1426,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The merge with the tuples whose count only the run knows** ([decision 194](../../documentation/design/architecture-decisions.md#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)):
       an own `iterate` can give such a tuple, and `iterate` of the language takes one. A program with a tuple of one part showed that the loop read the state after the body, and Julia reads it before. The state has a hidden variable now.
   - [ ] **`Pair` and `a => b`.**
-- [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Proposed on 2026-12-24, and not approved: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
+- [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
   - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
     the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most two times the time of Julia; and a program without a set has the
     same machine code as before. *Needs* part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and the own methods of `in` on `main`. It does not need `Pair`, `hash` or `iterate`.
