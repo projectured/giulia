@@ -266,9 +266,36 @@ end
                 @test contains(answer, "\"edit\": {\"program\": ")
                 @test wait_until(() -> has_one_holder(server))
             end
-            # Each edit takes about 21 MB. The next holder searches after 128 MB, when the two processes that share its memory end within 10 ms. On a busy machine
-            # they often end later, so only the memory after a pause has a limit: a holder without a request searches when it has 64 MB more than after its last search.
+            # Each edit takes about 21 MB. A holder without a request searches for free memory when it has 64 MB more than after its last search.
             @test wait_until(() -> read_own_memory(only(list_holders(server))) < 100)
+        end
+    end
+
+    @testset "a holder does not grow with each edit when the holder before it ends late" begin
+        # The agent makes one edit after the other, so no holder searches in a pause. Each edit takes about 21 MB, and the next holder searches after 128 MB.
+        list_requests(server) = [process.id for process in list_process_tree(getpid(server)) if process.name == "request"]
+        with_holders() do send, server, folder
+            make_function(index, limit) = "function work_$index(x::Int)\n    return x + $(index + limit)\nend\n"
+            send("set", "main"; input = join(make_function(index, 0) for index in 1:200) *
+                                        "function test_works()\n    return $(join(("work_$index(0)" for index in 1:200), " + ")) > 0\nend\n")
+            send("start", "main", "work")
+            @test wait_until(() -> has_one_holder(server))
+            holder = only(list_holders(server))
+            memories = map(1:12) do limit
+                # The process of the edit before can still end now.
+                earlier_requests = list_requests(server)
+                edit = @async send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100))
+                # The holder stops after it made the copy for the edit, and goes on 50 ms after the answer.
+                @test wait_until(() -> !isempty(setdiff(list_requests(server), earlier_requests)))
+                ccall(:kill, Cint, (Cint, Cint), holder, 19)                     # `SIGSTOP`
+                @test contains(last(fetch(edit)), "\"edit\": {\"program\": ")
+                sleep(0.05)
+                ccall(:kill, Cint, (Cint, Cint), holder, 18)                     # `SIGCONT`
+                @test wait_until(() -> length(setdiff(list_holders(server), holder)) == 1)
+                holder = only(setdiff(list_holders(server), holder))
+                return read_own_memory(holder)
+            end
+            @test maximum(memories) < 240
         end
     end
 
