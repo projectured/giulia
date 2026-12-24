@@ -56,7 +56,7 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
-// is a union or `Any`: it has the type numbers of its members in the place of the supertypes, and `Any` has a 0 there. `DESCRIPTION_TUPLE` is the kind
+// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes, `Any` has a 0 there, and `Type` has `DataType`. `DESCRIPTION_TUPLE` is the kind
 // of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
 // `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value
 // has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on.
@@ -664,6 +664,7 @@ typedef struct {
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
+//   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
 //   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
 //                                                      machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
@@ -685,6 +686,9 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW, FAULT_FILE = 39 };
+// What a program read before its first write, when the code does not give a field: an element of an array, a field whose text the machine has, or an element or a field
+// whose `UndefRefError` the program threw itself.
+enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
 // The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
 // without a definite number of fields, as an abstract type.
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };

@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. The obstacle of a default constructor is its struct. Part 6 is on `main` up to here since 2026-12-22. Part 6.3, the rows of section 10 from the real server, is done. Part 6.4, the measures on a quiet machine, is done, and [section 13](#13-the-proof-and-the-measures) has the report: a call holds its limit against Julia, and the time of an edit, the time of the compiler and the memory of the selections do not hold theirs. How to continue with these three is open. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. The obstacle of a default constructor is its struct. Part 6 is on `main` up to here since 2026-12-22. Part 6.3, the rows of section 10 from the real server, is done. Part 6.4, the measures on a quiet machine, is done, and [section 13](#13-the-proof-and-the-measures) has the report: a call holds its limit against Julia, and the time of an edit, the time of the compiler and the memory of the selections do not hold theirs. The same section has what the owner decided about these three. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -446,7 +446,7 @@ One difference stops the plan until its cause is known.
 | 2 | a call that selects one of 400 methods at run time, after its first time | the time of Julia. The probe of step 1: 0.17 of it |
 | 3 | a program with abstract types, closures and type parameters, with exact codes where `codes` proposes them | 1.2 times the time of Julia |
 | 4 | the same program with only general codes | a report |
-| 5 | the compile of the compiler by itself, which uses no new part | 5 % slower than before this plan |
+| 5 | the compile of the compiler by itself, which uses no new part | no limit since 2026-12-24. Before, 5 % slower than before this plan |
 | 6 | memory that a test process has alone after 10,000 different selections | 1 MB more than today |
 | 7 | the number and the size of the machine codes of the program of measure 3, against Julia | a report |
 
@@ -455,7 +455,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ### The report of the measures 1, 2, 5 and 6
 
 Measured on 2026-12-24 from 06:30 to 06:35, on `main` 1bd54ab4, with four cores of a machine on which no other program used more than 0.3 cores while a time was measured. The
-command is `julia --project test/run-selection-measures.jl limits`. The measures 3, 4 and 7 wait for steps 4 and 5.
+command is `julia --project test/run-selection-measures.jl limits`, which also had measure 5 then. The measures 3, 4 and 7 wait for steps 4 and 5.
 
 | | Measure | Limit | Result | |
 |---|---|---|---|---|
@@ -479,14 +479,16 @@ such as the facts about a method and the conditions of a struct. The compiler of
 list of the selections that the test gives to the server 313 kB. These three come from the sizes in the code, and about 80 kB have no known cause. A row had 40 bytes until 2026-12-23, and the
 result was 1,820 kB then.
 
-**How to continue** is open. These are proposals of the assistant, and the owner decides:
+**How to continue.** The owner agreed on 2026-12-24 to these three proposals of the assistant:
 
-1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. A probe comes first. It measures how much of the
-   531 ms remains, because nobody knows yet if this change alone reaches 100 ms.
-2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The measure `CompilerRounds` of
-   `measure/record.tsv` already finds each change that makes the compiler slower.
+1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decides about this change after a probe.
+   The probe of 2026-12-24 has this change in `find_test_answer`, on `main` fe293417. An edit in the program of the measure then needs 75 ms in place of 464 ms, as the median of 25 edits for each
+   version, one version after the other on a machine with other jobs. So the change reaches the limit. With 1,000 functions, the median is 53 ms in place of 287 ms with 400 methods, 25 ms in place of
+   45 ms with 100, and 19 ms in place of 16 ms with 10. The second edit after a load still needs 286 ms.
+2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
+   source of 2bb1785, instructions" of `measure/record.tsv` already finds each change that makes the compiler slower, because its source stays the same. Done on 2026-12-24.
 3. *Measure 6:* a row gets 24 bytes, and the table grows when it is three quarters full. 10,000 rows then need 16,384 places, which are 384 kB, so the result is about 930 kB. One of the two changes
-   alone does not reach the limit.
+   alone does not reach the limit. Done on 2026-12-24: the measure gives 952 kB, so the limit holds.
 
 ## 14. Not in this plan
 
@@ -2103,6 +2105,11 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 3: the general code,** with the types that only the run makes. *Done when* each test of part 2 gives the same result with only general codes, or stops with the message of an operation that
   Giulia does not have yet, and the layouts of 10,000 random types are equal in the compiler and in the run process.
 - [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia.
+  **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
+  `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
+  **`NamedTuple` as a value stays as it is on this branch,** although `NamedTuple isa DataType` is `true` in Giulia and `false` in Julia (fault 54). A tried change refused `NamedTuple` as a value, as `Type`: one condition in `find_name_type!` and in
+  `check_asked_name!`, and one in `get_called_type` of the run process. It is not taken, because it refuses a program that is right today, `fail_show_type` of [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which prints `NamedTuple` as Julia does. The answer of `isa` is
+  a question about types, and the branch `type-questions` repairs it.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
   layout of a `Box{Old}` that a variable can hold is refused.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general
@@ -2524,9 +2531,28 @@ call `f(x)`, and `s(Int)` is blocked by the exact code. After the repair of this
 circles. Each blocked function leads to a message, and each order of the edits gives the same checks. The package also got a check for an exact code that only an obstacle names, because the walk
 to the error stopped with a fault there.
 
+**The circle through a call that selects its method when the program runs,** on 2026-12-24 (fault 50), on the branch `obstacle-of-a-selection`. `g(x::Any)` returns `h(1)`, and `h(x::T)` calls `g(y)`
+with a value `y` of the type `Any` and returns `h(Box(x))`. The compiler closes the circle with an answer for each function of it. In that answer, the obstacle of the call `g(y)` was the slot
+`select g(Any)`, as while a method waits for an answer. But no later check replaced it. This slot has no definition and no answer about a function, so `set` in the new server ended with a fault.
+The obstacle is a method now, first one of the circle (`find_select_obstacle`).
+
+**An exact code with deep types after an edit,** on 2026-12-24, on the same branch. `h(x::T)` returns `h(Box(x))`, so the check stops at a type above the limit of the depth. When an edit takes the
+type parameter away, the question about the result type of this exact code has no reader, but the server computes its answer again. The text of the error named the type parameter, and `set` ended
+with a fault. The slot has no function then (`compute_deep_result_type`), as each other exact code of a method that changed so. The fault is on `main` since part 2. *Checked:* 3,714 random
+programs with circles, one after the other in one server, without a fault and without a blocked function that has no message.
+
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
 in place of 4.3 %. The new test files cost about 7 %.
+
+**The default value of a keyword that does not fit an exact code,** on 2026-12-24 (fault 56), on the branch `default-of-a-keyword`. In `scale(x::T; factor::Int = x)`, the call `scale(Box(1))` gives a box
+for a number. An exact code has no error of types, so the check said nothing. But the code of the keywords passed the box to the code with the body, which takes a number. The result was code that
+LLVM refuses, or a run that crashed or gave a wrong value, as for `y::Vector{T} = [1]`. For the refused code, the edit had no error, and only the blocked test had the message of LLVM. The code of the keywords tests each default value of an exact code
+now. Stock Julia computes all default values first, and then its hidden method with the body does not take them. So the exception is a `MethodError`, and not the `TypeError` for a wrong value that the
+call gives. The machine code has no such test when the value always fits. When the value never fits, each definition that leads to the call gets the warning `the keyword factor needs Int, x gives Box,
+so the run stops there`. *Rejected:* an error in the check, because the types of an exact code give no error at any other place. *Checked:* random methods with default values of arguments and keywords,
+beside stock Julia. In 1,440 programs, 4,959 calls do the same, or end in both. *Open:* a call with keywords that leaves out an argument whose default value does not fit still ends without an
+exception, with the text `there is no …`.
 
 **The memory of the kinds:** `harmless` needs 6,275 MB in a process with four rounds from the seed 1000, and 5,672 MB with `main`. So its number in `MEMORY_OF_KINDS` is 6.5 now. `questions` needs up to 4,541 MB with 75
 edits for each round, which is not more than with `main` (5,307 MB with other seeds). `reports` needs 5,677 MB, `instances` 4,281 MB, `builds` 3,837 MB and `executables` 3,770 MB.

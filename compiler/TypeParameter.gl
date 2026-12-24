@@ -199,7 +199,7 @@ function has_two_lists(names::TextTable, type::Int)
     return false
 end
 
-# Why the compiler has no layout and no code for a type, because it or a part of it is `Type` or `Val`, or has two lists in braces, or "".
+# Why the compiler has no layout and no code for a type, because it or a part of it is `Type{T}` or `Val`, or has two lists in braces, or "".
 function describe_unchecked_type(names::TextTable, type::Int)::String
     if is_plain_type(type)
         return ""
@@ -218,7 +218,7 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
             end
             return ""
         end
-    elseif type != NAME_TYPE_TYPE && type != NAME_VAL
+    elseif type != NAME_VAL
         return ""
     end
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])

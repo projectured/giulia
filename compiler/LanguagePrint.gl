@@ -475,7 +475,11 @@ const PRINT_FUNCTIONS = """
                 if index > 1
                     write(io, ", ")
                 end
-                show(io, part(value, index))
+                if ask(3, value, index) == 0
+                    write(io, "#undef")
+                else
+                    show(io, part(value, index))
+                end
             end
         else
             inner = enter(io, value, Any)
@@ -484,7 +488,11 @@ const PRINT_FUNCTIONS = """
                     if index > 1
                         write(io, ", ")
                     end
-                    show(inner, part(value, index))
+                    if ask(3, value, index) == 0
+                        write(inner, "#undef")
+                    else
+                        show(inner, part(value, index))
+                    end
                 end
             end
         end
@@ -1083,7 +1091,15 @@ function add_print_value!(body::PrintBody, names::TextTable, value::String, type
     end
 end
 
+# Add the start of the print of an element or of a field at an index, which can be without a value: Julia prints `#undef` for it.
+function add_undefined_lines!(body::PrintBody, index::String)
+    add_print_line!(body, combine_texts(["if ask(3, value, ", index, ") == 0"]))
+    add_print_text!(body, "#undef")
+    add_print_line!(body, "else")
+end
+
 function add_struct_lines!(body::PrintBody, program::Program, type::Int)
+    checker = make_slot_checker(program, type)
     push!(body.parts, "type_name(value)")
     add_print_text!(body, "(")
     types = list_shown_fields(program, type)
@@ -1100,10 +1116,17 @@ function add_struct_lines!(body::PrintBody, program::Program, type::Int)
             add_print_text!(body, ", ")
         end
         field = combine_texts(["value.field", make_number_text(index)])
+        can_miss = can_be_empty(checker, type, index)
+        if can_miss
+            add_undefined_lines!(body, make_number_text(index))
+        end
         if is_plain_field(program, types[index], [type])
             add_print_value!(body, program.names, field, types[index], false)
         else
             add_print_line!(body, combine_texts(["show(inner, ", field, ")"]))
+        end
+        if can_miss
+            add_print_line!(body, "end")
         end
     end
     if needs_context
@@ -1137,9 +1160,7 @@ function add_array_lines!(body::PrintBody, program::Program, type::Int)
     push!(body.parts, "separator")
     can_miss = can_be_undefined(make_slot_checker(program, type), element)
     if can_miss
-        add_print_line!(body, "if ask(3, value, index) == 0")
-        add_print_text!(body, "#undef")
-        add_print_line!(body, "else")
+        add_undefined_lines!(body, "index")
     end
     if has_own_place
         add_print_line!(body, "show(inner, value[index])")

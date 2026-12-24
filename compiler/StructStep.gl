@@ -44,6 +44,12 @@ function list_field_conditions(checker::FunctionChecker, node::Node)
     return Int[]
 end
 
+# Whether a call of `new` leaves a field of a `mutable struct` without a value. The code after the call fills the object, so the call counts as a change of the
+# object, and the condition of the struct holds at the end of the method.
+function leaves_field_empty(layout::Layout, node::Node)
+    return layout.is_mutable && length(node.children) < length(layout.field_types)
+end
+
 # Whether the condition of a struct reads a field of it. The value of the condition goes to no method, so each read of it names its field.
 function is_condition_field(program::Program, type::Int, field::Int)
     if field == 0 || !ask_layout(program, type).has_condition
@@ -53,9 +59,11 @@ function is_condition_field(program::Program, type::Int, field::Int)
     return tree.kind == NODE_FUNCTION && reads_field(tree.children[3], tree.children[1].children[1].name, field)
 end
 
-# Whether a tree reads a field of the variable with a name.
+# Whether a tree reads a field of the variable with a name. `isdefined(list, :items)` reads it too.
 function reads_field(node::Node, variable::Int, field::Int)::Bool
     if node.kind == NODE_FIELD && node.name == field && node.children[1].kind == NODE_NAME && node.children[1].name == variable
+        return true
+    elseif asks_for_field(node) && node.children[2].name == field && node.children[1].kind == NODE_NAME && node.children[1].name == variable
         return true
     end
     for child in node.children
@@ -253,7 +261,11 @@ end
 
 function add_make_step!(checker::FunctionChecker, node::Node)
     if has_struct_condition(checker, node.type)
-        push!(checker.struct_steps, StructStep(BREAK_MAKE, node.number, node.type, 0, Int[]))
+        kind = BREAK_MAKE
+        if leaves_field_empty(get_layout!(checker, node.type), node)
+            kind = BREAK_FIELD
+        end
+        push!(checker.struct_steps, StructStep(kind, node.number, node.type, 0, Int[]))
     end
 end
 

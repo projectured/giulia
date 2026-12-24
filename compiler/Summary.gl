@@ -1437,6 +1437,19 @@ function can_be_tuple(names::TextTable, type::Int)::Bool
     return type == NAME_ANY || type == NAME_NAMED_TUPLE || is_tuple_type(names, type)
 end
 
+# The read of a field that a `new` can leave without a value.
+function add_empty_field_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    type = node.children[1].type
+    if type == 0 || node.type == 0 || type == NAME_NAMED_TUPLE
+        return
+    end
+    struct_type = find_field_struct(checker.program, type)
+    if struct_type != 0 && node.target != 0 && can_be_empty(checker, struct_type, node.target) ||
+       struct_type == 0 && can_open_field_be_empty(checker.program, node.name, type)
+        add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
+    end
+end
+
 # The use of a field throws when the object can be of a type without the field. When the compiler does not know the struct of the object, the run finds
 # the field by its name.
 function add_field_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
@@ -1551,6 +1564,10 @@ function add_named_read_steps!(facts::LocalFacts, checker::FunctionChecker, node
     type = node.children[1].type
     struct_type = find_field_struct(program, type)
     add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    if type != NAME_NAMED_TUPLE && !is_tuple_type(program.names, type) && (struct_type == 0 || has_empty_field(checker, struct_type))
+        # The name is a value, so a field of each struct can be the one that the run finds.
+        add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
+    end
     if is_tuple_type(program.names, type) || type == NAME_NAMED_TUPLE
         add_open_step!(facts, STEP_OPEN_USE, node.name, node.number)
         add_make!(facts, checker, node.name, node)
@@ -1907,6 +1924,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         else
             add_reference_read!(facts, checker, node)
             add_field_steps!(facts, checker, node)
+            add_empty_field_throws!(facts, checker, node)
             add_read_box!(facts, checker, node)
         end
         if !can_hold_object(program, node.type)
