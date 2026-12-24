@@ -941,7 +941,8 @@ typedef struct HolderType {
 } HolderType;
 
 // Whether no value of a type is or holds an address of a value in Julia, as `has_no_address` of `compiler/Checker.gl` says. A type that is also around itself, such as
-// `Link{Int}` with a field `Union{Nothing,Link{Int}}`, holds the address of its inner value.
+// `Link{Int}` with a field `Union{Nothing,Link{Int}}`, holds the address of its inner value. A tuple without names that has a union as a part is
+// behind an address, because its type is not exact.
 static bool has_no_address(char **table, int64_t type, const HolderType *holders) {
     for (const HolderType *holder = holders; holder; holder = holder->next)
         if (holder->type == type) return false;
@@ -955,8 +956,11 @@ static bool has_no_address(char **table, int64_t type, const HolderType *holders
         return true;
     }
     if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return false;
-    for (int64_t index = 0; (part->kind == VALUE_STRUCT || is_inline_tuple_kind(part->kind)) && index < part->count; index++)
-        if (!has_no_address(table, part->fields[2 * index + 1], &inner)) return false;
+    for (int64_t index = 0; (part->kind == VALUE_STRUCT || is_inline_tuple_kind(part->kind)) && index < part->count; index++) {
+        const int64_t field = part->fields[2 * index + 1];
+        const bool is_exact = part->kind != VALUE_TUPLE || ((const TypeDescription *)table[field])->kind != DESCRIPTION_UNION;
+        if (!is_exact || !has_no_address(table, field, &inner)) return false;
+    }
     return true;
 }
 

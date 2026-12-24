@@ -623,7 +623,7 @@ const INNER_TYPES = """
     end
     struct Paired{T}
         pair::Tuple{Int8,Maybe{T}}
-        other::Tuple{T,T,Int8}
+        named::Tuple{T,Union{Nothing,T}}
     end
     struct Listed{T}
         list::Vector{Maybe{T}}
@@ -670,7 +670,7 @@ const INNER_TYPES = """
         return Even{T}(value, Union{Nothing,Even{T}}[nothing, Even{T}(value, nothing, nothing)], Leaf{Even{T}}(Even{T}(value, nothing, nothing), value))
     end
     function make_paired(value::T)::Any where {T}
-        return Paired{T}((Int8(5), Maybe{T}(nothing, 6)), (value, value, Int8(7)))
+        return Paired{T}((Int8(5), Maybe{T}(nothing, 6)), (value, value))
     end
     function make_listed(value::T)::Any where {T}
         return Listed{T}([Maybe{T}(value, 7)], [Link{T}(value, nothing)], Outer{T}(8, Maybe{T}(value, 9)))
@@ -703,6 +703,55 @@ const INNER_CALLS = ["$name(hide($value))" for name in ("read_links", "read_oute
 
 @testset "a type that the run makes can hold itself or a type without a description" begin
     @test find_call_differences(INNER_TYPES, INNER_CALLS) == []
+end
+
+# Julia keeps the values of a union in an array or a field, and the first one is `nothing`, when no type of the union is behind an address. A tuple type without names is
+# behind one when a part has no exact type.
+const FILLED_TYPES = ["Tuple{T,T}", "Tuple{T,Union{Nothing,T}}", "Tuple{Union{T,Bool}}", "Tuple{T,Any}", "Tuple{T,Real}", "Tuple{T,Type}", "Tuple{T,DataType}", "Tuple{Vararg{T}}", "Tuple{T,Vararg{Int8}}",
+                      "Tuple{T,Tuple{T,Int8}}", "Tuple{T,Tuple{Union{Nothing,T}}}", "Tuple{T,Held{T}}", "Tuple{T,Held}", "Tuple{T,Slot{T}}",
+                      "@NamedTuple{a::T}", "@NamedTuple{a::Union{Nothing,T},b::T}", "@NamedTuple{a::Any}", "@NamedTuple{a::Tuple{T,T}}",
+                      "Held{T}", "Slot{T}", "Paired{T}", "Union{T,Tuple{Union{T,Bool}}}", "Held{Tuple{T,Union{Nothing,T}}}", "Held{Union{Nothing,T}}"]
+const FILLED_HEAD = """
+    struct Held{T}
+        value::Union{Nothing,T}
+        size::Int8
+    end
+    mutable struct Slot{T}
+        value::T
+    end
+    struct Paired{T}
+        pair::Tuple{T,Union{Nothing,T}}
+    end
+    mutable struct Empty{T}
+        size::Int8
+        value::T
+        function Empty{T}() where {T}
+            return new{T}(1)
+        end
+    end
+    function hide(value)::Any
+        return value
+    end
+    """
+make_filled_functions(index, type, name, parameters) = """
+    function make_array_$index(value::$name)::Any$parameters
+        return Vector{Union{Nothing,$type}}(undef, 2)
+    end
+    function make_field_$index(value::$name)::Any$parameters
+        return Empty{Union{Nothing,$type}}()
+    end
+    """
+
+@testset "an element or a field without a value is nothing when no type of the union is behind an address" begin
+    calls(value) = [call for index in eachindex(FILLED_TYPES) for call in ("string(make_array_$index($value)[2] === nothing)", "string(make_field_$index($value).value === nothing)")]
+    for (name, type) in ("Int" => "Int", "String" => "String")
+        exact = join(make_filled_functions(index, replace(text, r"\bT\b" => type), name, "") for (index, text) in enumerate(FILLED_TYPES))
+        @test find_call_differences(FILLED_HEAD * exact, calls(name == "Int" ? "1" : "\"a\"")) == []
+    end
+    general = join(make_filled_functions(index, text, "T", " where {T}") for (index, text) in enumerate(FILLED_TYPES))
+    for value in ("1", "\"a\"", "1.5")
+        @test find_call_differences(FILLED_HEAD * general, calls("hide($value)")) == []
+    end
 end
 
 # The name of `Two{T,T}` is two times as long as that of `T`, so a type that holds itself again in each step fills the memory with its name.
