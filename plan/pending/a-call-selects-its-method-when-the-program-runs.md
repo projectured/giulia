@@ -2683,6 +2683,8 @@ What the language has for open values then does the work: a field by its name, a
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
     type for `is_abstract_type` and `is_open_type`, so a place that asks `is_open_type` asks `is_open_tuple_type` first. The branch that comes to `main` second does the merge.
+    The session of the lands decided on 2026-12-24 that this is `general-codes`. A trial shows conflicts in 29 files. So this branch takes the trial merge of the tuples as soon as it is green, and before that it
+    changes `runtime/Machine.c`, `Selection.gl` and `LlvmTuple.gl` only where part 3 needs it.
   - *The speed of a general code,* measured on 2026-12-24 on `804caf6d` with 3,000,000 steps and with the normal search for free memory: 14 ns for each element of a `for` with `+`, 14 ns for each index with `==`, 19 ns
     for a call of a method that gives its argument, 80 ns for a `Box{T}`, and 55 ns for a `put!` that adds to a list and counts. A sort of 1,000 numbers needs 8.5 ms, and 0.12 ms with exact codes. The two codes gave the
     same results. The tests set `GIULIA_SEARCH_EACH=100`, so a time that a test measures is many times larger and grows with the memory that lives.
