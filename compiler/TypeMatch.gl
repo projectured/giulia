@@ -118,6 +118,9 @@ function put_exact_types!(names::TextTable, slot::Int, tree::Node)
         end
     end
     tree.children = kept
+    for type in list_argument_nodes(tree)
+        type.name = put_argument_types(names, type.name, parameters, slot_types)
+    end
     replace_tree_parameters!(names, tree, parameters, list_found_types(parameters, slot_types))
 end
 
@@ -130,6 +133,50 @@ function list_found_types(parameters::Vector{Node}, types::Vector{Int})
         end
     end
     return found
+end
+
+# The type of an argument of an exact code, from the type that the method writes. `types` has a 0 for each type parameter that the call leaves without a type.
+function put_argument_types(names::TextTable, type::Int, parameters::Vector{Node}, types::Vector{Int})
+    if has_number(types, 0)
+        kept = remove_lost_parts(names, type, parameters, types)
+        if kept != 0
+            type = kept
+        end
+    end
+    return replace_parameters(names, type, parameters, list_found_types(parameters, types))
+end
+
+# A type without the parts that no value of a call has, because the call leaves a type parameter without a type: a member of a union that names this type parameter,
+# and a part of a tuple that repeats. So `Union{Nothing,T}` is `Nothing`, and `Tuple{Int,Vararg{T}}` is `Tuple{Int}`. It is 0 when each value of the type gives the
+# type parameter a type.
+function remove_lost_parts(names::TextTable, type::Int, parameters::Vector{Node}, types::Vector{Int})::Int
+    if is_limit(names, type)
+        limit = remove_lost_parts(names, get_limit_type(names, type), parameters, types)
+        if limit == 0
+            return 0
+        end
+        return make_limit(names, limit)
+    elseif !has_braces(names, type)
+        for index in 1:length(types)
+            if parameters[index].name == type && types[index] == 0
+                return 0
+            end
+        end
+        return type
+    end
+    parts = Int[]
+    for part in get_type_arguments(names, type)
+        kept = remove_lost_parts(names, part, parameters, types)
+        if kept != 0
+            push!(parts, kept)
+        elseif !is_union_type(names, type) && !is_repeated_part(names, part)
+            return 0
+        end
+    end
+    if length(parts) == 0 && is_union_type(names, type)
+        return 0
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
 end
 
 # The tree of an exact code, or a `NODE_NONE` when an edit took the type parameters or the method away.

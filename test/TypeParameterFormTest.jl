@@ -685,6 +685,38 @@ const KNOWN_CALLS = [["take_$index($value, hide($(isodd(index + place) ? "1" : "
     @test [(KNOWN_CALLS[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
 end
 
+# A call can leave a type parameter without a type: no value of the call is in the member of the union that names it, or in the part that repeats. Each line has the head of a method
+# and the values of its calls.
+const LOST_HEADS = [
+    "(value::Union{Nothing,T}) where {T}" => ["nothing", "1", "[nothing]"],
+    "(value::Union{Int,Vector{T}}) where {T}" => ["1", "[1]"],
+    "(value::Union{Int,Vector{<:T}}) where {T}" => ["1", "[1]"],
+    "(value::Union{Int,Box{T}}) where {T}" => ["1", "Box{Int}(1)"],
+    "(value::Union{Int,Box{T}}) where {T<:Real}" => ["1", "Box{Int}(1)"],
+    "(value::Union{Nothing,T,Vector{S}}) where {T,S}" => ["nothing", "1"],
+    "(value::Union{Nothing,Vector{T},Box{S}}) where {T,S}" => ["nothing", "[1]", "Box{Int}(1)"],
+    "(value::Tuple{Vararg{T}}) where {T}" => ["()", "(1, 2)"],
+    "(value::Tuple{Int,Vararg{T}}) where {T}" => ["(1,)", "(1, \"a\")"],
+    "(value::Union{Int,Tuple{Vararg{T}}}) where {T}" => ["1", "()", "(1,)"],
+    "(value::Tuple{Union{Nothing,T},Int}) where {T}" => ["(nothing, 1)", "(2, 1)"],
+    "(value::@NamedTuple{a::Union{Nothing,T}}) where {T}" => ["(a = nothing,)"],
+    "(value::Vector{Union{Nothing,T}}) where {T}" => ["[nothing]", "Nothing[]", "Union{Nothing,Int}[1]"],
+    "(value::Vector{<:Union{Nothing,Vector{T}}}) where {T}" => ["[nothing]", "[[1]]"],
+    "(value::Box{Union{Nothing,T}}) where {T}" => ["Box{Nothing}(nothing)", "Box{Union{Nothing,Int}}(1)"],
+    "(value::S) where {T,S<:Union{Int,Vector{T}}}" => ["1", "[1]"],
+    "(value::Union{Nothing,T}, other::Union{Nothing,T}) where {T}" => ["nothing, nothing", "nothing, 1", "1, nothing", "1, 2"],
+    "(value::Union{Nothing,T}, count::Int = 3) where {T}" => ["nothing", "nothing, 4", "1, 4"],
+    "(value::Union{Nothing,T}; count::Int = 3) where {T}" => ["nothing", "nothing; count = 4", "1"]]
+const LOST_CALLS = [(index, values) for (index, (_, calls)) in enumerate(LOST_HEADS) for values in calls]
+
+@testset "a call that leaves a type parameter without a type runs the method" begin
+    definitions = join("function use_$index$head\n    if value === nothing\n        return \"none\"\n    end\n    return repr(value)\nend\n" for (index, (head, _)) in enumerate(LOST_HEADS))
+    calls = ["use_$index($values)" for (index, values) in LOST_CALLS]
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
 # A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.
 const REPEATED_HEADS = [
     "(a::Vector{<:Tuple{T,T}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]", "Tuple{Any,Int}[]", "Tuple{Vector,Vector}[]", "Tuple{Vector{Any},Vector{Any}}[]", "Tuple{Tuple{Any},Tuple{Any}}[]",

@@ -2446,6 +2446,16 @@ code gives. The method now blocks the function that asks, as it blocks a functio
 (`list_numbered_types`). An error in the body of a method blocks no question. The errors behind the print functions (`LanguageError.gl`) are another case: they are errors of the caller, and this one has its error
 at the method.
 
+**A call that leaves a type parameter without a type,** on 2026-12-24, on the branch `union-without-a-type`. The fault is on `main` since part 2. For `pick(value::Union{Nothing,T}) where {T}`, the call `pick(nothing)` was
+refused with "there is no type T", and stock Julia runs the method. The exact code kept `T` in the type of its argument. The type of the argument is now the one without the parts that no value of the call has
+(`put_argument_types`, `remove_lost_parts`), as stock Julia shows it in about 50 calls:
+
+- A member of a union that names `T` goes away: `Union{Nothing,T}` is `Nothing`, and `Vector{Union{Nothing,T}}` is `Vector{Nothing}`.
+- A part of a tuple that repeats goes away: `Tuple{Int,Vararg{T}}` is `Tuple{Int}`.
+- A use of `T` in the body stays an error at its place, because Julia throws an `UndefVarError` there.
+
+`take(value::Union{Nothing,T}, count::Int = 3) where {T}` with the call `take(1)` is still refused, because its short form passes on a value of the type `Union{Nothing,Int}`. Part 3 gives it.
+
 **Open: the limit of a struct in the order of two methods,** found on 2026-12-24 by the session of the tuples. The fault is on `main`, and it is rare. For `struct Box{T<:Union{Int,String}}`, stock Julia compares two methods
 without the limit of the struct, and the compiler puts this limit into `Box{<:Real}` first:
 

@@ -595,9 +595,8 @@ function get_method_types(program::Program, method::Int)::Vector{Int}
         if length(signature.parameters) != length(exact_types)
             return types
         end
-        exact_types = list_found_types(signature.parameters, exact_types)
         for index in 1:count_arguments(program, method, signature)
-            types[index] = replace_parameters(program.names, signature.types[index], signature.parameters, exact_types)
+            types[index] = put_argument_types(program.names, signature.types[index], signature.parameters, exact_types)
         end
         return types
     end
