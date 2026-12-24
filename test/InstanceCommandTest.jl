@@ -1541,6 +1541,84 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an update compares the closures of each kind of method, and the types that a closure has in its name" begin
+        text = """
+            struct Card
+                size::Int
+            end
+            struct Held{T}
+                count::Int
+            end
+            struct Cell{T}
+                compute::Function
+                function Cell{T}(value::T) where {T}
+                    return new(() -> value)
+                end
+            end
+            function make_reader(value::T) where {T}
+                return () -> T
+            end
+            function make_adder(value::T, count::Int) where {T}
+                return (other::Int) -> other + count
+            end
+            function make_default(count::Int, compute::Function = () -> 40)
+                return compute
+            end
+            function make_keyword(count::Int; step::Int = 2)
+                return () -> count + step
+            end
+            function wrap(value::T) where {T}
+                return Held{T}(1)
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            function hold(value::Any)
+                return value
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", answer))
+            ask_values() = [ask_value(code) for code in ("reader()", "nested()", "adder(1)", "cell()", "chosen()", "keyword()")]
+            old_adder = ("closure 1 of make_adder(Any, Int) where {Card}", 1, ["adder"])
+            old_cell = ("closure 1 of Cell{#1}(#1) where {Int}", 1, ["cell"])
+            old_keyword = ("closure 1 of make_keyword(Int; step::Int)", 1, ["keyword"])
+            ask_json(send, "start", "main", "a")
+            ask_value("reader = hold(make_reader(Card(1)))\nnested = hold(make_reader(Held{Card}(1)))\nadder = hold(make_adder(Card(1), 5))\ncell = hold(Cell{Int}(7).compute)")
+            ask_value("chosen = hold(make_default(3))\nkeyword = hold(make_keyword(3))\nheld = hold(wrap(double))\nother = hold(make_reader(1))")
+            @test ask_values() == ["Card", "Held{Card}", "6", "7", "40", "5"]
+            # The closures keep only the type `Card`, so another layout or another name lets them stay. Each one has the code of now.
+            newer = replace(text, "size::Int" => "size::Int\n    color::Int", "other + count" => "other + count + 100", "() -> value)" => "() -> [value])", "() -> 40" => "() -> 140",
+                "count + step" => "count + step + 100")
+            set_program!(send, newer)
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_values() == ["Card", "Held{Card}", "106", "[7]", "140", "105"]
+            # Closures with other variables.
+            set_program!(send, replace(newer, "other + count + 100" => "other", "() -> [value])" => "() -> 1)", "count + step + 100" => "count"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [old_cell, old_adder, old_keyword]
+            # A closure of a method that has one type parameter more now.
+            set_program!(send, replace(newer, "count::Int) where {T}" => "count::S) where {T,S<:Int}"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [old_adder]
+            set_program!(send, newer)
+            @test ask_json(send, "rename", "main", "Card", "Sheet")["code"] == 0
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_values()[1:2] == ["Sheet", "Held{Sheet}"]
+            # A type that is gone.
+            for name in ("Sheet", "double(Int)", "make_default", "Cell")
+                @test ask_json(send, "delete", "main", name)["code"] == 0
+            end
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Held{typeof(double)}", 1, ["held"]), old_cell, ("closure 1 of default make_default(Int)", 1, ["chosen"]),
+                  ("closure 1 of make_adder(Any, Int) where {Sheet}", 1, ["adder"]), ("closure 1 of make_reader(Any) where {Held{Sheet}}", 1, ["nested"]),
+                  ("closure 1 of make_reader(Any) where {Sheet}", 1, ["reader"])]
+            ask_json(send, "forget", "a", "reader", "nested", "adder", "held", "chosen", "cell")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test [ask_value("other()"), ask_value("keyword()")] == ["Int64", "105"]
+        end
+    end
+
     @testset "an address that C keeps refuses an update only when its value can not stay" begin
         text = """
             mutable struct Row

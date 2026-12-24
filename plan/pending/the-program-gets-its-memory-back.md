@@ -1392,8 +1392,16 @@ another number for it, or a new order after an update. Section 10 says that such
   - Some updates pass now that an earlier version refused. An example is `holder.item::Any` with a `Box` in it, when the edit changed `Round`.
   - **A type has other supertypes also when a type in its braces has them.** A place of the type `Held{<:Shape}` has a `Held{Box}`, and an edit takes `Box` away from `Shape`. The instance can have no
     entry for `Box`, so a look at the types of its table alone found no change, and the update passed. Found and corrected on 2026-12-24, with a test.
-  - **Open until the general codes are on `main`:** a closure of a method with type parameters keeps the types of its call, as a number that is the address of a list. The check sees only the number. A test
-    must show what an update does when such a type is gone.
+  - **The closures of a method with type parameters had no check at all.** `has_function` looked for the method `make_adder(Any) where {Card}` in the list of the methods, which has only `make_adder(Any)`.
+    So the server knew no such closure. An update passed when the method was gone or when the closure had other variables, and a later call ran the old code. `main` has this fault too. A closure in a default
+    value, as in `f(count::Int, g::Function = () -> 40)`, was worse: the search for its method stopped each request with a variable of this closure, with a fault in the server. Now the answer about the
+    closure itself says whether the program has it. A test has a closure of each kind of method: with type parameters, an inner constructor, a default value and a keyword. Found on 2026-12-24, corrected on 2026-12-25.
+  - **A closure keeps the types in its name.** `reader = make_reader(Card(1))` with `return () -> T` has the type `closure 1 of make_reader(Any) where {Card}`, and `reader()` gives `Card`. When `Card` is gone, the
+    closure refuses the update, as a `Box{Card}` does. Another layout or another name of `Card` lets it stay, because the closure has no value of `Card`. The same rule holds for a function that is gone and
+    whose type is in braces, as `Held{typeof(double)}`.
+  - **Open until the general codes are on `main`:** the closure of a general code has no types in its name, `closure 1 of make_reader(Any) where {*}`. Its last field is the address of the list of the types. A trial
+    with both branches showed the gap: the update passes when `Card` is gone, and then `reader()` prints the inner name of the type, `~iercpfqb38`. The instance does not crash. *Proposal:* the server
+    marks each type that is gone in the kinds of the request, and the walk of the instance looks into the list of such a closure. A marked type there makes the closure old.
 - [ ] **Part 3: the documents, the measures and the search for missed faults.** The documents are done.
   - **38 faults in the C code of the check,** one after the other: the first round missed 14. One of these lines was superfluous, and it is gone. The other 13 showed places without a test: a constant
     in a `with`, a task that waits, an address that C keeps, the elements of an array without the array, and a tuple in a place of an open type. After the new tests, the second round found all 13.

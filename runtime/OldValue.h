@@ -86,14 +86,14 @@ static void walk_fields(OldSearch *search, const PartStep *outer, int64_t type, 
 }
 
 // Whether a value of a kind lies in the place that holds it, and has parts.
-static bool lies_in_place(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE; }
+static bool has_inner_parts(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE; }
 
 // Walks through what lies in a place of a type.
 static void walk_place(OldSearch *search, const PartStep *step, int64_t type, const char *place) {
     const JuliaPart *part = find_type_part(search->table, type);
     if (holds_address(part)) {
         if (part->kind != VALUE_TEXT) search->actions->see_pointer(search, step, type, place);
-    } else if (lies_in_place(part->kind)) {
+    } else if (has_inner_parts(part->kind)) {
         if (search->old->kinds[type] == OLD_TYPE) search->actions->see_value(search, step, type);
         walk_fields(search, step, type, place);
     } else if (part->kind == VALUE_DATA_TYPE && search->actions->see_type) search->actions->see_type(search->table, (char *)place);
@@ -103,7 +103,7 @@ static void walk_place(OldSearch *search, const PartStep *step, int64_t type, co
 static bool has_type_value(char **table, int64_t type) {
     const JuliaPart *part = find_type_part(table, type);
     if (part->kind == VALUE_DATA_TYPE) return true;
-    for (int64_t index = 0; lies_in_place(part->kind) && index < part->count; index++)
+    for (int64_t index = 0; has_inner_parts(part->kind) && index < part->count; index++)
         if (has_type_value(table, part->fields[2 * index + 1])) return true;
     return false;
 }

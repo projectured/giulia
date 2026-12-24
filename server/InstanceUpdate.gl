@@ -342,14 +342,27 @@ function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layo
     return true
 end
 
-# Whether a program has a type of an instance, which can also be that of a function or of the box of a shared variable.
-function is_type_known(program::Program, type::Int)
-    if is_function_type(program.names, type)
-        return has_function(program, type)
-    elseif is_shared_type(program.names, type)
-        return has_type(program, get_shared_content(program.names, type))
+# Whether a program has a type of an instance, which can also be that of a function or of the box of a shared variable, and has each type that its name has.
+function is_type_known(program::Program, type::Int)::Bool
+    names = program.names
+    if is_shared_type(names, type)
+        return is_type_known(program, get_shared_content(names, type))
+    elseif is_function_type(names, type)
+        return has_function(program, type) && (!is_closure_type(names, type) || has_named_types(program, get_exact_types(names, get_closure_method(names, type))))
     end
-    return has_type(program, type)
+    return has_type(program, type) && has_named_types(program, get_type_parts(names, type))
+end
+
+# The same for the types in a pair of braces. The closure of an exact code can give the types of its method, so they belong to its name: `() -> T` gives `Card` for
+# `make_reader(Any) where {Card}`. A 0 is a type parameter without a type.
+function has_named_types(program::Program, parts::Vector{Int})::Bool
+    names = program.names
+    for part in parts
+        if part != 0 && !is_type_value(names, part) && !is_type_known(program, get_part_type(names, part))
+            return false
+        end
+    end
+    return true
 end
 
 # Whether a value of a type lies in the place that holds it.

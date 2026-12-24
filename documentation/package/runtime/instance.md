@@ -182,7 +182,8 @@ Steps 3 and 4 are one request, so no other one makes a value between them.
   it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
   runs the new code;
 - a value in a place that can not hold it any more: a `Box` in a field `shape::Shape`, when the edit took `Box` away from `Shape`. The same `Box` in a place of `Any` stays;
-- an array, a tuple or a struct in braces whose type names a type that is gone, also when it holds nothing old: `Row[]` or `Box{Row}(1)`. A variable of the type `Union{Nothing,Shape}` can not stay
+- an array, a tuple or a struct in braces whose type names a type that is gone, also when it holds nothing old: `Row[]` or `Box{Row}(1)`. The same is true for
+  a closure whose method has a type parameter: `() -> T` can give the type `Row` as long as the closure lives. A variable of the type `Union{Nothing,Shape}` can not stay
   without `Shape`, also when its value is `nothing`;
 - an empty array of a struct that changed, when its elements lie in the array, such as `Point[]`: its memory has the size of the old struct.
 

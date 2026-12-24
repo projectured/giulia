@@ -479,9 +479,7 @@ end
 # Whether a program has the function of a type, such as `Typeof {width}` or `Closure {1, f(Int)}`.
 function has_function(program::Program, type::Int)
     if is_closure_type(program.names, type)
-        method = get_closure_method(program.names, type)
-        is_method = is_request_method(program.names, method) || has_number(list_methods(program, find_function_name(program, method)), method)
-        return is_method && find_question_text!(program, ASK_CLOSURE, type) != ""
+        return find_question_text!(program, ASK_CLOSURE, type) != ""
     end
     name = get_named_function(program.names, type)
     return is_value_function(name) || length(list_methods(program, name)) > 0
