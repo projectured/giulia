@@ -266,8 +266,7 @@ end
                 @test contains(answer, "\"edit\": {\"program\": ")
                 @test wait_until(() -> has_one_holder(server))
             end
-            # Each edit takes about 21 MB. The next holder searches after 128 MB, when the two processes that share its memory end within 10 ms. On a busy machine
-            # they often end later, so only the memory after a pause has a limit: a holder without a request searches when it has 64 MB more than after its last search.
+            # Each edit takes about 21 MB. A holder without a request searches for free memory when it has 64 MB more than after its last search.
             @test wait_until(() -> read_own_memory(only(list_holders(server))) < 100)
         end
     end
