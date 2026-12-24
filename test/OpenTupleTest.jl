@@ -57,6 +57,29 @@ const OPEN_TUPLES = TEXT_FUNCTIONS * """
     function take_equal(steps::NTuple{N,Int}) where {N}
         return length(steps)
     end
+    # A call can have a value whose type only the run knows beside a tuple whose parts the compiler knows.
+    function weigh(first::Tuple, second::Tuple)
+        return 100 * length(first) + length(second)
+    end
+    function weigh(first::Int, second::Union{Nothing,Tuple})
+        return first + 0.5
+    end
+    function weigh(first::Int, second::NamedTuple)
+        return "names"
+    end
+    function weigh(first::Any, second::Any, third::Tuple)
+        return length(third)
+    end
+    function fail_mixed(text::String)
+        number = hide(ncodeunits(text))
+        known = (ncodeunits(text), text)
+        throw(Shown((weigh(count_up(2), known), weigh(known, count_up(3)), weigh(take((1, 2)), (text,)), weigh(hide((text,)), ()), weigh(count_up(1), hide(known)), weigh(number, known),
+            weigh(number, ()), weigh(number, nothing), weigh(number, (a = text,)), weigh(number, (a = text,), known), weigh(known, number, count_up(3)),
+            hasmethod(weigh, Tuple{typeof(number),Tuple{Int}}), hasmethod(weigh, Tuple{typeof(number),@NamedTuple{a::Int}}), hasmethod(weigh, Tuple{typeof(number),Int}))))
+    end
+    function fail_mixed_call(text::String)
+        return make_number_text(weigh(hide(text), (1, text)))
+    end
     function list_values(text::String)
         count = ncodeunits(text)
         values = Any[]
