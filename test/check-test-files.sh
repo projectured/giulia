@@ -22,8 +22,8 @@ if [ "$commit" = "$last" ]; then echo "main is $commit, as in the last run"; exi
 if [ -d "$folder/main" ]; then git -C "$folder/main" checkout -q --detach origin/main; else git worktree add -q --detach "$folder/main" origin/main; fi
 cd "$folder/main"
 
-# Each file has a line such as `StoreTest   16,918 checks   3.2 s   7 % of the limit`, and the line with the results ends with `7,100 G instructions`. With 4
-# processes, the files need more than 8 GB, and a test whose own process the system ends does not pass.
+# Each file has a line such as `StoreTest   16,918 checks   3.2 s   7 % of the limit`, and the line with the results ends with `7,100 G instructions`. Three
+# files at the same time can use 12.5 GB by their limits, so the job needs 14 GB: a test whose own process the system ends does not pass.
 for _ in 1 2; do julia --project test/runtests.jl --part 1/1 --processes 3 > "$folder/run.txt" 2>&1 || true; done
 total=$(sed -nE 's/^.* checks, .* s, ([0-9,]+) G instructions$/\1/p' "$folder/run.txt" | tr -d ,)
 [ -n "$total" ] || fail "the run gave no count of the instructions: $folder/run.txt"

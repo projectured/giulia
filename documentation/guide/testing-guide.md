@@ -115,8 +115,8 @@ Without this run, a fault costs more: a red branch leaves the queue of the lands
 
 ### The check of each day
 
-GitHub can not count instructions, so a land does not check the limit of a file. One job each day does it for `main`: `test/check-test-files.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test
-files two times, in 3 processes, and takes the last run, because the first run of new code also pays for the work of Julia to compile it.
+GitHub can not count instructions, so a land does not check the limit of a file. One job each day does it for `main`: `test/check-test-files.sh <folder>`, in a job with 4 cores and 14 GB, because three files at the same time can use 12.5 GB
+by their limits: `KeptAnswerTest`, `SelfCompileTest` and one other. It runs all test files two times, in 3 processes, and takes the last run, because the first run of new code also pays for the work of Julia to compile it.
 [check-test-files.sh](../../test/check-test-files.sh) keeps the counts of each check in `counts.tsv` in this folder. When a file did not pass, it writes a finding:
 
 - the files that grew and the lands since the last check
