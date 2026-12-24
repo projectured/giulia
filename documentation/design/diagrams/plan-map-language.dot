@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  A4P [label="A4 · print: own show"];
   W4 [label="Window 4 · Ref", group=W];
   D3 [label="D3 · names as values", group=D];
   J5 [label="Operations 5 · open types", group=J];
@@ -39,7 +40,6 @@ digraph plan_map_language {
   J6 [label="Operations 6 · questions\nabout types\n(in work)"];
   C5 [label="C5 · check before\nan update\n(in work)", group=C];
   C4D [label="C4 · hash, iterate\n(part 3 in work),\ndictionaries, IdSet", group=C];
-  A4P [label="A4 · print: own show\n(in work)"];
   B4 [label="B4 · type parameters\nparts 1 and 2 of 6 are done\n(part 3 on a branch)", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
