@@ -1683,6 +1683,10 @@ one with 12.0 % of the budget. The old seed needed 14.3 %, more than its limit, 
 alone went from 148 to 152 kB. That is the spread of the runs, because one commit gave 156 to 200 kB. So the two tables above hold for the last code, with these last digits: a build without an edit has 874 M instructions, +26.3 %, and
 one after an edit 970 M, +23.1 %.
 
+**Fault 25, on the branch `print-with-more-values`, which goes behind this one:** `print` as a value of an open type threw a `MethodError` for 0, 1, 3 or more values, and for two values without an `IO`. So did `show` for one value. A `catch` took it, and the
+program went on, where Julia prints. Now the run ends with "Giulia has no call of typeof(print) with 3 values yet, and Julia has one", as for `+`, and no `catch` takes this end ([Machine.c](../../runtime/Machine.c)). `OwnPrintTest` compares 27 calls
+with stock Julia. **Rejected for now:** the call itself. The entry of a value has a fixed count of values, so each count needs an entry of its own. It changes only the run process in C, so the seed stays.
+
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.

@@ -392,8 +392,11 @@ static const char *get_type_name(char **table, int64_t value) {
     return name ? name : "of an unknown type";
 }
 
-// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers.
+// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers. In Julia, `print` takes each count, and
+// `show` takes one value and writes it to the output of the program.
 static bool has_julia_count(const char *type_name, int64_t count) {
+    if (strcmp(type_name, "typeof(print)") == 0) return count >= 0 && count != 2;
+    if (strcmp(type_name, "typeof(show)") == 0) return count == 1;
     static const char *const many[] = {"typeof(+)", "typeof(*)", "typeof(&)", "typeof(|)", "typeof(xor)", "typeof(push!)"};
     for (size_t index = 0; index < sizeof many / sizeof many[0]; index++)
         if (count > 2 && strcmp(type_name, many[index]) == 0) return true;
@@ -472,6 +475,12 @@ static RARE void write_call_text(char **table, const char *called, int64_t count
     else add_method_text(&method_text, "…) with %" PRId64 " %s", count, count == 1 ? "value" : "values");
 }
 
+// Writes the reason of a call of `print` as a value with two values and no output, which Julia writes to the output of the program, and returns the kind of the fault.
+static int64_t write_output_reason(void) {
+    snprintf(fault_text, sizeof fault_text, "Giulia has no call of typeof(print) with a first value that is no `IO` yet, and Julia has one");
+    return FAULT_LANGUAGE_LIMIT;
+}
+
 // Writes the reason of the call of a value that takes no such values, and returns the kind of the fault. A `count` below 0 is the address of the count and of the
 // types of the values.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
@@ -482,6 +491,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
         snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with %" PRId64 " %s yet, and Julia has one", name, count, count == 1 ? "value" : "values");
         return FAULT_LANGUAGE_LIMIT;
     }
+    if (kind == VALUE_FUNCTION && count < 0 && strcmp(name, "typeof(print)") == 0) return write_output_reason();
     write_call_text(table, (const char *)called, count, count < 0 ? (const int64_t *)-count : NULL);
     if (kind == VALUE_DATA_TYPE)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
@@ -1986,6 +1996,7 @@ _Noreturn static void stop_selection(char **table, int64_t methods_slot, const i
     const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
+    if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
     if (first < 0) {
         snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call);
     } else {
