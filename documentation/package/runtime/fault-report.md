@@ -89,7 +89,7 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   is a changed call: one with an `isa`, or one with a `declares(throws)`. A call that selects its method and a function that asks `hasmethod` are changed when
   one of their methods names `Shape`. The report then names, for example, `read_shape(Box(2))`.
 - **A function that finds a field by its name** is a changed call when the name finds another field in one of the types that both runs can have, although its
-  code is the same. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
+  code is the same. For a name that is a value, as in `getfield(item, name)`, each other list of the names of a type makes it a changed call. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a
@@ -180,5 +180,6 @@ value of each keyword, and its expressions are those of the definition.
 - A throw that a `catch` takes leaves each traced call between the throw and the `catch` without a comparison at its end. So the report can name the call with the `catch` in place of the one that threw. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
   find the `try` of a function that did not change, and the traced run then ends with this exception. Part 5 of step 3 of [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md)
   ends each call that a throw leaves.
+- A new name of a type or of a function changes no function. When a test wrote the name into a text and compares it, `first_difference` is `null` and the `note` says which name changed, such as `Point is now Label`.
 - The two runs of a test have a clock each, which starts at the same time and moves with each read. The clock is no part of the comparison: the report names the first call that gives another value because of it.
 - Two times of a `sleep` are no difference for the comparison. When an edit changes the time of a `sleep` and so the order of the tasks, the report can say only that the two runs differ.

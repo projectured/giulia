@@ -300,7 +300,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "share <= 100" => "share < 101"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    provides(share -> 0 <= share && share < 101)\n    return div(100 * part, whole)\n")
+            @test contains(show(store, "a"), "    provides(share -> 0 <= share && share < 101)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             # Both change the `requires`: a conflict of this part, which a text decides.
@@ -325,7 +325,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("b", "set"; input = replace(share, "share -> 0 <= share && share <= 100" => "rate -> 0 <= rate && rate <= 100"))
             conflicts = describe(() -> merge_branch!(store, "b", "a"))
             @test [(conflict.slot, conflict.part) for conflict in conflicts] == [("get_share(Int, Int)", "content")]
-            @test contains(only(conflicts).from, "provides(rate ->") && contains(only(conflicts).into, "rate = div(")
+            @test contains(only(conflicts).from, "provides(rate ->") && contains(only(conflicts).into, "rate = part * 100 ÷ whole")
         end
         with_program("function f(x::Int)\n    requires(x == k)\n    return x\nend") do store, edit
             # A name that gets its thing in one branch is no edit of the condition.
@@ -394,7 +394,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    declares(terminates, decreases = whole)\n    return div(100 * part, whole)\n")
+            @test contains(show(store, "a"), "    declares(terminates, decreases = whole)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             # Both change the `declares`: a conflict of this part, which a text decides.
@@ -419,7 +419,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, ends)"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    keeps(Algorithm, ends)\n    return div(100 * part, whole)\n")
+            @test contains(show(store, "a"), "    keeps(Algorithm, ends)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             edit("a", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, reads_only)"))
@@ -504,6 +504,34 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "delete", "Box"), edit("b", "set"; input = "struct Edge\n    size::Int\nend\nfunction Box(x::Int)\n    return Box(Edge(x))\nend")
             merge_branch!(store, "a", "b")
             @test contains(show(store, "b"), "struct Box\n    side::Edge\nend") && isempty(find_errors(store, "b"))
+        end
+    end
+
+    @testset "a function with a set, and a constant in the place of the same deleted thing" begin
+        with_program("const g = 1\nfunction f()\n    return g\nend") do store, edit
+            # `f` still uses the deleted thing, and a text can mean it by its number. No definition has the content of one side and the set of the other one.
+            edit("main", "delete", "g"), foreach(branch -> merge_branch!(store, "main", branch), ("a", "b"))
+            name = match(r"return (g[₀-₉]+)", show(store, "a"))[1]
+            edit("a", "set"; input = "keeps($name, ends)"), edit("b", "set"; input = "const $name = 3")
+            @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "g", part = "content", from = "keeps(g, ends)", into = "const g = 3")]
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "g", part = "content", from = "const g = 3", into = "keeps(g, ends)")]
+        end
+    end
+
+    @testset "the name of a deleted field that something still uses" begin
+        with_program("struct Box\n    size::Int\nend\nfunction f(x::Box)\n    return x.size\nend") do store, edit
+            edit("a", "set"; input = "struct Box\n    width::Int\nend"), edit("b", "rename", "Box.size", "length")
+            source, target = (get_checked_program(store, branch) for branch in ("a", "b"))
+            # Two git repositories have no common program, so the empty one is before both. The source has only the name of the field, in the use of `f`: no edit.
+            conflicts = describe(() -> Giulia.merge_programs([Giulia.EMPTY_PROGRAM.program], source.program, target, 1))
+            @test [(conflict.slot, conflict.part) for conflict in conflicts] == [("Box", "content")]
+        end
+    end
+
+    @testset "an open name gets a thing that its type has already" begin
+        with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend") do store, edit
+            edit("a", "set"; input = "struct Y\nend"), edit("b", "rename", "X", "Y")
+            @test [(conflict.slot[1], conflict.part) for conflict in describe(() -> merge_branch!(store, "a", "b"))] == [('f', "content"), ('g', "declares")]
         end
     end
 
@@ -685,7 +713,7 @@ end
     end
     edit(arguments...; input = "") = (arguments, input)
     set(text) = edit("set", "main"; input = text)
-    make_wrap(limit) = "function wrap(position::Int)\n    return rem(position, $limit)\nend"
+    make_wrap(limit) = "function wrap(position::Int)\n    return position % $limit\nend"
     quote_text(text) = sprint(write_json, text)
     state = "struct State\n    position::Int\n    speed::Int\nend"
     text = "$state\n\n$(make_wrap(100))\n\nfunction advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)\nend\n"

@@ -98,6 +98,20 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    # The file shows the method inside its struct, so nothing stands between the line of `f` and its method there.
+    @testset "a method of a struct stands before the first method of a function" begin
+        with_stores(2) do folder, ask, (one, other)
+            ask(one, "set", "main"; input = "struct Box\n value::Int\nend\n\nfunction f end")
+            ask(one, "set", "main"; input = "function Box(value::Int, more::Int)\n return new(value + more)\nend\n\nfunction f(x::Int)\n return x\nend")
+            ask(one, "save", "main", folder)
+            files = read_folder(folder)
+            @test !contains(files["main.gl"], r"function f\S* end")
+            commit_folder(folder)
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1, \"errors\": []") && is_same_program(one, other)
+            @test contains(ask(other, "save", "main", folder), "\"written\": []") && read_folder(folder) == files
+        end
+    end
+
     @testset "the store that saved a program knows it" begin
         with_stores(1) do folder, ask, (server,)
             ask(server, "set", "main"; input = "const A = 1"), ask(server, "save", "main", folder), commit_folder(folder)

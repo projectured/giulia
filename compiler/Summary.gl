@@ -870,6 +870,10 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         add_for_steps!(facts, checker, statement)
     elseif kind == NODE_TRY
         add_try_steps!(facts, checker, statement)
+    elseif kind == NODE_RETURN && returns_nothing(statement)
+        if length(statement.children) > 0
+            add_value_steps!(facts, checker, statement.children[1])
+        end
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
@@ -1352,9 +1356,6 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_box!(facts, checker, target.type, NAME_ANY, source)
     end
     if target.kind == NODE_INDEX
-        if target.name != 0 && object != 0
-            add_step!(facts, STEP_COPY, target.name, object, target)
-        end
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
     end
@@ -1388,6 +1389,19 @@ function add_part_boxes!(facts::LocalFacts, checker::FunctionChecker, type::Int,
             add_make!(facts, checker, field_type, node)
         end
     end
+end
+
+# Whether a value of a type can be a tuple.
+function can_be_tuple(names::TextTable, type::Int)::Bool
+    if is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if can_be_tuple(names, member)
+                return true
+            end
+        end
+        return false
+    end
+    return type == NAME_ANY || type == NAME_NAMED_TUPLE || is_tuple_type(names, type)
 end
 
 # The use of a field throws when the object can be of a type without the field. When the compiler does not know the struct of the object, the run finds
@@ -1447,6 +1461,132 @@ function describe_field(checker::FunctionChecker, node::Node)
         name = layout.field_names[node.target]
     end
     return combine_texts([get_text(names, type), ".", get_text(names, name)])
+end
+
+# The steps of a function that finds the fields of a struct by their names. A `getfield` with a symbol in the text is the use of a field.
+function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    requires(finds_fields(node.name))
+    program = checker.program
+    has_symbol = takes_field_name(node.name) && node.children[2].kind == NODE_FIELD_NAME
+    if node.name == NAME_SETFIELD
+        return add_setfield_steps!(facts, checker, node)
+    elseif node.name == NAME_GETFIELD && has_symbol
+        return add_value_steps!(facts, checker, get_field_use(node))
+    end
+    object = add_value_steps!(facts, checker, node.children[1])
+    if takes_field_name(node.name) && !has_symbol
+        add_value_steps!(facts, checker, node.children[2])
+    end
+    if node.type == 0
+        return 0
+    elseif node.name == NAME_GETFIELD
+        return add_named_read_steps!(facts, checker, node, object)
+    end
+    type = get_asked_type(program, node)
+    if node.name == NAME_FIELDNAMES || node.name == NAME_FIELDCOUNT
+        if type == 0
+            add_open_step!(facts, STEP_OPEN_USE, node.name, node.number)
+            add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+        end
+        if node.name == NAME_FIELDNAMES
+            add_make!(facts, checker, node.name, node)
+        end
+    elseif has_symbol && type == 0
+        add_open_step!(facts, STEP_OPEN_USE, make_field_slot(program.names, node.children[2].name), node.number)
+    elseif !has_symbol
+        add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, VALUE_FIELD_SLOT), node.number)
+    end
+    if node.name == NAME_FIELDTYPE && (type == 0 || !has_symbol)
+        add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    end
+    if can_hold_object(program, node.type)
+        return add_new_value!(facts, 0, node)
+    end
+    return 0
+end
+
+# The steps of `getfield(value, name)` for a name that is a value. The run process gets the value and gives the field as values of an open type.
+function add_named_read_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, object::Int)
+    program = checker.program
+    type = node.children[1].type
+    struct_type = find_field_struct(program, type)
+    add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    if is_tuple_type(program.names, type) || type == NAME_NAMED_TUPLE
+        add_open_step!(facts, STEP_OPEN_USE, node.name, node.number)
+        add_make!(facts, checker, node.name, node)
+    else
+        add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, VALUE_FIELD_SLOT), node.number)
+        add_box!(facts, checker, type, NAME_ANY, node.children[1])
+        if struct_type == 0
+            add_make!(facts, checker, node.name, node)
+        elseif !is_exact_type(program, node.type)
+            for field_type in get_layout!(checker, struct_type).field_types
+                if find_boxed_type(checker, field_type, NAME_ANY) != 0
+                    add_make_step!(facts, checker, STEP_MAKE_BOX, field_type, node)
+                end
+            end
+        end
+        if is_subtype(program, NAME_WEAK_REFERENCE, type)
+            kind = STEP_OPEN_READ
+            if struct_type == NAME_WEAK_REFERENCE
+                kind = STEP_RUN_READ
+            end
+            add_step!(facts, kind, 0, NAME_WEAK_REFERENCE, node)
+        end
+    end
+    if !can_hold_object(program, node.type)
+        return 0
+    elseif object == 0
+        return get_constant_value!(facts, node)
+    end
+    value = make_value!(facts)
+    add_step!(facts, STEP_LOAD, value, object, node)
+    return value
+end
+
+# The steps of `setfield!(value, name, new_value)`, which gives the new value. Without a symbol in the text or a known struct, the whole object changes.
+function add_setfield_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    object = add_value_steps!(facts, checker, node.children[1])
+    has_symbol = node.children[2].kind == NODE_FIELD_NAME
+    if !has_symbol
+        add_value_steps!(facts, checker, node.children[2])
+    end
+    source = node.children[3]
+    value = add_value_steps!(facts, checker, source)
+    if node.type == 0 || node.children[1].type == 0
+        return value
+    end
+    use = make_field_use(node)
+    struct_type = find_field_struct(program, node.children[1].type)
+    field_type = NAME_ANY
+    if has_symbol
+        add_field_steps!(facts, checker, use)
+    else
+        add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+        add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, VALUE_FIELD_SLOT), node.number)
+    end
+    if has_symbol && struct_type != 0
+        field_type = use.type
+    end
+    if field_type == NAME_ANY && (!has_symbol || struct_type == 0) || !is_subtype(program, source.type, field_type)
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+    end
+    placed = place_value!(facts, checker, value, source.type, field_type, source)
+    if has_symbol && struct_type == 0
+        add_part_boxes!(facts, checker, source.type, list_open_field_types(program, use.name, node.children[1].type), node)
+    elseif !has_symbol && struct_type != 0
+        add_part_boxes!(facts, checker, source.type, get_layout!(checker, struct_type).field_types, node)
+    elseif !has_symbol && can_be_tuple(program.names, source.type)
+        add_make!(facts, checker, node.name, node)
+    end
+    if object != 0
+        add_step!(facts, STEP_STORE, object, placed, node)
+        if has_symbol && struct_type != 0
+            facts.fields[length(facts.fields)] = describe_field(checker, use)
+        end
+    end
+    return value
 end
 
 # A `for` over a range or over a text has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
@@ -1518,6 +1658,8 @@ function get_pass_type(checker::FunctionChecker, values::Node)
         return NAME_INT
     elseif values.type == NAME_STRING
         return NAME_CHAR
+    elseif lists_open_names(values)
+        return NAME_SYMBOL
     elseif values.type != 0 && is_vector_type(names, values.type)
         return get_element_type(names, values.type)
     elseif values.type != 0 && is_tuple_type(names, values.type) && length(get_part_types(names, values.type)) > 0
@@ -1678,10 +1820,6 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
-            if node.name != 0 && object != 0
-                # The array gets a variable, which each `end` of the index reads.
-                add_step!(facts, STEP_COPY, node.name, object, node)
-            end
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
             add_undefined_throws!(facts, checker, node.children[1].type, node)
@@ -1703,7 +1841,16 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         add_step!(facts, STEP_LOAD, value, object, node)
         return value
     elseif kind == NODE_LAST_INDEX
-        add_value_steps!(facts, checker, node.children[1])
+        # A `NODE_NONE` stands for the object of the index, whose steps come before those of the index.
+        if node.children[1].kind != NODE_NONE
+            add_value_steps!(facts, checker, node.children[1])
+        end
+        type = node.children[1].type
+        if type != 0 && type != NAME_STRING && !is_vector_type(program.names, type)
+            # The run process finds the last index of a value of an open type, and gives it in a box.
+            add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+            add_make!(facts, checker, NAME_INT, node)
+        end
         return 0
     elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         return add_part_steps!(facts, checker, node)
@@ -1802,11 +1949,35 @@ function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     if length(parts) == 0
         return get_constant_value!(facts, node)
-    elseif length(parts) == 1 && parts[1].type == NAME_STRING
+    elseif length(parts) == 1 && is_whole_text(parts[1])
         return value
     end
     add_make!(facts, checker, NAME_STRING, node)
     return add_new_value!(facts, 0, node)
+end
+
+# What a print asks about a value of an open type. `%part(x, index)` gives an object that the value holds, and a field with a number gets a box. The steps have
+# the name `show`, because no program can write the other names.
+function add_shown_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    objects = Int[]
+    is_open = false
+    for child in node.children
+        push!(objects, add_value_steps!(facts, checker, child))
+        is_open = is_open || child.type != 0 && is_open_type(checker.program, child.type)
+    end
+    if is_open
+        add_open_step!(facts, STEP_OPEN_USE, NAME_SHOW, node.number)
+    end
+    if node.name != NAME_PART
+        return 0
+    end
+    add_make!(facts, checker, NAME_SHOW, node)
+    if objects[1] == 0
+        return get_constant_value!(facts, node)
+    end
+    value = make_value!(facts)
+    add_step!(facts, STEP_LOAD, value, objects[1], node)
+    return value
 end
 
 # An `invoke` throws a `TypeError` for a value that has not its written type, before it calls the method.
@@ -1882,8 +2053,17 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     elseif name == NAME_AND || name == NAME_OR
         return add_choice_steps!(facts, checker, node)
     elseif name == NAME_STRING
-        # `String(copy(bytes))` makes the text directly from `bytes`.
-        add_value_steps!(facts, checker, node.children[1].children[1])
+        bytes = node.children[1]
+        if bytes.name == NAME_COPY
+            # `String(copy(bytes))` makes the text directly from `bytes`.
+            add_value_steps!(facts, checker, bytes.children[1])
+        else
+            # The array that another call gives is empty after it.
+            array = add_value_steps!(facts, checker, bytes)
+            if array != 0
+                add_step!(facts, STEP_STORE, array, 0, node)
+            end
+        end
         add_make!(facts, checker, NAME_STRING, node)
         return add_new_value!(facts, 0, node)
     elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || is_address_type(program.names, name)
@@ -1997,25 +2177,24 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_HOLD, value, element, node)
         end
         return value
-    elseif name == NAME_GETFIELD
-        object = add_value_steps!(facts, checker, node.children[1])
-        add_value_steps!(facts, checker, node.children[2])
-        if node.children[1].type != 0 && find_part_place(program.names, node.children[1].type, node.children[2]) == 0
-            add_throw!(facts, checker, NAME_FIELD_ERROR, node)
-            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
-            # The run process gets the tuple and gives the part as values of an open type.
-            add_make!(facts, checker, name, node)
-        end
-        if !can_hold_object(program, node.type)
-            return 0
-        elseif object == 0
-            return get_constant_value!(facts, node)
-        end
-        value = make_value!(facts)
-        add_step!(facts, STEP_LOAD, value, object, node)
-        return value
+    elseif finds_fields(name)
+        return add_field_call_steps!(facts, checker, node)
     elseif name == NAME_STRING_CALL
         return add_joined_text_steps!(facts, checker, node)
+    elseif name == NAME_SHOWN || name == NAME_TYPE_NAME || name == NAME_CALL_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
+        return add_shown_steps!(facts, checker, node)
+    elseif name == NAME_DROP
+        add_value_steps!(facts, checker, node.children[1])
+        return 0
+    elseif name == NAME_APPEND_TEXT
+        array = add_value_steps!(facts, checker, node.children[1])
+        add_value_steps!(facts, checker, node.children[2])
+        if array != 0
+            # The array gets more memory when it has no room for the bytes.
+            add_make!(facts, checker, node.children[1].type, node)
+            add_step!(facts, STEP_STORE, array, 0, node)
+        end
+        return 0
     elseif calls_first_value(name)
         # The call runs after the values of the pairs of a `with`. Each method that reads such a value says so in its own facts.
         for index in 2:length(node.children)

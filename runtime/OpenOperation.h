@@ -7,13 +7,14 @@
 // Julia has methods for some lists of types that the language does not have, such as `2 * [1, 2]`. There, the run ends with a reason, and no `catch` takes
 // this end. The test `OpenOperationTest.jl` compares the lists with stock Julia.
 
-// `compiler/OpenOperation.gl` has the same numbers. The comparisons are the last ones.
+// `compiler/OpenOperation.gl` has the same numbers. The comparisons stand together.
 enum OpenOperation {
     OPERATION_ADD = 1, OPERATION_SUBTRACT, OPERATION_MULTIPLY, OPERATION_DIVIDE, OPERATION_POWER, OPERATION_WRITTEN_POWER, OPERATION_AND, OPERATION_OR, OPERATION_XOR,
     OPERATION_SHIFT_LEFT, OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST,
     OPERATION_NEGATE, OPERATION_NOT, OPERATION_SQRT, OPERATION_ROUND, OPERATION_ROUND_TO, OPERATION_CHANGE, OPERATION_LENGTH, OPERATION_COPY, OPERATION_POP,
-    OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_OTHER_COUNT,
-    OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS
+    OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
+    OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS,
+    OPERATION_LAST_INDEX
 };
 // The code adds this to the number of an operation when no method of the program takes the values. The function then computes the operation in each case.
 enum { OPERATION_WITHOUT_METHOD = 256 };
@@ -24,8 +25,9 @@ static const char *const operation_names[] = {
     [OPERATION_REST] = "rem", [OPERATION_NEGATE] = "-", [OPERATION_NOT] = "!", [OPERATION_SQRT] = "sqrt", [OPERATION_ROUND] = "round", [OPERATION_ROUND_TO] = "round",
     [OPERATION_CHANGE] = "convert", [OPERATION_LENGTH] = "length", [OPERATION_COPY] = "copy", [OPERATION_POP] = "pop!", [OPERATION_POP_FIRST] = "popfirst!",
     [OPERATION_BYTE] = "codeunit", [OPERATION_BYTE_COUNT] = "ncodeunits", [OPERATION_READ] = "getindex", [OPERATION_WRITE] = "setindex!", [OPERATION_PUSH] = "push!",
+    [OPERATION_COMPOSE] = "∘", [OPERATION_PIPE] = "|>",
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
-    [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless"};
+    [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_LAST_INDEX] = "lastindex"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
 // and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer`, which is above a struct too.
@@ -172,6 +174,12 @@ static bool holds_each_whole(int64_t kind, int64_t other) {
     return to->is_signed ? to->bits > from->bits : to->bits >= from->bits;
 }
 
+// The second number of the fault of a whole number that does not fit, as `make_conversion_number` of the compiler gives it.
+static int64_t make_conversion_number(const NumberKind *from, const NumberKind *to) {
+    int64_t function = to->bits == 1 ? 2 : from->is_signed != to->is_signed && from->bits == to->bits;
+    return function + 4 * to->type + 64 * from->type;
+}
+
 // The number as one of another kind, as `convert` of Julia, or an `InexactError`.
 static Number convert_number(char **table, Number number, int64_t kind) {
     if (number.kind == kind) return number;
@@ -186,11 +194,11 @@ static Number convert_number(char **table, Number number, int64_t kind) {
         stop(table, FAULT_FLOAT, write_bits(number.real), 2 * to->type + (number.kind == VALUE_FLOAT32));
     }
     if (kind == VALUE_BOOL) {
-        if ((uint64_t)number.whole >= 2) stop(table, FAULT_NUMBER, number.whole, 2);
+        if ((uint64_t)number.whole >= 2) stop(table, FAULT_NUMBER, number.whole, make_conversion_number(from, to));
     } else if (!holds_each_whole(kind, number.kind)) {
         // A number of the other sign fits when it is below the half of the range of the wider kind.
         bool fits = make_whole(kind, number.whole).whole == number.whole && is_negative(number) == (to->is_signed && number.whole < 0);
-        if (!fits) stop(table, FAULT_NUMBER, number.whole, from->is_signed != to->is_signed && from->bits == to->bits);
+        if (!fits) stop(table, FAULT_NUMBER, number.whole, make_conversion_number(from, to));
     }
     return make_whole(kind, number.whole);
 }
@@ -242,12 +250,24 @@ _Noreturn static RARE void stop_operation(char **table, int64_t operation, const
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
+// Writes the text of Julia for an operation without a method. Julia computes `>`, `<=` and `>=` with `<`, and `<` with `isless`.
+static RARE void write_operation_text(char **table, int64_t operation, const Operand *first, const Operand *second) {
+    bool is_turned = operation == OPERATION_GREATER || operation == OPERATION_GREATER_EQUAL;
+    bool is_order = is_turned || operation == OPERATION_LESS || operation == OPERATION_LESS_EQUAL;
+    start_method_text("no method matching ");
+    add_method_text(&method_text, "%s(", is_order ? "isless" : operation_names[operation]);
+    add_value_argument(table, is_turned ? second->value : first->value);
+    if (second) add_value_argument(table, is_turned ? first->value : second->value);
+    add_method_text(&method_text, ")");
+}
+
 // Throws the `MethodError` of a list of types that Julia does not take either.
 _Noreturn static RARE void throw_missing_method(char **table, int64_t operation, const Operand *first, const Operand *second) {
     char name[TYPE_NAME_ROOM], other[TYPE_NAME_ROOM];
     write_type_name(table, name, first);
     if (second) write_type_name(table, other, second);
     snprintf(fault_text, sizeof fault_text, second ? "no method fits the call %s(%s, %s)" : "no method fits the call %s(%s)", operation_names[operation], name, other);
+    write_operation_text(table, operation, first, second);
     stop(table, FAULT_METHOD, 0, 0);
 }
 
@@ -621,20 +641,6 @@ static int64_t test_operation(char **table, int64_t operation, char *first_value
 
 // ------------------------------------------------------------------------------------------------------------------ a place with a type
 
-// The type to which a value changes in a place, or 0: the type of the place, or the only type beside `Nothing` in a union.
-static int64_t find_needed_type(char **table, int64_t type) {
-    const TypeDescription *description = (const TypeDescription *)table[type];
-    if (description->kind != DESCRIPTION_UNION) return type;
-    const int64_t *members = description->places + description->place_count + 1;
-    int64_t needed = 0;
-    for (int64_t index = 0; index < members[-1]; index++) {
-        if (find_julia_part((const TypeDescription *)table[members[index]])->kind == VALUE_NOTHING) continue;
-        if (needed) return 0;
-        needed = members[index];
-    }
-    return needed;
-}
-
 // Whether `convert` of Julia takes a value for a type that the language does not change it into. Each struct below `Number` or `AbstractChar` takes a number.
 static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *place, const Operand *value, const int64_t *types) {
     bool is_number = is_number_kind(value->kind);
@@ -680,6 +686,10 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, &operand);
     snprintf(fault_text, sizeof fault_text, "no method changes a value of %s into %s", name, name_type(table, type));
+    start_method_text("Cannot `convert` an object of type ");
+    add_value_type(table, value);
+    add_method_text(&method_text, " to an object of type ");
+    add_name_mark(type, NAME_WHOLE);
     stop(table, FAULT_METHOD, 0, 0);
 }
 
@@ -725,7 +735,7 @@ _Noreturn static RARE void refuse_index(char **table, int64_t operation, const O
     char name[TYPE_NAME_ROOM], *text;
     size_t size;
     write_type_name(table, name, index);
-    print_open_value(table, (const char *)&index->value, &text, &size);
+    write_value_text(table, index->value, &text, &size);
     snprintf(fault_text, sizeof fault_text, INDEX_MESSAGE_START "%.*s of type %s", (int)size, text, name);
     free(text);
     stop(table, FAULT_ARGUMENT, ARGUMENT_INDEX, 0);
@@ -750,23 +760,26 @@ static void note_array_write(char **table, const Operand *array, int64_t index) 
     if (note_write) note_write(table, array->value, index, array->type);
 }
 
+// The place of the first byte of the character that has the byte at `place`. A byte that belongs to no character before it is a character of its own.
+static int64_t find_character_start(const uint8_t *bytes, int64_t place) {
+    if ((bytes[place] & 0xc0) != 0x80) return place;
+    for (int64_t distance = 1; distance <= 3 && distance <= place; distance++) {
+        uint8_t byte = bytes[place - distance];
+        if ((byte & 0xc0) == 0x80) continue;
+        // The first byte of a character says how many bytes follow it.
+        return byte >= (distance == 1 ? 0xc0 : distance == 2 ? 0xe0 : 0xf0) && byte <= 0xf7 ? place - distance : place;
+    }
+    return place;
+}
+
 // The character of a text at the index of a byte. A byte behind the first one of a character is no index.
 static uint32_t read_text_character(char **table, const Text *text, int64_t index) {
     if ((uint64_t)index - 1 >= (uint64_t)text->count) stop(table, FAULT_TEXT_BOUNDS, index, (int64_t)text);
     const uint8_t *bytes = (const uint8_t *)text->bytes;
     int64_t place = index - 1;
+    if (find_character_start(bytes, place) != place) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
     uint32_t character = (uint32_t)bytes[place] << 24;
-    if (bytes[place] < 0x80 || bytes[place] > 0xf7) return character;
-    if (bytes[place] < 0xc0) {
-        for (int64_t distance = 1; distance <= 3 && distance <= place; distance++) {
-            uint8_t byte = bytes[place - distance];
-            if ((byte & 0xc0) == 0x80) continue;
-            // The first byte of a character says how many bytes follow it.
-            if (byte >= (distance == 1 ? 0xc0 : distance == 2 ? 0xe0 : 0xf0) && byte <= 0xf7) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
-            break;
-        }
-        return character;
-    }
+    if (bytes[place] < 0xc0 || bytes[place] > 0xf7) return character;
     int more = character >= 0xf0000000 ? 3 : character >= 0xe0000000 ? 2 : 1;
     for (int part = 1; part <= more && place + part < text->count && (bytes[place + part] & 0xc0) == 0x80; part++)
         character |= (uint32_t)bytes[place + part] << (24 - 8 * part);
@@ -864,6 +877,11 @@ static double compute_square_root(double x) {
     return x;
 }
 
+// The index of the first byte of the last character of a text, or 0 for the empty text.
+static int64_t find_last_character(const Text *text) {
+    return text->count == 0 ? 0 : find_character_start((const uint8_t *)text->bytes, text->count - 1) + 1;
+}
+
 static char *compute_one_value(char **table, int64_t operation, const Operand *operand, const int64_t *types) {
     int64_t kind = operand->kind;
     bool is_number = is_number_kind(kind), is_other = is_julia_number(table, operand, types) || kind == VALUE_CHAR;
@@ -903,6 +921,13 @@ static char *compute_one_value(char **table, int64_t operation, const Operand *o
         if (kind == VALUE_ARRAY) return (char *)copy_array(table, (const Array *)operand->value, get_element_size(table, operand));
         takes_value = is_other && kind != VALUE_CHAR;
         break;
+    case OPERATION_LAST_INDEX:
+        if (kind == VALUE_ARRAY || is_open_tuple_kind(kind)) return box_result(table, make_whole(VALUE_INT, count_elements(table, operand)), types);
+        if (kind == VALUE_TEXT) return box_result(table, make_whole(VALUE_INT, find_last_character((const Text *)operand->value)), types);
+        // Julia takes a number or a character as a list of one element.
+        if (is_other || is_struct_below(table, operand, types[TYPE_ABSTRACT_CHAR])) return box_result(table, make_whole(VALUE_INT, 1), types);
+        takes_value = is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]);
+        break;
     case OPERATION_BYTE_COUNT:
         if (kind == VALUE_TEXT) return box_result(table, make_whole(VALUE_INT, ((const Text *)operand->value)->count), types);
         takes_value = kind == VALUE_CHAR;
@@ -919,6 +944,11 @@ _Noreturn static RARE void refuse_change(char **table, int64_t type, const Opera
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, operand);
     snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` yet, and Julia has one" : "no method fits the call %s(%s)", name_type(table, type), name);
+    start_method_text("no method matching ");
+    add_name_mark(type, NAME_WHOLE);
+    add_method_text(&method_text, "(");
+    add_value_argument(table, operand->value);
+    add_method_text(&method_text, ")");
     stop(table, takes_value ? FAULT_LANGUAGE_LIMIT : FAULT_METHOD, 0, 0);
 }
 
@@ -969,7 +999,9 @@ _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t
     case OPERATION_MULTIPLY: takes_value = is_julia_number(table, first, types) || is_julia_text(table, first, types); break;
     case OPERATION_READ: takes_value = kind == VALUE_ARRAY || is_number_kind(kind) || kind == VALUE_CHAR; break;
     case OPERATION_PUSH: takes_value = kind == VALUE_ARRAY || count == 1; break;
-    // `==(x)` gives a function in Julia, for each `x`.
+    case OPERATION_PIPE: takes_value = count == 2; break;
+    // `==(x)` and `f ∘ g` give a function in Julia, for values of each type.
+    case OPERATION_COMPOSE:
     case OPERATION_EQUAL: case OPERATION_NOT_EQUAL: case OPERATION_LESS: case OPERATION_LESS_EQUAL: case OPERATION_GREATER: case OPERATION_GREATER_EQUAL:
     case OPERATION_CHANGE: takes_value = true; break;
     default: takes_value = kind == VALUE_ARRAY;
@@ -979,6 +1011,10 @@ _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t
     const char *function = operation == OPERATION_CHANGE ? "Symbol" : operation_names[operation];
     snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` with %d %s yet, and Julia has one" :
              "no method fits the call %s(%s, ...) with %d %s", function, name, (int)count, count == 1 ? "value" : "values");
+    start_method_text("no method matching ");
+    add_method_text(&method_text, "%s(", function);
+    add_value_argument(table, first->value);
+    add_method_text(&method_text, count == 1 ? ")" : ", …) with %d values", (int)count);
     stop(table, takes_value ? FAULT_LANGUAGE_LIMIT : FAULT_METHOD, 0, 0);
 }
 

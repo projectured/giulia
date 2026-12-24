@@ -36,16 +36,25 @@ jobs:
           needs_tests=true
           is_entry=false
           kinds=
-          # A job works for about 75 s before its tests, and GitHub runs 20 jobs at a time. So at most eight jobs share the comparisons: each one,
-          # with the longest first, goes to the job with the least time. `times` has the seconds of the long ones on GitHub, and a wrong number
-          # makes the jobs only less equal.
-          times=' questions 280 proof 265 collect 235 again 185 executables 180 language 157 memory 152 builds 140 harmless 136 reports 117 programs 107 store 106 '
+          # A job works for about 75 s before its tests, ends after 15 minutes, and GitHub runs 20 jobs at a time. So the jobs share the comparisons: each one,
+          # with the longest first, goes to the job with the least time. A job gets about 300 s, as the parts of the test files, while eight jobs are
+          # enough. Else there are more jobs, with about 450 s for each one, because a runner can be two times slower than another one. All kinds need
+          # 14 jobs. `times` has the seconds on GitHub, and a kind without a number counts 100 s.
+          times=' questions 440 collect 430 language 360 proof 280 executables 280 printer 230 memory 225 builds 220 merges 210 conditions 180 harmless 170 tasks 155
+            binder 150 reader 150 queries 140 library 140 reports 135 again 135 servers 125 store 125 exchange 125 programs 120 forms 115 texts 110 operations 110 numbers 30
+            queues 25 '
+          times=$(tr -s '\n ' ' ' <<< "$times")
           share_kinds() {
             for kind in $kinds; do
-              if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then echo "${BASH_REMATCH[1]} $kind"; else echo "80 $kind"; fi
-            done | sort -rn | awk '{ best = 1; for (job = 2; job <= 8; job++) if (time[job] + 0 < time[best] + 0) best = job
-                                     time[best] += $1; names[best] = names[best] " " $2 }
-                                   END { for (job = 1; job in names; job++) print "run-comparisons.jl" names[job] }'
+              if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then echo "${BASH_REMATCH[1]} $kind"; else echo "100 $kind"; fi
+            done | sort -rn | awk '{ seconds[NR] = $1; name[NR] = $2; sum += $1 }
+                                   END { count = int((sum + 299) / 300)
+                                         if (count > 8) { count = int((sum + 449) / 450); if (count < 8) count = 8 }
+                                         if (count > NR) count = NR
+                                         for (place = 1; place <= NR; place++) {
+                                           best = 1; for (job = 2; job <= count; job++) if (time[job] + 0 < time[best] + 0) best = job
+                                           time[best] += seconds[place]; names[best] = names[best] " " name[place] }
+                                         for (job = 1; job <= count; job++) print "run-comparisons.jl" names[job] }'
           }
           # Without an answer of GitHub, the count is no number, and then the tests run.
           count_green_runs() { gh run list --workflow tests.yml --commit "$1" --status success --json databaseId --jq length; }
@@ -85,6 +94,13 @@ jobs:
     env:
       WORK: ${{ matrix.work }}
     steps:
+      # GitHub goes on with the run of an entry that left the queue. A job that starts later ends here, so the machine is free for the entries that wait.
+      - name: The entry in the queue
+        if: ${{ startsWith(github.ref, 'refs/heads/queue/') }}
+        run: |
+          code=0
+          git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" || code=$?
+          if [ "$code" = 2 ]; then echo "$GITHUB_REF left the queue"; exit 1; fi
       - uses: actions/checkout@v7
         with:
           persist-credentials: false

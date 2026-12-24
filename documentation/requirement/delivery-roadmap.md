@@ -98,6 +98,26 @@ test files for each land, and `main` takes only a commit that passed there. A jo
 rounds and the runs with faults, and a difference opens an issue. The way from 69 s to 60 s and the first three nights are open
 ([the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md)).
 
+## The next goal
+
+**The tests of the cells of the projectured editor run in Giulia.** A cell holds a value or a computation. When a value changes, each cell that read it computes again, and the
+whole editor stands on this. On 2026-12-24, 1 of the 90 tests of the cells can run. They need eight forms of Julia, and these forms count only together: when one of the eight is
+missing, 2 tests can run. With all eight, 27 tests can run, and 47 when `convert` comes too. These numbers are upper limits, from a count of the definitions that Giulia
+accepts ([the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md)).
+
+| Form | Plan | State on 2026-12-24 |
+| --- | --- | --- |
+| `isdefined(cell, :value)` | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 3 | built, before its land |
+| A `new` that leaves a field without a value | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 7 | built, before its land |
+| `ismutable(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
+| `isbits(value)` | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 6 | built, before its land |
+| The functions of arrays: `isempty`, `eachindex`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!` | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md), part 2 of step 5 | built, before its land |
+| `IdSet` | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), part 4 of step 4 | open |
+| A field with `@atomic` | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md), step 5 | open |
+| A field with the type `Type{T}` | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), part 4 of step 4 | open |
+
+A step of a plan that brings one of these forms goes before the other steps. After this goal comes the JSON editor.
+
 ## In work
 
 Each line names the plan that carries it, and how far the plan is.

@@ -1151,8 +1151,8 @@ From the [report of the converter](https://github.com/projectured/projectured-ju
 - **Its groups** have names such as `library/text.gl`. So its definitions stay apart from the groups of a program that takes them.
 - **In git,** one folder of the repository of Giulia holds the program, as `giulia save` writes it. `giulia load` brings it into a store. Later, a copy from another store can bring it
   ([stage 7](a-store-copies-the-versions-of-another-store.md)).
-- **An operator that the language does not have is a function with this name.** `a => b`, `first:last` as a value, `a ÷ b`, `a % b`, `f ∘ g` and `x |> f` are calls. The language has only the syntax, and the library has the
-  functions. A program without the function gets a message that names the library.
+- **An operator that the language does not have is a function with this name.** `a => b`, `first:last` as a value, `f ∘ g` and `x |> f` are calls. The language has only the syntax, and the library has the
+  functions. `a ÷ b` and `a % b` are none of them, because they are calls of `div` and `rem`, which the language has ([the four signs](../done/the-language-gets-four-more-signs.md)). A program without a method of `∘` or `|>` gets a message that names the method and the text without the sign.
 
 ### The small forms
 
@@ -1241,7 +1241,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 - [ ] **Part 4.4: print.** *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
-  [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures.
+  [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
+  2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
 
 **Step 5: the library**
@@ -1254,6 +1255,463 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
 need part 4.4 too.
+
+### The design of part 4.4
+
+Written on 2026-12-23, before the code. It follows [Print](#print) above, which the owner approved, and the rule that **the owner decided on this day** for [the roadmap](the-roadmap.md): a plain part of the C code moves into
+Giulia when a step changes this part, and the print is first. So the default print of a value comes from functions in Giulia, and not from the machine. All other points are proposals of the assistant, which
+**the owner approved with the design on the same day.** The question named three points: the print belongs to [the language and not to the library](#where-the-print-is), an executable shows
+[the text of its own `showerror`](#who-sees-which-print), and [the C code stays in `giulia`](#what-goes-away-in-c-and-what-stays) for the answers to an agent, against the rule of the roadmap.
+
+#### What a program writes
+
+```julia
+struct Label
+    number::Int
+    name::String
+end
+
+function Base.show(io::IO, label::Label)
+    print(io, "label ", label.number)
+end
+
+struct NoLabel <: Exception
+    name::String
+end
+
+function Base.showerror(io::IO, exception::NoLabel)
+    print(io, "there is no label ", exception.name)
+end
+
+"$(Label(2, "a"))"                              # "label 2", as string(Label(2, "a"))
+repr([Label(2, "a")])                           # "Label[label 2]"
+sprint(showerror, NoLabel("b"))                 # "there is no label b"
+```
+
+| Function | What it does | Own methods |
+|---|---|---|
+| `show(io, x)` | writes the form for a programmer: `"a"`, `:size`, `Label(2, "a")` | yes |
+| `print(io, a, b, …)`, `println(io, a, b, …)` | writes a text, a character and a symbol as they are, and each other value with `show` | `print` of one value |
+| `string(…)`, `"$x"`, `print(…)`, `println(…)` | as today for plain values. Another value goes through `print(io, x)` into a buffer | no |
+| `repr(x)` | the text of `show` | no |
+| `showerror(io, x)` | the text of an exception, which is `show` for one without an own method | yes |
+| `write(io, text)` | the bytes of a text. Each function above ends here | yes, for an own type of `IO` |
+| `sprint(f, x)`, `take!(io)` | functions of the library, as [Print](#print) says | |
+
+- **Rule P1 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) holds:** an own method takes a struct or an abstract type of the program at one place or more. So no edit changes the print of an `Int`.
+- **`return print(io, …)` is allowed** in a function that gives no value. Today it is an error, and 30 of the 63 own `show` methods of the editor have this form: `Base.show(io::IO, x::T) = print(io, …)`.
+
+#### The types, and the one function for bytes
+
+- **`IO` is an abstract type without fields that the compiler knows,** as `Exception`. So `mutable struct IOStream <: IO` of [plan E](a-program-has-tasks-files-and-processes.md) and an own type need nothing more.
+- **`write(io::IO, text::String)` is the one function that writes,** and it gives the count of the bytes. There is one method for each kind of `IO`: one of the language for `IOBuffer`, one of plan E for a file, and own ones. In
+  Julia, `print(io, text)` calls the same method, so an own type of `IO` works in both.
+- **`write` is open for other values.** Its second argument can be a byte or a `Vector{UInt8}`, and an own type of `IO` can have such methods. `print` and `show` end only at the method with a text. Plan E adds
+  `write(path::String, text::String)` to the language, which writes a whole file. So the checker does not assume that the first argument is an `IO`.
+- **`IOBuffer()`** is a struct of the language that holds a `Vector{UInt8}`. The machine gets one function that adds the bytes of a text to such an array, because a loop in Giulia needs a step for each byte.
+- **`print(io, a, b)` writes the plain values that stand side by side with one `write`.** Julia calls `write` for each value. The bytes are the same, and only an own type of `IO` sees the difference.
+- **`IOContext(io, :limit => true)` and `get(io, :limit, false)`** are as in Julia. The default print needs them itself: `Float32[1.5]` prints its number without `f0`, and a value that holds itself gets the mark of Julia. The editor
+  makes a context at 4 places and reads one at 6, mostly with keys of its own such as `:document_depth`.
+
+**Rejected:** `unsafe_write(io, address, count)` as the one function, as in Julia. An address comes only from C ([decision 128](../../documentation/design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)),
+so a program can not give the address of a text.
+
+#### Where the print is
+
+**The print is a set of functions of the language, in Giulia.** They are trees of the language, as `==` of two arrays is today ([decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). A build, a run and a test
+get only those that they reach.
+
+- **For a value with an exact type,** the compiler writes the function from the type: `show(IO, Label)` writes the name, then `show` of each field. So a `Label` with a number does not reach the print of a symbol.
+- **For a value with an open type,** one function takes all values, as `==(Any, Any)` does: `select show(IO, Any)` first looks for an own method. When none fits, this function asks the machine for the kind of the value and for its
+  parts. So the count of the functions does not grow with the count of the structs.
+- **Their text is a file of ordinary Giulia code,** and the compiler carries it as a constant.
+
+**Rejected: the functions stand in the library.** Three points speak against it. A program without the library could not print a struct, and [Print](#print) says that it can. The library would need methods such as `show(io::IO, x::Int)`, which
+rule P1 refuses. And each program would keep its own copy of a print that must be the same everywhere. The size of an executable is the same in both places.
+
+**Rejected: one function for each struct also behind an open type.** The editor has 2,980 structs, and one `"$x"` with an open `x` would reach the function of each one.
+
+#### An exception in an own `show`
+
+- **It goes to the caller of `string`, `show` or `print`,** as in Julia, because a call of an own `show` is an ordinary call. So a `try`, a task and the facts of a method need no rule for it.
+- **`println(a, b)` writes nothing when the print of `b` throws.** The text goes out in one piece ([decision 173](../../documentation/design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). Julia has written `a` then. `print(io, a, b)` into a buffer keeps `a`, as in Julia.
+- **An own `show` that prints itself again** fills the stack, and gives the `StackOverflowError` of Julia.
+- **The facts of a print** are those of the methods that it can reach. So `"$x"` with an open `x` has an effect outside of the program when one own `show` calls a C function, as each other call with an open type.
+
+#### A name in a text
+
+The run already keeps the names that the machine reads: `type Box` and `selected width(Label)` stand in the record of a test ([decision 107](../../documentation/design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The name in a text gets the same form:
+
+- **The code asks the machine for the name of a type,** and the machine marks the slot of the type. No block of code holds a name, so a new name still compiles nothing.
+- **The record gets a row `name Label`,** and its key is the name of now. After `rename`, only the tests with this row run again. A test that printed a `Vector{Label}` has the row `name Vector{Label}`, whose key has the name of `Label` too.
+- **An own `show` that writes no name gives no row.** So `"label 2"` above does not depend on the name `Label`.
+- **`fieldnames` and `nameof`** take the same row when plan D brings them. The print of a struct has no names of fields.
+
+#### Who sees which print
+
+| Where | Which print |
+|---|---|
+| the value in an answer of `evaluate`, `explain`, a broken condition or an exception in a test | the plain print of the machine, in C, without an own `show`, as [Print](#print) says |
+| `string(x)`, `repr(x)`, `print(x)` in a program, a test or an `evaluate` | the print in Giulia, with own methods |
+| an executable that ends with an exception | **new:** `showerror`, with own methods, as in Julia |
+| an executable that breaks a condition with a value, such as ``… broke its `share <= 100`, with share = 500`` | **new:** the print in Giulia, with own methods |
+
+- **Why the last two change:** a person reads the text of an executable, and `throw(NoLabel("b"))` then says `labels: there is no label b`. Today it says `labels: NoLabel("b")`. Without this change, each executable must keep the print in C.
+- **When `showerror` throws itself,** the text has the name of the type of the exception, and says that its print failed.
+- **An executable that can throw a value of its own, or break a condition with a value that is not plain, holds the print of any value.** The other ones hold only what they print.
+
+#### What goes away in C, and what stays
+
+| Part | In an executable | In `giulia` |
+|---|---|---|
+| `Print.c`, 862 lines, but for the read and the print of one character | goes away | stays for the answers to an agent |
+| `SymbolText.h`, 513 lines of tables | goes away | stays |
+| `FloatText.c`, `NumberText.c`, the print of one character with `Printable.h` | stay. A float needs numbers with 128 bits, which Giulia does not have | stay |
+
+**So no C file goes away with this part,** and the plain values of Giulia have two prints: one in C for an agent, and one in Giulia for a program. The rule of the roadmap wants the C code to go away. This is possible in a step of its own, when
+`evaluate` and `explain` call the print in Giulia without own methods. It is not in this part, for three reasons: the print of a fault must work when the memory of the run is full, `explain` prints the values of two programs in one process, and
+the first `evaluate` of a store would compile about 80 functions more. Until then, one comparison holds the two prints equal: for each random value without an own `show`, the answer of `evaluate` is `repr` with `:limit`.
+
+#### The two ways, measured
+
+[print-in-giulia.sh](../../probe/print-in-giulia.sh) has a print in Giulia for the kinds of values that need the most code. Its symbols and texts are those of stock Julia for 8,448 random and hard ones. Way A is a print in C that calls
+an own `show`. Way B is this design.
+
+| An executable that prints | Bytes today and with way A. The numbers with "about" are an estimate | Bytes with way B | Functions that the program compiles, with A / with B |
+|---|---|---|---|
+| nothing | 225,371 | 187,643 | 1 / 1 |
+| a text | 225,691 | 187,963 | 3 / 3 |
+| a struct with a number | about 226,000 | 191,489 | 3 / 18 |
+| a struct with a number and a text | about 226,000 | 207,617 | 3 / 39 |
+| any value | about 226,000 | 221,121 | 3 / 78 |
+
+| Time for one value in a list | Way A, in C | Way B, in Giulia | Stock Julia |
+|---|---|---|---|
+| a number | 74 ns | 89 ns | 143 ns |
+| a text with 24 characters | 193 ns | 107 ns | 253 ns |
+| a symbol | 93 ns | 49 ns | 92 ns |
+| a struct with a number and a text | 143 ns | 119 ns | 542 ns |
+| a struct with two open fields | 110 ns | 133 ns | 499 ns |
+
+- **The print in C has 37.7 kB, and 33.0 kB of it are the tables for the names of symbols.** The estimate before this measure was 50 kB.
+- **The tables get smaller in Giulia:** 10.3 kB in place of 33.0 kB, and they also hold the characters that a print shows. One table has the classes of all characters, and `.+` is a dot before the operator `+`.
+- **The bytes of way B are a difference:** the file of the probe minus the print in C. The probe has no tuples, no names of types, no numbers such as `0x05` and no context. An estimate for them is 5 to 10 kB more for "any value", so this row can become as large as today.
+- **The machine had other work,** and a time changes by about a fifth from run to run. So the two ways are equally fast, but for a text and a symbol, where way B is faster.
+- **The time to compile:** a build with 58 new functions of the print needed 0.10 s in all. A store keeps the code of a function, so this is one time for each store.
+
+**Way A is less work:** an estimate is 550 lines of new code against 850. But the C code then calls Giulia in the middle of its work, so an exception, a search for free memory and a switch of the task can occur there, and each one needs a rule. In way B, all of this is an
+ordinary call.
+
+#### The steps
+
+1. **The types and the bytes:** `IO`, `IOBuffer()`, `write(io, text)`, `print(io, …)` and `println(io, …)` with plain values, own types of `IO`, and `return print(io, …)`. *Done when* each form has a test that compares with stock Julia. **Done** on 2026-12-23
+   ([decision 181](../../documentation/design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)). Facts of the work:
+   - **The code of the language is a constant** in the file `LanguageText.gl`, between `"""`. So the design needs no generated file and no step of the build.
+   - **`Base.take!(io)` came with this step,** because a test needs the bytes. It is a function of the language with its `Base.`, so step 3 can still bring `take!` in the library.
+   - **`print(io, …)` becomes a call of `write` in the checker.** A name that only the compiler has, `%drop`, stands before this call, because a print gives no value.
+   - **The machine has the entry `append_text`** in the place 153, and its helper has the number 101. The coordinator of the sessions reserved the entries 153 to 158 and the helpers 101 to 104 for this part.
+   - **Open for step 2:** a write of a byte without a method for it throws a `MethodError`. Julia throws an `ErrorException` with the name of the type, such as `Closed does not support byte I/O`. This needs the name of a type in a text.
+   - **A known difference:** an own type of `IO` with a method for a `String` and none for a byte takes `print(io, 'a')`. Julia writes a character byte for byte and throws.
+2. **`show` and the names:** own methods of `show` and `print`, the print of each kind of value for exact and for open types, `repr`, and `string`, `"$x"` and `print` with each value. *Done when* 10,000 random values with own `show` methods print as in stock
+   Julia, and a new name repeats exactly the tests that printed it. **Done** on 2026-12-23. The comparison `prints` with 50 rounds of 200 values shows no difference, and [ShowTest.jl](../../test/ShowTest.jl) has the rule for the
+   names. [What the work found](#what-step-2-found).
+3. **`showerror` and the context:** `showerror` for the exceptions of the language and for own ones, also with the calls of `catch_backtrace()`; `IOContext` and `get`; `sprint` and `take!` in the library. *Done when* the 47 checks of the cells that need the print run.
+   **Done** on 2026-12-23, with one limit: the cells have type parameters, which this branch does not have. So [ShowErrorTest.jl](../../test/ShowErrorTest.jl) has the own `show` and `showerror` of the seven types of the cells in a form without
+   type parameters, with the type of the value in a field, and their 14 texts are right. The 47 checks themselves run when [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4) are on `main`.
+   [What the work found](#what-step-3-found).
+4. **The executables and the proof:** an executable without the print in C, with `showerror` at its end; the comparison of the two prints; own `show` methods in the random programs; the measures of the table above again, with the real functions. If a row is slower or larger than
+   today, the owner decides before the land, as the rule of the roadmap says.
+   - **The buffer for the output of an executable** (branch `buffer-and-native`, which lands on its own) sets these rules for this step. A print gives its text to `take_output`, and never writes to the file 1 itself, so the order of
+     the texts stays. `showerror` prints into a buffer in memory.
+     The C code calls `finish_output(false)` before `showerror`, and again before it writes the text to the standard error output, because `showerror` itself can print. A second call at the same end is safe. In a handler of a signal, only
+     `finish_output(true)` is right, and only when the process ends there.
+
+#### How step 2 is built
+
+All points are decisions of the assistant, made before the code on 2026-12-23. The work corrects them here when a fact is against one.
+
+- **Names that only the compiler has** start with `%`, as `%drop`. `%shown(x)` is the text of a plain value as `show` writes it, and it stands only in a joined text. `%text(x)` is `print(io, x)` into a buffer. `%type_name(x)` gives the name of
+  the type of a value, and `%part_name(x, i)` that of a part of a tuple with names. `%ask(question, x, i)`, `%part(x, i)` and `%part_type(t, i)` ask the machine about a value of an open type. Each other `%name` is a function of the language with
+  one definition in its text, such as `%is_identifier(String)`, and a call of it needs no selection.
+- **A call in a program becomes one of the language:** `show(io, x)` is `%drop(show(io, x))`, or `%drop(write(io, %shown(x)))` for a plain value. A value that is not plain becomes `%text(x)` in `string(…)`, in `"$x"` and in a print to the output.
+  `print(io, x)` with one such value is a call of `print`. With more values, `print(io, a, b)` is one call after the other.
+- **The selection** of `show(IO, T)` gives the own method that wins. Without one, it gives `language show(IO, T)` for an exact type `T`. For an open type, `language show(IO, Any)` is one more method of the call, which loses against each own method.
+  `print(IO, T)` without an own `print` gives the selection of `show(IO, T)`.
+- **An own method of `show` or `print` has exactly two arguments, and the type of the second one is a type of the program.** So the print of a value of the language is the same in each `IO`.
+- **The body of `language show(IO, T)`** comes from the type: a struct writes its name and its plain fields with one `write`. The rules are those of `base/show.jl`, as [Print.c](../../runtime/Print.c) has them.
+- **`IOContext`** is a type that the compiler knows, from this step on: the output, the context before it, one key with its value, and the known type of the elements. Only a value that can hold itself, or whose print depends on the known type, makes one.
+- **The machine records the name of a type apart from its description.** The record of the selections of a test gets the slot of the type, one time, and the server makes the row `name Label` from it. The first idea was a second bit in the mark byte of the
+  slot, but the answer of a run lists the marked slots and has no place for the bit.
+- **The print of a text and of a symbol** is the code of [print-in-giulia.gl](../../probe/print-in-giulia.gl), in the file `LanguagePrint.gl`.
+
+#### What step 2 found
+
+- **The type of the elements of an array is no value that the language can write,** when it is a union or the type of a function. So the code asks for it with `%part_type(T, 0)`.
+- **The known type of a place counts without `Nothing`:** `Union{Nothing,Bool}[true]` prints as `Union{Nothing, Bool}[1]` in Julia, and `Union{Nothing,Float32}[1.5f0]` has no `f0`. The print of answers in C did not do it either, and now both do.
+- **A struct whose fields are all `nothing` has only one value,** so an array of it shows no type, as `[Empty()]`. The print in C had only the case without a field.
+- **`print` differs from `show`** for a text, a symbol, a character, an unsigned number and a `Float32`. A union with one of them needs the `print` of the language and not its `show`.
+- **An `IOContext` gives a text to an own type of `IO` byte for byte,** as in Julia.
+- **A run process gets the names of now,** because a program can read a text with a name in it. So an `update` gives an instance the names that changed.
+- **`Base.show(io::IO, money::Money)` is right for a `Money <: Signed`,** because the methods of Julia that write a value take each `IO`. The rule for the operations refused it.
+- **The print of stock Julia stops for a struct below `Integer`, `AbstractString` and `AbstractChar`.** The language shows the struct. Where Julia gives a text for a struct below one of its types, it follows the rule of the
+  language: an own `show` is also the `print`. A run of Julia with 24 structs showed it, and [ShowTest.jl](../../test/ShowTest.jl) compares six of them.
+
+#### What step 3 found
+
+All points are decisions of the assistant. [The document of the language](../../documentation/package/compiler/language.md#the-text-of-an-exception) has the rules and the differences from Julia, and
+[decision 181](../../documentation/design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language) the reasons.
+
+- **The language has `Base.get`, and the library has `get`,** as with `take!`. The library needs methods of `get` for dictionaries, and rule P1 lets a name have only one owner.
+- **A third value of `showerror` can be each value,** because `catch_backtrace()` has a type that a program can not name. The code tests it in the run, and Julia throws a `MethodError` for a wrong one too.
+- **The code can not write the types of a `MethodError`:** the call that failed is code of the machine. The run process makes the text at the throw. It keeps marks in the place of the names, and `showerror` puts the names in. With the names at the throw,
+  the record of a test had the names that another test of the same run needed.
+- **An `InexactError` needs both types and the kind of the change.** The second number of the fault had only the type of the result, and now it has all three.
+- **The names of the methods go only to a run that can write one.** A slot `names of calls` in the record of a test says it. An instance gets them earlier, because a later request can write what an earlier one kept.
+- **The print of a `MethodError` in an answer is `MethodError()`.** It had the long numbers of the store before, which no person can read.
+- **A run for `explain` has no table of its calls,** so a test that compares the text of a list can give another result there. The note of `explain` says it.
+- **`atoi` and `strtoll` of a new C library need its version 2.38.** The build refuses this, so the run process reads a number with a function of its own.
+- **`context = :limit => true` waits for pairs as values.** Until then a program writes `context = IOContext(IOBuffer(), :limit => true)`.
+
+#### How step 4 is built
+
+All points are decisions of the assistant. The first form stood here before the code, and the work corrected it on 2026-12-23.
+
+- **At the end of a run, the machine calls a function of the program for the text of a value.** This is `language %end_text(NoLabel)`, code of the language for each type `T`, which calls `showerror` into a buffer. The machine calls it before the run leaves its
+  stack, so the value is still in memory. When `showerror` throws itself, a `catch` in this function gives the name of the type and that of the second exception. The first idea was one function for each value, `%describe_end(Any)`. Then
+  each executable with a `throw` would hold the print of every value.
+- **`giulia` keeps the print in C at this place,** for a test, an `evaluate` and an `explain`. So the machine gets the print from the process that uses it, as it gets the function for the output, and the linker leaves the print of `Print.c` and `SymbolText.h` out
+  of an executable.
+- **Only the code that can need the text names it.** A `throw` of a value that is no `ErrorException`, a `provides` with a value, an index of an open type and an `errormonitor` add the slot `ended NoLabel` to the list of the slots that their code needs. The code of
+  this slot is always empty. The build takes these slots and adds the functions. So a test compiles nothing more, and no run does more work.
+- **The text of a fault that the machine finds stays:** `count-words: the index 5 is outside, the number of elements is 1`. An executable that can end only in this way holds no print of a value. A value that the program throws has the text of `showerror`, so
+  `throw(ArgumentError("x"))` gives `ArgumentError: x`.
+- **Rejected: a `try` around the start function.** It would take each fault too, and an executable without a `throw` would then hold the print of every value.
+- **The comparison of the two prints** is a part of `prints`. Each second program has no own methods. A function gives `repr` of a value with `:limit`, and another one throws the value, so that the print in C is the reason of the end of the run.
+
+#### What step 4 found
+
+- **An executable with a print into an own `IO` did not build.** `write_slot_callers` made the code of the choice between methods of the language as for a comparison, whose values are all addresses, and `write(IO, UInt8)` has a byte. The gap was there since step 1, and
+  no test built such a file. `BuildTest` has one now.
+- **`collect` must know the functions for the texts too,** because only a build adds them. Without this, a build after a `collect` compiled them again.
+- **The table of the characters is smaller:** 3,331 bytes in place of 9,520. Most borders have one byte, the distance from the border before. The result is the same for all 1,114,112 characters. A wide character in a symbol needs 270 ns in place of 191 ns, measured in stock
+  Julia, and no other print reads the table.
+- **The tests set `GIULIA_SEARCH_EACH=100`,** and with it a print of a text needed 50 times its time. So a measure of a time needs an environment without these variables.
+
+- **The random programs have own `show` methods** and functions that read the text of a value, for the comparisons of the whole system. `proof`, `programs`, `collect` and `agents` with two to six rounds showed no difference, also after a new name of a struct. The
+  comparison `executables` expects the text of `showerror` of stock Julia now: 600 calls with no difference.
+- **The comparison `builds` proves little:** a random edit breaks the start function early, and then each later build is refused. In two rounds, it built 1 file of 100. It was so before this step. So `BuildTest` itself compares the bytes of a build after a `collect`.
+
+**The table of the design with the real functions,** on 2026-12-23. The times are the shortest of five rounds with 100,000 values in one list, on a machine with other work:
+
+| An executable that | Bytes with `main` | Bytes now | Functions now |
+|---|---|---|---|
+| prints nothing | 229,857 | 197,089 | 4 |
+| prints a text | 229,921 | 197,153 | 4 |
+| ends with an `error` | 230,232 | 197,464 | 6 |
+| throws an exception of its own with a text | 230,168 | 207,122 | 60 |
+| prints a struct with a number | not possible | 202,785 | 32 |
+| prints a struct with a number and a text | not possible | 207,009 | 42 |
+| prints any value | not possible | 226,913 | 83 |
+| throws any value | 229,976 | **254,808** | 140 |
+
+The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commits of it, with which a file of `main` grew by about 4,500 bytes. So after the merge, each number of the column "now" grows by about as much.
+
+| Time for one value in a list | In C | Now |
+|---|---|---|
+| a number | 74 ns | 32 ns |
+| a text with 24 characters | 193 ns | 71 ns |
+| a symbol | 93 ns | 46 ns |
+| a struct with a number and a text | 143 ns | 111 ns |
+| a struct with two open fields | 110 ns | 131 ns |
+
+**Two rows are not better than today. The owner accepted both** on 2026-12-24 ("yes, accept the larger file and the slower print"). Each other row of the exact measures that is more than 2 % worse needs a question of its own:
+
+- **A file that throws a value whose type only the run knows has 25 kB more, and about 29 kB after the merge.** It holds the texts of all exceptions of the language, also of those that the program can not make. A build that finds out which types a program makes could leave the
+  others out, for each call with a value of an open type. This is no part of this step.
+- **A struct with two open fields needs about a fifth more time.**
+
+**The random comparisons with the rounds of GitHub,** in the night to 2026-12-24 on 261cd9c1: `executables` 8 rounds, `prints` 24 (4,800 values, 1,920 of them in both prints), `programs` 24, `language` 16, `agents` 16, `proof` 8, `collect` 24, `store` 8 and
+`builds` 24 (259 files) have no difference. `servers` had one, and it is no fault of this step:
+
+- **The two servers delete other code at a `collect`.** A function with an error has no code. The server in Julia keeps the blocks for the calls in it, such as those of `value < limit` with a value of an open type, and the server in the language deletes them. The
+  fault is on `main` too, since the operations have values of open types. 31f1cc28 of `exact-types` repairs it: the server in the language keeps this code too, so an edit that repairs the function compiles 2 functions and not 32. This branch had a repair in the
+  other way for some hours, with which 24 rounds of `servers` had no difference. It is out again, because both together make a new difference. Until the merge with `exact-types`, `servers` can find this difference on this branch.
+- **`CloneTest` passes, but it uses 15.7 % of the budget** with the old seed in git, and one file can use 13 %. GitHub does not count this. A new seed comes with the merge.
+
+**For the merge with the type parameters** ([the plan](a-call-selects-its-method-when-the-program-runs.md)): a method that a slot of its own calls, as `f(M)`, gets its code with `find_run_code(program, method)`. A type that only the run makes has a number above
+`SLOT_LIMIT` and its name in `names[type]`, so `record_slot_name` of `Machine.c`, which writes the number of a type as a slot, needs a form for such a type. The one that merges second does this.
+
+**For the merge too: the name of a thrown tuple.** The night run found it with `instances`, seed 202612400200. A run that `throw((nothing, "a"))` ends has the exception `Tuple` in the answer, and Julia names the type `Tuple{Nothing, String}`. This step does
+not change it: `get_exception_name` of `compiler/Condition.gl` reads the name from the slot of the type, and the slot of a tuple in the place of an open type is only `Tuple`. The document of the language names this limit, but `is_same_exception` of
+`test/InstanceComparison.jl` does not know it. There are two ways, and the assistant selected the first one:
+
+- [x] `is_same_exception` accepts `Tuple` for a type below `Tuple`, and `NamedTuple` for a type below `NamedTuple`, and for nothing else. The comparison `language` has the same rule in `test/LanguageRun.jl`.
+- The other way is not small, so it stays out: the run gives the exact name, as `make_type_mark` of `runtime/Print.c` makes it for the text of a `MethodError`. It needs one more text in each fault, from the run process to both servers, and in the records of
+  the tests and of the instances.
+
+**The trial merges, in the night to 2026-12-24.** The local branch `own-show-merge-buffer` holds this step, `exact-types` and `buffer-and-native`. The decisions are of the assistant, and the real merge takes them over:
+
+- **The selection of a print knows the type parameters.** `list_own_prints` gives the own methods for a slot, and `is_print_decided` says if the compiler can select one. An own `show` can have type parameters, and it takes the values that it takes in Julia.
+- **The code of the language checks no condition of a struct.** With the word `maintains`, each touched value has a check at the end of a method, so a program could not print a value whose condition is broken. The text of the exception that ends an executable needs this print.
+- **The check of a condition names the type of its value** for the end of an executable, as a `throw` does.
+- **The header of an executable has two new numbers,** one of each branch: first the count of the end texts, then the instruction sets.
+- **The buffer of the output is empty before a text goes to the standard error,** so the lines stay in the order of the program.
+- **Two more tests had a helper with the name `show`,** which is now `tell`.
+- **The comparison `executables` found a fault of this step** (seed 9906): an executable that ends at an `invoke` with a value of a wrong type wrote only `TypeError`. The code of the `invoke` throws this value itself, and it did not name the type of the
+  value for the end of the run. It does now. A script checked 19 other ends of a run, each in a file of its own, and each one writes its whole text.
+- **The comparison `executables` allows another order of the types in a union** (seed 9901), as the comparison `language` does. A store orders them by the numbers of the things, and the document of the language names this limit.
+- **`SelfCompileTest` needs less memory.** It went over its limit of 3,500 MB, because each branch adds methods to the compiler, and the summaries need about 250 kB for each method. `own-show` alone needs up to 3,196 MB, `exact-types` up to 3,461 MB,
+  and all three together 3,617 MB. The second test now makes a program of its own without machine code. Then the file needs up to 3,390 MB, for 0.3 % more of the budget.
+
+**The checks of the trial merge** 08834f5c, with `exact-types` 53ad2688 and `buffer-and-native` 6c294813: twelve kinds of random comparisons have no difference (`prints` 24 rounds, `structs` 16, `executables` 8, `language` 16, `type-parameters` 8, `programs` 24, `memory` 8, `proof` 8,
+`agents` 16, `servers` 8, `store` 8, `collect` 24). `builds` and the exact measures did not run. All test files pass but three, and none of the three is a fault of this step:
+
+- `HolderTest` fails by chance on a busy machine, at a check of `exact-types` and at an older one.
+- `ReaderComparisonTest` needs the repair f5c5f238 of `exact-types`.
+- `CloneTest` uses 17.5 % of the budget, and one file can use 13 %. The new seed comes with the real merge.
+
+**The trial merges with 3eac233d and with `names-as-values`, in the morning of 2026-12-24.** 3eac233d holds `exact-types`, `buffer-and-native`, the sets `condition` and `test`, and the shorter tests of the compiler. All 70 local test files pass on this merge with
+35,177 checks, and so do 9 of the 10 files that only GitHub runs. `CloneTest` waits for the new seed. The real merge takes over these decisions of the assistant:
+
+- **The checks of the checker, of the names and of the reader are Giulia tests now,** in `test/CheckerTest.gl`, `test/NamesTest.gl` and `test/ReaderTest.gl`. `test/groups` has the three new files of the compiler, and the helper `show` in `test/LanguageText.gl` is `tell`.
+- **A field that only the language has gets a mark of its own.** A `MethodError` and an `InexactError` keep a part of the text of `showerror` in the field `text`. With the functions of `names-as-values`, `hasfield(MethodError, :text)` was `true`, and Julia says
+  `false`. Now no name finds the field, and `fieldcount` does not count it.
+- **`getfield`, `hasfield` and the other functions refuse an `IOBuffer` and an `IOContext`,** as a `Task`, because Julia has other fields there.
+- **The entries 159 to 162 of the machine and the helpers 93 to 99 are those of `names-as-values`,** and the helpers 101 to 104 those of this step. The entry 158 is empty.
+- **Two branches gave the number 5791 to a new group of the library.** The numbers of `library/output.gl` move behind those of `four-signs`, because this step lands last.
+
+**The last merge, with `four-signs` 67f38827 and `test-program-parts` 89ade29d, in the morning of 2026-12-24.** All 73 local test files pass with 35,408 checks. The new seed has the code of 4,290 functions in
+4,093,363 bytes, and `CloneTest` passes with it. What the merge needed:
+
+- **The functions of `library/output.gl` have the numbers 5792 to 5795.** The small numbers behind the names in the file follow them, and the server writes the same bytes.
+- **`ProofTest` has a new seed.** The random programs of the three branches are other programs, and the seed 3124 gave no restart. One of twelve seeds, 3128, covers each case.
+- **`KeptAnswerTest` can use 4,500 MB,** and each other file 3,500 MB as before. The test edits the compiler, so it holds the program of the compiler: 1,913 MB with 2,748 functions, against 1,639 MB with
+  2,383 functions on `main` aa2bcbf3. The two programs of a round need up to 1,104 MB, and Julia keeps about 415 MB after the compile of the random generator. The peak is about 4,000 MB, and nothing stays after
+  a round. A limit of 600 MB for the heap of Julia saves 355 MB, which is not enough, and costs 11 % more instructions.
+- **The tests of the compiler in Giulia run in two files,** `TestProgramTest` with 10.7 % of the budget and `ReaderProgramTest` with 5.5 %. In one file they reached the limit of 13 %.
+- **The budget:** the local files use 133.8 %, the same in two runs, and 122.5 % at 8be8b711. Six of the files are new and need about 8 points. `BuildTest`, `ProfileTest` and `LanguageProgramTest`, which need 14.5 % here,
+  run only on GitHub after the entries that land before, so about 119 % stay.
+- **A build walks one time through the functions that a run reaches.** `list_ended_slots` walked again for each round, so a build of the compiler without an edit needed 2,110 M instructions, against 1,294 M at 11bf8fdd. Now
+  `find_executable_slots` adds the functions for the texts at the end of a run when it finds them, and the build needs 1,522 M.
+- **The report of a failed test numbers the functions that ran only for a list of calls.** With 10,000 functions it needed 3.7 % more instructions, and now as many as before.
+
+**The exact measures of 6e7da2ef against 11bf8fdd,** which has the code of 3eac233d, in the rows that differ by more than 2 %:
+
+| Row | Before | After | Change | Cause |
+|---|---|---|---|---|
+| the file of a small program, eleven rows | 237,659 bytes | 221,275 bytes | -6.7 to -8.2 % | an executable has no print of a value in C |
+| a small file with `--small` | 213,083 bytes | 192,603 bytes | -9.6 % | the same |
+| a build of the compiler without an edit | 1,294 M instructions | 1,522 M | +17.6 % | about 8 points from the larger compiler, and the rest from the 30 functions for the texts at the end of its run. A build keeps their machine code and not their answers, so each build checks them again. |
+| a build of the compiler after an edit of one function | 1,389 M instructions | 1,618 M | +16.5 % | the same |
+| the first build of the compiler | 157.5 G instructions | 170.2 G | +8.0 % | the compiler has 2,466 functions in place of 2,274 |
+| the file of the compiler, two rows | 2,348,321 bytes | 2,529,185 bytes | +7.7 % | the same |
+| the machine code of the compiler | 2,057,489 bytes | 2,254,737 bytes | +9.6 % | the same |
+| the compiler as a file compiles its own source | 11.29 G instructions | 12.46 G | +10.4 % | its source is larger. With the source of 2bb1785, the change is less than 1.5 %. |
+| the memory of this run, two rows | 435,664 kB | 455,932 kB | +4.7 % | the same |
+| the memory that a small program has alone | 144 kB | 148 kB | +2.8 % | one page |
+| the memory that a new instance has alone | 204 kB | 212 kB | +3.9 % | two pages |
+
+These rows hold the three branches together: `names-as-values`, `four-signs` and this step.
+
+**Approved by the owner, 2026-12-24:** "Yes, I accept the worse measures that you showed. Land and push it when all checks pass after the last merge and the coordinator gives the sign." The question named the rows of
+this table that are worse, `ReaderProgramTest` as a new file that runs only on GitHub, the limit of 4,500 MB for `KeptAnswerTest` and `SelfCompileTest`, and the land of `own-show` with `names-as-values` and
+`four-signs` in it. When a value after the last merge is more than 2 % worse than the one in the table, the owner gets a new question before the land.
+
+**The random comparisons,** each from the seed 1000, with no difference: `prints` 24 rounds, `instances` 8, `language` 16, `executables` 8, `builds` 24, `structs` 16, `type-parameters` 8, `numbers` 24, `operations` 16, `library` 16,
+`programs` 24, `printer` 40, `reader` 32, `servers` 8, `store` 8, `agents` 16, `questions` 8, `binder` 8, `collect` 24, `merges` 16, `small-merges` 40, `tasks` 24, `scopes` 24, `loads` 200, `memory` 16, and the round
+`instances` 202612400200. A process of `executables` or `builds` needs up to 4,025 MB, because it holds the program of the compiler.
+
+**`proof` had a difference with the seed 1007, and it was a gap of the comparison.** A random edit made `0:ncodeunits(text)` out of `1:ncodeunits(text)` in the helper `read_text` of the random programs. Giulia and Julia
+stop at the index 0 of the same text, and the comparison did not count a `BoundsError` of Julia as a stop. Now it does, and 8 rounds from 1000 and 24 rounds from 2000 have no difference.
+
+**`SelfCompileTest` can use 4,500 MB too.** Its peak is 3,483 MB: the program of the compiler with 1,831 MB, its summaries with 848 MB, the answers of two edits with 351 MB, and Julia. All of it is free after the test.
+
+**The merge with the entries that land before, prepared on 2026-12-24.** `own-show` has `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and
+`later-search` ebc2b78d now. The new
+seed has the code of 4,305 functions in 4,101,614 bytes. What the merges needed:
+
+- **`OPERATION_LAST_INDEX` has the number 39,** behind the comparisons, which end with `OPERATION_IS_LESS` = 38. No number is empty between them.
+- **The run process has one `read_count`.** Both sides brought the same function, one for the texts of an error and one for the free memory of the machine.
+- **The two memory limits are one list.** `KeptAnswerTest` and `SelfCompileTest` can use 4,500 MB.
+- **Fourteen test files run only on GitHub:** `ReaderProgramTest` and the 13 of `main`, now with `BuildTest`, `ProfileTest` and `LanguageProgramTest`.
+- **The near test files:** 21 files pass with 2,940 checks, with the tests of the compiler in Giulia among them. They ran at 02c1f27a. The later commits changed only documents.
+- **The one walk of a build reads only the heads of the code texts.** `later-search` has `read_code_slots`, which reads the slots of a code and not its machine code, and `add_reached_slots!` uses it. On its base, a build of
+  the compiler without an edit needs 691 M instructions in place of 1,296 M. So the rows of the builds in the table above get new values, and the exact run after the last merge gives them.
+- **The near test files with `later-search`:** 13 files pass at ef540879 with 2,319 checks, with `BuildTest`, `HolderTest`, `CollectTest`, `QuestionTest`, `SmallFormTest` and `TestProgramTest` among them. The later commits changed only documents.
+- **Three small repairs land inside this branch,** each with the word of the owner in the session that made it: `load` accepts each file that `save` wrote (5ee773ec), `items[own, end]` works as in Julia (3dcd7f58),
+  and the answer about a function with a comparison as a value names the own comparison that has the error (1d4354ae). Their near test files pass, and so do 40 rounds of `texts`, 40 of `loads` and 2 of `binder` from the
+  seed 1000.
+- **`small-entry-compiler` 5fe00d89 brings only records, plans and the plan map.** The code of the program is the same with it and without it. 20 near test files pass at 1024f325 with 25,730 checks.
+
+**The checks after the last merge, at 83ff6dfb:** all 70 local test files pass with 35,262 checks and use 125.1 % of the budget. The 14 files that run only on GitHub pass too, `CloneTest` with 12.0 % and `KeptAnswerTest` with
+10.1 %. 21 kinds of random comparisons have no difference, each from the seed 1000: `language` 16 rounds, `prints` 24, `operations` 16, `structs` 16, `conditions` 8, `texts` 200, `loads` 200, `binder` 8, `servers` 8, `store` 8,
+`numbers` 24, `library` 16, `programs` 24, `proof` 8, `memory` 16, `merges` 16, `collect` 24, `type-parameters` 16, `builds` 20, `executables` 8 and `questions` 16. GitHub runs all 39 kinds with the land.
+
+**The exact measures of 83ff6dfb against `small-entry-compiler` 006da017,** which has `later-search`. Only the rows that the table above does not show in this form:
+
+| Row | Before | After | Change | Cause |
+|---|---|---|---|---|
+| a build of the compiler without an edit | 692 M instructions | 871 M | +25.9 % | 124 M from the 30 functions for the texts at the end of a run, which each build checks again, and 55 M from the larger compiler. The base got faster, and this part did not. |
+| a build of the compiler after an edit of one function | 788 M | 968 M | +22.7 % | the same |
+| the seed in git | 3,893,747 bytes | 4,101,614 | +5.3 % | the compiler has 2,467 functions in place of 2,275. The table above lacks this row, because the script that compared the versions left it out by its name. |
+| the compiler as a program, one round | 11.73 G instructions | 12.70 G | +8.3 % | its source is larger. The table above lacks this row for the same reason. |
+| from the edit to its results, 10,000 functions, `advance` reaches all | 280.3 M | 286.5 M | +2.2 % | the compiler has more functions |
+| from an edit of an older program to its results, two rows | 250.8 M and 251.2 M | 256.5 M and 256.9 M | +2.2 and +2.3 % | the same |
+
+The file of a small program with `--small` has 196,699 bytes, one page more than in the table above, and 7.7 % less than before this branch. Each other row of the table above changed by less than 2 %.
+
+**Three faults that the session "Giulia adversarial" found on 2026-12-24, repaired after 83ff6dfb.** Each one is a fault of this branch and not of `main`:
+
+- **Fault 17: an own `show` with type parameters stopped each test** when the program also printed a value of an open type. The run can not select such a method, so the method `show(IO, Any)` of the language has an error. A written
+  result type gives its type to its callers without its error, so no caller showed it, and the server then asked for machine code that does not exist. Now `ASK_FUNCTION` and a request look for these errors behind each
+  call and each function that is a value ([LanguageError.gl](../../compiler/LanguageError.gl)). The error stands at the call, and all other tests run.
+- **Fault 18: an own `show` with an error and `print` as a value** gave a blocked function without a reason. The list of the callers that an error reaches looked for the value `language print` in place of `print` ([ShowAnswer.gl](../../server/ShowAnswer.gl)).
+- **Fault 19: a kept result stayed after a new method of a function that is a value.** It is the most serious one, because `giulia test` said "passed" for a test that fails. The row `called f(Any)` in the record of a test counted
+  as a name in a text, and not as the selection of a method. Names in a text came to this branch with step 2. It held for each function with two or more methods, and not only for a print. One line of `is_shown_slot` repairs it.
+- **One more fault, found with the repair:** `giulia build` stopped with "the machine code has no function" when a run can end with an open value beside such an own `show`. Now the file has no function for this text, and it writes the
+  name of the type ([Build.gl](../../server/Build.gl)).
+- **Why no test found them:** `ShowTest` has a program without an edit for each form, and the comparison `again` had no function as a value. [OwnPrintTest.jl](../../test/OwnPrintTest.jl) now has 18 forms of a print, each with an added, a changed, a
+  broken and a deleted own method, against stock Julia and against `test --again`. The comparison `again` makes such edits at random. Without the repair of fault 19, 9 checks of `OwnPrintTest` fail, and `again` finds a difference with the
+  seeds 1000 and 1001.
+- **Rejected:** the error in `ASK_BODY` of each caller. An own `show` that prints a value of an open type would wait for itself.
+
+**The checks of the repairs, at 0893b60d and with the new seed at 1dfbeea0:** 28 near test files pass with 8,206 checks, and so do `SelfCompileTest`, `KeptAnswerTest`, `BuildTest`, `CollectTest`, `TestProgramTest`, `SeedTest` and `CloneTest`, the last
+one with 12.0 % of the budget. The old seed needed 14.3 %, more than its limit, so the branch has a new one with 4,318 functions in 4,114,919 bytes. The random comparisons have no difference from the seed 3000: `prints` 8 rounds,
+`printer` 16, `programs` 8, `language` 6, `servers` 3, `type-parameters` 4, `operations` 4, `structs` 4 and `questions` 2, and `again` 3 rounds from the seed 1000.
+
+**The exact measures of 1dfbeea0 against 83ff6dfb:** no row of instructions and no size changed by more than 0.6 %. The largest memory of the compiler that compiles its source grew by 0.9 %. The memory that one of 16 programs has
+alone went from 148 to 152 kB. That is the spread of the runs, because one commit gave 156 to 200 kB. So the two tables above hold for the last code, with these last digits: a build without an edit has 874 M instructions, +26.3 %, and
+one after an edit 970 M, +23.1 %.
+
+**The first entry at GitHub, 2026-12-24, was red only for the time of `collect`:** 17 of 18 jobs passed, and `collect` reached the limit of 15 minutes. It had no difference. A round read the definitions of a branch about 450 times, and each read checked the whole
+program from nothing, 60 to 70 % of the round. A random program with a print also checks the print of the language, so each read got slower. Now the comparison takes the definitions from the command `show`, because the server keeps the checked program.
+A round needs about a quarter of the time, with the same counts for each seed. Two checks are new, so the comparison does not get weaker: the texts of each branch in the store before and after a delete, and a cold check of each branch at the end. Three planted
+faults in [Collect.jl](../../src/Collect.jl) are found by the old and by the new form.
+
+**A gap of `collect` for a later small entry:** the comparison counts `kept_work`, the number of times when a delete left all code and all results that the branches need, and compares it with nothing. So it does not find a delete that takes the machine code of one
+branch: with `checked_programs[2:end]` in `collect_code!`, the old and the new form show no difference. The next command only compiles the code again.
+
+**The same commands need 2.0 and 2.6 % more instructions than on `main`,** for two recorded rounds of `collect` without a print. That is the size of the rows "from the edit to its results" above. The answers are the same, apart from the line breaks of the printer.
+
+**Open before the land:**
+
+- [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.
+- [x] The merge with `small-entry-compiler` f0e3f6fa, `builds-comparison` 43d1b8ad, `names-as-values` 5af7609c, `four-signs` 6722322b and `later-search` ebc2b78d.
+- [x] The merge with the small entry (c), 5ee773ec and 3dcd7f58, with `operation-value-errors` 1d4354ae, and with `small-entry-compiler` 5fe00d89.
+- [x] The merge with the last commit of `later-search`, 5bc118e4, about the answer of `profile`. It changes only the run process in C, and not the seed. `own-show` enters the queue only when `later-search` is on `main`.
+- [x] The new seed: `CloneTest`, with 12.0 % of the budget, and `SeedTest` pass at 03662e0b.
+- [x] After the last merge: all test files, 21 kinds of random comparisons, and the exact measures against the table above.
+- [x] The repair of the three faults, with a new seed, the near test files, the comparisons and the exact measures.
+- [x] The word of the owner for the new values, and then their records. **The owner, 2026-12-24:** "Yes", to the question about the values of 1dfbeea0 against `main`, their records, the land of `own-show` and the push. The question
+  named each worse row that the tables above have, with a build without an edit at +26.3 % and one after an edit at +23.1 %.
+
+**For stores of trials:** a store that a build of this branch before 0893b60d used can hold wrong kept results. `giulia test --again` corrects them. `main` never had such a build.
+
+**Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
+test programs had a helper with the name `show`, which is now `tell`.
+
+**Not in this part:** `show(io, MIME"text/plain"(), x)`, which 6 methods of the editor have and which needs the type parameters; `println(stderr, …)` and files, which plan E brings; `IOBuffer(text)` to read from; the methods that Julia proposes in the text of a
+`MethodError`, where Giulia writes only the first line; and the places in files in the text of `catch_backtrace()`, because a function of Giulia has no file and no line.
 
 ### How part 4.1 is built
 
