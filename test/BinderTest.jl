@@ -951,7 +951,10 @@ end
             "function f(c::Car)\n return c.$(get_exact_name(checked, "slow"))\nend" => "slowₙ is no field",
             "function f()\n return $(get_exact_name(checked, "Car.speed"))\nend" => "speedₙ is a field",
             "function f()\n return slow$(get_exact_name(checked, "Car")[4:end])(1)\nend" => "the number of Carₙ stands behind the name slow",
-            "# A comment of the group.\n\nconst A = 1" => "the first comment belongs to a group; name the group, or remove the empty line after the comment"]
+            "# A comment of the group.\n\nconst A = 1" => "the first comment belongs to a group; name the group, or remove the empty line after the comment",
+            "# group motion\n\nconst A = 1" => "`motion` is no name of a group, such as `motion.gl` or `model/motion.gl`",
+            "\r\n# group Motion.GL\r\n# How a body moves.\r\n\r\nconst A = 1" => "`Motion.GL` is no name of a group, such as `motion.gl` or `model/motion.gl`",
+            "# group \t\n" => "`` is no name of a group"]
         for (input, message) in texts
             @test startswith(refuse(checked, "set"; input), message)
         end

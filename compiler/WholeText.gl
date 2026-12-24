@@ -82,28 +82,33 @@ end
 # The name of the group in a line, or "".
 function read_group_line(text::String, first::Int, last::Int)
     size = ncodeunits(GROUP_LINE)
-    if last < first + size
+    if last < first + size || !has_text_at(text, first, GROUP_LINE)
         return ""
     end
-    for place in 1:size
-        if get_byte(text, first + place - 1) != get_byte(GROUP_LINE, place)
-            return ""
-        end
-    end
-    while get_byte(text, last) == 32
-        last = last - 1
-    end
-    name = get_text_part(text, first + size, last)
+    name = get_text_part(text, first + size, find_last_letter(text, first + size, last))
     if !is_group_name(name) && !is_exact_group_name(name)
         return ""
     end
     return name
 end
 
+# Whether a text that names no group starts with a line such as `# group motion`, which is like the line of a group. Directly above a definition, such a line
+# is the start of its comment.
+function has_wrong_group_line(text::String, first::Int)
+    if !has_text_at(text, first, GROUP_LINE)
+        return false
+    end
+    place = first
+    while place <= ncodeunits(text) && get_byte(text, place) == 35
+        place = find_line_end(text, place) + 2
+    end
+    return place > ncodeunits(text) || find_last_letter(text, place, find_line_end(text, place)) < place
+end
+
 function has_code_or_comment(text::String, first::Int, last::Int)
     for place in first:last
         byte = get_byte(text, place)
-        if byte != 10 && byte != 32
+        if !is_space(byte)
             return true
         end
     end
@@ -119,7 +124,7 @@ function has_only_comments(text::String)
             is_inside = false
         elseif byte == 35
             is_inside = true
-        elseif byte != 32 && !is_inside
+        elseif !is_space(byte) && !is_inside
             return false
         end
     end
@@ -148,6 +153,17 @@ end
 function read_text!(bound::BoundProgram, text::String, group_name::String, is_whole::Bool)
     edits = TextEdit[]
     parts = split_text(text)
+    if parts[1].group_name == "" && group_name == ""
+        first = 1
+        while first < ncodeunits(text) && is_space(get_byte(text, first))
+            first = first + 1
+        end
+        if has_wrong_group_line(text, first)
+            line = find_last_letter(text, first, find_line_end(text, first))
+            check_group_name!(bound, get_text_part(text, first + ncodeunits(GROUP_LINE), line))
+            return edits
+        end
+    end
     for part in parts
         reading = read_text_part(bound, text, part)
         for index in 1:length(reading.error_lines)

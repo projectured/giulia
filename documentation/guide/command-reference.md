@@ -315,6 +315,8 @@ An agent can change this text and send it back. What `set` does with it depends 
 | the comment of a group | changes when the text has one | is the one of the text, or none |
 | a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
 
+- **The line of a group** is `# group `, the name of the group, and any spaces. A text with the line ends of Windows is the same text. A first line with a name that is no name of a group, such as
+  `# group motion`, is refused when no definition is directly below it. Directly above a definition, it is a line of its comment.
 - **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
   stays when it has a method in one of them. A struct that the text leaves out is then the function of these methods, and the answer names it with `changed`.
 - **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.
