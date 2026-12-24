@@ -70,6 +70,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # An inner method can have the type of its result.
     inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
     @test compare_readers(inner) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    # A value directly after a bracket is a product in Julia, and the assignment of a constant stands in no parentheses there.
+    statements = ["if $sign(x, a)$(gap)g(x)\n end" for sign in ("+", "==", "<", "f") for gap in ("", " ")]
+    @test compare_statements(statements).different == 0
+    @test compare_readers(["const(LIMIT = 1)", "const (LIMIT = 1)\nconst A = 2", "const (LIMIT) = 1", "const LIMIT = (1)"]).different == 0
+    # Only Julia reads the index of a number with a `-`, and an operator as the name of a field.
+    @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
     # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.
     write_task(gap) = "function f(x)\n return @async$gap\"a\$x\"\nend"
     @test compare_readers(map(write_task, ("", " "))) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)

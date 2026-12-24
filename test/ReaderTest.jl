@@ -761,6 +761,15 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("function f(name)\n return\"\$name\"\nend"))
     end
 
+    @testset "a value directly after a bracket, and a constant in parentheses" begin
+        for value in ("+(x, 1)g(x)", "==(x, 1)g(x)", "-(x)g(x)", "(x)g(x)")
+            @test is_rejected("function f(x)\n if $value\n end\n return x\nend", 2, "write `*` between a number or a text and the value after it")
+        end
+        @test isempty(find_read_errors("function f(x)\n if ==(x, 1) g(x)\n end\n return +(x, 1)::Int\nend"))
+        @test is_rejected("const(LIMIT = 1)", 1, "write a constant as") && is_rejected("const (LIMIT = 1) # c\n", 1, "write a constant as")
+        @test isempty(find_read_errors("const (LIMIT) = 1"))
+    end
+
     @testset "a definition keeps its comments" begin
         text = """
         # the head of the text
