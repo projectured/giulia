@@ -2628,11 +2628,10 @@ static bool can_hold_part(char **table, int64_t type, const TuplePart *part) {
 
 // Whether a tuple has the parts of a type such as `Tuple{Int,Vararg{String}}`.
 static bool has_repeated_parts(char **table, const TypeDescription *description, const char *value) {
-    const int64_t *types = description->places + description->place_count + 1, count = types[-1];
     TuplePart part = {.tuple = (const Tuple *)value};
-    if (part.tuple->count < count - 1) return false;
+    if (part.tuple->count < description->places[description->place_count] - 1) return false;
     while (find_next_part(table, &part))
-        if (!can_hold_part(table, types[(part.index < count ? part.index : count) - 1], &part)) return false;
+        if (!can_hold_part(table, get_repeated_type(description, part.index), &part)) return false;
     return true;
 }
 
