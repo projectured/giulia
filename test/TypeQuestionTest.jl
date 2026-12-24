@@ -1,7 +1,7 @@
 # The questions about types: `nameof`, `supertype`, `<:`, `isabstracttype`, `isconcretetype`, `isstructtype` and `ismutabletype`. Each run is compared with stock
 # Julia, for a type in the text, for the `typeof` of a value, and for a type that only the run knows.
 
-load_helpers("LanguageRun", "LanguageText", "QuestionComparison")
+load_helpers("LanguageRun", "LanguageText", "OpenStep")
 
 const TYPE_QUESTION_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
