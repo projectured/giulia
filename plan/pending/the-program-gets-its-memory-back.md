@@ -1413,4 +1413,9 @@ another number for it, or a new order after an update. Section 10 says that such
     functions of the file share, so the linker kept the check in the small run process. Now each walk has its functions in a constant of its own, and the small run process has the same size as on `main`.
     One of 16 programs has 164 kB of memory alone and 328 kB with 10,000 functions, and `main` has 156 kB and 316 kB. This is inside the step of the table, and its cause is not measured.
 
+**A proposal for later: an empty field refuses an update only when a value has it.** The plan of the fields without a value adds a rule to `has_same_fields`: a struct changed when an old value can have a
+field empty and each `new` of the newer program fills it, because the new code reads the field without a check. So one value of this struct refuses the update, also when its field has a value. The check sees the
+values, so it can be exact. The server gives such a type a kind of its own, with the numbers of these fields. The instance counts a value of the type only when one of these fields has the address 0. The update
+then takes the program when each value has its fields. *Done when* the update is refused for `Cell(1, #undef)` with the place of the value, and passes when each `Cell` has its `text`. Nothing of it is built.
+
 **The test with a dictionary** comes with part 4 of step 4, because `Dict` is not in the language yet. A dictionary is a struct of the library with arrays, so the check needs no rule for it.
