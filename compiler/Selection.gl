@@ -454,10 +454,10 @@ function count_called_values(names::TextTable, slot::Int)
 end
 
 # Whether the row of a slot in the record of a test stands for the name of this slot in a text of the run: that of a type, of a method or of a block `methods f(T)`.
-# Each other row is a selection of a method or a field that the run found.
+# Each other row is a selection of a method or a field that the run found. A call of a value, whose slot is `called f(Any)`, selects a method too.
 function is_shown_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START)
+    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START) && !starts_with(text, CALLED_SLOT_START)
 end
 
 # Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, behind the names of calls, or
@@ -743,16 +743,30 @@ function describe_form_problem(program::Program, call::Int)
     types = get_slot_types(names, get_positional_slot(names, call))
     for method in find_possible_methods(program, call)
         method = get_positional_slot(names, method)
-        method_types = get_method_types(program, method)
-        has_parameters = length(ask_signature(program, method).parameters) > 0
-        for index in 1:length(types)
-            if !is_exact_type(program, types[index]) && (has_parameters || !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index]))
-                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[index]),
-                    NOT_IN_RUN_YET])
-            end
+        place = find_form_place(program, types, method)
+        if place != 0
+            return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]),
+                NOT_IN_RUN_YET])
         end
     end
     return ""
+end
+
+# The place of the value for which the run process can not select a method, or 0. It is one that the method does not always take, when the call has such a value.
+function find_form_place(program::Program, types::Vector{Int}, method::Int)
+    method_types = get_method_types(program, method)
+    has_parameters = length(ask_signature(program, method).parameters) > 0
+    place = 0
+    for index in 1:length(types)
+        if is_exact_type(program, types[index])
+            continue
+        elseif !is_subtype(program, types[index], method_types[index]) && (has_parameters || needs_type_form(program, method_types[index]))
+            return index
+        elseif has_parameters && place == 0
+            place = index
+        end
+    end
+    return place
 end
 
 # The slot `f(M)` of the first list of types `M` that a call with values of open types can have, where two methods or more fit and none of them
