@@ -2273,6 +2273,16 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
     | `bytes-open`: 100,000,000 calls of a method with `makes` whose call selects its method | 0.435 s | 0.169 s | 2.57 times, 2.7 ns more for each call |
     | `makes-open`: the same method with `makes_nothing` | 0.432 s | 0.169 s | 2.55 times, 2.6 ns more for each call |
     | `bytes-copy`: 10,000,000 copies of an array of 100 numbers, whose bytes the declaration computes from its length | 0.414 s | 0.389 s | 1.07 times, 2.5 ns more for each call |
+  - **`questions` with 75 edits:** 6 rounds have no difference, and a process takes 4.3 GB at most. The second search gives the same depth and the same bytes for each method.
+  - **93 random faults** in the 41 functions of this step. The tests found 72 at first, and 79 with the new tests. Two of the others were in conditions that no run needs, so the code does not have them any more. The 12 that no test finds:
+    - 14, 15, 27, 30, 34, 35, 43, 50 and 86 change nothing: they compare with a number that no value has, or change a value that nothing reads there.
+    - 76 and 94 remove a `requires` that each caller keeps.
+    - 51 changes the text "declares `outside_effect`" of a way. NewServerTest checks this text, but a random fault does not reach the process of the server.
+  - **The new tests from these faults:** a struct with a short last field, an array of mutable structs, a tuple with names in an open place, a condition and a measure that make a value, a sum of exactly 2^48 bytes and a larger
+    one, a declared number with an error of another kind, and a kept `ends` that rests on a promise.
+  - **Six faults by hand,** five in `runtime/Machine.c` and one in the search of `compiler/Bound.gl`. The tests find all six, but at first four of them had no test that could find them:
+    - The tests start a search after each 100 values, and with this setting no array grows in its place. LanguageTest now also has the settings of a normal start.
+    - `explain` runs a test again only when it failed. So the test of a run that keeps its history has a wrong test now, whose methods make exactly the bytes that they declare.
 
 **The proof.**
 
