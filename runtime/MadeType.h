@@ -872,7 +872,7 @@ static void complete_new_types(char **table) {
 }
 
 // The number of the type of a form in which the type parameters have some types.
-static int64_t make_type(char **table, const int64_t *form, const int64_t *types) {
+static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types) {
     FormType filled[PARAMETER_LIMIT];
     for (int64_t index = 0; index < PARAMETER_LIMIT; index++) {
         bool is_tuple = types[index] && ((const TypeDescription *)table[types[index]])->kind == DESCRIPTION_TUPLE;

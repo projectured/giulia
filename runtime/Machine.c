@@ -2278,7 +2278,16 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
     return false;
 }
 
+// Each executable holds the code for the calls that select a method with type parameters, also one whose program has no such call. So this code is small and not fast. The
+// result of a selection is kept, so a call meets it one time for each list of types.
+#if !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
 #include "TypeMatch.h"
+#if !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 // The line `number` of the names of a block of `methods`, which start with the call and end with a zero byte.
 static const char *find_selection_name(const char *names, int64_t number, int *size) {
@@ -3437,7 +3446,44 @@ static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *
 }
 
 #include "OpenOperation.h"
+#if !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
 #include "MadeType.h"
+#if !defined(__clang__)
+#pragma GCC pop_options
+#endif
+
+// The types that the last forms gave. A general code in a loop makes the same types again, and then the run process reads no form.
+typedef struct {
+    const int64_t *form;
+    int64_t type, types[PARAMETER_LIMIT];
+} FoundType;
+
+enum { FOUND_TYPE_COUNT = 1 << 8 };
+static FoundType found_types[FOUND_TYPE_COUNT];
+
+static int64_t make_type(char **table, const int64_t *form, const int64_t *types) {
+    uint64_t hash = (uint64_t)form;
+    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) hash = hash * 31 + types[index];
+    FoundType *found = &found_types[hash * 0x9E3779B97F4A7C15 >> 56];
+    bool is_same = found->form == form;
+    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) is_same &= found->types[index] == types[index];
+    if (!is_same) {
+        int64_t type = read_made_type(table, form, types);
+        *found = (FoundType){.form = form, .type = type};
+        memcpy(found->types, types, sizeof found->types);
+    }
+    return found->type;
+}
+
+// The next use of a form reads the types of the program again, because the program changed.
+void forget_known_types(void) {
+    free(known_types);
+    known_types = NULL;
+    memset(found_types, 0, sizeof found_types);
+}
 #include "ShownValue.h"
 
 // An element that has no value yet ends the run, as an index of it does.

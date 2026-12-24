@@ -2905,6 +2905,12 @@ What the language has for open values then does the work: a field by its name, a
   - *The random programs of `language` call general codes:* a call of a function with type parameters gets a value of an open type at some places, so the run selects the method, and the run tests the type of the
     result. The program without these values is the one with exact codes. A function with a tuple as an argument gets no such call, because a call selects no method by the types in a tuple yet.
   - *A call such as `P1{T}(value)` in a general code* is one of the default constructor when no method of the program takes this count of values, also when the struct has a method for another count.
+  - *The size of an executable,* on 2026-12-24: the small run process has 241,112 bytes with `equal-and-hash` and had 285,440 with this part. 39.5 kB are the match of the types and the types that only the run makes, and
+    a program without a general code needs none of them. The two files are compiled for a small size now, which gives 273,432 bytes. To make a type then cost 12 to 17 % more instructions, so `make_type`
+    keeps the last types that it gave. Now `Box{T}(value)` costs 596 instructions in place of 1,118, `T[]` 537 in place of 1,044 and `value isa Box{T}` 416 in place of 940. A call that the run selects
+    costs the same as before, 216. *Not done:* a second small run process without this code, or a cut of the file. The owner wrote a rule for the size of an executable, so this is a question for the owner.
+  - *An instance did not find a new type after an update,* because the table of the known types stayed that of the first program. The update empties it now.
+  - *The call of a value whose method has a type such as `Vector` or `Box{<:Real}`* (fault 40) selects the right method with this part. On `main` such a call gives the value of a wider method, or a wrong `MethodError`.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract

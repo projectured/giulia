@@ -1,7 +1,7 @@
 # General codes: a call with a value of an open type selects a method with type parameters when the program runs, and its code runs for each list of types. Each call is
 # compared with stock Julia.
 
-load_helpers("CallComparison", "LanguageRun", "LanguageText")
+load_helpers("CallComparison", "LanguageRun", "LanguageText", "NewServerUse")
 
 using Random: Xoshiro
 
@@ -964,4 +964,41 @@ const HELD_CALLS = ["$name(hide($value), hide($other))" for (index, name) in enu
     differences = find_call_differences(HELD_VALUES, HELD_CALLS)
     @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of"), differences) == []
     @test length(differences) < 10
+end
+
+# The program of an instance can change, so a run there makes no type of its own. It finds each type of the program, also after an update.
+@testset "a general code in an instance finds the types of the program after an update" begin
+    with_new_server(mktempdir()) do send
+        make_text(field, value, shown) = """
+            struct Box{T}
+                value::T$field
+            end
+            function make(value::T) where {T}
+                return Box{T}(value$value)
+            end
+            function read(box::Box{T}) where {T}
+                return string(box.value isa T, " ", box isa Box{Int}$shown)
+            end
+            """
+        others = """
+            function hide(value)::Any
+                return value
+            end
+            function read_open(value)
+                return read(hide(make(hide(value))))
+            end
+            function main()
+                return nothing
+            end
+            """
+        ask(call) = last(send("evaluate", "work", call))
+        refusal = "\"outcome\": \"stopped\", \"reason\": \"a type that no text of the program names, in a run whose program can change, is not in the language yet"
+        @test first(send("set", "main"; input = make_text("", "", "") * others)) == 0
+        @test first(send("start", "main", "work")) == 0
+        @test contains(ask("read_open(1)"), "\\\"true true\\\"") && contains(ask("read_open(\"a\")"), refusal)
+        # A field more changes the value that a general code makes. `Box{String}` comes with the function that names it.
+        @test first(send("set", "main"; input = make_text("\n    count::Int", ", 2", ", \" \", box.count") * "function read_text()\n    return read(hide(Box{String}(\"b\", 1)))\nend\n")) == 0
+        @test first(send("update", "work")) == 0
+        @test contains(ask("read_open(1)"), "\\\"true true 2\\\"") && contains(ask("read_text()"), "\\\"true false 1\\\"") && contains(ask("read_open(\"a\")"), "\\\"true false 2\\\"")
+    end
 end
