@@ -597,6 +597,114 @@ const EMPTY_CALLS = [["$name(hide($value))" for name in ("read_empty", "read_arr
     @test contains(results[5], "broke `counted.count > 0` of `Counted`, with counted = Counted{Int64}(1, 0)")
 end
 
+# The run writes the description of a type before the descriptions of the types behind an address in it. So a struct in a struct can have a field whose type has no description
+# yet, and a struct can hold itself through a union or an array.
+const INNER_TYPES = """
+    struct Maybe{T}
+        first::Union{Nothing,T}
+        size::Int8
+    end
+    struct Outer{T}
+        small::Int8
+        inner::Maybe{T}
+    end
+    struct Link{T}
+        value::T
+        next::Union{Nothing,Link{T}}
+    end
+    struct Leaf{T}
+        value::T
+        branch::Any
+    end
+    struct Even{T}
+        value::T
+        next::Union{Nothing,Vector{Union{Nothing,Even{T}}}}
+        odd::Union{Nothing,Leaf{Even{T}}}
+    end
+    struct Paired{T}
+        pair::Tuple{Int8,Maybe{T}}
+        other::Tuple{T,T,Int8}
+    end
+    struct Listed{T}
+        list::Vector{Maybe{T}}
+        links::Vector{Link{T}}
+        inner::Outer{T}
+    end
+    mutable struct Chain{T}
+        value::T
+        next::Union{Nothing,Link{T}}
+        outer::Union{Nothing,Outer{T}}
+        paired::Union{Nothing,Paired{T}}
+        function Chain{T}(value) where {T}
+            return new{T}(value)
+        end
+    end
+    function hide(value)::Any
+        return value
+    end
+    function make_links(value::T)::Any where {T}
+        return Vector{Union{Nothing,Link{T}}}(undef, 2)
+    end
+    function make_outers(value::T)::Any where {T}
+        return Vector{Union{Nothing,Outer{T}}}(undef, 2)
+    end
+    function make_evens(value::T)::Any where {T}
+        return Vector{Union{Nothing,Even{T}}}(undef, 2)
+    end
+    function make_pairs(value::T)::Any where {T}
+        return Vector{Union{Nothing,Paired{T}}}(undef, 2)
+    end
+    function make_lists(value::T)::Any where {T}
+        return Vector{Union{Nothing,Listed{T}}}(undef, 2)
+    end
+    function make_chain(value::T)::Any where {T}
+        return Chain{T}(value)
+    end
+    function make_outer(value::T)::Any where {T}
+        return Outer{T}(3, Maybe{T}(value, 4))
+    end
+    function make_link(value::T)::Any where {T}
+        return Link{T}(value, Link{T}(value, nothing))
+    end
+    function make_even(value::T)::Any where {T}
+        return Even{T}(value, Union{Nothing,Even{T}}[nothing, Even{T}(value, nothing, nothing)], Leaf{Even{T}}(Even{T}(value, nothing, nothing), value))
+    end
+    function make_paired(value::T)::Any where {T}
+        return Paired{T}((Int8(5), Maybe{T}(nothing, 6)), (value, value, Int8(7)))
+    end
+    function make_listed(value::T)::Any where {T}
+        return Listed{T}([Maybe{T}(value, 7)], [Link{T}(value, nothing)], Outer{T}(8, Maybe{T}(value, 9)))
+    end
+    function read_links(value)
+        return string(make_links(value)[1] === nothing)
+    end
+    function read_outers(value)
+        return string(make_outers(value)[2] === nothing)
+    end
+    function read_evens(value)
+        return string(make_evens(value)[1] === nothing)
+    end
+    function read_pairs(value)
+        return string(make_pairs(value)[2] === nothing)
+    end
+    function read_lists(value)
+        return string(make_lists(value)[1] === nothing)
+    end
+    function read_chain(value)
+        chain = make_chain(value)
+        return string(chain.next === nothing, " ", chain.outer === nothing, " ", chain.paired === nothing)
+    end
+    function show_values(value)
+        return string(make_outer(value), " ", make_link(value), " ", make_even(value), " ", make_paired(value), " ", make_listed(value))
+    end
+    """
+const INNER_CALLS = ["$name(hide($value))" for name in ("read_links", "read_outers", "read_evens", "read_pairs", "read_lists", "read_chain", "show_values")
+                     for value in ("1", "\"a\"", "nothing", "[1]", "1.5", "true", "'a'")]
+
+@testset "a type that the run makes can hold itself or a type without a description" begin
+    @test find_call_differences(INNER_TYPES, INNER_CALLS) == []
+end
+
 # The name of `Two{T,T}` is two times as long as that of `T`, so a type that holds itself again in each step fills the memory with its name.
 @testset "the names of the types that a run makes have a limit" begin
     text, runs = make_call_program("""

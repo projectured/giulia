@@ -439,10 +439,12 @@ static int64_t get_value_kind(char **table, int64_t type) {
     return is_made_type(type) ? get_made_type(type)->kind : find_julia_part((const TypeDescription *)table[type])->kind;
 }
 
-// The bytes at whose multiples a value of a type can start in a struct.
+static bool lies_in_place(int64_t kind) { return kind != VALUE_OPEN && !is_address_kind(kind); }
+
+// The bytes at whose multiples a value of a type can start in a struct. A type whose values are addresses there can have no description yet, also as a field of an inner struct.
 static int64_t find_alignment(char **table, int64_t type) {
+    if (!lies_in_place(get_value_kind(table, type))) return 8;
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (holds_address(part)) return 8;
     if (part->kind == VALUE_NOTHING) return 1;
     if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && !is_inline_tuple_kind(part->kind)) return ((const TypeDescription *)table[type])->size;
     int64_t alignment = 1;
@@ -456,7 +458,7 @@ static int64_t find_alignment(char **table, int64_t type) {
 // Adds the pointers of a value at an offset, and its other parts, as `add_places!` and `add_parts!` of the compiler do. Returns the bytes that the value has there.
 static int64_t add_value_places(char **table, int64_t type, int64_t offset, TypeKey *places, TypeKey *parts) {
     int64_t kind = get_value_kind(table, type);
-    if (kind == VALUE_OPEN || is_address_kind(kind)) {
+    if (!lies_in_place(kind)) {
         add_word(places, offset);
         return 8;
     }
@@ -474,8 +476,6 @@ static int64_t add_value_places(char **table, int64_t type, int64_t offset, Type
     }
     return description->size;
 }
-
-static bool lies_in_place(int64_t kind) { return kind != VALUE_OPEN && !is_address_kind(kind); }
 
 // Writes the descriptions of the types whose values lie in a value of the type, because its size needs theirs.
 static void write_inner_descriptions(char **table, const FormTypes *fields) {
@@ -732,7 +732,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
         parts.count = 0;
     } else {
         for (int64_t index = 0; index < count; index++) {
-            int64_t field = type->fields.items[index].type, field_alignment = lies_in_place(get_value_kind(table, field)) ? find_alignment(table, field) : 8;
+            int64_t field = type->fields.items[index].type, field_alignment = find_alignment(table, field);
             if (field_alignment > alignment) alignment = field_alignment;
             offsets[index] = (size + field_alignment - 1) / field_alignment * field_alignment;
             size = offsets[index] + add_value_places(table, field, offsets[index], &places, &parts);
@@ -934,25 +934,35 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
 
 // ------------------------------------------------------------------------------------------------------------------ the values of a made type
 
-// Whether no value of a type is or holds an address of a value in Julia, as `has_no_address` of `compiler/Checker.gl` says.
-static bool has_no_address(char **table, int64_t type) {
+// A type that `has_no_address` looks into, and the types around it.
+typedef struct HolderType {
+    int64_t type;
+    const struct HolderType *next;
+} HolderType;
+
+// Whether no value of a type is or holds an address of a value in Julia, as `has_no_address` of `compiler/Checker.gl` says. A type that is also around itself, such as
+// `Link{Int}` with a field `Union{Nothing,Link{Int}}`, holds the address of its inner value.
+static bool has_no_address(char **table, int64_t type, const HolderType *holders) {
+    for (const HolderType *holder = holders; holder; holder = holder->next)
+        if (holder->type == type) return false;
+    const HolderType inner = {type, holders};
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     if (description->kind == DESCRIPTION_UNION) {
         const int64_t *members = description->places + description->place_count;
         for (int64_t index = 1; index <= members[0]; index++)
-            if (members[index] == 0 || !has_no_address(table, members[index])) return false;
+            if (members[index] == 0 || !has_no_address(table, members[index], &inner)) return false;
         return true;
     }
     if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return false;
     for (int64_t index = 0; (part->kind == VALUE_STRUCT || is_inline_tuple_kind(part->kind)) && index < part->count; index++)
-        if (!has_no_address(table, part->fields[2 * index + 1])) return false;
+        if (!has_no_address(table, part->fields[2 * index + 1], &inner)) return false;
     return true;
 }
 
 // Whether a new element or a field without a value is `nothing`, as `holds_nothing_first` of `compiler/Checker.gl` says. `filler` is the value `nothing`.
 static bool starts_with_filler(char **table, int64_t type, const char *filler) {
-    return ((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION && has_no_address(table, type) && is_type_below(table, get_type(filler), type, NULL);
+    return ((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION && has_no_address(table, type, NULL) && is_type_below(table, get_type(filler), type, NULL);
 }
 
 // A struct of a type from the values of its first fields, which it converts as `new` of Julia does. When a field has no value, `nothing` stands behind the values.
