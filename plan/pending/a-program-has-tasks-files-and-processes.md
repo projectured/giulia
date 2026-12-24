@@ -1198,6 +1198,33 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - **`outside_count` counts only the tests that ran,** because the store keeps no result of such a test. The count over all tests made an edit in a program with 1,000 other tests 6.5 % more expensive.
 - **Measured:** 1,000 tests that each call `sleep(10)` need 0.83 s in all with the compile of their 1,042 functions, and 0.13 s when they run again, while 7 other jobs ran on the machine.
 
+**How part 2 is built (started on 2026-12-24), with the decisions of the assistant:**
+
+```julia
+function mkdir(path::String; mode::Int = 511)::String        # a function of the library, in library/file.gl
+    check_mode(mode)
+    result = call_system(:mkdir, path, mode)                 # a function of the language
+    if result < 0
+        throw_file_error(string("mkdir(", quote_name(path), "; mode=", make_octal_text(mode), ")"), result)
+    end
+    return path
+end
+```
+
+- **One function of the language and not a few: `call_system(:name, values...)`.** The first value is the written name of a function of Linux, such as `:open`, `:stat` or `:rename`, as `ccall` has the name of its C function. So the
+  compiler knows the types of the other values. The result is a number, or the number of the error below 0, as the kernel gives it. The table of section "Files" is library code on it.
+- **Why:** each path passes one place in the run process ([File.c](../../runtime/File.c)). Part 3 changes the path of the temporary folder there, and part 4 writes down the inputs there. It needs one entry of the run process, one helper
+  and one name, and not seven. Step 4 can add names for processes and sockets. **Rejected:** a function of the language for each function of Linux, because each one costs a name, a check, its facts and its code.
+- **It is no word of Julia.** A program can call it, but the functions of the library have the names of Julia. The tests give stock Julia a `call_system` of its own, so the library code runs there too.
+- **A function that gives bytes writes them into an array of the program** and sets its count. When the array is too small, the call gives the number of bytes that it needs. So the run process makes no value.
+- **The facts are those of a C function without the pure declaration:** an effect outside of the program, and another result each time. Part 4 makes the reads inputs, and it knows them by their names.
+- **The names of a folder come in the order of their bytes,** also with `sort = false`, so that a result does not depend on the disk.
+- **`walkdir` and `eachline` give an array.** Julia gives the values while the program goes on. The language has no loop over a value of an own type yet.
+- **`read(path, String)`** takes the type as a value of the type `DataType`, because a method can not have `::Type{String}` yet. Another type throws an `ArgumentError`.
+- **`tempdir()` is `/tmp`,** because `ENV` comes with step 4, and `mktempdir()` without a `do` deletes nothing at the end of the program. Part 3 decides about both.
+- **The order of the work.** First the names of paths, the questions, the changes, and the read and the write of a whole file, which need nothing else. Then `open`, `eof`, `seek` and the others, when `IO` and `write` of the plan of the
+  values are on `main`.
+
 **What part 5 built (2026-12-23), with the decisions of the assistant:**
 
 - **The generator is a copy of the rules of Julia in C** ([Random.c](../../runtime/Random.c)): the numbers of 64 bits, the ranges, the arrays of floats with their 8 generators in turn, the seeds with SHA-256, and the state of a new
