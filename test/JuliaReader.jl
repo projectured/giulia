@@ -508,6 +508,10 @@ function describe_value(value)
     elseif head === :(::)
         check(length(args) == 2)
         return join_parts("::", describe_value(args[1]), describe_type(args[2]))
+    elseif head === :(<:)
+        # `S <: T` is no call in the tree of Julia.
+        check(length(args) == 2)
+        return join_parts("<:", map(describe_value, args)...)
     elseif is_async(value)
         # `@async value` holds the function `() -> value`.
         check(length(args) == 3)

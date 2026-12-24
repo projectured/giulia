@@ -952,7 +952,12 @@ function test_reader_refuses_a_bad_statement_in_a_method_with_type_parameters()
         make_refused_generic_body("f(Box{<:T}(x))", "write each type in the braces here"), make_refused_generic_body("f(Vector{T}(x))", ""),
         make_refused_generic_body("f(Type{T}(x))", ""), make_refused_generic_body("f(Tuple{T}(x))", ""),
         make_refused_generic_body("f(T(x; a = 1))", "a call of a value takes no keyword"),
-        make_refused_generic_body("f(Int <: T)", "the operators are")])
+        make_refused_generic_body("f(Int >: T)", "this is not in the language")])
+end
+
+# `S <: T` stands where a value stands, and a side can be a type that is no value.
+function test_reader_takes_a_question_about_two_types()
+    return is_read("function f(x::T) where {T}\n g = () -> Int <: T\n if T <: Vector && !(Box{<:T} <: Box)\n  return f(T <: Union{Int,String})\n end\n return typeof(x) <: T\nend")
 end
 
 function test_reader_refuses_a_keyword_in_new_with_type_parameters()
