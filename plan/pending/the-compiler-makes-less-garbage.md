@@ -47,7 +47,8 @@ A `set` of 9,197 functions into an empty branch, on 2026-12-24, with the usual s
 Together they are 5.1 GB, which is 28 %. 0.9 GB of the second place is inside of the first one, and counts one time.
 
 **What it can save.** When 28 % less garbage gives 28 % fewer searches, a `set` of 9,197 functions saves about 2.3 s of 17.9 s. This is a calculation and not a measure. It leaves out the time that the five
-places need to make the garbage. With the later search of [the check of a program](the-check-of-a-program-uses-all-processors.md), the searches are fewer, so the gain is smaller.
+places need to make the garbage. With the later search of [the check of a program](the-check-of-a-program-uses-all-processors.md), the searches of this `set` take 3.0 s in place of 8.5 s. The same calculation then
+gives about 0.8 s of 12.9 s.
 
 **Not in this plan:** to keep the trees in memory, so that nobody reads them again from their texts. It is 9.7 % of the garbage, but it is a larger change, and a tree that a caller changes needs a copy.
 
