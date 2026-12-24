@@ -133,7 +133,9 @@ function check_numbers(before, after, text)
     for (kind, name, number) in definitions
         isempty(number) || (kind, name, number) in new_definitions || error("$name$number is no $kind now")
         isempty(number) && kind == "function" && name in struct_names && continue
-        old_numbers = unique(old_number for (old_kind, old_name, old_number) in old_definitions if old_kind == kind && old_name == name)
+        # A method of a struct has the name and the number of the struct, and it is no function with this name.
+        old_numbers = unique(old_number for (old_kind, old_name, old_number) in old_definitions
+                             if old_kind == kind && old_name == name && (kind == "struct" || !(("struct", old_name, old_number) in old_definitions)))
         isempty(number) && length(old_numbers) == 1 && isdisjoint(old_numbers, taken) || continue
         (kind, name, only(old_numbers)) in new_definitions || error("$kind $name has lost its number $(only(old_numbers)):\n$text\n--- before:\n$(write_program(before, true))\n--- found:\n$(write_program(after, true))")
     end

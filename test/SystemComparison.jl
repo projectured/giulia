@@ -27,7 +27,8 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
-field that a use finds by its name, when a write finds a field of a struct that can not change, or when a number does not fit into the type of a field.
+field that a use finds by its name, when a write finds a field of a struct that can not change, when a number does not fit into the type of a field, or when a value does not
+have the type that the program writes after it.
 """
 function run_tests_in_julia(program, tests)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -46,7 +47,7 @@ function run_tests_in_julia(program, tests)
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
                         # These stop the run, as in the language.
-                        is_stop = exception isa Union{MethodError,FieldError,InexactError} ||
+                        is_stop = exception isa Union{MethodError,FieldError,InexactError,TypeError} ||
                                   exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct")
                         is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
@@ -84,16 +85,19 @@ get_random_key(random, dict) = rand(random, sort!(collect(keys(dict))))
 can_call_itself(checks, slot) = slot in find_reached_slots(checks, values(checks[slot].called_slots))
 
 """
-The definitions of a program that a random text can use: those without an error in which no name needs the number of a thing, and which need no other struct.
+The definitions of a program that a random text can use: those without an error in which no name needs the number of a thing, and which need no other struct, also
+not in the body of a function.
 """
 function find_usable_definitions(program, checks)
     usable = filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions)
     is_usable(type) = all(name -> haskey(usable, name) || name in ("Int", "Bool", "Vector", "Any", "Union", "Nothing"), find_type_names(type))
     find_needed_types(slot, definition) = definition isa FunctionDefinition ? [find_types(definition); checks[slot].result_type] : find_types(definition)
+    # The slot of a function has parentheses, so a word that is a slot names a type or a constant.
+    used_names = Dict(slot => [String(word.match) for word in eachmatch(r"\w+", definition.text) if haskey(program.definitions, word.match)] for (slot, definition) in usable)
     # A struct that goes away can be the type of a field in another one.
     while true
         count = length(usable)
-        filter!(((slot, definition),) -> all(is_usable, find_needed_types(slot, definition)), usable)
+        filter!(((slot, definition),) -> all(is_usable, find_needed_types(slot, definition)) && all(name -> haskey(usable, name), used_names[slot]), usable)
         length(usable) == count && return usable
     end
 end
