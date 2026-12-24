@@ -3308,7 +3308,8 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
 - **A value of an open type for a keyword** keeps its type in the slot, as `area(Box; scale::Any)`, when it can fit and does not always fit. The small code
   of the slot has the test. A type that always fits becomes the declared type, so two calls with other types share one small code.
 - **A method of default values** calls the function again with all values and the keywords, and this call selects its method again. So the method
-  with all values can throw where the method of the default values has the keyword. The call gets the error of the second call then.
+  with all values can throw where the method of the default values has the keyword. The call gets the error of the second call then. A definition without a keyword
+  takes no call with one, so its method of default values gives the error at once, also when the second call could select a method that has the keyword. Stock Julia throws a `MethodError` there.
 - **An own method of a function of the language** follows the same rules ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). No method
   of the language has a keyword, so `length(shape; deep = true)` with `shape::Shape` selects among the own methods of `length`. The same call without a keyword needs an exact type until step 5 of the plan.
 - **`TypeError`** is a type of the language with the fields of Julia. A program can not read `expected` and `got` yet, because Julia gives two tuples there for

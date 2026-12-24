@@ -256,15 +256,18 @@ function is_keyword_unchecked(program::Program, tree::Node, declared::Int)
     return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != ""
 end
 
-# The result type of a method of default values, with or without keywords. Its code calls the function again with all values, and this call can
-# select another method. So the method of the default values gives the error of the call only when the second call has an error too.
+# The result type of a method of default values, with or without keywords. A method without a keyword takes no call with one, as in Julia. The code of each
+# other one calls the function again with all values, and this call can select another method. So the method of the default values gives the error of the call
+# only when the second call has an error too.
 function compute_default_result_type(program::Program, slot::Int)
     names = program.names
     method = find_keyword_method(program, get_positional_slot(names, slot))
     tree = ask_tree(program, method)
     put_exact_types!(names, slot, tree)
     message = find_keyword_error(program, slot, tree)
-    if message != "" || has_keyword_part(names, slot)
+    if message != "" && !has_keywords(tree)
+        return make_call_error([message])
+    elseif message != "" || has_keyword_part(names, slot)
         answer = ask(program, ASK_BODY, slot)
         if program.needed != 0 || answer == ""
             return ""

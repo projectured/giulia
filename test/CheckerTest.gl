@@ -1214,6 +1214,34 @@ function test_checker_selects_only_among_the_methods_with_a_keyword()
         TypeCase(make_wide_call_text("wide(\"a\")"), "g(Any)", "String"), TypeCase(make_wide_call_text("wide(value)"), "g(Any)", "Any")]) == ""
 end
 
+# The first method has a default value, and only the second one has the keyword `scale`.
+function make_second_keyword_text(arguments::String, call::String)::String
+    return combine_texts(["function f(", arguments, ")\n return \"first\"\nend\nfunction f(a::Int, b::Int; scale::Int = 3)\n return scale\nend\n",
+                          "function g(value::Any)\n return ", call, "\nend"])
+end
+
+# As in Julia, a method without a keyword takes no call with one, also when the method that gets its default value has the keyword.
+function test_checker_gives_no_keyword_to_a_default_value_of_a_method_without_one()
+    return find_first_wrong_case([
+        make_error_case(make_second_keyword_text("a::Int, b = 1", "f(1; scale = 4)"), "g(Any)", 2, "f(Int) has no keyword scale"),
+        make_error_case(make_second_keyword_text("a::Int, b = 1", "f(value; scale = 4)"), "g(Any)", 2, "f(Int) has no keyword scale"),
+        make_error_case(make_second_keyword_text("a, b::Int = 1", "f(1; scale = 4)"), "g(Any)", 2, "f(Any) has no keyword scale"),
+        make_valid_case(make_second_keyword_text("a::Int, b = 1", "f(1)")), make_valid_case(make_second_keyword_text("a::Int, b = 1", "f(1, 2; scale = 4)"))]) == ""
+end
+
+# A method with another keyword takes the call, and the method that gets its default value decides, as in Julia.
+function test_checker_gives_a_keyword_to_a_default_value_of_a_method_with_another_one()
+    text = make_second_keyword_text("a, b::Int = 1; other::Int = 7", "f(1; scale = 4)")
+    return find_first_wrong_case([make_valid_case(text)]) == "" && find_first_wrong_type_case([TypeCase(text, "g(Any)", "Int")]) == ""
+end
+
+# No method that can fit the open value has the keyword. The method with the keyword takes only a text, which the default value of another method can lead to.
+function test_checker_names_each_method_without_the_keyword_of_a_third_one()
+    text = combine_texts([make_keyword_shapes_text(), "function tell(shape::Circle)\n return \"circle\"\nend\nfunction tell(value, size::Int = 1)\n return \"value\"\nend\n",
+                          "function tell(text::String, size::Int = 1; mark::Int = 3)\n return \"text\"\nend\nfunction g(shape::Shape)\n return tell(shape; mark = 4)\nend"])
+    return has_one_of_two_errors(text, "g(Shape)", 2, "tell(Any) has no keyword mark; tell(Circle) has no keyword mark", "tell(Circle) has no keyword mark; tell(Any) has no keyword mark")
+end
+
 function make_meet_text(call::String)::String
     return combine_texts(["function meet(a::Int, b::Any; size::Int = 1)\n return 1\nend\nfunction meet(a::Any, b::Int; size::Int = 1)\n return 2\nend\n",
                           "function meet(a::Int, b::Int)\n return 3\nend\nfunction g()\n return ", call, "\nend"])

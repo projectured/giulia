@@ -69,7 +69,8 @@ the function, because Julia keeps only the later one of the two.
 
 A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
 values before the `;` select the method, and the keywords do not, as in Julia. But a call with keywords selects only among the methods that have
-a keyword, when one of them fits. A keyword that the call does not give gets its default value, which can use each argument before it. The order
+a keyword, when one of them fits. A method without a keyword takes no call with one, also not when its default values lead to a method that has the keyword.
+A keyword that the call does not give gets its default value, which can use each argument before it. The order
 of the keywords in a call changes nothing.
 
 When the compiler knows the method, a call that gives a keyword that the method does not have, a value that never fits the type of its keyword, or no

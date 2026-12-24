@@ -2546,6 +2546,12 @@ now, and each other value keeps its type. The source of the editor has 13 such c
 instructions in place of 33 for a number when a second method with `c::Int` takes the call, and a wrong type there is then no error of the edit. *Checked:* 26 forms of the call beside stock Julia. The ten
 forms of a call that had no error before need the same instructions and the same memory as before.
 
+**A keyword that only the method with all values has,** on 2026-12-25 (fault 67), on the branch `keyword-of-another-method`. For `f(a::Int, b = 1)` and `f(a::Int, b::Int; scale::Int = 3)`, the call
+`f(1; scale = 4)` gave the value of the second method. Stock Julia throws a `MethodError`, because a definition without a keyword takes no call with one. With an open value, such a call could also block a
+test without a message: one method that could fit had an error and no code, and the method of default values had none, because its second call could select a method with the keyword. The method of default
+values of a definition without a keyword gives the error `f(Int) has no keyword scale` now. A definition with another keyword keeps the rule of the second call, as in stock Julia. *Checked:* 29 forms of the
+call beside stock Julia.
+
 **The memory of the kinds:** `harmless` needs 6,275 MB in a process with four rounds from the seed 1000, and 5,672 MB with `main`. So its number in `MEMORY_OF_KINDS` is 6.5 now. `questions` needs up to 4,541 MB with 75
 edits for each round, which is not more than with `main` (5,307 MB with other seeds). `reports` needs 5,677 MB, `instances` 4,281 MB, `builds` 3,837 MB and `executables` 3,770 MB.
 
