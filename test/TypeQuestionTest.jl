@@ -39,11 +39,11 @@ const COMPARED_TYPES = ["Any", "Item", "Shape", "Holder{Int}", "Holder{Vector{In
                         "UInt8", "Float64", "Float32", "Bool", "Char", "String", "Symbol", "Nothing", "Number", "Real", "Integer", "Signed", "Unsigned", "AbstractFloat", "AbstractString",
                         "AbstractChar", "Exception", "Function", "BoundsError", "ErrorException", "WeakRef", "Task", "IO", "IOBuffer", "Base.Condition",
                         "Tuple{}", "Tuple{Int}", "Tuple{Int,Int}", "Tuple{Int,Any}", "Tuple{Any,Any}", "Tuple{Int,Tuple{Int,Any}}", "Tuple{Item,Int}", "Tuple{Label,Int}", "Tuple{Vararg{Int}}",
-                        "Tuple{Int,Vararg{Any}}", "Tuple{Union{Nothing,Int},Int}", "@NamedTuple{a::Int}", "@NamedTuple{a::Any}", "@NamedTuple{b::Int}"]
+                        "Tuple{Int,Vararg{Any}}", "Tuple{Union{Nothing,Int},Int}", "Tuple{Type,Int}", "Tuple{DataType,Int}", "Box{Type}", "Box{DataType}", "@NamedTuple{a::Int}", "@NamedTuple{a::Any}", "@NamedTuple{b::Int}"]
 const OTHER_SUPERTYPES = ["Vector{Int}", "Vector{Item}", "Vector{Box{Int}}", "Ptr{UInt8}", "Ptr{Nothing}", "DataType"]
 # On the right side of `<:`, a type in the text can also be one that is no value.
-const COMPARED_LIMITS = ["Union{Int,String}", "Union{Nothing,Item}", "Union{Nothing,Tuple{Int,Any}}", "Union{Shape,Holder{Int},Real}"]
-const COMPARED_FAMILIES = ["Box", "Holder", "Union{Box,Nothing}", "Vector", "Holder{<:Vector}", "Box{<:Integer}"]
+const COMPARED_LIMITS = ["Union{Int,String}", "Union{Nothing,Item}", "Union{Nothing,Tuple{Int,Any}}", "Union{Shape,Holder{Int},Real}", "Type", "Union{Nothing,Type}", "Tuple{Type,Int}"]
+const COMPARED_FAMILIES = ["Box", "Holder", "Union{Box,Nothing}", "Vector", "Holder{<:Vector}", "Box{<:Integer}", "Box{<:Type}", "Box{<:DataType}"]
 
 "The lines of a function that joins the texts of some values, a few in each statement."
 join_values(values) = join(("shown = string(shown, $(join(part, ", ")))\n" for part in Iterators.partition(values, 40)))
@@ -250,6 +250,34 @@ const TYPE_PARAMETER_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     @test only(run_calls(program, ["run_branches" => "abc"])).text == "22.53057-1"
 end
 
+# A place of the type `Type` holds the type of a value, as the field of an exception that names the type of a cell does.
+const TYPE_PLACE_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    struct Write <: Exception
+        name::Symbol
+        kind::Type
+    end
+    @noinline function get_type(value)::Type
+        return typeof(value)
+    end
+    function run_places(text::String)
+        shown = ""
+        for write in Write[Write(:first, Held{Int}), Write(:second, Label), Write(:third, get_type(get_open(Sheet(1))))]
+            kind = write.kind
+            shown = string(shown, nameof(kind), nameof(write.kind), nameof(supertype(kind)), " ", write.kind <: Holder, write.kind <: Item, Label <: write.kind, kind <: get_type(Label(1)),
+                           kind <: Type, isabstracttype(kind), isconcretetype(write.kind), isstructtype(kind), ismutabletype(kind), " ")
+        end
+        return string(shown, only_kind(Write[Write(:first, Held{Int})]), length(subtypes(Write(:first, Item).kind)), get_type(Int) <: Type, DataType <: Type, Type <: Any)
+    end
+    function only_kind(writes::Vector{Write})::Bool
+        return writes[1].kind <: Holder
+    end
+    """
+
+@testset "a question takes the type in a place of the type Type" begin
+    program = compile_program(TYPE_PLACE_PROGRAM)
+    @test find_differences(program, TYPE_PLACE_PROGRAM, ["run_places" => ""]) == []
+end
+
 # Julia has an answer to each of these questions, and the language does not have it. No `catch` takes such an end.
 const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
     function use_type(text::String)
@@ -284,8 +312,8 @@ const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
     """
 
 @testset "a question ends the run when the language does not have the answer of Julia" begin
-    above(name, type) = "`supertype` takes no $name, because the type above it in Julia is $type, which is not in the language"
-    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"), "type" => above("DataType", "a `Type`"),
+    above(name, type) = "`supertype` takes no $name, because the type above it in Julia is $type, which is no value in the language"
+    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"), "type" => above("DataType", "`Type`"),
             "context" => above("IOContext", "`Base.AbstractPipe`"), "function" => "`nameof` takes no type of a function; write `nameof(f)` for the name of the function",
             "backtrace" => "`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia",
             "above a backtrace" => "`supertype` takes no type of a `catch_backtrace()`, because it is another one in Julia"]
@@ -317,6 +345,7 @@ const GOOD_BODIES = [
     "return Label <: Vector" => "Bool",
     "return type <: Vector" => "Bool",
     "return type <: Box{<:Integer}" => "Bool",
+    "return type <: Type" => "Bool",
     "return type <: Item && !(other <: Item) || Box <: type" => "Bool",
     "return isabstracttype(Item)" => "Bool",
     "return isconcretetype(type)" => "Bool",
@@ -339,8 +368,9 @@ const WRONG_BODIES = [
     "return supertype(label)" => ["`supertype` needs a type, label gives Label"],
     "return nameof(supertype(label))" => ["`supertype` needs a type, label gives Label"],
     "return nameof(label <: Item)" => ["`<:` needs a type, label gives Label"],
-    "return supertype(Vector{Int})" => ["`supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, which is not in the language"],
-    "return supertype(DataType)" => ["`supertype` takes no DataType, because the type above it in Julia is a `Type`, which is not in the language"],
+    "return supertype(Vector{Int})" => ["`supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, which is no value in the language"],
+    "return nameof(Type)" => ["the type Type as a value" * Compiler.NOT_CHECKED_YET],
+    "return supertype(DataType)" => ["`supertype` takes no DataType, because the type above it in Julia is `Type`, which is no value in the language"],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
     "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa DataType` first"],
     "return type <: 5" => ["`<:` needs a type, the value gives Int"],
