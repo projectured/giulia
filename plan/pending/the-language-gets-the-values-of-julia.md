@@ -1660,6 +1660,21 @@ seed has the code of 4,305 functions in 4,101,614 bytes. What the merges needed:
 
 The file of a small program with `--small` has 196,699 bytes, one page more than in the table above, and 7.7 % less than before this branch. Each other row of the table above changed by less than 2 %.
 
+**Three faults that the session "Giulia adversarial" found on 2026-12-24, repaired after 83ff6dfb.** Each one is a fault of this branch and not of `main`:
+
+- **Fault 17: an own `show` with type parameters stopped each test** when the program also printed a value of an open type. The run can not select such a method, so the method `show(IO, Any)` of the language has an error. A written
+  result type gives its type to its callers without its error, so no caller showed it, and the server then asked for machine code that does not exist. Now `ASK_FUNCTION` and a request look for these errors behind each
+  call and each function that is a value ([LanguageError.gl](../../compiler/LanguageError.gl)). The error stands at the call, and all other tests run.
+- **Fault 18: an own `show` with an error and `print` as a value** gave a blocked function without a reason. The list of the callers that an error reaches looked for the value `language print` in place of `print` ([ShowAnswer.gl](../../server/ShowAnswer.gl)).
+- **Fault 19: a kept result stayed after a new method of a function that is a value.** It is the most serious one, because `giulia test` said "passed" for a test that fails. The row `called f(Any)` in the record of a test counted
+  as a name in a text, and not as the selection of a method. Names in a text came to this branch with step 2. It held for each function with two or more methods, and not only for a print. One line of `is_shown_slot` repairs it.
+- **One more fault, found with the repair:** `giulia build` stopped with "the machine code has no function" when a run can end with an open value beside such an own `show`. Now the file has no function for this text, and it writes the
+  name of the type ([Build.gl](../../server/Build.gl)).
+- **Why no test found them:** `ShowTest` has a program without an edit for each form, and the comparison `again` had no function as a value. [OwnPrintTest.jl](../../test/OwnPrintTest.jl) now has 18 forms of a print, each with an added, a changed, a
+  broken and a deleted own method, against stock Julia and against `test --again`. The comparison `again` makes such edits at random. Without the repair of fault 19, 9 checks of `OwnPrintTest` fail, and `again` finds a difference with the
+  seeds 1000 and 1001.
+- **Rejected:** the error in `ASK_BODY` of each caller. An own `show` that prints a value of an open type would wait for itself.
+
 **Open before the land:**
 
 - [x] One more run of all local files for the budget: all 73 pass at 426d2cb6, and the 11 files that run only on GitHub pass too.

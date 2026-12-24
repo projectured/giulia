@@ -111,6 +111,9 @@ function compute_request(program::Program, name::Int)
     end
     if length(reading.error_lines) == 0
         checker = check_request(program, request)
+        if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+            add_language_errors!(checker, find_language_errors(program, list_reached_slots(checker)))
+        end
         if program.needed != 0
             return ""
         end

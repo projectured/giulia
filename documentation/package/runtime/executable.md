@@ -134,6 +134,8 @@ The print of a value is code of the language ([machine-code.md](../compiler/mach
    stands for all types.
 3. **The run process calls the function** before the run leaves its stack, so the value is still in memory. `write_end_text` of [Executable.c](../../../runtime/Executable.c) finds it by the type of the value. The function calls `showerror` with a buffer. When
    `showerror` throws, a `catch` in the function gives the name of the type and the type of the second exception.
+4. **Without the function, the text is the name of the type.** The build leaves the function out when it can reach an own `show` with an error, or one with type parameters that the run can not select (`can_write_end`). The program itself does not call this `show`, so
+   the build does not stop for it.
 
 A run in `giulia` prints such a value in C, so a test compiles nothing for the slot `ended NoLabel`. A file that can end only with a fault, or with the text of an `error`, has no print of a value.
 
