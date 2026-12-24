@@ -50,6 +50,8 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
         node = find_node(ask_tree(program, slot), facts.nodes[step])
         if node.kind == NODE_CALL
             name = node.name
+        elseif kind == STEP_WHILE && node.kind == NODE_FOR
+            name = NAME_ITERATE
         end
     end
     number = facts.nodes[step]
@@ -229,6 +231,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["calls ", name, ", and another value can hold the result after it"])
     elseif is_call_step(kind)
         return combine_texts(["calls ", name])
+    elseif kind == STEP_WHILE && cause.name == NAME_ITERATE
+        return "a `for` that calls `iterate` has no known last pass"
     elseif kind == STEP_WHILE
         return "a `while` has no known last pass"
     elseif kind == STEP_FOR && is_promise

@@ -1305,7 +1305,16 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       edit runs only the tests that hashed a value of this struct.
     - **A fault of before that this part reached:** the direct code of an executable read the result type of an own `==` without a wait for the answer. Before, a call in a body always asked first. An `==` that only `isequal` calls stopped the compiler.
     - **The edit shows an error and not a warning** when the compiler knows the type of the key, as at each other call without a method.
-  - [ ] **The loop with `iterate`.**
+  - [x] **The loop with `iterate`,** built on 2026-12-24 as [decision 205](../../documentation/design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)
+    says. What the work decided and found, all proposals of the assistant:
+    - **The type of the value decides,** so an array, a range, a text and a tuple keep their loops. A value of the type `Any` needs `isa` first.
+    - **The language has its own `iterate`** for an array, a text and a tuple, because methods of the editor such as `iterate(table::ImmutableTable, state)` call `iterate(table.entries, state)`. It is no function value.
+    - **An own method such as `Base.iterate(r::ReferenceRules, state...)`** needs arguments of each count, which are part 5 of [step 3 of plan A](the-language-gets-the-values-of-julia.md#14-the-design-of-step-3). Six of the 19 methods of the editor have this form.
+    - **The results of an open call join part by part** when they are tuples of one size. The first form gave `Any` for a loop over an abstract type whose structs have states of different types, and the loop was refused.
+    - **The parts of the loop stood at the end of its node first.** The search for a node by its number then found the wrong one, and an error in the body stopped the compiler. They stand now in the place of the values, so the numbers grow from child to child.
+    - **The command `uses` kept one call for each node.** A loop has two, so the list of the calls can have more than one list now.
+    - **A fault of before that this part reached:** a later pass of the check gave the types of the pass before to the variables by their places. A hidden variable, such as the array of an `end` in an index, then moved them, and a correct
+      program got an error about another type. Only a variable with a name takes its type from the pass before now.
   - [ ] **`Pair` and `a => b`.**
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;

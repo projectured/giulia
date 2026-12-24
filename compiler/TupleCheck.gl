@@ -124,10 +124,9 @@ function find_common_type(parts::Vector{Int})
     return parts[1]
 end
 
-# The type of the variable of a `for` over the values of a node.
-function find_loop_type!(checker::FunctionChecker, values::Node)
+# The type of the variable of a `for` over the values of a node, which have the type `type`.
+function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
     names = checker.program.names
-    type = get_checked_type(checker, values, find_value_type!(checker, values))
     if type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)
     end

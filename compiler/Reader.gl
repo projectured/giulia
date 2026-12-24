@@ -508,7 +508,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `isequal`, `hash`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `isequal`, `hash`, `iterate`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
 const NO_TYPED_CONDITION = "a `maintains` of a struct with type parameters is not in the language yet"
 
@@ -656,7 +656,7 @@ function takes_methods(name::Int)
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_HASH || is_wait_name(name) || name == NAME_MAINTAINS
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ITERATE || is_wait_name(name) || name == NAME_MAINTAINS
 end
 
 # Whether a name is an operator that is a function, such as `+`. `&&`, `===` and `::` are none.
@@ -665,10 +665,10 @@ function is_method_operator(name::Int)
 end
 
 # Whether a function of the language is a value, as in `map(length, items)`. A type is a value too, but no function, and the text `object[index]` is the only
-# call of `getindex`, as `limit(5)` is of `::`. The functions of the tasks are no values.
+# call of `getindex`, as `limit(5)` is of `::`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
 function is_value_function(name::Int)
     return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           !is_wait_name(name)
+           name != NAME_ITERATE && !is_wait_name(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -1904,7 +1904,7 @@ function get_argument_count(name::Int)
        name == NAME_POPFIRST || name == NAME_COPY || name == NAME_NCODEUNITS ||
        name == NAME_TYPEOF || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || name == NAME_SQRT
         return 1
-    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH || is_parse_name(name)
+    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE || is_parse_name(name)
         return 2
     end
     return 0

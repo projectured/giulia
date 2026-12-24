@@ -156,7 +156,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 
 `Any`, an abstract type, a union, and a type such as `Box` or `Vector{<:Item}` are *open* types: their values can have more than one type. Each other type is *exact*. A field and an operation of
 a value of an open type need no test ([a field](#a-field-of-a-value-of-an-open-type), [an operation](#operations-with-open-types)). A loop over
-such a value, a range and a text from values need one. A call with a value of an open type selects its method when the program runs
+such a value, a range and a text from values need one. Only a loop over a value of an abstract type of the program, or of a union of its types, needs none
+([a loop over a value of the program](#a-loop-over-a-value-of-the-program-iterate)). A call with a value of an open type selects its method when the program runs
 ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
 such a call can fit two methods without a winner, the answer of an edit has a warning, and the run stops there for such values
 ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)).
@@ -179,7 +180,7 @@ place of an open type is an address also, and a number there gets a box
 | --- | --- |
 | an assignment | `name = value`, `value.field = other`, `values[index] = other` |
 | a condition | `if` … `elseif` … `else` … `end`. An `if` is a statement and gives no value. |
-| a loop | `for name in first:last`, `for name in first:step:last`, `for name in values`, `for character in text`, `while condition` |
+| a loop | `for name in first:last`, `for name in first:step:last`, `for name in values`, `for character in text`, `while condition`. `for name in object` with a struct of the program calls its [`iterate`](#a-loop-over-a-value-of-the-program-iterate). |
 | the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value |
@@ -405,6 +406,7 @@ end
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>>`, with as many arguments as the operator |
 | a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` with one argument, for a call such as `==(x)` |
 | a key | `isequal(a, b)`, and `hash(value, seed::UInt64)`, which `hash(value)` calls ([below](#a-key-isequal-and-hash)) |
+| a loop | `iterate(items)` and `iterate(items, state)`, which `for item in items` calls ([below](#a-loop-over-a-value-of-the-program-iterate)) |
 | a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify` |
 | a change of a type | the name of a type of numbers, `Bool`, `Char`, `Symbol`, `String` |
 
@@ -497,6 +499,51 @@ end
   `==` needs a written result type there.
 - **The numbers are not those of Julia,** so a program can not save a hash for Julia. Two processes of one store give one number for each value that can not change. A value that can change has the number of the run
   ([memory.md](../runtime/memory.md)).
+
+### A loop over a value of the program: `iterate`
+
+`for item in items` calls the two methods of `iterate` when the type of `items` is a type of the program, as in Julia
+([decision 205](../../design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)). `iterate(items)` gives the first element, and `iterate(items, state)` the next one. Each of them gives
+a tuple with the element and the state, or `nothing` at the end:
+
+```julia
+struct Countdown
+    first::Int
+end
+function Base.iterate(countdown::Countdown, state::Int = countdown.first)
+    if state == 0
+        return nothing
+    end
+    return (state, state - 1)
+end
+function add_steps(countdown::Countdown)
+    sum = 0
+    for step in countdown
+        sum = sum + step
+    end
+    return sum
+end
+```
+
+The loop has the meaning of this text:
+
+```julia
+next = iterate(countdown)
+while next !== nothing
+    step, state = next
+    sum = sum + step
+    next = iterate(countdown, state)
+end
+```
+
+- **An array, a range, a text and a tuple keep their own loops,** which call no function. No program can write an `iterate` for them.
+- **The state is a value of each type:** a number, the rest of a list, or the state of another `iterate`. A struct with an array gives its loop to the array with `iterate(items.values)` and `iterate(items.values, state)`.
+- **`iterate` of the language** takes an array, a text and a tuple, also one with names. The state is an `Int`. It is a function only at a call: `map(iterate, values)` is refused.
+- **An abstract type or a union** works when each of its values is of the program: `for item in shape` with `shape::Shape` selects `iterate` in the run. When the methods give tuples of one size, each part of
+  the element has the type that they agree on. A value of the type `Any`, or a union with `Nothing` or an array, needs a test with `isa` first. So does a type below `Number`, `AbstractString` or `AbstractChar`, because Julia has methods of its own for them.
+- **The compiler does not know whether such a loop ends,** because no rule says that `iterate` gives `nothing` at some time. So its method can not keep `ends`, as with a `while` without a measure.
+- **An `iterate` that can give `nothing` makes a tuple in memory of its own for each element,** because `Union{Nothing,Tuple{Int,Int}}` is an open type. So a method with such a loop can not keep `makes_nothing` or `exact_types`.
+- **One small difference from Julia:** `iterate(text, state)` with a state inside of a character throws a `StringIndexError`. Julia gives a character with an error.
 
 ## Operations with open types
 
@@ -1153,6 +1200,10 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``a method of `Base.hash` has the value and then the seed with the type UInt64, …`` | an own `hash` with another number of arguments, with a default value, or with another type of the seed |
 | ``a method of `Base.hash` gives a UInt64, the value gives Int`` | an own `hash` or `isequal` with a result of another type |
 | ``the seed of `hash` is a UInt64, the value gives Int`` | `hash(x, 1)` |
+| ``there is no method iterate(Stack); `for` calls it for the first element, so write `Base.iterate` `` | a loop over a struct without an own `iterate`. For the second method, the text is ``there is no method iterate(Stack, Int); `for` calls it after each pass with the state of the pass, …``. |
+| ``` `for` needs `nothing` or a tuple with the element and the state from `iterate`, which gives Int``` | an own `iterate` that a loop calls and that can give another value, such as `1`, `(1,)`, or a value of the type `Any` |
+| ``` `iterate` needs an array, a text or a tuple, or a method of the program, …``` | `iterate(5)` |
+| ``the state of `iterate` needs Int, the value gives String`` | `iterate([1], "a")` |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
 | ``write `object[index]` for `getindex`, …`` | a call of `getindex` or `setindex!` by its name |
@@ -1292,7 +1343,7 @@ Each of them has a plan:
 - For some pairs of methods where neither accepts fewer types, Julia finds a winner. Giulia then gives the error for two methods without a winner.
 - A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
 - `hasmethod` and `invoke` take no type in braces as the function.
-- A loop over a value of an open type, the two ends of a range, `end` in an index, a text with values and `isa` of a tuple need values of exact types.
+- A loop over a value of an open type that can be no value of the program, the two ends of a range, `end` in an index, a text with values and `isa` of a tuple need values of exact types.
 - A value that Julia changes in a place and that is no number, no `Bool` and no `Char` is refused: a `Vector{Int}` for a field `Vector{Float64}`, a tuple of an `Int` for
   a field `Tuple{Float64}`, `Tuple{UInt8,Int}[(1, 2)]`, and `C_NULL` for a field `Ptr{Int32}`. Only `Ptr{Int32}[C_NULL]` changes an address. `['a', 1]` is refused too, which is a
   `Vector{Any}` in Julia.
@@ -1304,6 +1355,7 @@ Each of them has a plan:
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
 - `==(x)` and `isequal(x)` without a second value and `!test` of a function need a method of the program, which Julia has in `Base`. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
   throws an `ArgumentError` there.
+- A struct whose loop has a first method of `iterate` and no second one is an error of the edit. Julia ends the run only after the first pass.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
 - `f(items...)` and `draw(text; options...)` are not in the language yet, because the first one needs tuples of each length, and the second one gives keywords whose names only the run knows.

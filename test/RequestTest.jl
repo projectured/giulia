@@ -27,6 +27,12 @@ const REQUEST_PROGRAM = """
         end
         return total
     end
+    function Base.iterate(table::Table, state::Int = 1)
+        if state > length(table.rows)
+            return nothing
+        end
+        return (table.rows[state], state + 1)
+    end
     function add_row!(table::Table, row::Int)
         push!(table.rows, row)
     end
@@ -81,7 +87,7 @@ end
 const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = total + 1", "x = 1\nx", "table.name = \"u\"", "point", "total = \"a\"",
                        "if total > 0\n    total = 2\nend", "for index in 1:3\n    last = index\nend", "add_row!(table, 5)", "if total > 0\n    return 1\nend\n2",
                        "total = point.x\npoint = Point(total, 2)\nflag = true\ntotal", "rows = table.rows\nrows[1]", "name = table.name\nname",
-                       "total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "flag = total > 3 && true\nflag", "table.rows",
+                       "total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "for row in table\n    total = total + row\nend\ntotal", "flag = total > 3 && true\nflag", "table.rows",
                        "copy(table.rows)", "length(table.rows) + total", "Point(1, 2).y", "[point, point]", "Int[]", "table = make_table(2)\ntable.rows", "typeof(total)",
                        "x = nothing\nx", "\"\$total: \$(point.x)\"", "text = string(total, 'a')\n\"\$text\$text\"", "(point, 1)", "()", "pair = (total, table)\npair[2].rows", "count, name = split_total(total)", "count, name = 1, \"a\"\nname",
                        "first, total, point = split_total(5)\npoint", "table.rows[total - 5], total = total, 2\ntotal", "total, table.rows[total] = 2, 7\ntotal",

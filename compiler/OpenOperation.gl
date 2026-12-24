@@ -327,7 +327,7 @@ function can_be_array(names::TextTable, type::Int)
     return false
 end
 
-# The type above two results of a call, where 0 is no result, and a result without a value wins. Two exact types give `Any`.
+# The type above two results of a call, where 0 is no result, and a result without a value wins. Two exact types give `Any`, but two tuples join part by part.
 function join_results(program::Program, type::Int, other::Int)
     if type == 0 || other == 0
         return type + other
@@ -336,7 +336,43 @@ function join_results(program::Program, type::Int, other::Int)
     end
     joined = join_types(program, type, other)
     if joined == 0
+        joined = join_tuple_results(program, type, other)
+    end
+    if joined == 0
         return NAME_ANY
+    end
+    return joined
+end
+
+# The type above two results that are only tuples without names and `nothing`, or 0. All tuples have one count of parts.
+function join_tuple_results(program::Program, type::Int, other::Int)::Int
+    names = program.names
+    parts = Int[]
+    has_parts = false
+    has_nothing = false
+    for result in [type, other]
+        for member in get_member_types(names, result)
+            if member == NAME_NOTHING_TYPE
+                has_nothing = true
+            elseif !is_tuple_type(names, member) || is_named_tuple_type(names, member)
+                return 0
+            elseif !has_parts
+                parts = copy(get_part_types(names, member))
+                has_parts = true
+            else
+                others = get_part_types(names, member)
+                if length(others) != length(parts)
+                    return 0
+                end
+                for index in 1:length(parts)
+                    parts[index] = join_results(program, parts[index], others[index])
+                end
+            end
+        end
+    end
+    joined = make_tuple_type(names, parts)
+    if has_nothing
+        return make_union_type(names, [joined, NAME_NOTHING_TYPE])
     end
     return joined
 end

@@ -169,6 +169,8 @@ end
 function is_code_part(checker::FunctionChecker, node::Node, child::Node)
     if node.kind == NODE_BLOCK || node.kind == NODE_KEYWORD || node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
         return true
+    elseif is_iteration(node)
+        return child === node.children[length(node.children)]
     elseif node.kind == NODE_IF || node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CLOSURE
         return child.kind == NODE_BLOCK || is_listed(list_strict_parts(checker, node), child)
     elseif node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR)
@@ -192,7 +194,9 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
                 add_arguments!(parts, target, 1)
             end
         end
-    elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FOR || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
+    elseif kind == NODE_FOR
+        push!(parts, get_loop_values(node))
+    elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_ARRAY || kind == NODE_JOINED_TEXT
         add_arguments!(parts, node, 1)
@@ -274,8 +278,8 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif node.kind == NODE_INDEX
         return lacks_methods(names, node.children[1].type)
     elseif node.kind == NODE_FOR
-        values = node.children[1]
-        return values.type != 0 && lacks_methods(names, values.type)
+        values = get_loop_values(node)
+        return values.type != 0 && lacks_methods(names, values.type) && !has_possible_method(program, get_slot!(names, NAME_ITERATE, [values.type]))
     elseif node.kind == NODE_VALUE_CALL
         # A call of a type makes a value of it, so a type is no value without a method.
         type = node.children[1].type

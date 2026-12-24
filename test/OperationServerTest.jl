@@ -176,6 +176,89 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of `iterate` runs the tests with a loop over its values" begin
+        program = """
+            abstract type Items end
+            struct Stack <: Items
+                values::Vector{Int}
+            end
+            struct Countdown <: Items
+                first::Int
+            end
+            function Base.iterate(stack::Stack, state::Int = 1)
+                if state > length(stack.values)
+                    return nothing
+                end
+                return (stack.values[state], state + 1)
+            end
+            function Base.iterate(countdown::Countdown)
+                return iterate(countdown, countdown.first)
+            end
+            function Base.iterate(countdown::Countdown, state::Int)
+                if state == 0
+                    return nothing
+                end
+                return (state, state - 1)
+            end
+            function add_stack(stack::Stack)
+                sum = 0
+                for item in stack
+                    sum = sum + item
+                end
+                return sum
+            end
+            function add_items(items::Items)
+                sum = 0
+                for item in items
+                    sum = sum + item
+                end
+                return sum
+            end
+            function find_last(countdown::Countdown)
+                last = 0
+                for step in countdown
+                    last = step
+                end
+                return last
+            end
+            function test_stack()
+                return add_stack(Stack([1, 2, 3])) == 6
+            end
+            function test_countdown()
+                return add_items(Countdown(3)) == 6
+            end
+            function test_array()
+                sum = 0
+                for item in [1, 2, 3]
+                    sum = sum + item
+                end
+                return sum == 6
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 3")
+            answer = set("function Base.iterate(stack::Stack, state::Int = 1)\n    if state > length(stack.values)\n        return nothing\n    end\n    return (stack.values[state], state + 2)\nend")
+            @test find_failed(answer) == Set(["stack"]) && last(find_edit_counts(answer)) == 1
+            answer = set("function Base.iterate(countdown::Countdown, state::Int)\n    if state == 1\n        return nothing\n    end\n    return (state, state - 1)\nend")
+            @test find_failed(answer) == Set(["stack", "countdown"]) && last(find_edit_counts(answer)) == 1
+            # Another type of the element is an error in the loop.
+            answer = set("function Base.iterate(stack::Stack, state::Int = 1)\n    if state > length(stack.values)\n        return nothing\n    end\n    return (string(stack.values[state]), state + 1)\nend")
+            @test contains(answer, "`+` needs two numbers, it gets Int and String")
+            # A new method is the more special one for a value whose type only the run knows.
+            answer = set("function Base.iterate(stack::Stack, state::Int = 1)\n    if state > length(stack.values)\n        return nothing\n    end\n    return (stack.values[state], state + 1)\nend\n" *
+                         "struct Short <: Items\nend\nfunction Base.iterate(short::Short)\n    return nothing\nend\nfunction test_short()\n    return add_items(Short()) == 0\nend")
+            @test find_failed(answer) == Set(["countdown"])
+            # A loop uses the methods of both calls.
+            for method in ("iterate(Countdown)", "iterate(Countdown, Int)")
+                @test contains(ask("uses", method), "for step in countdown")
+            end
+            # The deletion of a method that a loop needs is an error of the loop.
+            @test contains(ask("delete", "iterate(Stack, Int)"), "there is no method iterate(Stack); `for` calls it for the first element, so write `Base.iterate`")
+        end
+    end
+
     @testset "an error in an own operation blocks its callers, and names its definition" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM)

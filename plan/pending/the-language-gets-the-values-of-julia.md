@@ -199,7 +199,7 @@ a tuple of floats in the registers.
 | arguments | a default value `f(a, b = 2)`, keywords `f(a; b = 2)`, a variable number `f(items...)`, also in the call |
 | texts | `"$name: $count"`, `"""..."""`, `string(...)`, a part of a text without a copy |
 | lists from a rule | `[width(item) for item in items if is_shown(item)]`, the same without brackets in a call, and `f.(items)` |
-| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia. Part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) brings it, and `enumerate`, `zip` and `pairs` come in part 4.3 of this plan. |
+| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia. Part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) brings it (built on 2026-12-24), and `enumerate`, `zip` and `pairs` come in part 4.3 of this plan. |
 | print | `print(io, x)`, `show(io, x)`, `repr`, `sprint`, and a method of `Base.show` for a struct |
 | regular expressions | `r"[a-z]+"`, `match`, `eachmatch`, `replace`, `occursin` |
 

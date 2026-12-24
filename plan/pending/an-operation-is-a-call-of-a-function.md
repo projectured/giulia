@@ -731,7 +731,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 14. Not in this plan
 
-- **`iterate`, `isempty`, `hash`, `isequal`, `string` and each other function of the library.** They are ordinary functions, so a program can add a method already when the library has them (step 5 of plan A).
+- **`isempty`, `string` and each other function of the library.** They are ordinary functions, so a program can add a method already when the library has them (step 5 of plan A). `iterate`, `hash` and `isequal` stood here too. They are functions of
+  the language with own methods since 2026-12-24, by part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 - **Methods of `convert`.** The editor has 10, such as one from a number to a `Spacing`. A place with a type converts only a number, a `Bool` and a `Char`. Step 3 of the port needs none of them, and the owner decides about them before the JSON editor.
 - **`x[end]`.** Step 4 of plan A brings it. On a struct it calls `lastindex(x)`, with the rule of section 4.
 - **Arithmetic of arrays,** such as `[1, 2] + [3, 4]`. It comes into the library when a program needs it.

@@ -240,19 +240,22 @@ end
 
 # The same for the code in one slot.
 function list_calling_nodes(program::Program, slot::Int, slots::Vector{Int})
-    called = find_code_calls(program, slot).slots
+    lists = find_code_calls(program, slot).lists
     nodes = Int[]
-    for number in 1:length(called)
-        if has_number(slots, called[number])
-            push!(nodes, number)
+    for number in 1:length(lists[1])
+        for list in lists
+            if has_number(slots, list[number])
+                add_number!(nodes, number)
+            end
         end
     end
     return nodes
 end
 
-# The slot of each call in the code of a slot, at the number of the call. It is 0 for each other node, and for a call without a method that the checker knows.
+# The calls in the code of a slot. Each list has the slot of a call at the number of its node. It is 0 for each other node, and for a call without a method that the checker knows. Only a
+# `for` that calls `iterate` has more than one call with its number, and then there are more lists than one.
 struct CodeCalls
-    slots::Vector{Int}
+    lists::Vector{Vector{Int}}
     steps::Vector{StructStep}                # the steps that can break the condition of a struct, also those of the closures
     has_error::Bool
 end
@@ -260,16 +263,16 @@ end
 function find_code_calls(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     # The check takes the code that never runs out of the tree, and the other nodes keep their numbers.
-    calls = make_zeros(count_nodes(tree))
+    lists = [make_zeros(count_nodes(tree))]
     checker = check_definition(program, slot, tree)
-    note_called_slots!(calls, checker, checker.called_slots, tree)
+    note_called_slots!(lists, checker, checker.called_slots, tree)
     steps = copy(checker.struct_steps)
     for closure in checker.closures
         for step in closure.struct_steps
             push!(steps, step)
         end
     end
-    return CodeCalls(calls, steps, length(checker.error_nodes) > 0)
+    return CodeCalls(lists, steps, length(checker.error_nodes) > 0)
 end
 
 function check_definition(program::Program, slot::Int, tree::Node)
@@ -282,7 +285,7 @@ end
 # The slots that the calls in the text of a definition call. A method with type parameters can call another method in each of its exact codes. Its own check knows the
 # method of each call without a value of an unknown type, also of a call that no exact code runs.
 struct DefinitionCalls
-    lists::Vector{Vector{Int}}               # for each code of the definition, and for its own check, the slot at the number of each call, or 0
+    lists::Vector{Vector{Int}}               # for each code of the definition, and for its own check, the lists of its calls
     steps::Vector{StructStep}                # the steps of each code that can break the condition of a struct
     has_unknown::Bool                        # whether a 0 can stand for a method that the checker does not know
 end
@@ -294,7 +297,9 @@ function find_definition_calls(bound::BoundProgram, slot::Int)
     has_unknown = false
     for code in list_reached_codes(bound, slot)
         calls = find_code_calls(program, code)
-        push!(lists, calls.slots)
+        for list in calls.lists
+            push!(lists, list)
+        end
         for step in calls.steps
             push!(steps, step)
         end
@@ -302,27 +307,41 @@ function find_definition_calls(bound::BoundProgram, slot::Int)
     end
     calls = find_code_calls(program, slot)
     has_unknown = has_unknown || length(lists) == 0 && (calls.has_error || has_type_parameters(ask_tree(program, slot)))
-    push!(lists, calls.slots)
+    for list in calls.lists
+        push!(lists, list)
+    end
     for step in calls.steps
         push!(steps, step)
     end
     return DefinitionCalls(lists, steps, has_unknown)
 end
 
-# Put the slot of each call in a node into `calls`, at the number of the call. The calls in a closure have their targets in the list of the closure. A closure without a
+# Put the slot of each call in a node into the lists of `CodeCalls`. The calls in a closure have their targets in the list of the closure. A closure without a
 # type has an error or never runs, so nothing is known about its calls.
-function note_called_slots!(calls::Vector{Int}, checker::FunctionChecker, called_slots::Vector{Int}, node::Node)
+function note_called_slots!(lists::Vector{Vector{Int}}, checker::FunctionChecker, called_slots::Vector{Int}, node::Node)
     slots = called_slots
     if node.kind == NODE_CLOSURE && node.type == 0
         return
     elseif node.kind == NODE_CLOSURE
         slots = find_checked_closure(checker, node.type).called_slots
     elseif calls_method(node) || node.kind == NODE_VALUE_CALL && node.target != 0
-        calls[node.number] = slots[node.target]
+        note_call!(lists, node.number, slots[node.target])
     end
     for child in node.children
-        note_called_slots!(calls, checker, slots, child)
+        note_called_slots!(lists, checker, slots, child)
     end
+end
+
+function note_call!(lists::Vector{Vector{Int}}, number::Int, slot::Int)
+    for list in lists
+        if list[number] == 0 || list[number] == slot
+            list[number] = slot
+            return
+        end
+    end
+    list = make_zeros(length(lists[1]))
+    list[number] = slot
+    push!(lists, list)
 end
 
 # The definitions with a name that has no thing yet. `State.speed` asks for a field, and the use of it can mean a field of another struct.

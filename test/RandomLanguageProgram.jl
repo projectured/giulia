@@ -50,13 +50,15 @@ mutable struct LanguageGenerator
     const language_types::Dict{String,String}     # the abstract type of the language above an abstract type of the program, for each one that has it
     const planned::Vector{Tuple{String,Vector{String}}}      # the own methods of comparisons that come after the function: the name and the types
     const parameter_structs::Vector{ParameterStruct}
+    const passed_types::Vector{String}       # the types of the elements of each loop that calls `iterate`
+    const can_add_structs::Bool              # whether the program can still get the structs for these loops
     const open_random::MersenneTwister       # the random numbers for the operations with open types
     open_share::Float64                      # how many values of an operation get an open type
     closed_names::Vector{String}             # the functions of the language whose calls have only values of exact types
 end
 
 LanguageGenerator(random, structs, constants, functions, types, call_count, count) =
-    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], MersenneTwister(0), 0.0, String[])
+    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], [], true, MersenneTwister(0), 0.0, String[])
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2, "isequal" => 2:2, "isequal" => 2:2,
@@ -179,6 +181,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     append!(parts, (make_named_helpers(type) for type in setdiff(filter(has_open_part, types), named_types)))
+    append!(parts, make_passed_struct.(generator.passed_types))
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) *
            join(make_field_description(place) for place in 1:maximum(owner -> length(owner.field_types), generator.structs; init = 0)) * make_open_descriptions(generator), runs, generator
@@ -723,7 +726,7 @@ function make_new_text(generator, index)
     planned = [(other.name, types) for other in generator.functions[index:end] if is_comparison_name(other.name) for types in list_method_types(other)]
     closed_names = [generator.closed_names; [other.name for other in generator.functions[index:end]]]
     before = LanguageGenerator(generator.random, generator.structs, generator.constants, functions, generator.types, 3, generator.count, true, generator.abstracts,
-                               generator.language_types, planned, generator.parameter_structs, generator.open_random, generator.open_share, closed_names)
+                               generator.language_types, planned, generator.parameter_structs, generator.passed_types, false, generator.open_random, generator.open_share, closed_names)
     variables = Dict{String,String}()
     type_count = length(generator.types)
     text = make_arguments_text(before, callee, variables)
@@ -961,7 +964,7 @@ function make_loop(generator, variables, result_type, depth)
             array_type = choose(generator, filter(is_array, generator.types))
             type = get_element(array_type)
             names = is_tuple(type) && has_chance(generator, 0.7) ? ["i$(generator.count)_$place" for place in eachindex(get_parts(type))] : String[]
-            head = "for $(isempty(names) ? name : write_tuple(names)) in $(make_value(generator, variables, array_type, 2))"
+            head = "for $(isempty(names) ? name : write_tuple(names)) in $(pass_through_struct!(generator, make_value(generator, variables, array_type, 2), type))"
             if !isempty(names)
                 merge!(loop_variables, Dict(zip(names, get_parts(type))))
                 name = ""
@@ -972,6 +975,53 @@ function make_loop(generator, variables, result_type, depth)
     body, continues = make_statements(generator, loop_variables, result_type, depth + 1, false, true)
     count = "$indent    $counter = $counter + 1\n$indent    if $counter > 6\n$indent        break\n$indent    end\n"
     return "$indent$counter = 0\n$indent$head\n$count$body$(indent)end\n"
+end
+
+"""
+The array of a loop, or in a third of the loops a struct with the array whose `iterate` gives the same elements. The text of the array chooses, so a program is the same in all
+other parts.
+"""
+function pass_through_struct!(generator, array, type)
+    is_new = !(type in generator.passed_types)
+    is_chosen = rem(foldl((code, byte) -> rem(31code + byte, 1000003), codeunits(array); init = 0), 3) == 0
+    (!is_chosen || has_parameter(type) || is_new && !generator.can_add_structs) && return array
+    is_new && push!(generator.passed_types, type)
+    return "I$(make_tag(type))($array)"
+end
+
+"""
+The struct with an array of a type that a loop goes through, and its methods of `iterate`: with the index as the state, with the state of the language, or with the elements that are
+left as the state.
+"""
+function make_passed_struct(type)
+    name = "I$(make_tag(type))"
+    kind = rem(length(type), 3)
+    methods = kind == 0 ? """
+        function Base.iterate(items::$name, state::Int = 1)
+            if state > length(items.items)
+                return nothing
+            end
+            return (items.items[state], state + 1)
+        end
+        """ : kind == 1 ? """
+        function Base.iterate(items::$name)
+            return iterate(items.items)
+        end
+        function Base.iterate(items::$name, state)
+            return iterate(items.items, state)
+        end
+        """ : """
+        function Base.iterate(items::$name)
+            return iterate(items, $name(copy(items.items)))
+        end
+        function Base.iterate(items::$name, state::$name)
+            if length(state.items) == 0
+                return nothing
+            end
+            return (popfirst!(state.items), state)
+        end
+        """
+    return "struct $name\n    items::Vector{$type}\nend\n$methods"
 end
 
 """

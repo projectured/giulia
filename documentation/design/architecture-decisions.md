@@ -1871,7 +1871,7 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 
 - **The checker** finds the methods that can fit: at each place, a type can be below both the type of the call and the type of the method. No such
   method is an error, as for a call with exact types. The result type of the call is the join of the result types of these methods, and two exact
-  types give `Any`. When one of them gives no value, the call gives none
+  types give `Any`. Two tuples of one size join part by part ([decision 205](#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)). When one of them gives no value, the call gives none
   ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
   other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
@@ -4348,6 +4348,29 @@ language and no code of the library: the owner, 2026-12-24. The other points: pr
 - **Limit:** only an equality of two values of one struct counts. A struct with an own `==(a::Name, b::String)` keeps the hash of `objectid`, so `Name("a")` and `"a"` are equal and have two hashes, as in Julia.
 - **Shown by:** [HashTest.jl](../../test/HashTest.jl). Each pair of 93 values agrees with stock Julia, with exact and with open types, and 10,000 random pairs of nested values keep the rule. "a new equality of a struct runs the tests that hash its values" in
   [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits, for both servers. The random comparisons `language`, `operations`, `questions` and `binder` have `isequal` too.
+
+## 205. A loop over a value of the program calls `iterate`, and each other loop stays as it is
+
+**Built in [Iteration.gl](../../compiler/Iteration.gl)** by part 3 of step 4 of the [plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#loops-pairs-and-hash). **That `for item in items` calls the `iterate` of the program:
+the owner approved the design on 2026-12-22, and asked for the loop on 2026-12-24. The points below: proposals of the assistant.** [language.md](../package/compiler/language.md#a-loop-over-a-value-of-the-program-iterate) has the rules for a program.
+
+- **The type of the value decides,** and not the methods of the program. A loop over a value whose type is of the program calls `iterate`, and without a method it is an error. A loop over an array, a range, a text or a tuple calls nothing, so its code and its
+  cost stay, and no edit can change what it means. A value of the type `Any` could be both, so it needs a test with `isa` first.
+- **The checker writes the loop as its meaning in Julia:** `next = iterate(items)`, `next !== nothing`, `next[1]`, and `next = iterate(items, next[2])`. These four parts are nodes as those of a text. The check, the facts, the selection of the methods and the code read them with
+  the functions that they have for each call. So the loop has no rule of its own for an exception, for a method that reads a scoped value, or for a call that never comes back.
+- **The parts stand in the place of the values of the loop,** in a list that ends with the node of the values. All parts have the number of the loop, so an error, a stop and a call that waits show the text of the loop. The numbers of the nodes grow from child to child, and the
+  search for a node by its number needs this.
+- **The type of `next` grows with the passes.** The state that the second method gives can have another type than that of the first one. The checker joins the types and checks the second call again, until nothing changes. This comes before the check of the body,
+  because the body can not change `next`.
+- **Two tuples of one size join part by part,** when they are results of one open call or of the two calls of a loop. `Tuple{Int,Int}` and `Tuple{Int,Link}` give `Tuple{Int,Any}`. Before, they gave `Any`. A loop over an abstract type needs this: the state of each struct below it
+  has another type, and the element would lose its type with it.
+- **Each call gives `nothing` or a tuple.** Another result is an error of the edit. Julia reads the two fields of each value with `getfield`, so the array `[1, 2]` gives its memory and its size there. No method means this.
+- **`iterate` of an array, a text and a tuple is a tree of the language,** as `==` of two arrays. A struct with an array or a text gives its loop to this value with it, as ten of the 19 methods of the editor do. The state is the next index.
+- **Such a loop has no known last pass.** A rule for a state that grows, such as an index, could show an end for some loops. No program asks for it yet.
+- **Rejected: a loop that calls `iterate` for each value.** Each result that can be `nothing` is a tuple in memory of its own, and the loop over an array makes no value.
+- **Rejected: a change of the text by the reader.** The reader does not know the type of a value, and `show` gives the text of the agent.
+- **Shown by:** [IterateTest.jl](../../test/IterateTest.jl), in both kinds of code against stock Julia. "an edit of `iterate` runs the tests with a loop over its values" in [OperationServerTest.jl](../../test/OperationServerTest.jl) has the edits. A part of
+  the loops in the random programs of the comparisons calls `iterate`.
 
 ## Open decisions
 

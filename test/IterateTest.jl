@@ -1,0 +1,312 @@
+# The loop over a value of the program, which calls `iterate`. Each program runs in Giulia and in stock Julia, and both give the same text.
+
+load_helpers("LanguageRun", "LanguageText")
+
+const COLLECTIONS = """
+    struct Stack
+        values::Vector{Int}
+    end
+    function Base.iterate(items::Stack, state::Int = 1)
+        if state > length(items.values)
+            return nothing
+        end
+        return (items.values[state], state + 1)
+    end
+    # Each element is a pair, and the first method calls the second one.
+    struct Pairs
+        last::Int
+    end
+    function Base.iterate(items::Pairs)
+        return iterate(items, 1)
+    end
+    function Base.iterate(items::Pairs, state::Int)
+        if state > items.last
+            return nothing
+        end
+        return ((state, string(state)), state + 1)
+    end
+    # The state is the rest of the list.
+    abstract type Link end
+    struct End <: Link end
+    struct Head <: Link
+        value::Int
+        next::Link
+    end
+    function Base.iterate(items::End)
+        return nothing
+    end
+    function Base.iterate(items::Head)
+        return (items.value, items.next)
+    end
+    function Base.iterate(items::Link, state::Link)
+        return iterate(state)
+    end
+    mutable struct Node
+        value::Int
+        next::Union{Node,Nothing}
+    end
+    function Base.iterate(items::Node, current::Union{Node,Nothing} = items)
+        if current === nothing
+            return nothing
+        end
+        return (current, current.next)
+    end
+    # The state comes from the language, and its type is not in the text.
+    struct Wrap{T}
+        items::Vector{T}
+    end
+    function Base.iterate(items::Wrap{T}) where {T}
+        return iterate(items.items)
+    end
+    function Base.iterate(items::Wrap{T}, state) where {T}
+        return iterate(items.items, state)
+    end
+    struct TextView
+        text::String
+    end
+    function Base.iterate(items::TextView)
+        return iterate(items.text)
+    end
+    function Base.iterate(items::TextView, state)
+        return iterate(items.text, state)
+    end
+    struct Endless end
+    function Base.iterate(items::Endless, state::Int = 1)
+        return (state, state + 1)
+    end
+    struct Failing
+        pass::Int
+    end
+    function Base.iterate(items::Failing)
+        if items.pass == 0
+            error("no first element")
+        end
+        return (0, 1)
+    end
+    function Base.iterate(items::Failing, state::Int)
+        if items.pass == state
+            error("no next element")
+        end
+        return (state, state + 1)
+    end
+    struct Never end
+    function Base.iterate(items::Never)::Union{Nothing,Tuple{Int,Int}}
+        throw(ErrorException("never"))
+    end
+    function Base.iterate(items::Never, state::Int)::Union{Nothing,Tuple{Int,Int}}
+        return nothing
+    end
+    # The elements and the states have other types in each pass.
+    struct Mixed end
+    function Base.iterate(items::Mixed)
+        return (1, "a")
+    end
+    function Base.iterate(items::Mixed, state::String)
+        return ("b", 2.5)
+    end
+    function Base.iterate(items::Mixed, state::Float64)
+        return nothing
+    end
+    # No method takes the second state.
+    struct Lost end
+    function Base.iterate(items::Lost)
+        return (1, 2)
+    end
+    function Base.iterate(items::Lost, state::Int)
+        return (2, "a")
+    end
+    # A tuple with names, and more than two parts.
+    struct Named end
+    function Base.iterate(items::Named, state::Int = 1)
+        if state > 3
+            return nothing
+        end
+        return (item = 5, state = state + 1, note = "a")
+    end
+    """
+
+"The program with one function `run_<place>` for each body, in which `count` is the size of the argument."
+make_loops(bodies) = COLLECTIONS * join("function run_$place(argument::String)\ncount = ncodeunits(argument)\n$body\nend\n" for (place, body) in enumerate(bodies))
+
+"The bodies that give another result than in stock Julia, for each kind of code."
+find_wrong_loops(bodies) =
+    [(bodies[place], is_direct, found) for is_direct in (false, true)
+     for found in find_differences(make_loops(bodies), ["run_$place" => "abc" for place in eachindex(bodies)]; is_direct) for place in parse(Int, match(r"run_(\d+)", string(found)).captures[1])]
+
+@testset "a loop over a value of the program" begin
+    bodies = [
+        # The elements.
+        "all = \"\"\nfor item in Stack([count, 2, 3])\nall = string(all, item, \",\")\nend\nreturn all",
+        "all = \"\"\nfor item in Stack(Int[])\nall = string(all, item, \",\")\nend\nreturn string(all, \"none\")",
+        "all = \"\"\nfor (number, text) in Pairs(count + 2)\nall = string(all, number, text, \",\")\nend\nreturn all",
+        "all = \"\"\nfor (_, text) in Pairs(count + 2)\nall = string(all, text, \",\")\nend\nreturn all",
+        "all = \"\"\nfor pair in Pairs(count + 2)\nall = string(all, pair[1], pair[2], \",\")\nend\nreturn all",
+        "all = 0\nfor item in Head(count, Head(2, End()))\nall = all * 10 + item\nend\nreturn string(all)",
+        "all = 0\nfor item in End()\nall = all + 1\nend\nreturn string(all)",
+        "all = 0\nfor node in Node(count, Node(2, nothing))\nall = all * 10 + node.value\nnode.value = 0\nend\nreturn string(all)",
+        "all = \"\"\nfor item in Wrap{String}([argument, \"b\"])\nall = string(all, item)\nend\nfor item in Wrap{Int}([count, 2])\nall = string(all, item + 1)\nend\nreturn all",
+        "all = \"\"\nfor item in TextView(\"aé€😀\\xe2\\x82\\xff\\xf0z\")\nall = string(all, item == 'a', string(item), \",\")\nend\nreturn all",
+        "all = \"\"\nfor item in Mixed()\nif item isa Int\nall = string(all, item + count)\nelseif item isa String\nall = string(all, item)\nend\nend\nreturn all",
+        "all = 0\nfor item in Named()\nall = all * 10 + item\nend\nreturn string(all)",
+        # A value of an open type of the program selects its method in the run.
+        "all = 0\nfor link in Link[Head(count, Head(2, End())), End()]\nfor item in link\nall = all * 10 + item\nend\nend\nreturn string(all)",
+        "all = 0\nfor items in Union{Stack,Head}[Stack([count, 2]), Head(4, End())]\nfor item in items\nall = all * 10 + item\nend\nend\nreturn string(all)",
+        "all = 0\nfor items in Any[Stack([count, 2]), 5, Head(4, End())]\nif items isa Union{Stack,Link}\nfor item in items\nall = all * 10 + item\nend\nend\nend\nreturn string(all)",
+        # The end of a pass and of the loop.
+        "all = 0\nfor item in Endless()\nif item == 3\ncontinue\nend\nif item > count + 5\nbreak\nend\nall = all * 10 + item\nend\nreturn string(all)",
+        "for item in Endless()\nif item > count + 5\nreturn string(item)\nend\nend\nreturn \"b\"",
+        "all = 0\nfor item in Endless()\nall = all + item\nif item == 5000\nbreak\nend\nend\nreturn string(all)",
+        "all = 0\nfor item in Endless()\ntry\nif item == 2\ncontinue\nelseif item == count + 3\nbreak\nend\nall = all * 10 + item\nfinally\nall = all + 1\nend\nend\nreturn string(all)",
+        "all = \"\"\nfor a in Stack([1, 2, count])\nfor b in Stack([a, count])\nif b == 2\ncontinue\nend\nall = string(all, a, b, \",\")\nend\nfor (c, d) in Pairs(a)\nall = string(all, d, \";\")\nend\nend\nreturn all",
+        # An exception of `iterate`, and a state that no method takes.
+        "all = 0\nfor item in Lost()\nall = all + item\nend\nreturn string(all)",
+        "all = 0\nfor item in Failing(count)\nall = all + 1\nend\nreturn string(all)",
+        "all = 0\ntry\nfor item in Failing(count)\nall = all * 10 + item + 1\nend\ncatch exception\nreturn string(all, exception isa ErrorException)\nend\nreturn string(all)",
+        "all = 0\ntry\nfor item in Failing(count - 3)\nall = all * 10 + item + 1\nend\ncatch exception\nreturn string(all, exception isa ErrorException)\nend\nreturn string(all)",
+        "all = count\nfor item in Never()\nall = all + 1\nend\nreturn string(all)"]
+    @test find_wrong_loops(bodies) == []
+end
+
+@testset "the variables of a loop that calls `iterate`" begin
+    bodies = [
+        # Each pass has a new variable, also for a closure that shares it.
+        "adds = Function[]\nfor item in Stack([1, 2, count])\npush!(adds, x -> x + item)\nend\nreturn string(adds[1](1)::Int, adds[2](1)::Int, adds[3](1)::Int)",
+        "adds = Function[]\nfor item in Stack([1, 2, count])\npush!(adds, x -> x + item)\nitem = item * 2\nend\nreturn string(adds[1](1)::Int, adds[2](1)::Int, adds[3](1)::Int)",
+        "walk = function (last::Int)\nall = 0\nfor (item, _) in Pairs(last)\nall = all + item\nend\nreturn all\nend\nreturn string(walk(count), walk(10))",
+        "item = \"x\"\nfor item in Stack([1, count])\nitem = item + 1\nend\nreturn item",
+        # The body gives a variable another type than before the loop.
+        "found = nothing\nfor item in Stack([1, count])\nfound = item\nend\nreturn string(found === nothing)",
+        # The loop keeps its value when the body gives the variable another one, and `iterate` sees a change of the value.
+        "stack = Stack([count, 2])\nall = 0\nfor item in stack\nstack = Stack([7, 8, 9])\nall = all * 10 + item\nend\nreturn string(all, length(stack.values))",
+        "stack = Stack([count])\nall = 0\nfor item in stack\nif item < 6\npush!(stack.values, item + 1)\nend\nall = all * 10 + item\nend\nreturn string(all)"]
+    @test find_wrong_loops(bodies) == []
+end
+
+@testset "a call of `iterate`" begin
+    bodies = [
+        "next = iterate(Stack([count, 5]))\nif next === nothing\nreturn \"b\"\nend\nreturn string(next[1], next[2], iterate(Stack([count]), next[2]) === nothing)",
+        "values = [count, 5]\nfirst = iterate(values)\nif first === nothing\nreturn \"b\"\nend\nsecond = iterate(values, first[2])\nif second === nothing\nreturn \"c\"\nend\n" *
+        "return string(first[1], first[2], second[1], second[2], iterate(values, second[2]) === nothing, iterate(values, 0) === nothing, iterate(Int[]) === nothing)",
+        "all = \"\"\ntext = \"aé€😀\\xe2\\x82\\xff\\xf0\\xc0z\"\nnext = iterate(text)\nwhile next !== nothing\ncharacter, state = next\nall = string(all, state, character)\nnext = iterate(text, state)\nend\n" *
+        "return string(all, iterate(\"\") === nothing, iterate(argument, 0) === nothing, iterate(argument, 9) === nothing)",
+        "pair = (count, 5)\nfirst = iterate(pair)\nif first === nothing\nreturn \"b\"\nend\nnamed = iterate((width = count, height = 2), 2)\nif named === nothing\nreturn \"c\"\nend\n" *
+        "return string(first[1], first[2], named[1], named[2], iterate(pair, 3) === nothing, iterate(()) === nothing)",
+        "part = iterate((1, argument), 2)\nif part === nothing\nreturn \"b\"\nend\nvalue = part[1]\nreturn string(value isa String, part[2])",
+        "states = Any[2, 3]\nreturn string(iterate([1], states[1]) === nothing, iterate((1, 2), states[2]) === nothing, iterate(\"a\", states[1]) === nothing)"]
+    @test find_wrong_loops(bodies) == []
+end
+
+@testset "the errors about `iterate`" begin
+    structs = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        abstract type Size <: Number end
+        struct Small <: Size end
+        """
+    find_messages(text) = last.(find_errors(ask_about(structs * text)))
+    first_method(result) = "function Base.iterate(items::Box)\n    return $result\nend\n"
+    next_method(result, type = "Int") = "function Base.iterate(items::Box, state::$type)\n    return $result\nend\n"
+    loop(value, body = "count = count + 1"; arguments = "items::Box") = "function run($arguments)\n    count = 0\n    for item in $value\n        $body\n    end\n    return count\nend\n"
+    missing_first(type) = ["there is no method iterate($type); `for` calls it for the first element, so write `Base.iterate`"]
+    missing_next(type) = ["there is no method iterate(Box, $type); `for` calls it after each pass with the state of the pass, so write `Base.iterate`"]
+    wrong_result(type) = ["`for` needs `nothing` or a tuple with the element and the state from `iterate`, which gives $type"]
+    @test find_messages(loop("items")) == missing_first("Box")
+    @test find_messages(loop("items"; arguments = "items::Shape")) == missing_first("Shape")
+    @test find_messages(loop("Small()")) == missing_first("Small")
+    @test find_messages(first_method("(1, 2)") * loop("items")) == missing_next("Int")
+    @test find_messages(first_method("(1, \"a\")") * next_method("nothing") * loop("items")) == missing_next("String")
+    for (result, type) in ("1" => "Int", "(1,)" => "Tuple{Int}", "items" => "Box", "[1, 2]" => "Vector{Int}", "Any[1][1]" => "Any")
+        @test find_messages(first_method(result) * next_method("nothing") * loop("items")) == wrong_result(type)
+        @test find_messages(first_method("(1, 2)") * next_method(result) * loop("items")) == wrong_result(type)
+    end
+    @test find_messages(first_method("(\"a\", 2)") * next_method("nothing") * loop("items", "count = count + item")) == ["`+` needs two numbers, it gets Int and String"]
+    # Only a value whose type is of the program calls `iterate`. Julia has methods for each number, so a type below `Number` must be exact.
+    exact(type) = ["`for` needs a value of an exact type, the value gives $type; test it with `isa` first"]
+    for (arguments, type) in ("items" => "Any", "items::Union{Box,Nothing}" => "Union{Nothing,Box}", "items::Size" => "Size")
+        @test find_messages(first_method("nothing") * loop("items"; arguments)) == [replace(only(exact(type)), "the value" => "items")]
+    end
+    @test find_messages(loop("5")) == ["`for` needs an array or a text, the value gives Int"]
+
+    find_call_messages(value) = find_messages("function run(items::Box, value)\n    return $value\nend\n")
+    @test find_call_messages("iterate(items)") == ["there is no method iterate(Box); write `Base.iterate`"]
+    @test find_call_messages("iterate(value)") == ["`iterate` needs a value of an exact type, value gives Any; test it with `isa` first"]
+    @test find_call_messages("iterate(5)") == ["`iterate` needs an array, a text or a tuple, or a method of the program, the value gives Int"]
+    @test find_call_messages("iterate([1], \"a\")") == ["the state of `iterate` needs Int, the value gives String"]
+    @test find_call_messages("iterate([1], 1, 2)") == ["`iterate` needs 1 or 2 values, as in `iterate(items)` and `iterate(items, state)`"]
+    @test find_call_messages("map(iterate, [[1]])") == ["iterate is a function of the language, which is no value; write a closure that calls it, such as `value -> iterate(value)`"]
+    @test_throws "a method of it for a struct has the name `Base.iterate`" ask_about(structs * "function iterate(items::Box)\n    return nothing\nend\n")
+    @test_throws "the method of `Base.iterate` needs an argument that takes only structs and abstract types of the program" ask_about("function Base.iterate(items::Vector{Int})\n    return nothing\nend\n")
+end
+
+# The code for each type of a method with type parameters has a stop in the place of an error.
+@testset "a loop in a method with type parameters" begin
+    text = COLLECTIONS * """
+        struct Plain
+            size::Int
+        end
+        struct Half end
+        function Base.iterate(items::Half)
+            return (1, 2)
+        end
+        function count_all(items::T) where {T}
+            count = 0
+            for item in items
+                count = count + 1
+            end
+            return count
+        end
+        function add_sizes(items::T) where {T}
+            count = 0
+            for item in Stack([length(items), 2])
+                count = count + item
+            end
+            return count
+        end
+        function run(argument::String)
+            return string(count_all(Stack([1, 2])), count_all([1, 2, 3]), count_all(argument), count_all((1, 2)), count_all(Head(1, End())), add_sizes([1]))
+        end
+        function run_plain(argument::String)
+            return string(count_all(Plain(1)))
+        end
+        function run_half(argument::String)
+            return string(count_all(Half()))
+        end
+        function run_size(argument::String)
+            return string(add_sizes(Plain(1)))
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["run" => "abcd"]; is_direct) == []
+        results = run_calls(compile_program(text; is_direct), ["run_plain" => "", "run_half" => "", "run_size" => ""])
+        @test getproperty.(results, :text) == ["there is no method iterate(Plain); `for` calls it for the first element, so write `Base.iterate`",
+                                               "there is no method iterate(Half, Int); `for` calls it after each pass with the state of the pass, so write `Base.iterate`", "length needs an array, items gives Plain"]
+        @test results[1].exception == results[3].exception == "MethodError"
+    end
+end
+
+@testset "the facts of a loop that calls `iterate`" begin
+    text = COLLECTIONS * """
+        struct Taken
+            values::Vector{Int}
+        end
+        function Base.iterate(items::Taken, state::Int = 1)
+            if length(items.values) == 0
+                return nothing
+            end
+            return (pop!(items.values), 1)
+        end
+        """
+    keep(type, words, body = "count = count + 1") =
+        last.(find_errors(ask_about(text * "function check(items::$type)\n    keeps($words)\n    count = 0\n    for item in items\n        $body\n    end\n    return count\nend\n")))
+    @test keep("Stack", "reads_only, no_outside_effect, same_result") == []
+    @test keep("Endless", "throws_nothing") == []
+    # No rule says that `iterate` gives `nothing` at the end.
+    @test keep("Stack", "ends") == ["`check(Stack)` keeps `ends`, and a `for` that calls `iterate` has no known last pass"]
+    @test startswith(only(keep("Taken", "reads_only")), "`check(Taken)` keeps `reads_only`, and this call can change items: ")
+    @test only(keep("Link", "exact_types")) == "`check(Link)` keeps `exact_types`, and the call iterate(Link) selects its method when the program runs"
+    # An element is a part of the value, and an error in the body stands at its own line.
+    declared = find_errors(ask_about(text * "function check(items::Node)\n    declares(reads_only)\n    for item in items\n        item.value = 1\n    end\n    return 1\nend\n"))
+    @test declared == [("check(Node)", 4, "this assignment changes items, and the method declares `reads_only`")]
+end

@@ -1447,8 +1447,10 @@ function check_loop_body!(checker::FunctionChecker, loop::Node, type::Int)
     push!(checker.open_scopes, loop.number)
     if loop.kind == NODE_FOR
         loop.target = add_given_variable!(checker, loop.name, type, loop.number)
-        # The variable after the one of the loop counts the passes.
-        add_variable!(checker, 0, NAME_INT)
+        if !has_iteration(loop)
+            # The variable after the one of the loop counts the passes.
+            add_variable!(checker, 0, NAME_INT)
+        end
         if loop.name == 0
             add_loop_parts!(checker, loop, type)
         end
@@ -1927,7 +1929,10 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         return !is_endless(node)
     elseif node.kind == NODE_FOR
         push!(kept, node)
-        node.children[1] = cut_value!(checker, node.children[1])
+        set_loop_values!(node, cut_value!(checker, get_loop_values(node)))
+        if has_iteration(node) && !has_passes(node)
+            node.children[2].children = Node[]
+        end
         cut_block!(checker, node.children[2])
         return true
     elseif node.kind == NODE_TRY
@@ -1956,6 +1961,7 @@ end
 
 # The values of a `for` belong to the scope around the loop.
 function check_for!(checker::FunctionChecker, node::Node)
+    remove_iteration!(node)
     values = node.children[1]
     forget_assigned_types!(checker, node.children[2])
     before = copy(checker.now_types)
@@ -1965,7 +1971,13 @@ function check_for!(checker::FunctionChecker, node::Node)
             check_type_of!(checker, value, NAME_INT, "`for`")
         end
     else
-        type = find_loop_type!(checker, values)
+        found = get_checked_type(checker, values, find_value_type!(checker, values))
+        if calls_iterate(checker.program, found)
+            check_iteration!(checker, node, found)
+            restore_types!(checker, before)
+            return
+        end
+        type = find_loop_type!(checker, values, found)
     end
     check_loop_body!(checker, node, type)
     restore_types!(checker, before)
@@ -2636,6 +2648,12 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     elseif name == NAME_HASH && length(types) == 1
         # No program has a method for one value, so this is a call of the language for each type.
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
+    elseif name == NAME_ITERATE && !is_own
+        # The state for an array, a text or a tuple can have an open type, and no method of the program takes the call then.
+        if find_language_method(names, name, types) != LANGUAGE_TREE
+            return NO_METHOD
+        end
+        return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
     elseif has_open_type(program, types)
         return find_open_method_type!(checker, node, name, types)
     elseif !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
@@ -2722,6 +2740,8 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     end
     if is_wait_name(name)
         return find_open_wait_type!(checker, node, slot, types)
+    elseif name == NAME_ITERATE && !is_own_type(names, types[1])
+        return NO_METHOD
     end
     is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types)
     if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
@@ -3544,6 +3564,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
             add_check_error!(checker, node, combine_texts(["the seed of `hash` is a UInt64, ", describe_value(checker, node.children[2]), " gives ", get_text(program.names, types[2])]))
         end
         return NAME_UINT64
+    elseif node.name == NAME_ITERATE
+        add_iterate_error!(checker, node, types)
+        return 0
     elseif node.name == NAME_ISEQUAL && length(types) == 2
         return NAME_BOOL
     elseif node.name == NAME_ISEQUAL && length(types) == 1

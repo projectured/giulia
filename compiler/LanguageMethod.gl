@@ -18,6 +18,9 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
         return LANGUAGE_NONE
     end
     first = types[1]
+    if name == NAME_ITERATE
+        return choose_tree(gives_elements(names, first) && (count == 1 || count == 2 && can_be_place(names, types[2])))
+    end
     if name == NAME_PUSH && count == 2 || name == NAME_SETINDEX && count == 3 && is_whole_type(types[3])
         if is_vector_type(names, first)
             return LANGUAGE_IN_PLACE
@@ -59,6 +62,16 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
         return LANGUAGE_TREE
     end
     return LANGUAGE_NONE
+end
+
+# Whether the language has the elements of a value: of an array, of a text and of a tuple. A loop takes them without a call of `iterate`.
+function gives_elements(names::TextTable, type::Int)
+    return type == NAME_STRING || is_vector_type(names, type) || is_tuple_type(names, type)
+end
+
+# Whether a value of a type can be the state of `iterate` for an array, a text or a tuple, which is an `Int`. The state that a struct passes on can have an open type.
+function can_be_place(names::TextTable, type::Int)
+    return type == NAME_INT || type == NAME_ANY || is_union_type(names, type) && has_number(get_member_types(names, type), NAME_INT)
 end
 
 function choose_tree(has_tree::Bool)
@@ -235,6 +248,14 @@ const HASH_TUPLE_START = 2199023255552
 const HASH_ELEMENTS_BODY = "index = 1\nwhile index <= length(a)\nseed = hash(a[index], seed)\nindex = index + 1\nend\nreturn seed"
 const HASH_OPEN_BODY = "seed = b\nindex = 1\nwhile index <= length(a)::Int\nseed = hash(a[index], seed)\nindex = index + 1\nend\nreturn seed"
 
+# The state of `iterate` is the index of the next element. For a text, it is the number of the byte with which the next character starts. The first byte of a character says how many
+# bytes can follow it, and the character ends before a byte that continues none, as in Julia.
+const ITERATE_FIRST_BODY = "return iterate(a, 1)"
+const ITERATE_OPEN_STATE_BODY = "return iterate(a, b::Int)"
+const ITERATE_NOTHING_BODY = "return nothing"
+const ITERATE_ELEMENTS_BODY = "if b < 1 || b > length(a)\nreturn nothing\nend\nreturn (a[b], b + 1)"
+const ITERATE_TEXT_BODY = "if b < 1 || b > ncodeunits(a)\nreturn nothing\nend\nfirst = codeunit(a, b)\nsize = 1\nfor step in 1:3\nif first < 256 - (128 >>> step) || first >= 248 || b + step > ncodeunits(a) || codeunit(a, b + step) & 192 != 128\nbreak\nend\nsize = size + 1\nend\nreturn (a[b], b + size)"
+
 # `div` of two floats is the whole number at the quotient, which the exact rest gives. The body first changes both values into one type.
 function make_float_division_body(names::TextTable, type::Int, other::Int)
     common = get_text(names, find_common_number_type(type, other))
@@ -317,10 +338,25 @@ function get_isequal_body(names::TextTable, type::Int, other::Int)
     return ISEQUAL_BODY
 end
 
-# The text of the body for a list of types. Only `hash` has a method for one value.
+function get_iterate_body(names::TextTable, types::Vector{Int})
+    if length(types) == 1
+        return ITERATE_FIRST_BODY
+    elseif types[2] != NAME_INT
+        return ITERATE_OPEN_STATE_BODY
+    elseif types[1] == NAME_STRING
+        return ITERATE_TEXT_BODY
+    elseif is_tuple_type(names, types[1]) && length(get_part_types(names, types[1])) == 0
+        return ITERATE_NOTHING_BODY
+    end
+    return ITERATE_ELEMENTS_BODY
+end
+
+# The text of the body for a list of types. Only `hash` and `iterate` have a method for one value.
 function get_language_body(names::TextTable, name::Int, types::Vector{Int})
     if name == NAME_HASH
         return get_hash_body(names, types[1], length(types))
+    elseif name == NAME_ITERATE
+        return get_iterate_body(names, types)
     elseif name == NAME_ISEQUAL
         return get_isequal_body(names, types[1], types[2])
     end

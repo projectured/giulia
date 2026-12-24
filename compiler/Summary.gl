@@ -1443,6 +1443,10 @@ end
 # A `for` over a range or over a text has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
 # its body, because the body can give the array more elements.
 function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    if has_iteration(node)
+        add_iteration_steps!(facts, checker, node)
+        return
+    end
     values = node.children[1]
     type = get_pass_type(checker, values)
     loop = 0
@@ -1465,17 +1469,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_pass_steps!(facts, checker, array, type, node.target, node)
         add_undefined_throws!(facts, checker, values.type, values)
         if node.name == 0
-            add_part_throws!(facts, checker, checker.variable_types[node.target], node)
-            pass = 0
-            if can_hold_object(checker.program, type)
-                pass = node.target
-            end
-            places = list_given_places(node)
-            for index in 1:length(places)
-                if places[index].target != 0 && type != 0
-                    add_pass_steps!(facts, checker, pass, get_read_type(checker, type, index), places[index].target, node)
-                end
-            end
+            add_loop_part_steps!(facts, checker, node, type)
         end
         if values.type != 0 && is_tuple_type(checker.program.names, values.type)
             add_chosen_part_step!(facts, checker, values.type, node)
@@ -1484,6 +1478,21 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     add_block_steps!(facts, checker, node.children[2])
     if loop != 0
         facts.targets[loop] = length(facts.kinds)
+    end
+end
+
+# Give the variables of `for (a, b) in values` the parts of the element, whose type is `type`.
+function add_loop_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, type::Int)
+    add_part_throws!(facts, checker, checker.variable_types[node.target], node)
+    pass = 0
+    if can_hold_object(checker.program, type)
+        pass = node.target
+    end
+    places = list_given_places(node)
+    for index in 1:length(places)
+        if places[index].target != 0 && type != 0
+            add_pass_steps!(facts, checker, pass, get_read_type(checker, type, index), places[index].target, node)
+        end
     end
 end
 

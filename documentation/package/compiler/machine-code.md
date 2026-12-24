@@ -120,7 +120,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   only this code.
 - **The methods of the language.** `a + b` of two numbers is one or more instructions in the code of the caller, with the change of each number into the type of the result before them
   ([decision 165](../../design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values)). `a != b` of two structs has the made slot
-  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, `isless` of two numbers, and `isequal` and `hash`
+  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, `isless` of two numbers, `isequal` and `hash`, and `iterate` of an array, a text or a tuple
   ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
   [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
   A caller can hold a copy of such a code, as of each small function.
@@ -274,7 +274,7 @@ end
   only on the program and its inputs, and not on the copy limit or on the kind of the run. The code of a request follows the same rule.
 - **The loops.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when
   more passes follow. The passes of a block hold no call, so LLVM keeps what the loop reads in registers, and it can use vector instructions in a
-  loop over an array. A `while` loop and a loop over a text count the passes that their block has left in a value at their head.
+  loop over an array. A `while` loop, a loop over a text and a loop that calls `iterate` count the passes that their block has left in a value at their head.
 - **The number.** It is read and written with atomic forms, so LLVM does not keep it in a register, and a 0 that the run process writes reaches
   the next check. The run process gives it 2^62, so the code does not reach 0 by itself. With the setting `GIULIA_SEARCH_EACH_CHECKS` of the tests,
   `arrive_at_check` starts a search ([memory.md](../runtime/memory.md#the-settings-of-the-tests)).
@@ -493,6 +493,13 @@ content of an argument know the address 0 too.
 
 `for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
 addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
+
+## A loop that calls `iterate`
+
+`for item in items` over a value of the program has the code of the `while` that its meaning is
+([decision 205](../../design/architecture-decisions.md#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is)). The value and the result of the last call lie in two variables without a name in the text. The
+call `iterate(items)` stands before the loop. The head tests `next !== nothing`, the body reads `next[1]`, and `iterate(items, next[2])` stands at the end of a pass, where a `continue` goes too. The calls are those of each other
+place: a caller can hold a copy of a small `iterate`, and a value of an open type calls `select iterate(Shape)`. When `iterate(items)` always gives `nothing`, the loop is only this call.
 
 ## The memory of C
 

@@ -1907,7 +1907,9 @@ end
 
 function write_for!(writer::LlvmWriter, node::Node)
     values = node.children[1]
-    if values.kind == NODE_CALL && values.name == NAME_COLON
+    if has_iteration(node)
+        write_iteration!(writer, node)
+    elseif values.kind == NODE_CALL && values.name == NAME_COLON
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
