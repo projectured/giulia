@@ -566,8 +566,29 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       | `Float64(a)`, an `Int` | 234 | 1,710 | 213 | 1,655 |
 
       Each operation of measure 2 needs fewer instructions than Julia, also without the loop. Two others need more there: `==` of two texts 2 %, and an own `+` 14 %, whose call goes through the table of selections.
-      The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`. The times of
-      measure 2 come from a quiet machine, on 2026-12-24.
+      The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`.
+  - *The times of measure 2* (2026-12-24 at 08:00, two runs in a quiet machine, 5 x 20 million rounds, the smaller time; ns for one round of the loop):
+
+      | One round | Giulia | Julia |
+      |---|---|---|
+      | the loop alone | 0.5 | 2.0 |
+      | `a + b`, two `Int` | 3.1 | 8.8 |
+      | `a + b`, two `Float64` | 8.0 | 10.7 |
+      | `a < b`, two `Int` | 3.2 | 8.0 |
+      | `a < b`, two `Float64` | 7.4 | 7.9 |
+      | `length(a)`, an array | 7.8 | 8.5 |
+      | `a[2]`, a `Vector{Any}` | 7.1 | 7.6 |
+      | `a[2]`, a `Vector{Float64}` | 9.3 | 10.6 |
+      | `a[2]`, a `Vector{Int}` with numbers over 1000 | 9.2 | 11.9 |
+      | `a[2]`, a `Vector{Int}` with the numbers 1 to 3 | **9.1** | **8.6** |
+      | not in measure 2: `a == b`, two texts | **9.0** | **7.8** |
+      | not in measure 2: `a + 1`, with an own `+` of a struct | **12.1** | **10.5** |
+
+      The rows with a `Vector{Float64}` and with numbers over 1000 come from one run. The limit holds for each row of measure 2 but one: an index that gives a small `Int` needs 0.5 ns more. Julia has a ready box
+      for each number from -512 to 511, and Giulia makes a new one. The loop alone needs 1.4 ns less in Giulia. Without the loop, three more rows need more time than Julia: `a < b` of two `Float64` 1.0 ns,
+      `length` 0.7 ns and `a[2]` of a `Vector{Any}` 0.9 ns. This difference is not exact, because the processor does a part of the loop and of the operation at the same time. Giulia needs fewer instructions
+      there, but it finds the kind of each value with six reads, one after the other: the type, the place of its description, three counts in it, and the kind behind them. The two rows outside of measure 2
+      have more instructions than Julia without the loop, as the list above says.
   - *The parts:*
     - [x] Part 1: the operators and the comparisons, with the fallbacks and the message of P2 (2026-12-23).
     - [x] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type (2026-12-23).
@@ -575,7 +596,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - [x] Part 4: a function of the language as a value (2026-12-23): each one that takes methods of a program, such as `==`, `<`, `!`, `+`, `isless`, `length` and `push!`, as in `reduce(+, items)`.
       These stay out, and a program writes a closure for them: `getindex` and `setindex!`; each function that takes no own method, such as `string`; `===` and `isa`; a type as a function, as in
       `map(Label, texts)`; and keywords in a call of a value.
-    - [x] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures (2026-12-23). The times of measure 2 are a part of step 7.
+    - [x] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures (2026-12-23). The times of measure 2 are in the table above (2026-12-24).
   - *The first run of all tests* (2026-12-23) found these points:
     - *One fault of the run process.* `2 * String[]` threw a `MethodError`, and Julia gives an empty array. Julia has a method for a number and each array, and only an element can have none.
     - *One gap of the random programs.* They asked `===` about a tuple that can hold a struct with a field of an open type, and the compiler refuses this question.
