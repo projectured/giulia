@@ -814,6 +814,10 @@ Written on 2026-12-24, with parts 1 to 3.
   variables of the closure, and the answer about them comes from the check of the same method, which runs at that moment. The engine saw a circle, so the closure got no code. The edit gave no error, and each test of the program stopped with
   `the machine code has no function …`. The fault is also on `main` in the commit `cd7c4db4`, for each method that changes a value with a condition and calls a closure of its own. This step only made it more frequent, because a `new` with an
   empty field is such a change. `can_hold_touched` now asks the checker, which knows the variables. `StructCheckTest` has 31 forms of such a method, and `EmptyFieldTest` has the forms with `new`.
+- **A struct that holds a closure of the method had the same fault,** also without a condition: `held = Any[Holder(read)]`, `holder === holder`, `isbits(holder)` and `fieldnames(typeof(holder))` asked the program for the whole layout of
+  `Holder{…}`, whose machine type needs the variables of the closure. "Giulia adversarial" found it on `main` in the commit `73fa2588`. These questions need only the names and the types of the fields and whether the struct can change. `is_pointer_type`
+  reads the stored layout now, `isbits` asks the checker, and the questions about the names of fields call `ask_fields`. Before the repair, 102 of 286 forms with a struct, a tuple or an array around a closure gave a wrong error or no code. After it, each form that
+  the language allows gives the result of stock Julia, 450 of 533 in a larger set. `ClosureTest` has 44 of them.
 - **Measure 1:** both compilers got one source, that of the compiler in the commit `b22aff8c`, from which the branch starts. The hash of the LLVM text of each method and of each description of a type is the same, 3,017 of 3,017. A control
   program shows that the hash changes when a struct gets a `new()`.
 - **Measure 2** reads `cell.value.total` and `cell.state` of 1,000 cells in a loop, with `Cell{Counter}`. Stock Julia needs 12.034 instructions against 10.034 for the same text, so both systems pay 2 instructions. A first look at the time,

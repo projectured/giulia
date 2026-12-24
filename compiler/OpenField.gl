@@ -184,7 +184,7 @@ end
 # merge, a struct can have more than one field with the name. Then the run of the use ends, so each type of its result is right.
 function find_struct_field(program::Program, name::String, type::Int)
     found = FoundField(0, 0, 0)
-    layout = ask_layout(program, type)
+    layout = ask_fields(program, type)
     if is_layout_valid(layout) && describe_missing_field(type, name) == ""
         for index in 1:length(layout.field_names)
             if ask_shown_name(program, layout.field_names[index]) == name
@@ -292,11 +292,11 @@ function list_marked_names(program::Program, type::Int)
     names = program.names
     texts = String[]
     if is_named_tuple_type(names, type)
-        for field in ask_layout(program, type).field_names
+        for field in ask_fields(program, type).field_names
             push!(texts, combine_texts([READ_FIELD_MARK, get_text(names, field)]))
         end
     elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
-        for field in ask_layout(program, type).field_names
+        for field in ask_fields(program, type).field_names
             name = ask_shown_name(program, field)
             if describe_missing_field(type, name) == "" && type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE
                 push!(texts, combine_texts([OTHER_FIELD_MARK, name]))

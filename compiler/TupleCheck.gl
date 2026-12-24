@@ -93,10 +93,7 @@ end
 
 # The layout of a tuple type from those of its parts.
 function get_tuple_layout!(checker::FunctionChecker, type::Int)::Layout
-    names = checker.program.names
-    layout = make_layout(false)
-    layout.field_names = list_layout_names(names, type)
-    layout.field_types = get_part_types(names, type)
+    layout = make_tuple_fields(checker.program.names, type)
     add_checked_types!(checker, layout)
     return layout
 end

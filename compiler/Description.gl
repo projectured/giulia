@@ -578,8 +578,7 @@ function is_pointer_type(program::Program, type::Int)
     elseif is_plain_or_address(program.names, type) || is_function_type(program.names, type) || is_tuple_type(program.names, type)
         return false
     end
-    layout = ask_layout(program, type)
-    return layout.is_mutable
+    return ask_stored_layout(program, type).is_mutable
 end
 
 # Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type.
@@ -592,17 +591,22 @@ function has_value_types(names::TextTable, type::Int)
     return is_function_type(names, type) || is_tuple_type(names, type) && (!is_named_tuple_type(names, type) || has_parts_limit(names, type))
 end
 
-# Whether each value of a type is only bits, as `isbitstype` of Julia says: it can not change, and it holds no address of another value of the program.
-function is_bits_type(program::Program, type::Int)::Bool
+# Whether each value of a type is only bits, as `isbitstype` of Julia says: it can not change, and it holds no address of another value of the program. The type can
+# name a closure of the method that the checker checks, and only the checker knows the variables of this closure.
+function is_bits_type(checker::FunctionChecker, type::Int)::Bool
+    program = checker.program
     names = program.names
-    if is_shared_type(names, type) || is_open_type(program, type) || is_wrong_type(program, type) || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type)
+    if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type)
         return false
     elseif is_plain_or_address(names, type)
         return true
     end
-    layout = ask_layout(program, type)
+    layout = get_layout!(checker, type)
+    if !is_layout_valid(layout)
+        return false
+    end
     for field_type in layout.field_types
-        if !is_bits_type(program, field_type)
+        if !is_bits_type(checker, field_type)
             return false
         end
     end

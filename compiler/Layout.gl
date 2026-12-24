@@ -493,6 +493,17 @@ function ask_layout(program::Program, name::Int)::Layout
     return layout
 end
 
+# The names and the types of the fields of a type that has them, and whether its values can change. The type of LLVM can be absent. So a method can ask about a struct
+# that holds a closure of its own while its body is checked, because no question about the variables of this closure can have an answer then.
+function ask_fields(program::Program, name::Int)::Layout
+    if is_function_type(program.names, name)
+        return ask_function_layout(program, name)
+    elseif is_tuple_type(program.names, name)
+        return make_tuple_fields(program.names, name)
+    end
+    return ask_stored_layout(program, name)
+end
+
 # The layout of a struct as its answer has it: with the names and the types of all fields, also when a field needs the variables of a closure (`lacks_closures`).
 function ask_stored_layout(program::Program, name::Int)
     return read_layout(program, ask(program, ASK_LAYOUT, name))
