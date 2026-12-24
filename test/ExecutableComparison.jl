@@ -79,8 +79,9 @@ function find_expected_end(result::CallResult, reason, printed, name, program, b
     return nothing
 end
 
-# An end of a call, with the two methods of each selection that stops in the order of their texts. The code of the tests and the file order them by other names.
-sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(found[3]))
+# An end of a call, with the types of each union and the two methods of each selection that stops in the order of their texts. The code of the tests and the file
+# order them by other names.
+sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(sort_unions(found[3])))
 
 """
 What stock Julia prints in a call that gave `result` with the code of the tests. When the two results differ, it is what the file printed: the comparison

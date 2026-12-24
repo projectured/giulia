@@ -1214,6 +1214,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             function throw_error()
                 error("the disk is too large")
             end
+            function get_number(label::Label)
+                return label.number
+            end
+            function call_method()
+                return invoke(get_number, Tuple{Label}, hide(nothing))
+            end
             function print_label()
                 io = IOBuffer()
                 show(io, Label(5))
@@ -1284,6 +1290,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test read_number_field(build("throw_error()"), "functions") < 10
                 @test run_file(`$path`) == (1, "", "ends: the disk is too large\nends: made from program 2 of main\n")
                 @test filesize(path) < label_size < length(bytes) - 30000
+                # The code of an `invoke` throws this value itself, and no `throw` of the program names its type.
+                build("call_method()")
+                @test run_file(`$path`) == (1, "", "ends: TypeError: in invoke: argument type error, expected Label, got a value of type Nothing\nends: made from program 2 of main\n")
                 build("print_label()")
                 @test run_file(`$path`) == (0, "label 5 of label 6\n", "")
             end

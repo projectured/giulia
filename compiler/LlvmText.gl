@@ -2513,6 +2513,7 @@ function write_argument_test!(writer::LlvmWriter, value::String, found::Int, typ
     exception.type = NAME_TYPE_ERROR
     got = write_converted!(writer, value, found, NAME_ANY)
     fields = [combine_texts(["i64 ", func]), combine_texts(["ptr ", context]), combine_texts(["ptr ", expected]), combine_texts(["ptr ", got])]
+    add_ended_slot!(writer, NAME_TYPE_ERROR)
     write_throw!(writer, write_box!(writer, write_struct!(writer, exception, fields), NAME_TYPE_ERROR))
     add_label!(writer, "fits", number)
 end

@@ -1548,6 +1548,9 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 - **The header of an executable has two new numbers,** one of each branch: first the count of the end texts, then the instruction sets.
 - **The buffer of the output is empty before a text goes to the standard error,** so the lines stay in the order of the program.
 - **Two more tests had a helper with the name `show`,** which is now `tell`.
+- **The comparison `executables` found a fault of this step** (seed 9906): an executable that ends at an `invoke` with a value of a wrong type wrote only `TypeError`. The code of the `invoke` throws this value itself, and it did not name the type of the
+  value for the end of the run. It does now. A script checked 19 other ends of a run, each in a file of its own, and each one writes its whole text.
+- **The comparison `executables` allows another order of the types in a union** (seed 9901), as the comparison `language` does. A store orders them by the numbers of the things, and the document of the language names this limit.
 - **`SelfCompileTest` needs less memory.** It went over its limit of 3,500 MB, because each branch adds methods to the compiler, and the summaries need about 250 kB for each method. `own-show` alone needs up to 3,196 MB, `exact-types` up to 3,461 MB,
   and all three together 3,617 MB. The second test now makes a program of its own without machine code. Then the file needs up to 3,390 MB, for 0.3 % more of the budget.
 
