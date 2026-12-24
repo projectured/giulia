@@ -4,6 +4,7 @@
 > hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is built on the branch `names-as-values` since 2026-12-23, and its cost is open. [Section 16](#16-the-design-of-step-3) has its design.
+> Step 5, the lists, comes before step 4. The owner approved its five main points on 2026-12-24, and no code exists yet. [Section 17](#17-the-design-of-step-5) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
@@ -179,18 +180,21 @@ get_entries_cell(object::JsonObject) = getfield(object, :entries)  # the cell
 
 ## 8. A new name, a deleted field and a merge
 
-```json
-{"renamed": "Label.size", "to": "width", "program": 812,
- "open_uses": [
-   {"function": "get_size(Item)", "expression": "item.size", "tests": 3},
-   {"function": "print_row(Row)", "expression": "row.cell.size", "tests": 0}],
- "texts": [{"function": "make_size_path()", "expression": "\"size\""}]}
+The answer to `giulia rename main --from 811 Label.size width`:
+
+```
+{"program": 812, "changes": [{"slot": "Label.width", "change": "renamed", "old_name": "size"}], "errors": [], "blocked_count": 0,
+ "open_uses": [{"field": "Label.size", "definitions": [
+   {"slot": "get_size(Item)", "lines": ["return item.size"], "tests": 3},
+   {"slot": "print_row(Row)", "lines": ["print(row.cell.size)"], "tests": 0}]}],
+ "texts": [{"field": "Label.size", "definitions": [{"slot": "make_size_path()", "lines": ["return [\"size\"]"]}]}],
+ "tests": {"passed": 41, "problems": [{"test": "test_label()", …}], …}}
 ```
 
 - **An open use is in the list when the type of its object permits the struct.** Those that a test ran with this struct come first, with the number of these tests.
-- **The answer lists at most 50 places of each kind,** and says how many there are. `giulia uses <branch> Label.size --by-name` gives all of them.
+- **The lists have the limit of each answer,** and the answer says how many entries it left out. `--all` gives all of them, and so does `giulia uses <branch> Label.size`.
 - **The agent decides for each place.** It changes the use, or it writes the type of the object. Then the use is bound.
-- **`delete` of a field and a struct that loses a field** give the same lists.
+- **A `set` after which a struct has no field with this name any more** gives the same lists. `delete` takes no field.
 - **A merge** can bring both sides of the problem: one branch gives `Label.size` another name, and the other one has a new open use `item.size`. This is no
   conflict, because the two changed different things. The answer to the merge has the lists for each field whose name differs from the one in the other branch.
 
@@ -245,9 +249,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
   *Needs* step 4 of plan B.
-- [ ] **Step 5: the lists.** Section 8, for `rename`, `delete`, `set`, `merge` and `uses`.
+- [ ] **Step 5: the lists.** Section 8, for `rename`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
-  *Decide first* if the answer to `rename` also runs the tests that found the field by its name. The owner agreed on 2026-12-23 to decide this here.
+  It comes before step 4, which waits for the general code of plan B. [Section 17](#17-the-design-of-step-5) has the design, also for the tests of a `rename`.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
 
 ## 11. The proof and the measures
@@ -282,7 +286,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The run process** gets the rows for names in its table of selections, and the names of now of the fields beside its program table.
 - **The record of a test** holds the rows for names.
 - **The database** keeps an open use as a name, and a symbol beside its struct as a number.
-- **The commands** `rename`, `delete`, `set` and `merge` give the lists, and `uses` gets `--by-name`.
+- **The commands** `rename`, `set` and `merge` give the lists, and `uses` of a field gives them too.
 - **The documents** get the new parts in the anatomy. Decisions 53 to 55 become "built".
 
 ## 13. Not in this plan
@@ -496,3 +500,77 @@ Their number is fixed. Each part ends with its test files green and one commit. 
   `x.pair = value` had the same fault since step 2. They also found two gaps in the comparisons themselves: the check of a fresh result did not know that a part of a tuple can lie in a box, and the
   comparison `proof` did not know that stock Julia stops at a condition without a `Bool`.
 - [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.
+
+## 17. The design of step 5
+
+Written on 2026-12-24 by the assistant, before the code. [Section 8](#8-a-new-name-a-deleted-field-and-a-merge) says what the lists are. Decision 184 is for this step.
+
+### The decisions of the owner
+
+The owner agreed to these five points on 2026-12-24:
+
+| | Decision | Why |
+|---|---|---|
+| 1 | `rename` of a field also runs the tests, but only when the program finds fields by their names. | The tests that the new name breaks are in the same answer, and each one has the expression that failed. Before, only the next `giulia test` showed them. |
+| 2 | The answer lists texts and symbols only when the program has code that gets a field by a name that is a value, such as `getfield(x, name)`. | Without such code, no text of the program can mean a field. |
+| 3 | A merge that brings a new name of a field into the branch lists all uses of the old name. When the branch had the new name already, the merge lists only the definitions that it brought. The same holds for an edit with `--from` an older program. | The agent of the branch saw the other uses when the branch got the name. |
+| 4 | `uses` gets no option `--by-name`. `uses main Label.size` gives only the open uses that can mean `Label`, and the texts. | It gives the open uses today, but also those that can not mean `Label`. |
+| 5 | This step comes before step 4. | Step 4 waits, and it changes nothing in the lists. |
+
+The points below are decisions of the assistant.
+
+### When a field loses a name
+
+- **A struct loses a name** when a program from before the command has a field with this name in the struct, and the new program has the struct without one. This one rule holds for `rename`, `set`, `set --whole` and `merge`.
+- **In a `set`, a field with another name is another field.** The text of a struct without `size` and with `width` deletes the field `size` and adds the field `width`. A use with the number of `size` then has an
+  error, and the open uses are in the list.
+- **`delete` and `bind` give no lists.** `delete` refuses a field: "write its struct without it". After the `delete` of a struct, no value has it, so no open use can find its fields.
+- **`load` gives no lists,** because its answer says nothing about the changes in the program.
+- **The new name is in no list.** An open use `item.width` can find the field from now on. The tests of the answer show what changes there.
+
+### How the server finds the open uses
+
+- **The check of a function asks `size(Item)`** for `item.size` with `item::Item`, and the store keeps who asked a question. So the open uses that can mean `Label.size` are the readers of each question `size(T)`
+  where `T` is an open type with `Label` below it. Each such question reads the input with the structs that have a field `size`, so the readers of this input are all these questions. No table is new, and no
+  definition without such a use is read.
+- **`hasfield(T, :size)`, `fieldtype(T, :size)` and `isdefined(x, :size)` must ask this question too.** On `names-as-values`, their check asks nothing when only the run knows the type, so they have no reader. But after a new name,
+  `hasfield` gives `false` without an exception, so this use needs the list most. It asks `size(Any)` when the program does not say the type.
+- **A use that has an error now is only in `errors`.** This occurs when no struct that the object can be has a field with the name any more.
+- **Only the shown entries need the text.** For them, the compiler checks the function again and gives the lines of the uses whose object can be the struct. The others are only counted. The order is that of the program.
+
+### The texts
+
+- **A definition gets a mark in the store** when its code finds a field by a name that is a value, or goes through `fieldnames`. The first such definition is enough for the list of the texts.
+- **An entry is a definition with a text or a symbol that is equal to the old name:** `"size"` and `:size`. A symbol that holds the number of the field is none, because it has the new name already. A symbol beside a type
+  that only the run knows is an open use.
+- **The search reads the stored contents with one query,** and then the trees of those that contain the name. A name that the code makes from parts is in no list, as [section 14](#14-risks) says.
+
+### The tests of an answer
+
+- **`rename` of a field answers with `tests`, as `set` does,** when the program has a definition with an open use or with the mark of the texts. Each other `rename` stays as it is and runs nothing.
+- **`tests` of an entry** is the number of the tests that this command ran, that used the function, and that looked for the old name in the struct. Entries with such tests come first. A test ends at the first
+  `FieldError`, so a use behind this place counts no test.
+- **The lists stand before `tests` in the answer.** The server finds their entries before it ends the transaction, so a fault there changes nothing. It writes them after the tests, with the counts.
+
+### A merge
+
+- **The programs from before the command** are the one of the branch, and the source of the merge. For an edit with `--from`, the source is the older program with the edit.
+- **When the program of the branch had the name,** the merge brings the loss, and the lists have all uses.
+- **When only the source had the name,** the lists have the definitions whose content the merge changed. The server looks for such names only when one of these definitions has an open use or a text to list.
+- **A merge of single definitions** follows the same rule.
+- **Two repairs of the merge of names** come to `main` with `exact-types`: a deleted struct stays when the other side put a method into it, and an edit of an older program brings a struct back with the names of its
+  fields. One difference between the two servers is open, the seed 1069 of the comparison `servers`: one side deleted a function, and the other side changed only its name. The tests of part 3 have these
+  three cases, so that the lists do not bring the faults back.
+
+### The parts
+
+Their number is fixed. Each part ends with its test files green in both servers, and one commit. The parts 1 to 3 need only step 2, which is on `main`. Part 4 needs `names-as-values`.
+
+- [ ] **Part 1: the uses.** The compiler finds the open uses that can mean a field of a struct, and `uses` gives them as `open_uses`. The comparison `queries` finds them a second time with a check of each function of the program.
+- [ ] **Part 2: `rename` and `set`.** The names that a struct loses, the lists in the answer, the tests of a `rename`, and the counts.
+- [ ] **Part 3: `merge` and `--from`.**
+- [ ] **Part 4: the names as values.** The symbols beside a type that only the run knows, the mark of a definition, and the texts.
+- [ ] **Part 5: the proof of the step.** 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
+  is put in on purpose, such as a list without `hasfield`. The documents are up to date.
+- [ ] **Part 6: the cost.** A new row in the group `renames`: a new name of a field in a program with 10,000 functions, 1,000 of them with an open use of the name. Measure 5 of section 11 gives its limit of 50 ms, without the tests. An edit
+  that takes no name from a struct must need the same instructions as before.
