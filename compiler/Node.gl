@@ -64,7 +64,7 @@ const NODE_KEEPS = 48                        # the restrictions that a method ke
 const NODE_RESTRICTIONS = 49                 # a set of restrictions, as the value of a constant; the children are those of a `NODE_KEEPS`
 const NODE_JOINED_TEXT = 50                  # a text with values in it, such as `"$name: $(a + b)"`: a `NODE_TEXT`, a value, a `NODE_TEXT`, and so on.
                                              # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
-const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the array or the text of the index as its child
+const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the object of the index as its child (`find_index_types!`)
 const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
 const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
 const NODE_STOP = 55                         # a place where a code stops because of its types; only `Stop.gl` makes one, in the tree of a checked function

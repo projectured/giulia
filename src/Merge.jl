@@ -115,14 +115,17 @@ only the target changed. This is no edit, so the merge also gets the things that
 """
 function merge_things(bases::Vector{Program}, source::Program, target::CheckedProgram, target_number::Int, is_request::Bool, resolutions::Resolutions, seed::UInt64,
                       last_number::Ref{Int})
+    has_left_name(thing) = !is_request && !any(base -> haskey(base.names, thing), bases)
+    get_base_version(base, thing, part) = part == PART_NAME && has_left_name(thing) ? find_left_name(source, target.program, thing) : get_version(base, thing, part)
     # The merge also needs what the target does not have, because the source can use it.
     is_needed(thing) = any(PARTS) do part
         version = get_version(source, thing, part)
-        version != get_version(target.program, thing, part) && (get_version(target.program, thing, part) === nothing || any(base -> get_version(base, thing, part) != version, bases))
+        version != get_version(target.program, thing, part) && (get_version(target.program, thing, part) === nothing || any(base -> get_base_version(base, thing, part) != version, bases))
     end
     has_other_name(thing) = haskey(source.names, thing) && get(target.program.names, thing, source.names[thing]) != source.names[thing]
     things = sort!(filter!(thing -> is_needed(thing) || has_other_name(thing), collect(find_changed_things(target.program, source))))
-    versions = String[get_version_text(side, thing, part) for thing in things for side in (source, bases...) for part in PARTS]
+    get_text(side, thing, part) = part == PART_NAME && side !== source ? something(get_base_version(side, thing, part), "") : get_version_text(side, thing, part)
+    versions = String[get_text(side, thing, part) for thing in things for side in (source, bases...) for part in PARTS]
     edited = edit_program(target, seed, last_number) do bound
         conflicts = Compiler.merge_things!(bound, things, versions, length(bases), is_request, resolutions.removed, remove_head(resolutions.text))
         isempty(conflicts) && return nothing
@@ -132,6 +135,18 @@ function merge_things(bases::Vector{Program}, source::Program, target::CheckedPr
     end
     return filter(is_needed, things), edited
 end
+
+"""
+The name that each program before a merge gets for a thing when none of them has a name for it: the one of a side that has only the name. Such a side uses the thing and does
+not have it, so its name is no edit.
+"""
+function find_left_name(source::Program, target::Program, thing::String)
+    has_thing(target, thing) || return get_version(target, thing, PART_NAME)
+    return has_thing(source, thing) ? nothing : get_version(source, thing, PART_NAME)
+end
+
+"Whether a program has a thing, and not only its name in a use. A field is in the definition of its struct."
+has_thing(program::Program, thing::String) = haskey(program.contents, thing) || find_field_owner(program, thing) !== nothing
 
 "The version of a part as the compiler has it, where the text \"\" is no part, and a content is its text."
 get_version_text(program::Program, thing::String, part::Int) =

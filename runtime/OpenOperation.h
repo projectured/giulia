@@ -13,7 +13,8 @@ enum OpenOperation {
     OPERATION_SHIFT_LEFT, OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST,
     OPERATION_NEGATE, OPERATION_NOT, OPERATION_SQRT, OPERATION_ROUND, OPERATION_ROUND_TO, OPERATION_CHANGE, OPERATION_LENGTH, OPERATION_COPY, OPERATION_POP,
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_OTHER_COUNT,
-    OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS
+    OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS,
+    OPERATION_LAST_INDEX = 39                    // the numbers 37 and 38 are empty
 };
 // The code adds this to the number of an operation when no method of the program takes the values. The function then computes the operation in each case.
 enum { OPERATION_WITHOUT_METHOD = 256 };
@@ -25,7 +26,7 @@ static const char *const operation_names[] = {
     [OPERATION_CHANGE] = "convert", [OPERATION_LENGTH] = "length", [OPERATION_COPY] = "copy", [OPERATION_POP] = "pop!", [OPERATION_POP_FIRST] = "popfirst!",
     [OPERATION_BYTE] = "codeunit", [OPERATION_BYTE_COUNT] = "ncodeunits", [OPERATION_READ] = "getindex", [OPERATION_WRITE] = "setindex!", [OPERATION_PUSH] = "push!",
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
-    [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless"};
+    [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_LAST_INDEX] = "lastindex"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
 // and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer`, which is above a struct too.
@@ -750,23 +751,26 @@ static void note_array_write(char **table, const Operand *array, int64_t index) 
     if (note_write) note_write(table, array->value, index, array->type);
 }
 
+// The place of the first byte of the character that has the byte at `place`. A byte that belongs to no character before it is a character of its own.
+static int64_t find_character_start(const uint8_t *bytes, int64_t place) {
+    if ((bytes[place] & 0xc0) != 0x80) return place;
+    for (int64_t distance = 1; distance <= 3 && distance <= place; distance++) {
+        uint8_t byte = bytes[place - distance];
+        if ((byte & 0xc0) == 0x80) continue;
+        // The first byte of a character says how many bytes follow it.
+        return byte >= (distance == 1 ? 0xc0 : distance == 2 ? 0xe0 : 0xf0) && byte <= 0xf7 ? place - distance : place;
+    }
+    return place;
+}
+
 // The character of a text at the index of a byte. A byte behind the first one of a character is no index.
 static uint32_t read_text_character(char **table, const Text *text, int64_t index) {
     if ((uint64_t)index - 1 >= (uint64_t)text->count) stop(table, FAULT_TEXT_BOUNDS, index, (int64_t)text);
     const uint8_t *bytes = (const uint8_t *)text->bytes;
     int64_t place = index - 1;
+    if (find_character_start(bytes, place) != place) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
     uint32_t character = (uint32_t)bytes[place] << 24;
-    if (bytes[place] < 0x80 || bytes[place] > 0xf7) return character;
-    if (bytes[place] < 0xc0) {
-        for (int64_t distance = 1; distance <= 3 && distance <= place; distance++) {
-            uint8_t byte = bytes[place - distance];
-            if ((byte & 0xc0) == 0x80) continue;
-            // The first byte of a character says how many bytes follow it.
-            if (byte >= (distance == 1 ? 0xc0 : distance == 2 ? 0xe0 : 0xf0) && byte <= 0xf7) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
-            break;
-        }
-        return character;
-    }
+    if (bytes[place] < 0xc0 || bytes[place] > 0xf7) return character;
     int more = character >= 0xf0000000 ? 3 : character >= 0xe0000000 ? 2 : 1;
     for (int part = 1; part <= more && place + part < text->count && (bytes[place + part] & 0xc0) == 0x80; part++)
         character |= (uint32_t)bytes[place + part] << (24 - 8 * part);
@@ -864,6 +868,11 @@ static double compute_square_root(double x) {
     return x;
 }
 
+// The index of the first byte of the last character of a text, or 0 for the empty text.
+static int64_t find_last_character(const Text *text) {
+    return text->count == 0 ? 0 : find_character_start((const uint8_t *)text->bytes, text->count - 1) + 1;
+}
+
 static char *compute_one_value(char **table, int64_t operation, const Operand *operand, const int64_t *types) {
     int64_t kind = operand->kind;
     bool is_number = is_number_kind(kind), is_other = is_julia_number(table, operand, types) || kind == VALUE_CHAR;
@@ -902,6 +911,13 @@ static char *compute_one_value(char **table, int64_t operation, const Operand *o
     case OPERATION_COPY:
         if (kind == VALUE_ARRAY) return (char *)copy_array(table, (const Array *)operand->value, get_element_size(table, operand));
         takes_value = is_other && kind != VALUE_CHAR;
+        break;
+    case OPERATION_LAST_INDEX:
+        if (kind == VALUE_ARRAY || is_open_tuple_kind(kind)) return box_result(table, make_whole(VALUE_INT, count_elements(table, operand)), types);
+        if (kind == VALUE_TEXT) return box_result(table, make_whole(VALUE_INT, find_last_character((const Text *)operand->value)), types);
+        // Julia takes a number or a character as a list of one element.
+        if (is_other || is_struct_below(table, operand, types[TYPE_ABSTRACT_CHAR])) return box_result(table, make_whole(VALUE_INT, 1), types);
+        takes_value = is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]);
         break;
     case OPERATION_BYTE_COUNT:
         if (kind == VALUE_TEXT) return box_result(table, make_whole(VALUE_INT, ((const Text *)operand->value)->count), types);

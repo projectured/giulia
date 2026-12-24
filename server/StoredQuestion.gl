@@ -155,6 +155,14 @@ function load_records!(program::Program, number::Int)
     if link.store.database == 0 || !is_stored(question.kind)
         return 0
     end
+    stored = link.questions[number]
+    if stored.records_turn != link.turn
+        stored.records_turn = link.turn
+        stored.records_answer = 0
+        if length(question.records) > 0
+            question.records = list_new_records(question.records)
+        end
+    end
     name = find_name_number!(program, question.name)
     if name == 0
         return 0
@@ -173,14 +181,6 @@ function load_records!(program::Program, number::Int)
             return first_number
         end
         try_answer!(program, first_number)
-    end
-    stored = link.questions[number]
-    if stored.records_turn != link.turn
-        stored.records_turn = link.turn
-        stored.records_answer = 0
-        if length(question.records) > 0
-            question.records = list_new_records(question.records)
-        end
     end
     if stored.records_answer != first_question.answer
         stored.records_answer = first_question.answer
@@ -205,12 +205,7 @@ function add_stored_records!(program::Program, question::Question, number::Int, 
     if first_answer > NEW_ANSWER
         return
     end
-    statement = prepare_query!(link.store, QUERY_RECORDS,
-        "SELECT number, answer, reads FROM records WHERE question = ? AND first_read = ? AND first_answer = ? ORDER BY number DESC LIMIT ?")
-    bind_number!(statement, 1, number)
-    bind_number!(statement, 2, first_read)
-    bind_number!(statement, 3, first_answer)
-    bind_number!(statement, 4, LARGEST_RECORD_COUNT)
+    statement = prepare_records!(link.store, number, first_read, first_answer)
     numbers = Int[]
     answers = Int[]
     records = Vector{Int}[]
@@ -224,6 +219,29 @@ function add_stored_records!(program::Program, question::Question, number::Int, 
         record = pop!(records)
         push!(question.records, Record(convert_reads!(program, record), pop!(answers), pop!(numbers)))
     end
+end
+
+# The query for the newest records of a question that start with a read and its answer, each with its number, its answer and its reads.
+function prepare_records!(store::Store, question::Int, first_read::Int, first_answer::Int)
+    statement = prepare_query!(store, QUERY_RECORDS,
+        "SELECT number, answer, reads FROM records WHERE question = ? AND first_read = ? AND first_answer = ? ORDER BY number DESC LIMIT ?")
+    bind_number!(statement, 1, question)
+    bind_number!(statement, 2, first_read)
+    bind_number!(statement, 3, first_answer)
+    bind_number!(statement, 4, LARGEST_RECORD_COUNT)
+    return statement
+end
+
+# The number of the newest record of a question in the store with the same reads and the same answer, or 0. The reads have the numbers of the store.
+function find_equal_record(store::Store, question::Int, reads::Vector{Int}, answer::Int)
+    found = 0
+    statement = prepare_records!(store, question, reads[1], reads[2])
+    while next_row!(statement)
+        if found == 0 && read_number_column(statement, 2) == answer && is_same_list(read_numbers_column(statement, 3), reads)
+            found = read_number_column(statement, 1)
+        end
+    end
+    return found
 end
 
 # The value of an input that nobody gave: the version of a library, or a setting.

@@ -5,7 +5,7 @@
 # Some comparisons have a tree, such as `language <(Any, Any)`, whose body is `return isless(a, b)`. The code of the slot calls it for the values of a struct,
 # and for two arrays or two tuples, which are equal when their elements are.
 
-# The operations that the run process computes. `runtime/OpenOperation.h` has the same numbers. The comparisons are the last ones.
+# The operations that the run process computes. `runtime/OpenOperation.h` has the same numbers. The comparisons are those from `==` to `isless`.
 const OPERATION_ADD = 1
 const OPERATION_SUBTRACT = 2
 const OPERATION_MULTIPLY = 3
@@ -42,6 +42,7 @@ const OPERATION_LESS_EQUAL = 33
 const OPERATION_GREATER = 34
 const OPERATION_GREATER_EQUAL = 35
 const OPERATION_IS_LESS = 36
+const OPERATION_LAST_INDEX = 39               # `end` in an index, which is no call, so no method of the program takes its value; the numbers 37 and 38 are empty
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -85,7 +86,8 @@ end
 
 # Whether an operation compares two values, also when the number says that no method of the program takes them.
 function is_comparison(operation::Int)
-    return operation >= OPERATION_EQUAL && operation < OPERATION_WITHOUT_METHOD || operation >= OPERATION_EQUAL + OPERATION_WITHOUT_METHOD
+    number = rem(operation, OPERATION_WITHOUT_METHOD)
+    return number >= OPERATION_EQUAL && number <= OPERATION_IS_LESS
 end
 
 # The operation of a call with values of open types, such as `+(Any, Int)`, or 0 when only a method can take the call.
