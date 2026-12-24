@@ -770,7 +770,8 @@ bytes = Vector{UInt8}(undef, 4096)
 count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements after it
 ```
 
-`call_system` calls a function of Linux for files and folders. A program does not need it: [the library](../library/library.md#files) has `mkdir`, `read`, `readdir` and the other functions of Julia, which are made from it. Julia has no such function.
+`call_system` calls a function of Linux for files and folders. A program does not need it: [the library](../library/library.md#files) has `mkdir`, `read`, `readdir` and the other functions of Julia, which are made from it. Julia has no such function
+([decision 192](../../design/architecture-decisions.md#192-one-function-of-the-language-calls-the-system-for-files)).
 
 - **The first value is the name of the function,** written as a symbol. The other values have these types:
 

@@ -976,8 +976,7 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 - **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
 - **The form of the declaration, built:** the statement `declares(outside_effect)` at the start of the test, with the reason in a comment
   ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). It is built for
-  the C functions, the fixed order of the tasks ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and the clock ([decision 180](#180-a-test-has-a-clock-of-its-own)). The random numbers are
-  planned.
+  the C functions, the fixed order of the tasks ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and for the clock and the random numbers ([decision 180](#180-a-test-has-a-clock-of-its-own)).
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. [task-system.c](../../probe/task-system.c) for the order: 1,000 random programs with tasks, locks,
   channels and timers ran 10 times each, half of the runs while other work took the processors, and no run differed from the first one.
 
@@ -2484,7 +2483,7 @@ the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl), [CFunction.gl](
 declare it, that a test with an effect fails before it runs unless it declares the outside, and that level 2 ends a call of a declared method
 that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-deterministic). The two words, the memory of the run, the error of a
 test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
-without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
+without the pure declaration of [decision 9](#9-a-library-is-a-definition), or `call_system` ([decision 192](#192-one-function-of-the-language-calls-the-system-for-files)). Processes and sockets go through C.
 
 **What the system records or replaces is no effect outside (the owner, 2026-12-22):** a file that the library reads, the clock of the test, and its random numbers. They
 are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
@@ -4289,6 +4288,34 @@ end
 - **Shown by:** "a test has a clock of its own, which jumps when no task can run" in [TestRunTest.jl](../../test/TestRunTest.jl), and "a test has a clock of its own and keeps its result, and one that declares the
   effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
   For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
+
+## 192. One function of the language calls the system for files
+
+**Built** in part 2 of step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([File.gl](../../compiler/File.gl), [File.c](../../runtime/File.c)), for whole files,
+questions about a path and changes of files and folders. **The owner** approved the files as functions of the language and of the library with section 21 of the plan on 2026-12-23. **That it is one function and not a few, and its
+form: a proposal.**
+
+```julia
+function mkdir(path::String; mode::Int = 511)::String        # a function of the library, with the name of Julia
+    check_mode(mode)
+    result = call_system(:mkdir, path, mode)                 # a function of the language: a number, or the number of an error below 0
+    if result < 0
+        throw_file_error(string("mkdir(", quote_name(path), "; mode=", make_octal_text(mode), ")"), result, path)
+    end
+    return path
+end
+```
+
+- **Why the run process does the work, and not a `ccall` of the library:** a `ccall` can do all, so nobody knows what it reads. The run process sees each path that passes [File.c](../../runtime/File.c), so it can later write down the
+  inputs of a test ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)) and give the test a temporary folder of its own.
+- **Why one function:** each function of the language costs a name, a check, its facts, its code and an entry of the run process. The written symbol tells the compiler which function of Linux it is, and so the types of the other values.
+  **Rejected:** a function of the language for each function of Linux.
+- **The rules of Julia stand in the library,** in [file.gl](../../library/library/file.gl) and [path.gl](../../library/library/path.gl): the names, the keywords, the exceptions and their texts. An agent can read them and change them.
+- **It is no function of Julia.** The comparison gives stock Julia a `call_system` of its own, so the same code of the library runs there too.
+- **The run process makes no value.** It writes an answer into an array of the program, or says how many bytes the answer needs. So the call can not start a search for free memory, and no value moves in it.
+- **Limit:** a call that waits, such as the read of a pipe, holds all tasks of the program. Stock Julia with one thread does the same for a file that `open` made.
+- **Limit:** a test that reaches a file needs `declares(outside_effect)` until parts 3 and 4 of the step are built.
+- **Shown by:** [FileTest.jl](../../test/FileTest.jl), and the random comparison `files`, in which Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results, exceptions and files.
 
 ## Open decisions
 
