@@ -553,10 +553,7 @@ end
 # The value for `T` in `f(::T, ::Int) where {T<:Vector}` has one exact type, so it fits `Vector{S}`.
 @testset "the limit of a type parameter leaves a part open in the order of two methods" begin
     differences, order_count = compare_method_orders(OPEN_LIMIT_HEADS)
-    # Each value has one exact type, so each call of the first method fits the other one. Julia looks at `Vector{S}` as at a type that is not exact. The plan has this as open:
-    # the two methods take the same calls, and Julia runs the other one.
-    @test differences == ["(::Vector{S}, ::Vector{S}) where {S} beside (::$name, ::$name) where {$parameters}: Julia has false, and the compiler true"
-                          for (name, parameters) in ("T" => "T<:Vector", "S" => "R,S<:Vector{R}")]
+    @test differences == []
     @test order_count > 60
 end
 
@@ -567,6 +564,15 @@ end
     @test sure_count > 1000 && winner_count > 100
 end
 
+# A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
+@testset "the method that wins in the compiler wins in Julia" begin
+    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10))
+        differences, order_count = compare_winners(Xoshiro(seed), count, make_head)
+        @test differences == []
+        @test order_count > least_count
+    end
+end
+
 # A call of `new` with types in braces names one type for each type parameter of the struct, and each type fits its limit.
 @testset "the types in the braces of new fit the struct" begin
     has_no_parameters = "Box has no type parameters, so nothing stands in braces behind it"
@@ -575,6 +581,12 @@ end
                                         ("{S<:Item}", "new{Int}(value)", "S of Box takes only a type below Item, and not Int"))
         text = "abstract type Item end\nstruct Box$parameters\n value::Int\n function Box(value::T) where {T}\n return $call\n end\nend"
         @test (call, find_errors(ask_about(text))) == (call, [("Box(Any)", 2, message)])
+    end
+    # The head of a method has the types for `new` without braces, and it has the error.
+    for (parameters, head, name, message) in (("", "Box{Int}(value)", "Box{Int}(Any)", has_no_parameters), ("", "Box{T}(value) where {T}", "Box{#1}(Any)", has_no_parameters),
+                                              ("{S<:Item}", "Box{Int}(value)", "Box{Int}(Any)", "S of Box takes only a type below Item, and not Int"))
+        text = "abstract type Item end\nstruct Box$parameters\n value::Int\n function $head\n return new(1)\n end\nend"
+        @test (head, find_errors(ask_about(text))) == (head, [(name, 1, message)])
     end
 end
 

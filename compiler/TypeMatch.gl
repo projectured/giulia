@@ -517,7 +517,8 @@ end
 # - A type parameter in braces is the type that stands there. Each other place takes a type below it.
 # - Without a place in braces, it is the type of the values: their union, when they have more than one.
 # - When it is the type of two values or more, and stands nowhere in braces, it is one exact type. So `f(1, "a")` does not fit `f(a::T, b::T)`. The same is so for two
-#   parts of a tuple in one limit, as in `Vector{<:Tuple{T,T}}`. The unknown types in `single_types` count as exact.
+#   parts of a tuple in one limit, as in `Vector{<:Tuple{T,T}}`. The unknown types in `single_types` count as exact. In a general call, a type with an unknown type in its
+#   braces has a rule of its own (`is_below_open_limit`).
 #
 # `is_general` says whether the types are those of a general call.
 function find_parameter_types(program::Program, types::Vector{Int}, signature::MethodSignature, single_types::Vector{Int}, is_general::Bool)
@@ -587,8 +588,8 @@ function close_parameter!(match::TypeMatch, place::Int, method_types::Vector{Int
     end
     if type == 0
         return true
-    elseif get_larger(match.value_counts[place], match.largest_counts[place]) > 1 && !is_exact_type(program, type) && !has_number(match.single_types, type) &&
-           !stands_in_braces(match, match.parameters[place].name, method_types)
+    elseif get_larger(match.value_counts[place], match.largest_counts[place]) > 1 && !stands_in_braces(match, match.parameters[place].name, method_types) &&
+           !has_number(match.single_types, type) && (!is_exact_type(program, type) || match.is_general && !is_below_open_limit(match, type, place))
         return false
     end
     for index in 1:length(match.upper_places)
@@ -599,6 +600,19 @@ function close_parameter!(match::TypeMatch, place::Int, method_types::Vector{Int
     match.equal_types[place] = type
     limit = match.parameters[place].children[1].name
     return limit == NAME_ANY || fit_limit!(match, type, limit, match.is_general && !stands_in_braces(match, match.parameters[place].name, method_types))
+end
+
+# Whether a type parameter with two places takes a type of a general call. In each call, the `S` of `Box{S}` is one type, so `Box{S}` is an exact type. But for Julia it is none, so
+# the methods `f(::Box{S}, ::Box{S}) where {S}` and `f(::T, ::T) where {T<:Box}` have no order by their types. The first one wins against `f(::T, ::T) where {T}` and
+# `f(::T, ::T) where {T<:Holder}`, because `Box` accepts fewer types than the limit there. Against a union, it does not win.
+function is_below_open_limit(match::TypeMatch, type::Int, place::Int)
+    program = match.program
+    if !names_unknown_type(program.names, type)
+        return true
+    end
+    limit = widen_type(match, match.parameters[place].children[1].name)
+    opened = open_type_parts(program.names, type, false)
+    return !is_union_type(program.names, limit) && is_subtype(program, opened, limit) && !is_subtype(program, limit, opened)
 end
 
 # Whether a type parameter stands in braces, and not only as a limit there, in a type of the method or in the limit of another type parameter.

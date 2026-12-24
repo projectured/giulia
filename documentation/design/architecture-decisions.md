@@ -3709,6 +3709,10 @@ block of code and no description of a type holds the name of a field.
   code of the request does not name. **Rejected: the names of each struct with each update.** Most requests have no open use, and would send them for nothing.
 - **A use with the number of a field whose object gets an open type has an error,** and the compiler does not put the name back. **Rejected: the name comes back.** The use can
   then mean the field of another struct, which nobody wrote. The other way is safe: an open use gets its number when the compiler knows the struct.
+- **In a general code, such a use keeps its number,** when the object can be a value of only one struct with fields, and this struct has the field. `box.value` with `box::Box{T}` has the type `Box`
+  there. The run finds the field by its name of now, and the row in the record of a test holds the place of the field. **A decision of the assistant** of 2026-12-24. **Rejected: the name in the
+  code.** A new name of the field then compiles the code again. **Shown by:** "a general code reads the fields of a struct with type parameters" in
+  [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl).
 - **`x.size` with `x::Union{Nothing,Label}` holds the number,** when the union has one struct and no other member has fields. A new name of the field then reaches this use too.
   **Rejected: the use stays open.** The most common test in a program is `=== nothing`, and a use without it means only this one struct.
 - **A struct with two fields of one name ends the run too,** because the name does not say which field the use means. A new name or a merge can make such a struct.

@@ -826,7 +826,10 @@ const ORDER_HEADS = [
     ["(value::T, count::Int) where {T<:Vector}", "(value::Vector{S}, count::Integer) where {S}"] => ["[1], 2", "[1], true"],
     ["(value::T, count::Int) where {T<:Amount}", "(value::Amount{S}, count::Integer) where {S<:Real}"] => ["Amount(1), 2", "Amount(1), true"],
     ["(value::T, count::Int) where {T<:Union{Vector,Amount}}", "(value::Union{Vector{S},Amount{R}}, count::Integer) where {S,R}"] => ["[1], 2", "Amount(1), 2", "[1], true"],
-    ["(value::T, values::Vector{T}) where {T<:Vector}", "(value::Vector{S}, values) where {S}"] => ["[1], [[2]]", "[1], 3"]]
+    ["(value::T, values::Vector{T}) where {T<:Vector}", "(value::Vector{S}, values) where {S}"] => ["[1], [[2]]", "[1], 3"],
+    ["(a::T, b::T) where {T}", "(a::Amount{S}, b::Amount{S}) where {S}"] => ["Amount(1), Amount(2)", "1, 2"],
+    ["(a::T, b::T) where {T<:Amount}", "(a::Amount{S}, b::Amount{S}) where {S<:Integer}"] => ["Amount(1), Amount(2)", "Amount(2.5), Amount(1.5)"],
+    ["(a::T, b::T, count) where {T<:Amount}", "(a::Amount{S}, b::Amount{S}, count::S) where {S<:Integer}"] => ["Amount(1), Amount(2), 3", "Amount(1), Amount(2), \"a\""]]
 
 @testset "the limits of a struct and of a type parameter give two methods their order" begin
     # The answer must not depend on the order of the two definitions.
@@ -838,6 +841,36 @@ const ORDER_HEADS = [
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
+# A type parameter with two places has one exact type, and stock Julia does not see `Amount{S}` as one. So the two methods have no order by their types. Stock Julia prefers the first
+# one of `add_same`, and has no winner for `add_other`.
+@testset "a type parameter with two places beside a type that a type parameter stands in" begin
+    program = """
+        struct Amount{T<:Real}
+            value::T
+        end
+        function hide(value)::Any
+            return value
+        end
+        function add_same(a::T, b::T) where {T<:Amount}
+            return "the values"
+        end
+        function add_same(a::Amount{S}, b::Amount{S}) where {S}
+            return "the amounts"
+        end
+        function add_other(a::T, b::T) where {T<:Union{Amount,Int}}
+            return "the values"
+        end
+        function add_other(a::Amount{S}, b::Amount{S}) where {S}
+            return "the amounts"
+        end
+        """
+    calls = ["$name(hide(Amount($value)), hide(Amount(2)))" for name in ("add_same", "add_other") for value in ("1", "2.5")]
+    text, runs = make_form_program(program, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(result.outcome, endswith(result.text, "Julia can prefer one of them, and the language does not know which one")) for (_, _, result) in find_differences(text, runs[[1, 3]])] == [(Giulia.stopped, true), (Giulia.stopped, true)]
+    @test find_differences(text, runs[[2, 4]]) == []
 end
 
 # A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.

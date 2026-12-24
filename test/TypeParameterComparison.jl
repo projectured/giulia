@@ -579,6 +579,35 @@ function compare_method_orders(heads)
 end
 
 """
+Define 12 methods with random heads of `make_head(random, name, count)` in a program. The result has the head, the slot and the signature in stock Julia of each one. A head that stock Julia
+refuses is not there.
+"""
+function define_random_methods!(program, program_module, random, name, make_head)
+    argument_count = rand(random, 1:3)
+    heads, methods, julia_signatures = String[], Int[], Any[]
+    for _ in 1:12
+        head = make_head(random, name, argument_count)
+        parameters = match(r" where .*$", head)
+        julia_signature = try
+            Core.eval(program_module, Meta.parse(string("Tuple{", join(list_argument_types(head), ","), "}", isnothing(parameters) ? "" : parameters.match)))
+        catch exception
+            exception isa TypeError || rethrow()
+            continue
+        end
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), program.names)
+        isempty(reading.error_messages) || error(string(head, reading.error_messages))
+        slot = reading.definitions[1].slot
+        slot in methods && continue
+        Compiler.set_definition!(program, slot, Compiler.get_read_definition_text(reading, 1))
+        push!(heads, head)
+        push!(methods, slot)
+        push!(julia_signatures, julia_signature)
+    end
+    Compiler.update_program!(program)
+    return heads, methods, julia_signatures
+end
+
+"""
 The pairs of random methods for which the compiler says that the first one surely does not win against the second one, and stock Julia lets it win. The other values are the counts of
 the pairs without an order in the compiler: where it says that none of the two wins, and where Julia has a winner.
 """
@@ -587,21 +616,7 @@ function compare_sure_losses(random, count)
     program = ask_about(TYPE_DEFINITIONS)
     differences, sure_count, winner_count = String[], 0, 0
     for index in 1:count
-        argument_count = rand(random, 1:3)
-        heads, methods, julia_signatures = String[], Int[], Any[]
-        for _ in 1:12
-            head = make_random_method(random, "f$index", argument_count)
-            reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), program.names)
-            isempty(reading.error_messages) || error(string(head, reading.error_messages))
-            slot = reading.definitions[1].slot
-            slot in methods && continue
-            Compiler.set_definition!(program, slot, Compiler.get_read_definition_text(reading, 1))
-            parameters = match(r" where .*$", head)
-            push!(heads, head)
-            push!(methods, slot)
-            push!(julia_signatures, Core.eval(program_module, Meta.parse(string("Tuple{", join(list_argument_types(head), ","), "}", isnothing(parameters) ? "" : parameters.match))))
-        end
-        Compiler.update_program!(program)
+        heads, methods, julia_signatures = define_random_methods!(program, program_module, random, "f$index", make_random_method)
         signatures = Compiler.list_compared_signatures(program, methods)
         for place in eachindex(heads), other in eachindex(heads)
             place == other && continue
@@ -614,6 +629,42 @@ function compare_sure_losses(random, count)
         end
     end
     return differences, sure_count, winner_count
+end
+
+"The types and the limits of methods whose arguments repeat a type, so that a type parameter has two places."
+const REPEATED_TYPES = ["T", "T", "T", "S", "Box", "Box{S}", "Box{T}", "Box{Int}", "Holder", "Holder{S}", "Holder{T}", "Slot", "Slot{S}", "Slot{T,S}", "Slot{Int,S}", "Vector{S}", "Vector",
+                        "Vector{T}", "Union{Nothing,T}", "Union{Nothing,Box{S}}", "Vector{<:T}", "Vector{Box{S}}", "Any", "Int", "Shelf{S}", "NamedHolder{T,S}"]
+const REPEATED_LIMITS = ["", "", "<:Box", "<:Box", "<:Holder", "<:Holder", "<:Slot", "<:Slot{Int}", "<:Vector", "<:Union{Box,Int}", "<:Union{Box,Slot}", "<:Box{<:Item}", "<:Item",
+                         "<:NamedHolder"]
+
+"The head of a random method where most arguments have the type of the first one, such as `f(::Box{S}, ::Box{S}) where {S<:Item}`."
+function make_repeated_head(random, name, count)
+    first_type = rand(random, REPEATED_TYPES)
+    types = [first_type; [rand(random, 1:4) > 1 ? first_type : rand(random, REPEATED_TYPES) for _ in 2:count]]
+    parameters = [string(parameter, rand(random, REPEATED_LIMITS)) for parameter in ("T", "S") if occursin(Regex("\\b$parameter\\b"), join(types, " "))]
+    head = string(name, "(", join(("::" * type for type in types), ", "), ")")
+    return isempty(parameters) ? head : string(head, " where {", join(parameters, ","), "}")
+end
+
+"""
+The pairs of random methods where the compiler has a winner, and stock Julia has no winner or the other one. The second value is the count of the pairs with a winner. A pair that takes no
+call together is not there.
+"""
+function compare_winners(random, count, make_head)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    differences, order_count = String[], 0
+    for index in 1:count
+        heads, methods, julia_signatures = define_random_methods!(program, program_module, random, "f$index", make_head)
+        signatures = Compiler.list_compared_signatures(program, methods)
+        for place in eachindex(heads), other in eachindex(heads)
+            (place == other || typeintersect(julia_signatures[place], julia_signatures[other]) === Union{}) && continue
+            Compiler.is_covered(program, signatures[place], signatures[other]) && !Compiler.is_covered(program, signatures[other], signatures[place]) || continue
+            order_count += 1
+            Base.morespecific(julia_signatures[place], julia_signatures[other]) || push!(differences, "$(heads[place]) wins against $(heads[other]) in the compiler")
+        end
+    end
+    return differences, order_count
 end
 
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],

@@ -2500,14 +2500,18 @@ The last row is the rule of the language: when no method accepts fewer types, th
 `Vector{S}`. The comparison now gives each open part of such a limit an unknown type of its own (`close_unknown_limit!`). A limit in braces and a part that repeats are not the type of one value, so they stay open there.
 Two tables with 61 and 38 heads of methods compare each pair with `<:` of stock Julia (`compare_method_orders`).
 
-**Open: two methods that take the same calls, and Julia has two of them,** found on 2026-12-24 by the same tables. It is on `main`:
+**Two methods that take the same calls, and Julia has two of them,** found on 2026-12-24 by the same tables. It is fault 26 of the coordinator, on `main`, and the branch `general-codes` repairs it:
 
-| Methods | Stock Julia | The compiler |
-|---|---|---|
-| `f(::T, ::T) where {T<:Box}` and `f(::Box{S}, ::Box{S}) where {S}` | runs the first one, also when it is the first definition | runs the second one |
-| `f(::T, ::T) where {T<:Union{Box,Int}}` and `f(::Box{S}, ::Box{S}) where {S}` | a `MethodError`, because no method wins | runs the second one |
+| Methods | Stock Julia | The compiler before | The compiler now |
+|---|---|---|---|
+| `f(::T, ::T) where {T<:Box}` and `f(::Box{S}, ::Box{S}) where {S}` | the first one, also when it is the first definition | the second one | no winner |
+| `f(::T, ::T) where {T<:Union{Box,Int}}` and `f(::Box{S}, ::Box{S}) where {S}` | a `MethodError`, because no method wins | the second one | no winner |
+| `f(::T, ::T) where {T}` and `f(::Box{S}, ::Box{S}) where {S}` | the second one | the second one | the second one |
 
-For Julia, a `Box{S}` with a free `S` is no exact type, so the second method is not below the first one. For `f(::T, ::T) where {T}`, both run the second one.
+For Julia, a `Box{S}` with a free `S` is no exact type, so the second method is not below the first one. The compiler took the unknown type of `S` for an exact one. Now a type parameter with two places takes such a type only
+when its limit is no union and accepts more types than `Box` (`is_below_open_limit`). Without a winner, a call with exact types has an error, and an open call ends the run with the text that Julia can prefer one of the two. No
+program gets the wrong method. The winner of the first line belongs to the later step with the order of Julia for unions. Shown by "the method that wins in the compiler wins in Julia" of `TypeParameterTest`, which
+compares the methods with a winner here with `Base.morespecific`. Before the repair, 5 of 1,324 were wrong.
 
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
 number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
@@ -2837,6 +2841,21 @@ What the language has for open values then does the work: a field by its name, a
   - *The cost of a build that part 2 left,* measured on 2026-12-24 with `perf` on `aa2bcbf3` and `cfcf3a96`: a build of the compiler without an edit needs 1,285 million instructions, and 1,093 million before. The same program
     needs only 0.6 % more. About 100 million come from 10 % more functions, and about 85 million from one search for free memory, which the process did not reach before. 539 of the 1,285 million lie in `make_bytes` and
     `get_text_part`, which add each byte with `push!`. The plan `the-compiler-makes-less-garbage.md` of another session repairs these two functions, so this plan does not.
+
+  Three faults of this branch, found and repaired on 2026-12-24:
+
+  - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
+    the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
+    name of now (`names_open_field`). **Rejected: the name in the place of the number in a general code.** The code then has the old name after a new name of the field, and each run of it ends.
+  - *A name that is a value,* as in `getfield(item, name)`, had no row in the record of a test. A row with a number above the limit of the slots stays away, because such a number is a type that the run made. The bytes of a
+    name are such numbers too. So a kept result stayed after a new name of the field. `FieldNameServerTest` shows it, and it was not in the list of the near tests of this branch.
+  - *`new(value)` in a method `Box{Int}(value)` of a struct without type parameters* ended the compiler, because it asked for the fields of a type that does not exist. It now asks first if the types in the braces fit the
+    struct, and the head of the method has the error. The random programs of `QueryTest` found it.
+
+  Since these faults, the near tests of this branch are all test files without `CloneTest`, `SelfCompileTest`, `ManyAgentsTest`, `SeedTest` and `LandTest`, which the large runs have.
+
+  The session of the coordinator asked for one more form on 2026-12-24, because about 400 structs of the editor wait for it: a constructor that calls `Held{T}(value)` with a value of the type `Any`. "A constructor calls a type in
+  braces with a value whose type only the run knows" of `GeneralCodeTest` compares 414 such calls with stock Julia, for the `T` of the constructor, the `T` of the method around the call, and an exact type.
 
 **What part 3 does not do:** the record of a test with a type that only the run made, an instance and its update, and an executable are part 5. Until then, a test that makes
 a type is not kept, and it runs again at each request.
