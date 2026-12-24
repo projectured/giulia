@@ -882,7 +882,7 @@ another group and has the new name of the source.
 
 A later round of `merges` (seed 4113 on fbbc96b0) showed one more such case. One side gives a field a new name and its struct a type parameter, and the agent takes the condition of the other side. The compiler
 does not check a `maintains` of a struct with type parameters, so the use of the field gets no number from the text of the decision. The check compared the name in this text with the old name of the field. It
-reads the names of the merged program now, as the agent does, and `MergeTest` has this case without a seed.
+accepts the name in the merged program too now, which the agent reads, and `MergeTest` has this case without a seed.
 
 **Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with the repairs 1 to 11 (729d429f). These are 500 rounds of `program-merges` with 200 steps each, the
 seeds 40000 to 40499. They have 25,500 edits, 25,100 small merges with names, 5,100 with `--known`, 9,800 full merges, 5,000 comparisons of two orders of the merges, and 5,000 times
