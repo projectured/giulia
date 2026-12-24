@@ -2384,7 +2384,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif leaves_part_open(program, node.name)
+        elseif leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
             add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
             return 0
         end

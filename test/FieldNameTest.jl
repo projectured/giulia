@@ -597,7 +597,7 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
             "named" => "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size",
             "defined" => "`isdefined` takes no tuple in the place of an open type; test it with `isa` first", "names" => "the language does not have all fields of Vector{Int64}",
             "exception" => "the field msg of ArgumentError can have another type in Julia, so `fieldtype` does not give it",
-            "union" => "the field label of Sheet has a union as its type, which is no value in the language", "task" => task_text, "result" => task_text]
+            "union" => "the field label of Sheet has a union or `Type` as its type, which is no value in the language", "task" => task_text, "result" => task_text]
     results = run_calls(compile_program(FIELD_LIMIT_PROGRAM), ["run_field" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)

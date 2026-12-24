@@ -4849,3 +4849,18 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **Cost:** the time grows with the number of open edits of the source, and with the number of callers of the merged definitions.
   [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
 - **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.
+
+## 215. `Type` is an abstract type above `DataType`, and no value
+
+**Built** on 2026-12-24, before part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), because an exception of the cells of the editor has the field `cell_type::Type`
+([Type.gl](../../compiler/Type.gl), [Description.gl](../../compiler/Description.gl), [FieldName.gl](../../compiler/FieldName.gl)). **The owner** ordered the field on 2026-12-24. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#a-type-as-a-value) has the rules for a program.
+
+- **It stands above `DataType` as `AbstractChar` stands above `Char`.** So the selection of a method, `isa`, a union, a limit of a type parameter and the change of a value in a place need no rule of their own.
+- **It is no other name for `DataType`.** Then `f(kind::Type)` and `f(kind::DataType)` would be one method, and Julia has two. And `Type{Int}`, which selects a method by the type, needs a type above it later.
+- **A place of the type `Type` holds a box,** as each place of an open type does. The value in it is the address of the description, as in a place of the type `DataType`.
+- **`Type` is no value.** In Julia it is a `UnionAll`, so `Type isa DataType` is `false`, and the language has no type for such values. The check refuses the name as a value, as it does for `Vector`. When only the run knows
+  the struct, `fieldtype` of such a field ends the run. For this, the description of `Type` has the kind of a union with the one member `DataType`.
+- **The functions that find fields take a value of the type `Type`,** because each such value is a `DataType` in the language.
+- **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
+- **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.

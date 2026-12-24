@@ -2812,7 +2812,7 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     const TypeDescription *description = (const TypeDescription *)table[((const int64_t *)entry)[1]];
     const int64_t *members = description->places + description->place_count + 1;
     if (description->kind == DESCRIPTION_UNION && members[0] != 0)
-        stop_field(table, "the field %s of %s has a union as its type, which is no value in the language", name->bytes, name_type(table, type));
+        stop_field(table, "the field %s of %s has a union or `Type` as its type, which is no value in the language", name->bytes, name_type(table, type));
     return (int64_t)description;
 }
 

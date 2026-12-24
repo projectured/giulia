@@ -90,11 +90,11 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     return make_tuple_type(names, parts)
 end
 
-# Check the first value of a function such as `hasfield`, which is a type. Return whether it has no error.
+# Check the first value of a function such as `hasfield`, which is a type: a `DataType` or a value of the type `Type`. Return whether it has no error.
 function check_asked_type!(checker::FunctionChecker, node::Node)
     asked = node.children[1]
     type = find_value_type!(checker, asked)
-    if type != 0 && type != NAME_DATA_TYPE
+    if type != 0 && type != NAME_DATA_TYPE && type != NAME_TYPE_TYPE
         advice = ""
         if is_open_type(checker.program, type)
             advice = "; test it with `isa DataType` first"
@@ -195,6 +195,10 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
         elseif place != 0 && node.name == NAME_FIELDTYPE && is_union_type(names, layout.field_types[place])
             add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ",
                 get_text(names, layout.field_types[place]), ", and a union is no value in the language"]))
+            return false
+        elseif place != 0 && node.name == NAME_FIELDTYPE && layout.field_types[place] == NAME_TYPE_TYPE
+            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type Type, ",
+                "and the type Type as a value", NOT_CHECKED_YET]))
             return false
         end
     end
@@ -509,11 +513,14 @@ function write_field_names!(writer::LlvmWriter, node::Node)
     return write_converted!(writer, tuple, NAME_ANY, node.type)
 end
 
-# The type that a call asks for, as a value. `type` is 0 when only the run knows it. The value in a `typeof` can be a call, so the code computes it always.
+# The type that a call asks for, as a value, or the value in an `isdefined`. `type` is 0 when only the run knows it. The value in a `typeof` can be a call, so
+# the code computes it always.
 function write_asked_type!(writer::LlvmWriter, node::Node, type::Int)
     asked = node.children[1]
-    if type == 0
+    if type == 0 && node.name == NAME_ISDEFINED
         return write_value!(writer, asked)
+    elseif type == 0
+        return write_converted!(writer, write_value!(writer, asked), asked.type, NAME_DATA_TYPE)
     elseif node.name == NAME_ISDEFINED
         write_value!(writer, asked)
     elseif asked.kind == NODE_CALL
