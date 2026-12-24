@@ -79,7 +79,7 @@ function describe_exact_slot(program::Program, slot::Int)
     names = program.names
     method = get_positional_slot(names, get_general_slot(names, slot))
     signature = ask_signature(program, method)
-    name = find_function_name(program, method)
+    name = find_function_name(program, get_shown_method(names, method))
     if has_braces(names, name)
         name = get_made_type(names, signature)
     end
@@ -115,6 +115,34 @@ function describe_exact_types(program::Program, slot::Int)
     return combine_texts(["with ", join_texts(texts, ", ")])
 end
 
+# The definition where the errors and the warnings of an exact code stand. It is the method, also for the small code that computes the default values and calls the method.
+function find_message_definition(program::Program, slot::Int)
+    definition = find_code_definition(program, slot)
+    if definition == 0
+        return find_made_definition(program, slot)
+    end
+    return definition
+end
+
+# The nodes of this definition for the nodes of the messages about an exact code. The nodes of the small code belong to a tree that the compiler makes, so each
+# message about it stands at the first line of the method, which has the default values.
+function find_message_nodes(program::Program, slot::Int, nodes::Vector{Int})
+    if find_code_definition(program, slot) != 0
+        return nodes
+    end
+    first_nodes = Int[]
+    for node in nodes
+        push!(first_nodes, 1)
+    end
+    return first_nodes
+end
+
+# The lines of the messages about an exact code in the text of this definition.
+function find_message_lines(bound::BoundProgram, slot::Int, nodes::Vector{Int})
+    definition = find_message_definition(bound.program, slot)
+    return find_shown_lines(bound, find_slot_thing(bound, definition), find_message_nodes(bound.program, slot, nodes))
+end
+
 # The warnings about an exact code, at each definition that leads to it. Each one says each step of the way.
 function list_exact_warnings(bound::BoundProgram, slot::Int)
     program = bound.program
@@ -123,7 +151,7 @@ function list_exact_warnings(bound::BoundProgram, slot::Int)
     if !is_function_valid(answer) || length(answer.warning_nodes) == 0
         return messages
     end
-    lines = find_shown_lines(bound, find_code_thing(bound, slot), answer.warning_nodes)
+    lines = find_message_lines(bound, slot, answer.warning_nodes)
     shown = describe_exact_slot(program, slot)
     for way in list_exact_ways(bound, slot)
         for index in 1:length(lines)
@@ -141,9 +169,10 @@ function list_exact_errors(bound::BoundProgram, slot::Int)
     if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0
         return messages
     end
-    lines = find_shown_lines(bound, find_code_thing(bound, slot), answer.error_nodes)
+    definition = find_message_definition(program, slot)
+    lines = find_message_lines(bound, slot, answer.error_nodes)
     for index in 1:length(lines)
-        push!(messages, ExactMessage(find_code_definition(program, slot), lines[index],
+        push!(messages, ExactMessage(definition, lines[index],
                                      combine_texts([describe_exact_types(program, slot), ": ", answer.error_messages[index]])))
     end
     return messages

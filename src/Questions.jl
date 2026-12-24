@@ -265,9 +265,11 @@ function make_made_check(questions::Questions, slot::String)
         called_slots = program.names.texts[answer.called_slots]
         append!(value_slots, (program.names.texts[name] for name in answer.value_slots))
         # The other slots have the errors and the warnings of their definitions.
-        if is_exact_slot(slot) && code_definition != 0
-            append!(errors, map(CodeError, Compiler.find_lines(program, code_definition, answer.error_nodes), answer.error_messages))
-            append!(warnings, map(CodeError, Compiler.find_lines(program, code_definition, answer.warning_nodes), answer.warning_messages))
+        if is_exact_slot(slot)
+            message_definition = Compiler.find_message_definition(program, number)
+            find_lines(nodes) = Compiler.find_lines(program, message_definition, Compiler.find_message_nodes(program, number, nodes))
+            append!(errors, map(CodeError, find_lines(answer.error_nodes), answer.error_messages))
+            append!(warnings, map(CodeError, find_lines(answer.warning_nodes), answer.warning_messages))
         end
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))

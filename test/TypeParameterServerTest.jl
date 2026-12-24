@@ -361,3 +361,22 @@ end
         @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
     end
 end
+
+# The small code that computes a default value has no text, so an error or a warning about it stands at the first line of the method.
+@testset "an error in the code of a default value stands in the method with type parameters, in both servers" begin
+    label = "struct Box\n    size::Int\nend\nfunction label(shape::Box)\n    return measure(shape)\nend\n"
+    with_both_servers() do ask
+        answer = ask("set"; input = label * "function measure(shape::T, scale::Int = 1) where {T}\n    return measure(shape)\nend")
+        message = "\"line\": 1, \"message\": \"with T = Box: measure(Any) calls itself through measure(Any, Int), and none of them has a written result type\"}]"
+        @test contains(answer, "\"errors\": [{\"slot\": \"measure(Any, Int)\", $message, \"blocked_count\": 1, ")
+        @test contains(ask("show", "measure"), "\"errors\": [{$message")
+        @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"blocked_count\": 1, ")
+    end
+    # A default value that does not fit for one type stops each run with this type. This is a warning at the call.
+    with_both_servers() do ask
+        answer = ask("set"; input = label * "function measure(shape::T, scale::Int = shape) where {T}\n    return scale\nend")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0, ")
+        @test contains(answer, "{\"slot\": \"label(Box)\", \"line\": 2, \"message\": \"measure(T) with T = Box, line 1: there is no measure(Box, Box); measure exists as measure(Any, Int), so the run stops there\"}]")
+        @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"slot\": \"label(Box)\", \"line\": 2")
+    end
+end

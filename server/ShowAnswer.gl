@@ -434,7 +434,7 @@ function add_exact_errors!(errors::Vector{ShownError}, bound::BoundProgram, meth
     found = ShownError[]
     keys = String[]
     for fault in list_faults(bound)
-        if fault.has_errors && is_exact_slot(bound.program.names, fault.slot) && find_code_definition(bound.program, fault.slot) == method
+        if fault.has_errors && is_exact_slot(bound.program.names, fault.slot) && find_message_definition(bound.program, fault.slot) == method
             for error in list_errors(bound, fault.slot, true)
                 push!(found, error)
                 push!(keys, make_error_key(error))
