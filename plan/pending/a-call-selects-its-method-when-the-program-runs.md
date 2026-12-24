@@ -2916,8 +2916,10 @@ What the language has for open values then does the work: a field by its name, a
   - *The size of an executable,* on 2026-12-24: the small run process has 241,112 bytes with `equal-and-hash` and had 285,440 with this part. 39.5 kB are the match of the types and the types that only the run makes, and
     a program without a general code needs none of them. The two files are compiled for a small size now, which gives 273,432 bytes. To make a type then cost 12 to 17 % more instructions, so `make_type`
     keeps the last types that it gave. Now `Box{T}(value)` costs 596 instructions in place of 1,118, `T[]` 537 in place of 1,044 and `value isa Box{T}` 416 in place of 940. A call that the run selects
-    costs the same as before, 216. *Not done:* a second small run process without this code, or a cut of the file. The owner wrote a rule for the size of an executable, so this is a question for the owner.
-    With the struct fields that a `new` leaves empty, the process has 273,608 bytes, and 241,200 without this part.
+    costs the same as before, 216. With the struct fields that a `new` leaves empty and the limit for the names of the made types,
+    the process has 273,688 bytes. It has 236,784 on `main`, and the struct fields alone make it 241,200.
+    **Decision of the owner, 2026-12-24:** part 3 lands with this size, and a later plan moves the part that makes types (`runtime/MadeType.h`, about 23 kB) into functions of Giulia. *Rejected:* two small run processes in
+    `giulia`, one without this code. A small program would grow by about 4 %, but `giulia` by about 245 kB, and each build would have to choose one of the two.
   - *`Type` is not below `DataType`,* found by the session of the converter on 2026-12-24. The description of `Type` is that of a union with the one member `DataType`, and the run process took each union apart. So
     `value isa Box{<:DataType}` was true for a `Box{Type}`, and `Union{Nothing,T}` with `Type` as `T` became `Union{Nothing,DataType}`. Now only a union with two members or more is taken apart.
   - *`new{T}(value)` with fewer values than fields* runs in a general code too. `make_struct` gets the count of the values, and behind them the value `nothing` for the fields that start with it. Only a `mutable struct`
@@ -2995,3 +2997,5 @@ a type is not kept, and it runs again at each request.
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.
 - **A type with a variable number of parameters,** such as `Tuple`. It comes with the tuples of plan A.
 - **The exact codes that only a test names,** and the command `codes`: step 5.
+- **The part of the run process that makes types, as functions of Giulia.** It is in C now, in `runtime/MadeType.h`, and each executable has it. As functions of Giulia, only a program that makes types has them. It gets a
+  plan of its own after the land of part 3 (decision of the owner, 2026-12-24).
