@@ -2456,15 +2456,34 @@ refused with "there is no type T", and stock Julia runs the method. The exact co
 
 `take(value::Union{Nothing,T}, count::Int = 3) where {T}` with the call `take(1)` is still refused, because its short form passes on a value of the type `Union{Nothing,Int}`. Part 3 gives it.
 
-**Open: the limit of a struct in the order of two methods,** found on 2026-12-24 by the session of the tuples. The fault is on `main`, and it is rare. For `struct Box{T<:Union{Int,String}}`, stock Julia compares two methods
-without the limit of the struct, and the compiler puts this limit into `Box{<:Real}` first:
+**The limit of a struct in the order of two methods,** on 2026-12-24, on the branch `union-without-a-type`. The session of the tuples found the fault, which is on `main`. Julia compares two methods by the types as
+they are written. `Box` has the limit of its struct, and a limit in the text stands in its place, also when no value is in only one of the two. The compiler put the limit of the struct into no type, so it saw `Box` as
+`Box{<:Any}`. The comparison now writes the limits of the structs into the types of both methods (`write_struct_limits`). For `struct Box{T<:Union{Int,String}}` and `struct Item{T<:Real}`:
 
-| Methods | The call `take(Box(1))` in Julia | The compiler |
+| Methods | Stock Julia | The compiler before | The compiler now |
+|---|---|---|---|
+| `take(::Item{<:Number})` and `take(::Item)` | the second method | the first method | the second method |
+| `take(::Item{T}) where {T<:Number}` and `take(::Item)` | the second method | the first method | the second method |
+| `take(::Item{<:Integer})` and `take(::Item)` | the first method | the first method | the first method |
+| `take(::Box{<:Union{Int,Float64}})` and `take(::Box)` | a `MethodError`, because no method wins | the first method | an error of the call |
+| `take(::Box{<:Real})` and `take(::Box)` | the second method, by a rule for two types where none is below the other | the first method | an error of the call |
+
+The last row is the rule of the language: when no method accepts fewer types, the call has an error. A limit that names another open type parameter of the same struct stays away, as in
+`struct Chain{K,V<:Vector{K}}` for `Chain`. `Item{T} where {T}` and `Item` are one slot in the language, and two methods in Julia.
+
+**The limit of a type parameter in the order of two methods,** on 2026-12-24, on the same branch. The table of the point above found it, and it is on `main`. For `f(x::T, y::Int) where {T<:Vector}` beside
+`f(x::Vector{S}, y::Integer) where {S}`, the call `f([1], 2)` had the error that none of the two accepts fewer types, and stock Julia runs the first one. The value for `T` has one exact type below `Vector`, so it fits
+`Vector{S}`. The comparison now gives each open part of such a limit an unknown type of its own (`close_unknown_limit!`). A limit in braces and a part that repeats are not the type of one value, so they stay open there.
+Two tables with 61 and 38 heads of methods compare each pair with `<:` of stock Julia (`compare_method_orders`).
+
+**Open: two methods that take the same calls, and Julia has two of them,** found on 2026-12-24 by the same tables. It is on `main`:
+
+| Methods | Stock Julia | The compiler |
 |---|---|---|
-| `take(::Box{<:Union{Int,Float64}})` and `take(::Box)` | a `MethodError`, because no method wins | the first method |
-| `take(::Box{<:Real})` and `take(::Box)` | the second method | the first method |
+| `f(::T, ::T) where {T<:Box}` and `f(::Box{S}, ::Box{S}) where {S}` | runs the first one, also when it is the first definition | runs the second one |
+| `f(::T, ::T) where {T<:Union{Box,Int}}` and `f(::Box{S}, ::Box{S}) where {S}` | a `MethodError`, because no method wins | runs the second one |
 
-A limit below that of the struct, as `Item{<:Integer}` for `struct Item{T<:Real}`, has the right order. The repair comes after the land of `exact-codes-land`.
+For Julia, a `Box{S}` with a free `S` is no exact type, so the second method is not below the first one. For `f(::T, ::T) where {T}`, both run the second one.
 
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
 number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.

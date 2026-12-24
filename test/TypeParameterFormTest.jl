@@ -717,6 +717,29 @@ const LOST_CALLS = [(index, values) for (index, (_, calls)) in enumerate(LOST_HE
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
 end
 
+# Two methods that take the values of a call. The limit of a struct is a part of `Amount`, and the limit of a type parameter has one exact type for each value. Each line has the heads
+# of the methods, and the values of the calls.
+const ORDER_HEADS = [
+    ["(value::Amount{<:Number})", "(value::Amount)"] => ["Amount(1)", "Amount(2.5)"],
+    ["(value::Amount{T}) where {T<:Number}", "(value::Amount)"] => ["Amount(1)"],
+    ["(value::Amount{<:Integer})", "(value::Amount)"] => ["Amount(1)", "Amount(2.5)"],
+    ["(value::Vector{<:Amount{<:Number}})", "(value::Vector{<:Amount})"] => ["[Amount(1)]"],
+    ["(value::Union{Nothing,Amount{<:Number}})", "(value::Union{Nothing,Amount})"] => ["Amount(1)", "nothing"],
+    ["(value::T, count::Int) where {T<:Vector}", "(value::Vector{S}, count::Integer) where {S}"] => ["[1], 2", "[1], true"],
+    ["(value::T, count::Int) where {T<:Amount}", "(value::Amount{S}, count::Integer) where {S<:Real}"] => ["Amount(1), 2", "Amount(1), true"],
+    ["(value::T, count::Int) where {T<:Union{Vector,Amount}}", "(value::Union{Vector{S},Amount{R}}, count::Integer) where {S,R}"] => ["[1], 2", "Amount(1), 2", "[1], true"],
+    ["(value::T, values::Vector{T}) where {T<:Vector}", "(value::Vector{S}, values) where {S}"] => ["[1], [[2]]", "[1], 3"]]
+
+@testset "the limits of a struct and of a type parameter give two methods their order" begin
+    # The answer must not depend on the order of the two definitions.
+    functions = [("order_$(index)_$place", orders, calls) for (index, (heads, calls)) in enumerate(ORDER_HEADS) for (place, orders) in enumerate((heads, reverse(heads)))]
+    definitions = string("struct Amount{T<:Real}\n    value::T\nend\n", join("function $name$head\n    return \"$(findfirst(==(head), sort(heads)))\"\nend\n" for (name, heads, _) in functions for head in heads))
+    calls = ["$name($values)" for (name, _, lists) in functions for values in lists]
+    text, runs = make_form_program(definitions, calls)
+    @test find_errors(ask_about(text)) == []
+    @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
+end
+
 # A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.
 const REPEATED_HEADS = [
     "(a::Vector{<:Tuple{T,T}}) where {T}" => ["[(1, 2)]", "[(1, \"a\")]", "Tuple{Any,Any}[]", "Tuple{Any,Int}[]", "Tuple{Vector,Vector}[]", "Tuple{Vector{Any},Vector{Any}}[]", "Tuple{Tuple{Any},Tuple{Any}}[]",

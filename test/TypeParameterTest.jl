@@ -537,6 +537,23 @@ end
     @test find_differences(MADE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
 
+# Two methods accept the same values and still have an order, because the limit of a struct is a part of `Amount`, and not of `Amount{<:Number}`.
+@testset "the limit of a struct is a part of a type in the order of two methods" begin
+    differences, order_count = compare_method_orders(LIMIT_HEADS)
+    @test differences == []
+    @test order_count > 200
+end
+
+# The value for `T` in `f(::T, ::Int) where {T<:Vector}` has one exact type, so it fits `Vector{S}`.
+@testset "the limit of a type parameter leaves a part open in the order of two methods" begin
+    differences, order_count = compare_method_orders(OPEN_LIMIT_HEADS)
+    # Each value has one exact type, so each call of the first method fits the other one. Julia looks at `Vector{S}` as at a type that is not exact. The plan has this as open:
+    # the two methods take the same calls, and Julia runs the other one.
+    @test differences == ["(::Vector{S}, ::Vector{S}) where {S} beside (::$name, ::$name) where {$parameters}: Julia has false, and the compiler true"
+                          for (name, parameters) in ("T" => "T<:Vector", "S" => "R,S<:Vector{R}")]
+    @test order_count > 60
+end
+
 # A call of `new` with types in braces names one type for each type parameter of the struct, and each type fits its limit.
 @testset "the types in the braces of new fit the struct" begin
     has_no_parameters = "Box has no type parameters, so nothing stands in braces behind it"
