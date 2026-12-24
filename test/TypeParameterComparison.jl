@@ -42,7 +42,7 @@ const TYPE_DEFINITIONS = """
     """
 
 const PLAIN_TYPES = ["Int", "Int", "String", "String", "Any", "Any", "Nothing", "Nothing", "Item", "Item", "Label", "Label", "Image", "Image", "Tray", "Tray",
-                     "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "AbstractString"]
+                     "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "AbstractString", "DataType", "Type"]
 const TYPE_COUNTS = ["Vector" => 1, "Holder" => 1, "NamedHolder" => 2, "Box" => 1, "Slot" => 2, "Shelf" => 1]
 
 "The text of the type of a tuple with names, whose parts have types that `make_part` gives."
@@ -119,7 +119,7 @@ function compare_random_types(random, count)
         shared = typeintersect(julia_type, julia_other)
         can_meet = Compiler.can_meet(program, type, other)
         if !can_meet
-            # The compiler has no type without a value, such as `Box{Union{}}`, and no type `Type`.
+            # The compiler has no type without a value, such as `Box{Union{}}`.
             shared === Union{} || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared")
         else
             narrowed = program.names.texts[Compiler.narrow_type(program, type, other)]
@@ -136,7 +136,8 @@ const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true",
                           "Image" => "Image(\"b\")", "Tray" => "Tray(Label(2))", "Signed" => "3", "Integer" => "UInt8(7)", "Real" => "2.5", "Number" => "3", "AbstractString" => "\"a\"",
                           "Vector" => "String[]", "Box" => "Box{Int}(3)", "Holder" => "Tray(Label(2))", "NamedHolder" => "Slot{Int,Any}(1, 2)", "Slot" => "Slot{Any,Int}(1, 2)",
                           "Shelf" => "Shelf{Int}([1])", "ItemBox" => "ItemBox{Item}(Label(1))", "Cell" => "Cell(1)", "Row" => "Cell[]", "Bin" => "Bin{String}(1, \"a\")", "NamedTuple" => "(b = 1,)",
-                          "Tuple" => "(1, \"a\")", "Tuple{}" => "()")
+                          "Tuple" => "(1, \"a\")", "Tuple{}" => "()",
+                          "DataType" => "Int", "Type" => "String")
 
 "The text of a value that fits a place of the type `text`. The value of `Box{<:Item}` is a `Box{Item}`."
 function make_fitting_value(text)

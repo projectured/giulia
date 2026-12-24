@@ -1175,6 +1175,27 @@ function can_be_undefined(checker::FunctionChecker, type::Int)::Bool
     return find_undefined_field(checker, type) != 0 || get_layout!(checker, type).is_mutable
 end
 
+# Whether a field of a struct can be without a value, so that each read of it needs a check. Each `new` of the struct fills the fields before it.
+function can_be_empty(checker::FunctionChecker, struct_type::Int, place::Int)
+    layout = get_layout!(checker, struct_type)
+    return layout.is_mutable && place > layout.filled_count && can_be_undefined(checker, layout.field_types[place])
+end
+
+# Whether a value of an exact type can have a field without a value.
+function has_empty_field(checker::FunctionChecker, type::Int)
+    names = checker.program.names
+    if is_plain_or_address(names, type) || is_vector_type(names, type) || is_tuple_type(names, type) || !has_layout(checker.program, type)
+        return false
+    end
+    first = get_layout!(checker, type).filled_count + 1
+    for place in first:length(get_layout!(checker, type).field_types)
+        if can_be_empty(checker, type, place)
+            return true
+        end
+    end
+    return false
+end
+
 # The place of the first field of a struct, or of the first part of a tuple, that is an address in an element without a value, or 0. A field of an open type is one,
 # also when it can be `nothing`, because only an element that is itself of such a type gets the value `nothing`.
 function find_undefined_field(checker::FunctionChecker, type::Int)
@@ -2458,7 +2479,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif leaves_part_open(program, node.name)
+        elseif leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
             add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
             return 0
         end
@@ -4682,7 +4703,8 @@ function uses_default_constructor(program::Program, name::Int, types::Vector{Int
     return ask(program, ASK_SELECTION, call) == get_text(names, constructor)
 end
 
-# The checks of the default constructor and of `new`: a value for each field, which the field can take. `types` are those of the values.
+# The checks of the default constructor and of `new`: a value for each field, which the field can take. `types` are those of the values. A call of `new` can give fewer
+# values, and the last fields are then empty.
 function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     type = find_type!(checker, name, node)
@@ -4690,9 +4712,11 @@ function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, type
     if type == 0 && has_braces(program.names, name)
         # The definition has the error, or the types in the braces do not fit it, so the layout has no fields.
         return 0
-    elseif length(node.children) != length(layout.field_names)
+    elseif length(node.children) > length(layout.field_names) || length(node.children) < length(layout.field_names) && !is_name_of_new(program.names, node.name)
         add_sure_error!(checker, node, combine_texts([get_text(program.names, name), " has ", make_number_text(length(layout.field_names)),
             " fields, it gets ", make_number_text(length(node.children)), " values"]))
+        return 0
+    elseif type != 0 && !check_empty_fields!(checker, node, name, layout)
         return 0
     end
     for index in 1:length(node.children)
@@ -4719,7 +4743,28 @@ function find_new_name(checker::FunctionChecker, node::Node)
     return node.name
 end
 
-# `new(...)` in a method of a struct makes a value of the struct from its fields, and `new{T}(...)` a value of `Box{T}` in a method of `Box`.
+# Whether a struct can be without a value in each field that a call of `new` leaves empty. An empty field that holds an address has the address 0. In a struct that can
+# not change, this address also says that an element of an array has no value, so such a struct needs a value there.
+function check_empty_fields!(checker::FunctionChecker, node::Node, name::Int, layout::Layout)
+    names = checker.program.names
+    first = length(node.children) + 1
+    if layout.is_mutable
+        return true
+    end
+    for index in first:length(layout.field_types)
+        type = layout.field_types[index]
+        # A field `value::T` can hold a number. Then only an exact code knows its type.
+        if (is_vector_type(names, type) || !names_unknown_type(names, type)) && can_be_undefined(checker, type)
+            add_sure_error!(checker, node, combine_texts(["`new` leaves the field ", get_text(names, layout.field_names[index]), " of ", get_text(names, name),
+                " without a value, which only a `mutable struct` permits"]))
+            return false
+        end
+    end
+    return true
+end
+
+# `new(...)` in a method of a struct makes a value of the struct from its fields, and `new{T}(...)` a value of `Box{T}` in a method of `Box`. It can leave the last fields
+# empty.
 function find_new_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names

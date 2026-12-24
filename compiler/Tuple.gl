@@ -120,10 +120,16 @@ end
 
 # The layout of a tuple type, which has no definition in a program. The obstacle is the first part whose type has an error.
 function ask_tuple_layout(program::Program, type::Int)::Layout
-    layout = make_layout(false)
-    layout.field_names = list_layout_names(program.names, type)
-    layout.field_types = get_part_types(program.names, type)
+    layout = make_tuple_fields(program.names, type)
     add_part_types!(program, layout)
+    return layout
+end
+
+# The layout of a tuple type with the names and the types of its parts, and without its type of LLVM.
+function make_tuple_fields(names::TextTable, type::Int)
+    layout = make_layout(false)
+    layout.field_names = list_layout_names(names, type)
+    layout.field_types = get_part_types(names, type)
     return layout
 end
 

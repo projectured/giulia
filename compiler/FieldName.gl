@@ -25,6 +25,11 @@ function make_field_use(call::Node)
     return use
 end
 
+# Whether a node is an `isdefined` with a symbol in its text, such as `isdefined(label, :size)`.
+function asks_for_field(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_ISDEFINED && length(node.children) == 2 && node.children[2].kind == NODE_FIELD_NAME
+end
+
 # The use of a field that a node is or stands for, or the node itself.
 function get_field_use(node::Node)
     if node.kind == NODE_CALL && node.name == NAME_GETFIELD && length(node.children) == 2
@@ -90,14 +95,14 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     return make_tuple_type(names, parts)
 end
 
-# Check the first value of a function such as `hasfield`, which is a type. Return whether it has no error.
+# Check the first value of a function such as `hasfield`, which is a type: a `DataType` or a value of the type `Type`. Return whether it has no error.
 function check_asked_type!(checker::FunctionChecker, node::Node)
     return check_type_value!(checker, node, node.children[1], find_value_type!(checker, node.children[1]))
 end
 
 # Check a value of a call that must be a type. `type` is the found type of the value. Return whether it has no error.
 function check_type_value!(checker::FunctionChecker, node::Node, asked::Node, type::Int)
-    if type != 0 && type != NAME_DATA_TYPE
+    if type != 0 && type != NAME_DATA_TYPE && type != NAME_TYPE_TYPE
         advice = ""
         if is_open_type(checker.program, type)
             advice = "; test it with `isa DataType` first"
@@ -201,6 +206,10 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
         elseif place != 0 && node.name == NAME_FIELDTYPE && is_union_type(names, layout.field_types[place])
             add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ",
                 get_text(names, layout.field_types[place]), ", and a union is no value in the language"]))
+            return false
+        elseif place != 0 && node.name == NAME_FIELDTYPE && layout.field_types[place] == NAME_TYPE_TYPE
+            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type Type, ",
+                "and the type Type as a value", NOT_CHECKED_YET]))
             return false
         end
     end
@@ -515,11 +524,14 @@ function write_field_names!(writer::LlvmWriter, node::Node)
     return write_converted!(writer, tuple, NAME_ANY, node.type)
 end
 
-# The type that a call asks for, as a value. `type` is 0 when only the run knows it. The value in a `typeof` can be a call, so the code computes it always.
+# The type that a call asks for, as a value, or the value in an `isdefined`. `type` is 0 when only the run knows it. The value in a `typeof` can be a call, so
+# the code computes it always.
 function write_asked_type!(writer::LlvmWriter, node::Node, type::Int)
     asked = node.children[1]
-    if type == 0
+    if type == 0 && node.name == NAME_ISDEFINED
         return write_value!(writer, asked)
+    elseif type == 0
+        return write_converted!(writer, write_value!(writer, asked), asked.type, NAME_DATA_TYPE)
     elseif node.name == NAME_ISDEFINED
         write_value!(writer, asked)
     elseif asked.kind == NODE_CALL
@@ -528,11 +540,37 @@ function write_asked_type!(writer::LlvmWriter, node::Node, type::Int)
     return write_type_value!(writer, type)
 end
 
+# `isdefined(value, name)` for a struct with a field that can be empty. With a symbol in the text, the code compares the address in the field with 0. For a name that is
+# a value, the run process looks for the field and does this.
+function write_defined_question!(writer::LlvmWriter, node::Node, type::Int)
+    checker = writer.checker
+    object = write_value!(writer, node.children[1])
+    name = node.children[2]
+    if name.kind == NODE_FIELD_NAME && name.target == 0
+        return get_flag_text(has_named_field(checker.program, type, name))
+    elseif name.kind == NODE_FIELD_NAME && !can_be_empty(checker, type, name.target)
+        return get_flag_text(true)
+    elseif name.kind == NODE_FIELD_NAME
+        field_type = get_layout!(checker, type).field_types[name.target]
+        address = write_place_address!(writer, object, type, name.target)
+        value = add_value!(writer, ["load ", get_llvm_type!(checker, field_type), ", ptr ", address])
+        return add_value!(writer, write_address_test!(writer, value, field_type))
+    end
+    called = write_called_name!(writer, node)
+    note_node!(writer, node)
+    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_FIELDS), "(ptr %table, i64 ", called.slot, ", i64 ", make_number_text(FIELD_QUESTION_DEFINED),
+        ", ptr ", object, ", i64 ", called.symbol, ")"])
+    return add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+end
+
 # `hasfield`, `isdefined`, `fieldtype` and `fieldcount`. The text of the program gives the answer about a symbol and a type that the compiler knows.
 function write_field_question!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     program = checker.program
     type = get_asked_type(program, node)
+    if type != 0 && node.name == NAME_ISDEFINED && has_empty_field(checker, type)
+        return write_defined_question!(writer, node, type)
+    end
     asked = write_asked_type!(writer, node, type)
     if type != 0 && node.name == NAME_FIELDCOUNT
         return make_number_text(count_fields(program, type))

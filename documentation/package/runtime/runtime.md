@@ -123,7 +123,7 @@ names the call and the methods. So a call that finds its method pays nothing for
 the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
-A row holds up to four types itself, so most calls read only the row. The types of a call with more values lie in a second array.
+A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
 
 ### A test with a type that leaves a part open
 
@@ -156,6 +156,10 @@ The process keeps a table of the types that it knows, by the name before the bra
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
+- **`make_type` keeps the last types that it gave,** by the address of the form and the types of the type parameters. A loop that makes the same types again reads no form, which takes about half of the
+  instructions away. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
+- **The two files `TypeMatch.h` and `MadeType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code runs one time
+  for each list of types.
 - **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
 - **A type parameter outside of its limit** stops the run with "not in the language yet", where Julia throws a `TypeError`.
 - **A made type stays** until the process ends. Only a run whose program never changes can make one: that of a test, of a call, of a profile and of an executable. The run of a program with `giulia run`

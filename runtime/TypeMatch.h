@@ -61,11 +61,11 @@ static void add_member(TypeMatch *match, TypeSet *set, int64_t type) {
     set->types[set->count++] = type;
 }
 
-// Adds a type, or each member of a union. `Any` is one type here.
+// Adds a type, or each member of a union. `Any` and `Type` are one type here.
 static void add_type(TypeMatch *match, TypeSet *set, int64_t type) {
     const TypeDescription *description = read_type(match->table, type, match->reads);
     const int64_t *members = description->places + description->place_count;
-    if (description->kind != DESCRIPTION_UNION || members[1] == 0) {
+    if (!has_members(description)) {
         add_member(match, set, type);
         return;
     }

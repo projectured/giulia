@@ -1,7 +1,7 @@
 # General codes: a call with a value of an open type selects a method with type parameters when the program runs, and its code runs for each list of types. Each call is
 # compared with stock Julia.
 
-load_helpers("CallComparison", "LanguageRun", "LanguageText")
+load_helpers("CallComparison", "LanguageRun", "LanguageText", "NewServerUse")
 
 using Random: Xoshiro
 
@@ -236,6 +236,13 @@ end
     # A default value of a keyword that does not have the declared type ends the run as in stock Julia, after each other default value is computed.
     text, runs = make_call_program(program * "function keep(value::T; other::T = hide(1))::String where {T}\n return \"kept\"\nend\n", ["keep(hide(1))", "keep(hide(\"x\"))"])
     @test [call.text for call in run_calls(compile_program(text), runs)] == ["kept", "no method"]
+    # A struct that can not change has no empty field that holds an address, and only the run knows whether the field `value` holds one.
+    row = "struct Row{T}\n size::Int\n value::T\n function Row{T}(size::Int) where {T}\n  return new{T}(size)\n end\nend\n"
+    make_row = "function make_row(value::T) where {T}\n row = Row{T}(5)\n return string(row.size)\nend\n"
+    text, runs = make_call_program(program * row * make_row, ["make_row(1)", "make_row(hide(1))"])
+    exact, general = run_calls(compile_program(text), runs)
+    @test (exact.text, general.outcome) == ("5", Giulia.stopped)
+    @test general.text == "a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows,$NOT_IN_RUN"
 end
 
 # In a general code, `values::Vector{T}` is an array whose element type only the run knows, and each element is a value of an open type.
@@ -964,4 +971,211 @@ const HELD_CALLS = ["$name(hide($value), hide($other))" for (index, name) in enu
     differences = find_call_differences(HELD_VALUES, HELD_CALLS)
     @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of"), differences) == []
     @test length(differences) < 10
+end
+
+# The program of an instance can change, so a run there makes no type of its own. It finds each type of the program, also after an update.
+@testset "a general code in an instance finds the types of the program after an update" begin
+    with_new_server(mktempdir()) do send
+        make_text(field, value, shown) = """
+            struct Box{T}
+                value::T$field
+            end
+            function make(value::T) where {T}
+                return Box{T}(value$value)
+            end
+            function read(box::Box{T}) where {T}
+                return string(box.value isa T, " ", box isa Box{Int}$shown)
+            end
+            """
+        others = """
+            function hide(value)::Any
+                return value
+            end
+            function read_open(value)
+                return read(hide(make(hide(value))))
+            end
+            function main()
+                return nothing
+            end
+            """
+        ask(call) = last(send("evaluate", "work", call))
+        refusal = "\"outcome\": \"stopped\", \"reason\": \"a type that no text of the program names, in a run whose program can change, is not in the language yet"
+        @test first(send("set", "main"; input = make_text("", "", "") * others)) == 0
+        @test first(send("start", "main", "work")) == 0
+        @test contains(ask("read_open(1)"), "\\\"true true\\\"") && contains(ask("read_open(\"a\")"), refusal)
+        # A field more changes the value that a general code makes. `Box{String}` comes with the function that names it.
+        @test first(send("set", "main"; input = make_text("\n    count::Int", ", 2", ", \" \", box.count") * "function read_text()\n    return read(hide(Box{String}(\"b\", 1)))\nend\n")) == 0
+        @test first(send("update", "work")) == 0
+        @test contains(ask("read_open(1)"), "\\\"true true 2\\\"") && contains(ask("read_text()"), "\\\"true false 1\\\"") && contains(ask("read_open(\"a\")"), "\\\"true false 2\\\"")
+    end
+end
+
+# `DataType` is below `Type`, and `Type` is not below `DataType`, although each value of the type `Type` in the language is a `DataType`. The run process keeps this for the tests of a
+# value, for the choice of a method, and for the unions that it makes.
+const ABSTRACT_TYPE_PROGRAM = """
+    struct Box{T}
+        value::T
+    end
+    struct Two{A,B}
+        first::A
+        second::B
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function test_value(value)
+        return string(value isa Box{<:DataType}, " ", value isa Box{<:Type}, " ", value isa Box{Type}, " ", value isa Box{DataType}, " ", value isa Box{<:Union{Nothing,DataType}}, " ",
+                      value isa Box{<:Union{Nothing,Type}}, " ", value isa Vector{<:DataType}, " ", value isa Vector{<:Type}, " ", value isa Two{<:DataType,Int})
+    end
+    function choose(value)
+        return "a value"
+    end
+    function choose(box::Box{T}) where {T<:Type}
+        return "a type"
+    end
+    function choose(box::Box{T}) where {T<:DataType}
+        return "a data type"
+    end
+    function compare(a, b)
+        return "different"
+    end
+    function compare(a::Box{S}, b::Box{T}) where {T,S<:T}
+        return "below"
+    end
+    function compare(a::Box{T}, b::Box{T}) where {T}
+        return "the same"
+    end
+    function test_union(box::Box{T}, other) where {T}
+        made = Box{Union{Nothing,T}}(nothing)
+        open = hide(made)
+        return string(open isa Box{Union{Nothing,Type}}, " ", open isa Box{Union{Nothing,DataType}}, " ", open isa Box{Any}, " ", hide(Box{T}(box.value)) isa Box{DataType}, " ",
+                      other isa Box{Union{Nothing,T}}, " ", other isa T)
+    end
+    """
+const ABSTRACT_TYPE_VALUES = ["Box{Type}(Int)", "Box{DataType}(Int)", "Box{Any}(Int)", "Box{Union{Nothing,Type}}(Int)", "Box{Union{Nothing,DataType}}(Int)", "Box{Int}(1)", "Box{Nothing}(nothing)",
+                              "Type[Int]", "DataType[Int]", "Two{Type,Int}(Int, 1)", "Two{DataType,Int}(Int, 1)", "Int"]
+const ABSTRACT_TYPE_CALLS = [["$name(hide($value))" for name in ("test_value", "choose") for value in ABSTRACT_TYPE_VALUES];
+                             ["$name(hide($value), hide($other))" for name in ("compare", "test_union") for value in ABSTRACT_TYPE_VALUES[1:7] for other in ABSTRACT_TYPE_VALUES]]
+
+@testset "the type Type is not below DataType in a run" begin
+    @test find_call_differences(ABSTRACT_TYPE_PROGRAM, ABSTRACT_TYPE_CALLS) == []
+end
+
+# In a general code, `new{T}()` leaves fields without a value, and only the run knows which of them are `nothing` or 0. A new array has the same elements. The body of the try reads a
+# field whose value is absent.
+const EMPTY_PROGRAM = SHOWN_TYPES * """
+    mutable struct Slot{T}
+        value::T
+        other::Union{Nothing,T}
+        items::Vector{T}
+        pair::Union{Nothing,Int,T}
+        size::Int
+        function Slot{T}() where {T}
+            slot = new{T}()
+            slot.size = 5
+            return slot
+        end
+        function Slot{T}(value) where {T}
+            return new{T}(value)
+        end
+        function Slot{T}(value, other) where {T}
+            slot = new{T}(value, other)
+            slot.size = 7
+            slot.items = T[value]
+            return slot
+        end
+    end
+    maintains(Slot, slot -> slot.size < 9)
+    function read_field(slot, name)
+        try
+            if name == "value"
+                return show_value(slot.value)
+            elseif name == "other"
+                return show_value(slot.other)
+            elseif name == "pair"
+                return show_value(slot.pair)
+            end
+            return show_value(slot.items)
+        catch exception
+            return string("caught ", exception isa UndefRefError)
+        end
+    end
+    function read_empty(value::T) where {T}
+        slot = Slot{T}()
+        text = string(isdefined(slot, :value), isdefined(slot, :other), isdefined(slot, :items), isdefined(slot, :pair), slot.size)
+        text = string(text, read_field(slot, "other"), read_field(slot, "items"), read_field(slot, "pair"))
+        if !isdefined(slot, :value)
+            text = string(text, read_field(slot, "value"))
+        end
+        slot.value = value
+        slot.other = value
+        slot.pair = 3
+        slot.items = [value]
+        return string(text, read_field(slot, "value"), read_field(slot, "other"), read_field(slot, "items"), read_field(slot, "pair"), slot isa Slot{T})
+    end
+    function read_first(value::T, other) where {T}
+        slot = Slot{T}(value)
+        filled = Slot{T}(value, other)
+        return string(read_field(slot, "value"), read_field(slot, "other"), read_field(slot, "pair"), read_field(filled, "other"), read_field(filled, "items"), filled.size)
+    end
+    function read_array(value::T) where {T}
+        items = Vector{Union{Nothing,T}}(undef, 2)
+        items[1] = value
+        text = show_value(items[1])
+        try
+            text = string(text, show_value(items[2]))
+        catch exception
+            text = string(text, "caught ", exception isa UndefRefError)
+        end
+        return text
+    end
+    mutable struct Counted{T}
+        value::T
+        count::Int
+        function Counted{T}(value) where {T}
+            return new{T}(value)
+        end
+        function Counted{T}(value, count::Int) where {T}
+            counted = new{T}(value)
+            counted.count = count
+            return counted
+        end
+    end
+    maintains(Counted, counted -> counted.count > 0)
+    function change_slot(value::T, size::Int) where {T}
+        slot = Slot{T}()
+        slot.size = size
+        return string(slot.size)
+    end
+    function count_value(value::T, count::Int) where {T}
+        if count < 0
+            return string(Counted{T}(value).count)
+        end
+        return string(Counted{T}(value, count).count)
+    end
+    function run_condition(text::String)
+        if text == "change"
+            return change_slot(hide(text), 8)
+        elseif text == "broken change"
+            return change_slot(hide(1), 9)
+        elseif text == "count"
+            return count_value(hide(text), 3)
+        elseif text == "broken count"
+            return count_value(hide(text), 0)
+        end
+        return count_value(hide(1), -1)
+    end
+    """
+# In Julia, a field of the type `Box{Union{Nothing,Int}}` that nobody wrote has a value with any bits.
+const EMPTY_VALUES = filter(!=("Box{Union{Nothing,Int}}(1)"), MADE_VALUES)
+const EMPTY_CALLS = [["$name(hide($value))" for name in ("read_empty", "read_array") for value in EMPTY_VALUES];
+                     ["read_first(hide($value), hide($other))" for value in EMPTY_VALUES for other in (value, "nothing")]]
+
+@testset "a general code leaves fields and elements without a value" begin
+    @test find_call_differences(EMPTY_PROGRAM, EMPTY_CALLS) == []
+    withenv(() -> (@test find_call_differences(EMPTY_PROGRAM, EMPTY_CALLS[1:12]) == []), "GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+    results = [result.text for result in run_calls(compile_program(EMPTY_PROGRAM), ["run_condition" => text for text in ("change", "count", "broken change", "broken count", "broken new")])]
+    @test results[1:2] == ["8", "3"]
+    @test contains(results[3], "broke `slot.size < 9` of `Slot`, with slot = Slot{Int64}(") && contains(results[4], "broke `counted.count > 0` of `Counted`, with counted = Counted{String}(")
+    @test contains(results[5], "broke `counted.count > 0` of `Counted`, with counted = Counted{Int64}(1, 0)")
 end

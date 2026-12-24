@@ -936,7 +936,7 @@ function write_bits_test!(writer::LlvmWriter, value::String, type::Int)::String
     end
     answer = "true"
     if !has_value_types(names, type)
-        if !is_bits_type(checker.program, type)
+        if !is_bits_type(checker, type)
             answer = "false"
         end
         return answer
