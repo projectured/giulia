@@ -1612,13 +1612,17 @@ not change it: `get_exception_name` of `compiler/Condition.gl` reads the name fr
 
 These rows hold the three branches together: `names-as-values`, `four-signs` and this step. Each row that is worse needs the word of the owner before the land.
 
-**The random comparisons on this commit,** each from the seed 1000, with no difference: `prints` 24 rounds, `instances` 8, `language` 16, `executables` 8, `builds` 8, `structs` 16, `type-parameters` 8, `numbers` 24, `operations` 16, `library` 16 and `programs` 24.
-A process of `executables` or `builds` needs up to 4,025 MB, because it holds the program of the compiler.
+**The random comparisons,** each from the seed 1000, with no difference: `prints` 24 rounds, `instances` 8, `language` 16, `executables` 8, `builds` 24, `structs` 16, `type-parameters` 8, `numbers` 24, `operations` 16, `library` 16,
+`programs` 24, `printer` 40, `reader` 32, `servers` 8, `store` 8, `agents` 16, `questions` 8, `binder` 8, `collect` 24, `merges` 16, `small-merges` 40, `tasks` 24, `scopes` 24, `loads` 200, `memory` 16, and the round
+`instances` 202612400200. A process of `executables` or `builds` needs up to 4,025 MB, because it holds the program of the compiler.
+
+**`proof` had a difference with the seed 1007, and it was a gap of the comparison.** A random edit made `0:ncodeunits(text)` out of `1:ncodeunits(text)` in the helper `read_text` of the random programs. Giulia and Julia
+stop at the index 0 of the same text, and the comparison did not count a `BoundsError` of Julia as a stop. Now it does.
+
+**`SelfCompileTest` can use 4,500 MB too.** Its peak is 3,483 MB: the program of the compiler with 1,831 MB, its summaries with 848 MB, the answers of two edits with 351 MB, and Julia. All of it is free after the test.
 
 **Open before the land:**
 
-- [ ] The other kinds: `printer`, `reader`, `memory`, `questions`, `agents`, `servers`, `store`, `proof`, `collect`, `binder`, `merges`, `small-merges`, `tasks`, `scopes`, `loads`, the other 16 rounds of `builds`, and the round `instances` 202612400200.
-- [ ] The test files that run only on GitHub, again after the repair of the build.
 - [ ] One more run of all local files for the budget.
 - [ ] The merge with the entries that land before. The operation `OPERATION_LAST_INDEX` gets the number 39 there, and `is_comparison` in `compiler/OpenOperation.gl` gets the upper end `OPERATION_IS_LESS`, which has the number 38 here. Then the seed comes again.
 

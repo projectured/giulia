@@ -19,9 +19,10 @@ const FILES_ONLY_ON_GITHUB = ["CloneTest", "TestProgramTest", "ProofTest", "Kept
                               "CheckedProgramTest", "FaultsTest", "ReaderProgramTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
-# The files that can use more memory than the others, in MB. `KeptAnswerTest` edits the compiler, so it holds the program of the compiler, which needs about
-# 1,900 MB with 2,748 functions and grows with each new one. Each round needs up to 1,100 MB more, and Julia the rest. The peak is about 4,000 MB.
-const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 4500)
+# The files that can use more memory than the others, in MB. The files that hold the program of the whole compiler have 4,500 MB, because this program grows with the
+# compiler: it needs about 1,900 MB with 2,748 functions. The summaries of `SelfCompileTest` need 850 MB more and its two edits 350 MB, and a round of
+# `KeptAnswerTest` needs up to 1,100 MB more. The rest is the memory of Julia. The peaks are about 3,500 MB and 4,000 MB.
+const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 4500, "SelfCompileTest" => 4500)
 
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
 
