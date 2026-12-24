@@ -385,13 +385,15 @@ The results of step 4, on 2026-12-24, in jobs with 2 cores beside other work on 
 
 | | Result | Holds |
 |---|---|---|
-| 1 | At the safety levels 1 and 0, 33 µs against 34 µs in Julia. At the default level 2, 244 to 255 µs. | at the levels 1 and 0 |
+| 1 | 34 to 35 µs at the default safety level 2, and 33 to 35 µs at the level 1, against 34 µs in Julia. | yes |
 | 2 | 36.3 µs against 34.4 µs in Julia, which is 1.06 times, at the level 2. Each of the 201 rectangles of a frame has a `Ref`. | yes |
 | 4 | 2.3 s, with the start of the server | no, as before |
 
-**The cause for measure 1** is not this step. Since the fact `same_result`, each `unsafe_load` at the level 2 first asks whether a method that declares `same_result` is active. LLVM does not know that the
-code behind this check ends the run, so it reads the word of the machine in each pass and makes no vector instructions. **Trial:** with `noreturn` and `unreachable` behind the call in `write_read_helper`
-of `CMemory.gl`, which are two lines, the level 2 needs 34 µs. The trial is not in the branch. **The owner decides** whether step 4 takes it.
+**The check before each read** made measure 1 slow at the level 2 before a repair in this step: 249 to 251 µs. Since the fact `same_result`, each `unsafe_load` at this level first asks whether a
+method that declares `same_result` is active. LLVM did not know that the code behind this check ends the run, so it read the word of the machine in each pass and made no vector instructions. Now
+the call in `write_read_helper` of `CMemory.gl` is `noreturn`, with `unreachable` behind it. This is true, because the function of the slot tests the same word with the same condition and then calls
+`stop`. An executable for each x86-64 processor needs 106 to 107 µs, where it needed 247 to 252 µs. The owner approved the repair on 2026-12-24. The test is "at level 2, a loop that reads the memory
+of C has vector instructions" of [LanguageTest.jl](../../test/LanguageTest.jl), which fails without the repair.
 
 ## 9. Not in this plan
 

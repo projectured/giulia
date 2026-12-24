@@ -552,6 +552,8 @@ define i64 @f$0(ptr %table, ptr %numbers, i64 %count) {
 At the safety level 2, the helper `@check_effect` reads the two words of [the active declaration](#the-declaration-that-is-active) before each write. When one
 of them is not 0, it calls the code of the slot `unsafe_store!`, which ends the run with the reason. The helper `@check_read` does this before each `unsafe_load`
 when the declaration `same_result` is active, and `copy_c_text` has this check for `unsafe_string`. A run calls the code of a slot of the memory only there.
+The call in `@check_read` is `noreturn`, because this code tests the same word again and then always ends the run. So LLVM takes the check out of a loop that
+only reads and computes, and the loop has vector instructions at the level 2 too.
 
 ## Symbols
 

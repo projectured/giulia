@@ -3401,9 +3401,10 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
 - **Rejected:** a check of the address before each read. Only the kernel knows which memory is there, so each read would need a call of the system, and a wrong address inside
   of this memory would still pass. Also rejected: the slot of each C function that gave the address as the reason, because the numbers of an address have no such mark.
 - **Cost:** a test that reads the memory of C runs with each `test`, also when it gives the same each time.
+  At the safety level 2, a loop that only reads and computes checks `same_result` one time: LLVM knows that a check which fails ends the run, so it takes the check out of the loop.
 - **Shown by:** "a program and C exchange random plain structs" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library, the program and stock Julia
   agree about 1,000 structs of 25 types; "a run that reads or writes the memory of C marks it, and a wrong address ends it" and "a run at level 2 ends when a method that declares reaches a
-  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; and "a test that uses the memory of C runs each time" of [ServerTest.jl](../../test/ServerTest.jl) and
+  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; "at level 2, a loop that reads the memory of C has vector instructions" there; and "a test that uses the memory of C runs each time" of [ServerTest.jl](../../test/ServerTest.jl) and
   [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 148. The form of the data that somebody made only grows
