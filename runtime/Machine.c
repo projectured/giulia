@@ -928,34 +928,41 @@ static void set_room(Array *array, int64_t room) {
     ((int64_t *)array->elements)[-1] = room;
 }
 
-// Whether the places of the elements that a full array dropped are room enough for more elements. So an array has the same room in each run, also in a traced
-// run, which moves the array.
-static bool has_dropped_room(const Array *array) {
-    const int64_t dropped = get_dropped(array);
-    return __builtin_expect(dropped > 0 && dropped >= array->count, 0);
-}
-
 static int64_t get_larger_room(const Array *array) { return array->room < 4 ? 8 : 2 * array->room; }
 
-// Gives the array room for two times as many elements at another place, or the same places again when it dropped as many elements as it has. The bytes of
-// the same places are new ones only in a traced run, so `count_memory` leaves them out.
-void move_array(char **table, Array *array, int64_t size) {
-    const bool has_room = has_dropped_room(array);
-    int64_t room = has_room ? array->room + get_dropped(array) : get_larger_room(array);
+// Moves the elements of an array to another place, which has room for `room` elements.
+static void move_elements(char **table, Array *array, int64_t room, int64_t size) {
     char *elements = make_elements(table, get_type(array), room, size);
-    if (has_room) get_machine(table)->touched_values->uncounted += round_size(ELEMENTS_START + room * size);
     if (array->count > 0) memcpy(elements, array->elements, array->count * size);
     array->elements = elements;
     array->room = room;
 }
 
-// Does the same for an array that dropped elements. When it dropped as many as it has, the elements move to the start of their block, and the places of
+// Whether a full array dropped as many elements as it has. Then the places of the dropped ones are its new room.
+static bool has_dropped_room(const Array *array) {
+    const int64_t dropped = get_dropped(array);
+    return dropped > 0 && dropped >= array->count;
+}
+
+// The `grow` of a traced run, which moves the array each time. The array gets the same room as in another run. When this room is the places of the dropped
+// elements, another run takes no memory for it, so `count_memory` leaves its bytes out.
+void move_array(char **table, Array *array, int64_t size) {
+    if (!has_dropped_room(array)) {
+        move_elements(table, array, get_larger_room(array), size);
+        return;
+    }
+    const int64_t room = array->room + get_dropped(array);
+    move_elements(table, array, room, size);
+    get_machine(table)->touched_values->uncounted += round_size(ELEMENTS_START + room * size);
+}
+
+// Gives more room to an array that dropped elements. When it dropped as many as it has, the elements move to the start of their block, and the places of
 // the dropped ones are room again. This costs one move for each `popfirst!` at most. The search reads the whole block, so when an element has a
 // pointer, the old places of the elements get 0. Those of the dropped ones hold no pointer.
 __attribute__((noinline)) static void grow_after_drops(char **table, Array *array, int64_t size) {
     int64_t dropped = get_dropped(array);
     if (!has_dropped_room(array)) {
-        move_array(table, array, size);
+        move_elements(table, array, get_larger_room(array), size);
         return;
     }
     char *start = array->elements - dropped * size;
@@ -965,22 +972,23 @@ __attribute__((noinline)) static void grow_after_drops(char **table, Array *arra
     array->room += dropped;
 }
 
-// Gives the array more room as `move_array`, but an array at the end of the used memory stays in its place when the room has space. Whether it stays
-// depends on its place, and the bytes that a call makes must not depend on it: so `count_memory` counts it as an array that moved.
+// Gives the array room for two times as many elements at another place. An array at the end of the used memory stays in its place when the room has space.
+// Whether it stays depends on its place, and the bytes that a call makes must not depend on it. So `count_memory` counts it as an array that moved, whose
+// old block stays behind.
 static void grow_array(char **table, Array *array, int64_t size) {
     if (__builtin_expect(get_dropped(array) > 0, 0)) {
         grow_after_drops(table, array, size);
         return;
     }
     Machine *machine = get_machine(table);
-    int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
-    if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
-        move_array(table, array, size);
+    int64_t room = get_larger_room(array), old = round_size(array->room * size), added = round_size(room * size) - old;
+    if (array->room == 0 || array->elements + old != machine->next || added > machine->end - machine->next) {
+        move_elements(table, array, room, size);
         return;
     }
     allocate_memory(table, added);
     set_room(array, room);
-    machine->touched_values->uncounted -= round_size(ELEMENTS_START + room * size) - added;
+    machine->touched_values->uncounted -= ELEMENTS_START + old;
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
