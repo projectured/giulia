@@ -1554,6 +1554,13 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 - **`SelfCompileTest` needs less memory.** It went over its limit of 3,500 MB, because each branch adds methods to the compiler, and the summaries need about 250 kB for each method. `own-show` alone needs up to 3,196 MB, `exact-types` up to 3,461 MB,
   and all three together 3,617 MB. The second test now makes a program of its own without machine code. Then the file needs up to 3,390 MB, for 0.3 % more of the budget.
 
+**The checks of the trial merge** 08834f5c, with `exact-types` 53ad2688 and `buffer-and-native` 6c294813: twelve kinds of random comparisons have no difference (`prints` 24 rounds, `structs` 16, `executables` 8, `language` 16, `type-parameters` 8, `programs` 24, `memory` 8, `proof` 8,
+`agents` 16, `servers` 8, `store` 8, `collect` 24). `builds` and the exact measures did not run. All test files pass but three, and none of the three is a fault of this step:
+
+- `HolderTest` fails by chance on a busy machine, at a check of `exact-types` and at an older one.
+- `ReaderComparisonTest` needs the repair f5c5f238 of `exact-types`.
+- `CloneTest` uses 17.5 % of the budget, and one file can use 13 %. The new seed comes with the real merge.
+
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.
 
