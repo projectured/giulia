@@ -1358,6 +1358,38 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an update reads a variable with the struct of the program of now, also when the call of the struct has an error" begin
+        make_program(field, body, row_type) = """
+            mutable struct Label
+                text::String
+            end
+            mutable struct Row
+                size::$row_type
+            end
+            struct Adder
+                $field
+            end
+            function (adder::Adder)(value::Int)
+                return $body
+            end
+            function hold(value::Any)
+                return value
+            end
+            """
+        with_instance_server(; program = make_program("label::Label", "value", "Int")) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "held = hold(Adder(Label(\"a\")))\nnothing")["code"] == 0
+            ask_json(send, "forget", "a", "held")
+            # The table keeps the entry of the struct with a label, because the call of the new one has an error.
+            set_program!(send, make_program("amount::Int", "value + other", "Int"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "adder = Adder(12345)\nrow = Row(1)\nnothing")["code"] == 0
+            set_program!(send, make_program("amount::Int", "value + other", "Float64"))
+            @test list_old_values(ask_json(send, "update", "a")) == [("Row", 1, ["row"])]
+            @test ask_json(send, "evaluate", "a", "adder.amount")["value"] == "12345"
+        end
+    end
+
     @testset "a struct in braces that is gone refuses an update as long as a value has it in its type" begin
         text = """
             struct Card

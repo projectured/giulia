@@ -78,7 +78,9 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     append_word!(bytes, INSTANCE_UPDATE)
     append_word!(bytes, merged)
     append_instance_text!(bytes, branch)
-    lost = append_old_types!(bytes, store, comparison, state, found, has_changes)
+    reached = find_variable_slots(bound.program, state)
+    lost = list_lost_variables!(comparison, state, reached)
+    append_old_types!(bytes, store, comparison, state, found, reached, lost, has_changes)
     append_bytes!(bytes, changes)
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     if length(reader.bytes) == 0
@@ -440,22 +442,47 @@ function has_type_values(names::TextTable, state::InstanceState, found::Instance
     return has_number(found.types, NAME_DATA_TYPE)
 end
 
-# Append the part of the request `update` that says which values can not stay. `has_changes` says whether an entry of a type changes. Return the places in
-# `state.names` of the variables whose type alone says that they can not stay. The instance can not see that: the type of the place is gone, or the description
-# of the type needs code with an error.
-function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeComparison, state::InstanceState, found::InstanceTypes, has_changes::Bool)
-    old = comparison.old.program
-    names = old.names
-    # A value that lies in a variable has no number before it, so the table can lack its type.
-    needed = Int[]
+# The slots that the descriptions of the types of the variables reach, in the program of the instance. A value that lies in a variable has no number before it, so the
+# table can lack its type. It can also have the entry from before an update whose program has an error in the call of the struct. A type whose description needs
+# code with an error is not among them.
+function find_variable_slots(program::Program, state::InstanceState)
+    slots = Int[]
     for text in state.types
-        type = get_number!(names, text)
-        slot = get_type_slot(names, type)
-        if !has_number(found.types, type) && !has_number(needed, slot)
-            push!(needed, slot)
+        slot = get_type_slot(program.names, get_number!(program.names, text))
+        if !has_number(slots, slot)
+            push!(slots, slot)
         end
     end
-    reached = find_reached_slots(old, ASK_CODE, list_good_slots(old, needed))
+    return find_reached_slots(program, ASK_CODE, list_good_slots(program, slots))
+end
+
+# The places in `state.names` of the variables whose type alone says that they can not stay. The instance can not see that: the type of the place is gone, or it
+# has no entry for the type. `reached` has the slots of `find_variable_slots`.
+function list_lost_variables!(comparison::TypeComparison, state::InstanceState, reached::Vector{Int})
+    old = comparison.old.program
+    lost = Int[]
+    for index in 1:length(state.names)
+        type = get_number!(old.names, state.types[index])
+        if find_old_kind!(comparison, type) != KEPT_TYPE && (!has_number(reached, get_type_slot(old.names, type)) || is_open_type(old, type))
+            push!(lost, index)
+        end
+    end
+    return lost
+end
+
+# Append a list of pairs of numbers after its length.
+function append_pairs!(bytes::Vector{UInt8}, numbers::Vector{Int})
+    append_word!(bytes, div(length(numbers), 2))
+    for number in numbers
+        append_word!(bytes, number)
+    end
+end
+
+# Append the part of the request `update` that says which values can not stay: the entries of the types of the variables, the kinds of the types, the pairs, the
+# flags and the variables. `has_changes` says whether an entry of a type changes. `lost` has the variables of `list_lost_variables!`.
+function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeComparison, state::InstanceState, found::InstanceTypes, reached::Vector{Int}, lost::Vector{Int}, has_changes::Bool)
+    old = comparison.old.program
+    names = old.names
     known = InstanceTypes(copy(found.types), copy(found.numbers))
     for slot in reached
         if is_type_slot(names, slot) && !has_number(found.types, get_slot_type(names, slot))
@@ -476,52 +503,39 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     if has_changes && has_type_values(names, state, known)
         flags = UPDATE_HAS_NEW_TYPES
     end
-    lost = Int[]
-    for index in 1:length(state.names)
-        type = get_number!(names, state.types[index])
-        if find_old_kind!(comparison, type) != KEPT_TYPE && (!has_number(known.types, type) || is_open_type(old, type))
-            push!(lost, index)
-        end
-    end
     if length(lost) > 0
         flags = flags + UPDATE_ONLY_CHECKS
     end
     # When each value can stay, the instance needs no search and no entry.
     variable_count = length(state.names)
+    sent = reached
     if length(kinds) == 0 && length(pairs) == 0 && flags == 0
-        reached = Int[]
         variable_count = 0
+        sent = Int[]
     end
-    use = use_code!(old, reached, String[])
+    use = use_code!(old, sent, String[])
     if use.fault != ""
         error(use.fault)
     end
-    append_entries!(bytes, store, old, state, reached, use, Int[], SlotNames(Int[], String[]))
-    append_word!(bytes, div(length(kinds), 2))
-    for number in kinds
-        append_word!(bytes, number)
-    end
-    append_word!(bytes, div(length(pairs), 2))
-    for number in pairs
-        append_word!(bytes, number)
-    end
+    append_entries!(bytes, store, old, state, sent, use, Int[], SlotNames(Int[], String[]))
+    append_pairs!(bytes, kinds)
+    append_pairs!(bytes, pairs)
     append_word!(bytes, flags)
     append_word!(bytes, variable_count)
     for index in 1:variable_count
         append_instance_text!(bytes, state.names[index])
-        place = find_number_place(known.types, get_number!(names, state.types[index]))
-        if place == 0
-            append_word!(bytes, 0)
-        else
-            append_word!(bytes, known.numbers[place])
+        slot = get_type_slot(names, get_number!(names, state.types[index]))
+        number = 0
+        if has_number(reached, slot)
+            number = get_slot_number!(old, slot)
         end
+        append_word!(bytes, number)
     end
-    return lost
 end
 
 # -------------------------------------------------------------------------------------------------------------------- the answer
 
-# Read the old values that an instance found, and add the variables of `append_old_types!`.
+# Read the old values that an instance found, and add the variables of `list_lost_variables!`.
 function take_old_values!(reader::InstanceReader, comparison::TypeComparison, state::InstanceState, lost::Vector{Int})
     program = comparison.old.program
     found = OldValues[]
