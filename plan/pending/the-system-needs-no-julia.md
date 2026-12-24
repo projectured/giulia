@@ -770,8 +770,11 @@ checks in Giulia, one time. Each merge has its own commit:
   and a test set of `PrinterTest.jl` compares the two files. The comparison with the parser of Julia had all pieces the whole time, so no check was lost.
 - **`TestProgramTest` runs only on GitHub.** The owner decided it on 2026-12-23. The budget of a run here does not count it.
 - **`TestProgramTest` is two files now.** With the second merge it needed more than 13 % of the budget, which is the most for one file. `TestProgramTest` keeps the tests of the compiler. It needed
-  10.4 % after this merge, and 11.1 % with the 32 new tests of `struct-conditions`. `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %. It runs here too, because
-  only the owner gives a file to GitHub alone.
+  10.4 % after this merge, and 11.1 % with the 32 new tests of `struct-conditions`. `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %.
+- **The budget with this branch, measured on 2026-12-24:** all local files need 122.5 % of the budget in the second of two complete runs, and 133.5 % in the first one after a build of the server. A
+  complete run without `LanguageProgramTest`, `BuildTest` and `ProfileTest` needs 108.6 %. Two such runs in a row had 108.4 and 108.6 %.
+- **Room in the budget, a proposal of the assistant.** `LanguageProgramTest` (2.8 % of the budget), `BuildTest` (5.1 %) and `ProfileTest` (5.8 %) run only on GitHub. `BuildTest` and `ProfileTest`
+  each test one command, and the testing guide names the files whose change needs a run by the name of the test. `SelfCompileTest` (5.4 %) stays here, because most branches change the compiler.
 - **Rejected: the setting `copy limit=0` for the server of these tests.** It saves only 1.2 points, and the tests then run other code than an agent gets.
 
 #### What a branch does that changes one of these Julia files
