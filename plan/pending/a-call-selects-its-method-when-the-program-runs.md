@@ -2414,6 +2414,23 @@ in it, so each new form gets its test.
 **An error that is missing,** which another session found on 2026-12-24: for `struct Money{T} <: Number`, Julia finds the calls `Money('a')` and `Money{Char}('a')` ambiguous, because it has a method of its own that makes a
 number from a character. The language has this check for a struct without type parameters (`check_single_value!`), and not for one with them.
 
+**A `MethodError` only where Julia has no method,** on 2026-12-24, on the branch `stops-as-julia`. An exact code threw a `MethodError`, which a `catch` takes, where stock Julia gives a value or throws another exception.
+`has_no_method` of `Stop.gl` looked only whether a type is one of the program. A matrix of about 190 operations and 30 types, with 43,420 calls, compared each such stop with stock Julia. It found these cases, and now no other:
+
+- **A type of the program below `Number`, `AbstractString`, `AbstractChar`, `IO` or `Function`** has the methods of Julia for this supertype: `length(Money(1))` is 1, `Money(1) + 1` throws an `ErrorException`, and
+  `push!(Money[], 1)` calls the constructor (`has_methods_above`). For the change of a type, such a type is in the group of the numbers or of the texts (`get_conversion_group`).
+- **Operations that take all values:** `fetch(x)`, `f ∘ g`, `x |> f` and `<(x)`. Two symbols have an order, and a change to `Nothing` throws an `ErrorException`.
+- **An own method of a function of the language,** such as `Base.length`, whose value does not fit the place: `true && length(row)`.
+- **A value of an `invoke` that has not the written type:** Julia throws a `TypeError`.
+
+Each of these places is a stop now that no `catch` takes, as for each other thing that Julia has and the language does not have yet. The price: for a type below one of the five supertypes, the code stops also where Julia
+does throw a `MethodError`, as for `Money(1) + Compute(1)`. A type without such a supertype keeps its `MethodError`. `Int("a")` is a `MethodError` now too.
+
+**A method in a circle with its own exact code,** on 2026-12-24, on the branch `circle-of-exact-codes`. For `g(x::P) where {P}` with only `return g(nothing)`, the edit had no error and one blocked function, and before the
+repair of the walk to an error the server never answered. The check of `g(Any)` asked what blocks `g(Any) where {Nothing}`, and this question asked for the check of `g(Any)` again, so the method blocked itself. An exact code
+answers for itself now (`find_blocking_method`), and a method that an exact code blocks does not hide the error of this code (`write_blocked_code`). The error is `with P = Nothing: g(Any) calls itself and has no written result
+type`. The same repair names the real reason when the exact code is blocked by the error of another function.
+
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
 in place of 4.3 %. The new test files cost about 7 %.
