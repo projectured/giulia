@@ -869,14 +869,22 @@ the argument `x::Two{X,Y}`, and no struct has the name `Y`. Alice writes `struct
 names of the type. Bob has one name less, so the merge took this for an edit of Bob, and kept it. Now the merge compares the types one by one and not the count of their names
 (`bind_to_version!`), for a content and for the conditions.
 
+**The two servers had another rule for the name of a deleted thing.** The comparison `forms` found this at GitHub (seed 202612400013). The source had no field `b` in its struct, but a
+`maintains` there still used the deleted field. The target had this field with the name `l`, and the program before both did not know it. The server in Julia asked which name holds.
+The server in the language asked nothing, by the rule of step 2: a side that has only the name of a thing did not give it this name. This is right, because the field of the target
+keeps its name, and nobody loses an edit. The server in Julia now has the same rule (`find_left_name` in [Merge.jl](../../src/Merge.jl)), and so has the second description of the
+rules, for `merges` and for `program-merges`.
+
 **The comparison was wrong and not the server** in some other cases. It now knows them: a question that is not necessary because a name is open in one version only
 ([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
 another group and has the new name of the source.
 
-**Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with the repairs 1 to 8. These are 500 rounds of `program-merges` with 200 steps each, the seeds 30000 to
-30499, in 9 min 20 s with three processes. They have 25,500 edits, 25,100 small merges with names, 5,000 with `--known`, 10,000 full merges, 5,000 comparisons of two orders of the merges, and
-5,100 times `collect`. 9,300 merges had conflicts, and an agent decided 2,200 of them. The code is `main` 1bd54ab4 with the repair of fault 8 (a3b798c9).
+**Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with the repairs 1 to 11 (729d429f). These are 500 rounds of `program-merges` with 200 steps each, the
+seeds 40000 to 40499. They have 25,500 edits, 25,100 small merges with names, 5,100 with `--known`, 9,800 full merges, 5,000 comparisons of two orders of the merges, and 5,000 times
+`collect`. 8,600 merges had conflicts, and an agent decided 2,200 of them. The same seeds had three differences with the repairs 1 to 9, from the faults 10 and 11. The seeds 30000
+to 30499 had one difference with the repairs 1 to 7, from fault 8, and none with the repairs 1 to 8.
 
 The other random comparisons with merges have no difference on the same code: `merges`, `small-merges`, `git-merges`, `exchange`, `store`, `forms` and `servers`.
 
-**The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it.
+**The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it. The repairs 9 to 11
+have no exact run of their own yet.

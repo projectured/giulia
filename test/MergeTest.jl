@@ -496,6 +496,16 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the name of a deleted field that something still uses" begin
+        with_program("struct Box\n    size::Int\nend\nfunction f(x::Box)\n    return x.size\nend") do store, edit
+            edit("a", "set"; input = "struct Box\n    width::Int\nend"), edit("b", "rename", "Box.size", "length")
+            source, target = (get_checked_program(store, branch) for branch in ("a", "b"))
+            # Two git repositories have no common program, so the empty one is before both. The source has only the name of the field, in the use of `f`: no edit.
+            conflicts = describe(() -> Giulia.merge_programs([Giulia.EMPTY_PROGRAM.program], source.program, target, 1))
+            @test [(conflict.slot, conflict.part) for conflict in conflicts] == [("Box", "content")]
+        end
+    end
+
     @testset "an open name gets a thing that its type has already" begin
         with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend") do store, edit
             edit("a", "set"; input = "struct Y\nend"), edit("b", "rename", "X", "Y")
