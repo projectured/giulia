@@ -3177,6 +3177,44 @@ end
           [Compiler.FACT_DECLARED_YES, Compiler.FACT_YES, Compiler.FACT_DECLARED_YES, Compiler.FACT_UNKNOWN]
 end
 
+@testset "each exact code of a method with type parameters has a depth of its own" begin
+    program = ask_about("""
+        struct Pair{T}
+            first::T
+            second::T
+        end
+        function sum_parts(value::Int)::Int
+            return value
+        end
+        # The parts of a pair have another type, so this is no cycle of calls.
+        function sum_parts(pair::Pair{T})::Int where {T}
+            return sum_parts(pair.first) + sum_parts(pair.second)
+        end
+        function sum_all()::Int
+            return sum_parts(Pair(Pair(1, 2), Pair(3, 4)))
+        end
+        # Two calls with an `Int` can wait, and then two with a `String`.
+        function count_parts(value::T, count::Int)::Int where {T}
+            declares(ends, depth = 2)
+            if count == 0
+                return 1
+            elseif count == 2
+                return count_parts("b", 1)
+            end
+            return count_parts(value, count - 1)
+        end
+        function count_all()::Int
+            return count_parts(1, 3)
+        end
+        """)
+    @test find_errors(program) == []
+    depths = ["sum_all()" => 4, "sum_parts(Pair) where {Pair{Int}}" => 3, "sum_parts(Pair) where {Int}" => 2, "sum_parts(Int)" => 1,
+              "count_all()" => 5, "count_parts(Any, Int) where {Int}" => 4, "count_parts(Any, Int) where {String}" => 2,
+              # A method without types is no code.
+              "sum_parts(Pair)" => 0]
+    @test read_call_depths(program, first.(depths)) == last.(depths)
+end
+
 @testset "a fact that rests on a promise says so, and a caller reads what a method keeps" begin
     source = OPEN_SHAPES * """
         const Quiet = restrictions(no_outside_effect, reads_only)

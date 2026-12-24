@@ -120,6 +120,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **The default constructor of `Box{Int}`** changes a number to the type of its field, as in `Box{Float64}(3)`. When the value has the type `Any`, the run changes it. `Box(3)` changes nothing, because the
   value gives the type.
 - **The operations of an exact code** are those of its types. `total + value` with `T = Any` selects its method when the program runs, as in each other method.
+- **The measure and the depth of `declares(ends, …)`** count for each exact code on its own. So `sum_parts(pair::Pair{T})` can call itself for the parts of a pair of pairs without one: the parts have another type,
+  so this is no cycle of calls.
 
 ## The types
 

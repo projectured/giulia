@@ -2241,6 +2241,9 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
       copy of the project with each of them. Without a fault it passes, and it finds six of them. Fault 29 changes nothing: it removes a condition that each caller keeps.
     - *`test/run-faults.jl listed` can not show this today.* It takes the memory limit of a test file from a run in the project itself, and in a copy the test also builds its server. So each fault goes over the limit
       and counts as found, also fault 29, with which the test passes.
+  - **A method with type parameters** came with the merge of `exact-types` (d838276b). *A proposal of the assistant:* each exact code has a depth of its own, in the answer and in the check of the run, as it has a measure of its
+    own already. So `sum_parts` of a pair of pairs is no cycle of calls. The check in stock Julia counted all types of a method together, also for a measure, and ended a run that Giulia ends with a result. It has the types in
+    its key now. *Rejected:* one count for all types of a method in both. Then the run ends calls that the compiler knows as correct.
 - [ ] **Part 3: the memory.** `explain --facts`, `declares(makes, bytes = ...)`, the check, and the count of an array that grows.
 - [ ] **Part 4: the proof and the measures 1 to 4,** the documents and the decision.
 

@@ -43,10 +43,10 @@ run, or "" when none is active. It holds as `ACTIVE_DECLARATION` holds.
 const ACTIVE_WRITES_DECLARATION = Base.ScopedValues.ScopedValue("")
 
 """
-The measure of the nearest call of each method with a measure that did not end yet, in a run of stock Julia: the name of the method gives the
-measure. For a method with a depth, it is how many calls of the method can still wait, with this one. It holds as `ACTIVE_DECLARATION` holds.
+The measure of the nearest call of each method with a measure that did not end yet, in a run of stock Julia: the name of the method and the types of its type
+parameters give the measure. For a method with a depth, it is how many calls of the method can still wait, with this one. It holds as `ACTIVE_DECLARATION` holds.
 """
-const ACTIVE_MEASURES = Base.ScopedValues.ScopedValue(Base.ImmutableDict{String,Int}())
+const ACTIVE_MEASURES = Base.ScopedValues.ScopedValue(Base.ImmutableDict{Tuple{String,Tuple},Int}())
 
 """
 Give each method of an expression the checks of its conditions, as the language runs them: each `requires` at the start, in its order, and each
@@ -255,10 +255,11 @@ function add_measure_check(head, side_statements, body::Expr)
     isempty(declarations) && return body
     value = first(declarations).args[3]
     measures = gensym(:measures)
-    check = :($measures = $(GlobalRef(@__MODULE__, :check_measure))($(describe_method(head)), $(value.args[2])))
+    types = Expr(:tuple, (:($(Expr(:isdefined, name)) ? $name : nothing) for name in list_type_parameters(head))...)
+    check = :($measures = $(GlobalRef(@__MODULE__, :check_measure))($(describe_method(head)), $types, $(value.args[2])))
     if value.args[1] === :depth
         text = sprint(Base.show_unquoted, value.args[2])
-        check = :($measures = $(GlobalRef(@__MODULE__, :check_depth))($(describe_method(head)), $text, $(value.args[2])))
+        check = :($measures = $(GlobalRef(@__MODULE__, :check_depth))($(describe_method(head)), $types, $text, $(value.args[2])))
     end
     scope = :($(GlobalRef(@__MODULE__, :ACTIVE_MEASURES)) => $measures)
     return Expr(:block, check, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, scope, body))
@@ -291,22 +292,28 @@ function check_loop_measure(method::String, text::String, measure::Int, limit::I
     return measure - 1
 end
 
-"The measures that are active in a call of a method with a measure. The run ends when the measure breaks the declaration `ends` of the method."
-function check_measure(method::String, measure::Int)
+"""
+The measures that are active in a call of a method with a measure. The run ends when the measure breaks the declaration `ends` of the method. `types` has the
+types that the call gives to the type parameters of the method: with other types, it is another method here, as each exact code of the compiler is.
+"""
+function check_measure(method::String, types::Tuple, measure::Int)
     measures = ACTIVE_MEASURES[]
-    outer = get(measures, method, nothing)
+    outer = get(measures, (method, types), nothing)
     outer === nothing || measure < outer ||
         throw(DeclarationError("`$method` declares `ends`, and its measure is not smaller than the measure of the call of `$method` that it runs in"))
     measure >= 0 || throw(DeclarationError("`$method` declares `ends`, and its measure is less than 0"))
-    return Base.ImmutableDict(measures, method => measure)
+    return Base.ImmutableDict(measures, (method, types) => measure)
 end
 
-"The measures that are active in a call of a method with a depth, whose text is `text`. The run ends when no call of the method can wait any more."
-function check_depth(method::String, text::String, depth::Int)
+"""
+The measures that are active in a call of a method with a depth, whose text is `text`. The run ends when no call of the method with these types of its type
+parameters can wait any more.
+"""
+function check_depth(method::String, types::Tuple, text::String, depth::Int)
     measures = ACTIVE_MEASURES[]
-    rest = get(measures, method, depth + 1) - 1
+    rest = get(measures, (method, types), depth + 1) - 1
     rest > 0 || throw(DeclarationError("`$method` declares `ends`, and more calls of it than its depth `$text` wait inside each other"))
-    return Base.ImmutableDict(measures, method => rest)
+    return Base.ImmutableDict(measures, (method, types) => rest)
 end
 
 """
@@ -527,7 +534,7 @@ function add_start_check(start::Expr)
     return Expr(:block, :($(GlobalRef(@__MODULE__, :check_memory_change))("schedule")), Expr(:macrocall, start.args[1:end-1]..., body))
 end
 
-run_without_measures(action) = Base.ScopedValues.with(action, ACTIVE_MEASURES => Base.ImmutableDict{String,Int}())
+run_without_measures(action) = Base.ScopedValues.with(action, ACTIVE_MEASURES => Base.ImmutableDict{Tuple{String,Tuple},Int}())
 
 "A call of a function of the tasks that goes to `call_task_function`. Keywords behind a `;` stay the first part of the call."
 function add_task_check(call::Expr)
@@ -629,6 +636,13 @@ end
 "The call in the head of a method, without its written result type and without its type parameters, which stand after `where`."
 get_head_call(head) = has_call_inside(head) ? get_head_call(head.args[1]) : head
 has_call_inside(head) = Meta.isexpr(head, (:(::), :where))
+
+"The names of the type parameters in the head of a method, such as `T` of `f(value::T) where {T<:Shape}`."
+function list_type_parameters(head)
+    has_call_inside(head) || return Symbol[]
+    names = head.head === :where ? [parameter isa Symbol ? parameter : parameter.args[1] for parameter in head.args[2:end]] : Symbol[]
+    return [names; list_type_parameters(head.args[1])]
+end
 
 """
 The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union. The keywords of a

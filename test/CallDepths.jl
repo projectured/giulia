@@ -30,7 +30,7 @@ get_waiting_calls() = get!(() -> String[], task_local_storage(), :waiting_calls)
 "Count a call that starts. The run checks a declared depth before the body, so a call that is one too many ends the run and does not wait."
 function enter_call(slot, has_depth)
     waiting = push!(get_waiting_calls(), slot)
-    if has_depth && get(Giulia.ACTIVE_MEASURES[], slot, 0) == 1
+    if has_depth && get(Giulia.ACTIVE_MEASURES[], (slot, ()), 0) == 1
         DEPTH_CHECK.refused += 1
         return
     end
