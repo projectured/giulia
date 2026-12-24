@@ -145,6 +145,15 @@ function is_made_in_place(names::TextTable, method::Int)
     return has_slot_start(names, method, NEW_SLOT_START) && !has_keyword_part(names, method)
 end
 
+# Whether the code of a checked call makes a struct in place from its fields, by `new` or by the default constructor. The type of the call says which struct it is. The
+# name can not say it: `Box(3)` makes a `Box{Int}`, and the call in a made tree has the name of a slot, as `new Row(String, Int)`.
+function makes_struct(program::Program, node::Node)
+    if node.kind != NODE_CALL || node.target != 0 || node.type == 0
+        return false
+    end
+    return is_name_of_new(program.names, node.name) || (node.name < FIRST_FUNCTION || node.name > LAST_FUNCTION) && has_layout(program, node.type)
+end
+
 # The methods of a name: those of `ASK_METHODS`, those that the language has of it as code, and the default constructor of a struct.
 function list_methods(program::Program, name::Int)
     methods = ask_methods(program, name)
