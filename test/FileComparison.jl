@@ -1,5 +1,5 @@
 # Random actions on a small tree of files, compared with stock Julia. Each action has two paths inside a temporary folder. The log has the result or the
-# exception of each action, and then the names, the kinds and the contents of the tree.
+# exception of each action, and then the names, the kinds and the contents of the tree. The same actions also run with the files of a test.
 
 load_helpers("LanguageRun", "LanguageText")
 
@@ -21,8 +21,13 @@ const ACTION_TEXT = """
         return "another exception"
     end
 
+    # The size of a folder depends on the disk.
     function describe_path(path::String)::String
-        return string(isfile(path), " ", isdir(path), " ", islink(path), " ", ispath(path), " ", filesize(path), " ", mtime(path) > 0.0, " ", ctime(path) > 0.0)
+        size = 0
+        if !isdir(path)
+            size = filesize(path)
+        end
+        return string(isfile(path), " ", isdir(path), " ", islink(path), " ", ispath(path), " ", size, " ", mtime(path) > 0.0, " ", ctime(path) > 0.0)
     end
 
     function describe_tree(path::String, topdown::Bool, follow_symlinks::Bool)::String
@@ -202,6 +207,8 @@ const CHANGES = ["mkdir", "mkpath", "mkdir with a mode", "mkdir with a wrong mod
 const QUESTIONS = ["read", "read bytes", "readlines", "readlines with ends", "eachline", "readlink", "realpath", "abspath", "relpath", "filemode", "samefile", "readdir",
                    "readdir with join", "walkdir", "walkdir from below", "stat", "mktempdir", "tempname", "pwd"]
 # No path and no link leaves the folder, and no link names a folder above it.
+# These ask for the folder of the process, which a test does not have.
+const FOLDER_QUESTIONS = ["abspath", "relpath", "pwd"]
 const PATHS = ["a", "b", "c", "a/b", "a/c", "b/c", "a/b/c", "a/c/d", "a/", "a//b", "./b", "a/../b", "missing/x", "é \$x", "a\0b"]
 const LINK_TARGETS = ["a", "b", "c", "c/d", "missing", ""]
 
@@ -218,34 +225,55 @@ function draw_actions(random, count)
     end
 end
 
-"Call a function with the text of the actions for a new folder, and give the log with one name for this folder."
-function run_in_folder(call, actions)
-    mktempdir() do folder
-        text = join(Iterators.flatten(((folder,), actions...)), '\1') * '\1'
-        return replace(call(text), folder => "FOLDER", basename(folder) => "FOLDER")
-    end
+"Call a function with the text of the actions for a folder, and give the log with one name for this folder."
+function run_in(folder, call, actions)
+    text = join(Iterators.flatten(((folder,), actions...)), '\1') * '\1'
+    return replace(call(text), folder => "FOLDER", basename(folder) => "FOLDER")
 end
+run_in_folder(call, actions) = mktempdir(folder -> run_in(folder, call, actions))
 
-run_in_giulia(text) = (result = only(run_calls(get_file_program(), ["run_actions" => text])); result.outcome == Giulia.passed ? result.text : "the run ends: $(result.text)")
+function run_in_giulia(text; options...)
+    result = only(run_calls(get_file_program(), ["run_actions" => text]; options...))
+    return result.outcome == Giulia.passed ? result.text : "the run ends: $(result.text)"
+end
 run_in_module(julia_module) = text -> Base.invokelatest(() -> julia_module.run_actions(text))
 
 "The logs of a list of actions: that of the functions of Julia, that of the code of the library in stock Julia, and that of Giulia."
 run_three_ways(actions) = map(call -> run_in_folder(call, actions), (run_in_module(get_file_base_module()), run_in_module(get_file_library_module()), run_in_giulia))
 
-"Run `count` random lists of actions in the three ways. Return the number of the actions, of those that throw, and of the lists with a difference."
+"The logs of a list of actions in stock Julia and in a test of Giulia, where the rights of a new file do not depend on the agent."
+function run_two_ways(actions)
+    old_mask = @ccall umask(0o022::Cuint)::Cuint
+    expected = try
+        run_in_folder(run_in_module(get_file_base_module()), actions)
+    finally
+        @ccall umask(old_mask::Cuint)::Cuint
+    end
+    return expected, run_in("/tmp/giulia-test", text -> run_in_giulia(text; has_test_clock = true), actions)
+end
+
+"Show the first line where the logs of a list of actions differ, and say whether there is one."
+function show_difference(actions, names, logs)
+    allequal(logs) && return false
+    lines = collect(zip((split(log, '\n') for log in logs)...))
+    place = findfirst(line -> !allequal(line), lines)
+    println("The log differs", place === nothing ? " in its length" : " at the action $place, $(get(actions, place, "the tree")):" *
+            join(("\n  $name: $line" for (name, line) in zip(names, lines[place]))))
+    return true
+end
+
+"Run `count` random lists of actions in each way. Return the number of the actions, of those that throw, and of the lists with a difference."
 function compare_files(random, count, action_count)
     actions = different = thrown = 0
     for _ in 1:count
         drawn = draw_actions(random, action_count)
-        expected, own, given = run_three_ways(drawn)
+        logs = run_three_ways(drawn)
         actions += action_count
-        thrown += Base.count(r"^[^:\n]+: (IOError|SystemError|ArgumentError) "m, expected)
-        expected == own == given && continue
-        different += 1
-        lines = zip(split(expected, '\n'), split(own, '\n'), split(given, '\n'))
-        place = findfirst(line -> !allequal(line), collect(lines))
-        println("The log differs", place === nothing ? " in its length" : " at the action $place, $(get(drawn, place, "the tree")):\n  Julia: $(first(collect(lines)[place], 1)[1])\n  " *
-                "Julia with the library: $(collect(lines)[place][2])\n  Giulia: $(collect(lines)[place][3])")
+        thrown += Base.count(r"^[^:\n]+: (IOError|SystemError|ArgumentError) "m, first(logs))
+        is_different = show_difference(drawn, ("Julia", "Julia with the library", "Giulia"), logs)
+        without_folder = filter(action -> first(action) ∉ FOLDER_QUESTIONS, drawn)
+        is_different |= show_difference(without_folder, ("Julia", "a test of Giulia"), run_two_ways(without_folder))
+        different += is_different
     end
     return (; actions, thrown, different)
 end

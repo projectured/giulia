@@ -197,7 +197,8 @@ const FAULT_MAINTAINS = 35                   # a condition of a struct that is f
                                              # times `CONDITION_PLACE_UNIT`, and the address of the value
 const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
 const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
-const FAULT_KIND_COUNT = 37
+const FAULT_KIND_COUNT = 37                  # of the kinds that can be an exception
+const FAULT_FILE = 39                        # a test that did with a file what no test can do: 0 and 0, because the machine has the text. It is no exception
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
 

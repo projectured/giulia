@@ -125,6 +125,7 @@ const FACT_DECLARED_NO = 5                   # the compiler can not say, and the
 const FACT_ONLY_PRINTS = 6                   # a no of the facts "no effect outside of the program" and "the same result each time" that only a print makes. The
                                              # run process takes the text of a test, so a test without a statement can have it. Nothing in the reach of
                                              # the method shows another no; the compiler can still not know each method that it reaches
+const FACT_ONLY_FILES = 7                    # the same no when a call of `call_system` makes it, alone or beside a print. A test without a statement has files of its own
 
 # The words of the statement `declares` for the fact "no effect outside of the program": a yes, and a no.
 const NO_OUTSIDE_EFFECT_WORD = "no_outside_effect"
@@ -209,6 +210,7 @@ mutable struct FactSolution
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
     print_cause::Int                         # the first step that prints, or 0
+    file_cause::Int                          # the first step that calls a function of the system for files, or 0
     promises::Vector{Int}                    # as in the summary
 end
 
@@ -392,9 +394,18 @@ function make_called_summary(summary::Summary, is_in_cycle::Bool)
     return called
 end
 
+# Whether a value is a no.
+function is_no(value::Int)
+    return value == FACT_NO || value == FACT_DECLARED_NO || is_no_outside_test(value)
+end
+
+# Whether a value is a no that a test without a statement can have, because the run process keeps the effect inside.
+function is_no_outside_test(value::Int)
+    return value == FACT_ONLY_PRINTS || value == FACT_ONLY_FILES
+end
+
 function has_outside_effect(summary::Summary)
-    value = summary.values[FACT_NO_OUTSIDE_EFFECT]
-    return value == FACT_NO || value == FACT_DECLARED_NO || value == FACT_ONLY_PRINTS
+    return is_no(summary.values[FACT_NO_OUTSIDE_EFFECT])
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the local facts
@@ -2364,8 +2375,8 @@ function is_under_one_of(program::Program, type::Int, others::Vector{Int})
 end
 
 # The value of a fact that is a no when a step shows it, with its cause. A no is stronger than a call about which nothing is known. A declaration
-# counts only behind such a call, where the compiler can not say, and the cause then stays that of the unknown. A print is weaker than each other no,
-# because it is no fault of a test, and stronger than an unknown and than a declared yes.
+# counts only behind such a call, where the compiler can not say, and the cause then stays that of the unknown. A print and a use of files are
+# weaker than each other no, because they are no fault of a test, and stronger than an unknown and than a declared yes.
 function set_stepped_value!(summary::Summary, facts::LocalFacts, solution::FactSolution, fact::Int)
     summary.values[fact] = FACT_YES
     summary.causes[fact] = 0
@@ -2382,7 +2393,12 @@ function set_stepped_value!(summary::Summary, facts::LocalFacts, solution::FactS
         end
     end
     value = summary.values[fact]
-    if solution.print_cause != 0 && (fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT) && value != FACT_NO && value != FACT_DECLARED_NO
+    if fact != FACT_NO_OUTSIDE_EFFECT && fact != FACT_SAME_RESULT || value == FACT_NO || value == FACT_DECLARED_NO
+        return
+    elseif solution.file_cause != 0
+        summary.values[fact] = FACT_ONLY_FILES
+        summary.causes[fact] = solution.file_cause
+    elseif solution.print_cause != 0
         summary.values[fact] = FACT_ONLY_PRINTS
         summary.causes[fact] = solution.print_cause
     end
@@ -2627,7 +2643,7 @@ end
 function make_fact_solution(facts::LocalFacts)
     solution = FactSolution(Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, false, facts.is_known, facts.is_known, String[], String[], String[],
                             compute_argument_bits(facts.argument_count), facts.holders,
-                            compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, fill_facts(0))
+                            compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, 0, fill_facts(0))
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -3208,7 +3224,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
 end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
-# result each time, and so are the functions of the clock and `errormonitor`. A print is an effect outside of the program too, but not in a test. `GC.gc`,
+# result each time, and so are the functions of the clock and `errormonitor`. A print and `call_system` are effects outside of the program too, but not in a test. `GC.gc`,
 # `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no effect outside. Only `objectid` gives
 # a value of this memory, a number that the run gave at the first ask. `unsafe_store!` is both: it writes the memory of C, and C can have the address of a
 # value of the program. The functions of the tasks change the memory of the run too, and what they give depends on the other tasks.
@@ -3216,6 +3232,8 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     is_changed = false
     if is_print_name(name)
         return keep_print_cause!(solution, step)
+    elseif name == NAME_CALL_SYSTEM
+        return keep_file_cause!(solution, step)
     elseif has_effect_outside(name)
         is_changed = keep_no_cause!(solution, FACT_NO_OUTSIDE_EFFECT, step)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
@@ -3275,13 +3293,24 @@ function keep_print_cause!(solution::FactSolution, step::Int)
     return true
 end
 
+# The same for a step that calls a function of the system for files.
+function keep_file_cause!(solution::FactSolution, step::Int)
+    if solution.file_cause != 0
+        return false
+    end
+    solution.file_cause = step
+    return true
+end
+
 # What the value of a fact of a called method says about the fact of the caller: a no is a no of the caller, and an unknown makes the caller
-# unknown where no step shows a no. A method that prints says so in its fact "no effect outside of the program".
+# unknown where no step shows a no. A method that prints or that uses files says so in its fact "no effect outside of the program".
 function apply_called_value!(solution::FactSolution, fact::Int, step::Int, value::Int)
     if value == FACT_NO || value == FACT_DECLARED_NO
         return keep_no_cause!(solution, fact, step)
     elseif value == FACT_ONLY_PRINTS && fact == FACT_NO_OUTSIDE_EFFECT
         return keep_print_cause!(solution, step)
+    elseif value == FACT_ONLY_FILES && fact == FACT_NO_OUTSIDE_EFFECT
+        return keep_file_cause!(solution, step)
     elseif value == FACT_UNKNOWN && solution.unknown_causes[fact] == 0
         solution.unknown_causes[fact] = step
         return true
@@ -3887,8 +3916,9 @@ function check_measure_calls!(checker::FunctionChecker, statement::Node, express
 end
 
 # A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
-# that is the cause, and so does a test, which declares it without a statement. Such a test can print, because the run process takes its text. A `declares`
-# that the compiler does not need gets a warning.
+# that is the cause, and so does a test, which declares it without a statement. Such a test can print, because the run process takes its text, and it can use
+# files, because the run process gives it a folder of its own. A `declares` that the compiler does not need gets a warning. A test with files needs its
+# `outside_effect` when it means the files of the machine.
 function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     program = checker.program
     body = checker.tree.children[3]
@@ -3902,7 +3932,7 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     end
     summary = read_summary(text)
     value = summary.values[FACT_NO_OUTSIDE_EFFECT]
-    if declared == FACT_YES && value == FACT_ONLY_PRINTS || declared != FACT_NO && value == FACT_NO
+    if declared == FACT_YES && is_no_outside_test(value) || declared != FACT_NO && value == FACT_NO
         ending = combine_texts([", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
         if declared == 0
             ending = combine_texts([", and a test has none unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
@@ -3914,7 +3944,7 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the method declares `outside_effect`, and the compiler finds that it has none")
     elseif declared == FACT_NO && value == FACT_ONLY_PRINTS && is_test
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds only a print, which each test can have, so this `declares` is not needed")
-    elseif declared == FACT_NO && (value == FACT_NO || value == FACT_ONLY_PRINTS) && !is_test
+    elseif declared == FACT_NO && (value == FACT_NO || is_no_outside_test(value)) && !is_test
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program, so this `declares` is not needed")
     end
 end
@@ -3933,7 +3963,7 @@ function check_declared_result!(checker::FunctionChecker)
     end
     summary = read_summary(text)
     ending = combine_texts([", and the method declares `", SAME_RESULT_WORD, "`"])
-    if summary.values[FACT_SAME_RESULT] == FACT_NO
+    if summary.values[FACT_SAME_RESULT] == FACT_NO || summary.values[FACT_SAME_RESULT] == FACT_ONLY_FILES
         add_cause_error!(checker, FACT_SAME_RESULT, summary.causes[FACT_SAME_RESULT], ending)
     elseif summary.values[FACT_SAME_RESULT] == FACT_ONLY_PRINTS
         # The result is the same, but the text goes outside.

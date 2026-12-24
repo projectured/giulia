@@ -102,10 +102,33 @@ end
 - **`walkdir` and `eachline` give an array** with all values. Julia finds the values while the loop runs, so a program that changes the files in the loop can see another result there.
   An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
 - **`read(path, String)`** takes no other type than `String`.
-- **`tempdir()` is always `/tmp`,** because the language has no environment variables. `mktempdir()` without a `do` leaves its folder there, where Julia deletes it at the end of the program.
-- **A test that reaches a file** needs `declares(outside_effect)`.
+- **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
 - **What is missing:** a file that stays open (`open`, `eof`, `seek`), `cd`, `homedir`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
   questions with more than one name.
+
+### The files of a test
+
+A test can use files without a statement. It has a folder of its own, and `tempdir()` gives its name, `/tmp/giulia-test`:
+
+```julia
+function test_copy()
+    from = mktempdir()                               # "/tmp/giulia-test/jl_1", in each run
+    to = mktempdir()                                 # "/tmp/giulia-test/jl_2"
+    write(joinpath(from, "a.txt"), "text")
+    copy_results(from, to)
+    return read(joinpath(to, "a.txt"), String) == "text"
+end
+```
+
+- **The folder is empty at the start of the test,** and all in it goes away at the end, however the test ends. Two tests that run at the same time have two folders with one name.
+- **All that a test sees is the same in each run:** the names of `mktempdir` and `tempname`, and what `stat` gives. The times come from [the clock of the test](../runtime/tasks.md#the-line), the inodes are 1, 2 and 3 in the order in
+  which the test asks for them, a folder has 4,096 bytes, and the rights of a new file do not depend on the `umask` of the agent.
+- **Another place ends the test,** with a reason that names the function of the system and the path: ``a test has no effect outside of the program unless it declares `outside_effect`, and its run called `open` with the path /etc/passwd``.
+  No `catch` takes this end. A path that does not start with `/`, `pwd()`, `abspath` and `relpath` of such a path end it too, because the folder of the agent is another place.
+- **A link and a `..` can name another place too.** A test can make such a link and read its text, and the first use of the link ends the test.
+- **The folders above,** `/tmp` and `/`, exist for `stat` and its questions, such as `isdir`, and for `realpath`, so that `mkpath` and `cp` work. No other call can use them.
+- **A test can write 1 GB,** and the write that comes above it ends the test. The folder can lie in the memory of the machine.
+- **A test that declares `outside_effect`** uses the files of the machine. It runs each time.
 
 ## A program takes the library
 

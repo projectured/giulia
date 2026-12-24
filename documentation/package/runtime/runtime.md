@@ -72,6 +72,7 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
   page without access ([A full stack](#a-full-stack)).
 - The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it.
 - A test has a clock of its own, which jumps in place of a sleep ([tasks.md](tasks.md#the-line)). The request says for each test whether it declares `outside_effect`, and such a test has the clocks of the system.
+- A test has [files of its own](#the-files-of-a-test), whose names, times and numbers are the same in each run.
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
 - A function that breaks a limit stops, and the process continues after the call.
 
@@ -212,6 +213,25 @@ such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kep
 The run process of the tests is in [TestRun.c](../../../runtime/TestRun.c). The server that starts it decides how many copies run at the same time, and
 it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestRun.gl), and the same number in the server in Julia.
 
+### The files of a test
+
+A run with the clock of a test makes each call of `call_system` with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
+test sees.
+
+- **The real folder** has the name `giulia-` with 16 hexadecimal digits, in the folder of `TMPDIR` or in `/tmp`. The run process makes it at the first use, so a test without files pays nothing. It is the root of all paths of the
+  test, and `tmp/giulia-test` stands in it. So the path `/tmp/giulia-test/jl_1` needs no change.
+- **`find_place` follows the links and each `..` of a path** and gives the place that the path names. A place outside of `/tmp/giulia-test` ends the run.
+- **No path leaves the root,** also when `find_place` has a fault. `open_in_root` is the only place where the kernel follows a whole path, with `openat2` and `RESOLVE_IN_ROOT`: `..` and a link with an absolute name stay below the root.
+  A call that makes, deletes or moves a name opens the folder of the name there, and gives the kernel the last name alone.
+- **The run process gives each change its time,** because the kernel gives a file the time of the system. A change of a file changes its time, and a change of a name changes that of its folder.
+- **The numbers of the inodes** are the places of the files in a list of all files that the test asked about. The system can give the inode of a deleted file to a new one, so a delete takes the file out of the list.
+- **The number of an open file** is the first free one from 3 on, of the test alone. So a test can not reach the files of the run process.
+- **A small process deletes the folder.** It is a copy of the run process, and it waits at a pipe that closes when the run process ends in any way: also at a crash, at the time limit and at a kill. It ignores the signals
+  that ask a group of processes to end, such as that of Ctrl+C. Only an end of the machine or a `SIGKILL` of all processes at one time leaves the folder.
+- **Another place, and more than 1 GB,** end the run with the fault `FAULT_FILE`, whose text the run process writes. It is no exception, so no `catch` takes it.
+- **The traced run of a report** gives each of its two runs a folder of its own, and a new one for each pass. The report [compares the two folders](fault-report.md#a-test-with-files).
+- **An executable has no code for this.** `Main.c` puts the function into `call_test_files`, and the start of an executable does not.
+
 ## The calls that waited
 
 A run that ends with an exception or with a full stack has a list of the calls that waited for its last call. The answers of `test`, `explain` and `evaluate` give it in the field `calls`, the
@@ -295,6 +315,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 | --- | --- | --- |
 | `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
 | `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches at its end ([memory.md](memory.md#the-report-about-the-searches)) |
+| `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR` | each run of a function | the first one that exists names the folder for files that nobody needs later: that of `tempdir()`, and the one in which [the folder of a test](#the-files-of-a-test) stands |
 | `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
 
 The variables of the server in the language are in [server.md](../server/server.md#the-variables-of-the-environment).
@@ -327,6 +348,8 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |
+| [File.h](../../../runtime/File.h) | the numbers of the functions of `call_system`, and what a test and each other run have in common |
+| [TestFolder.c](../../../runtime/TestFolder.c) | `call_system` in a run with the clock of a test: the folder of the test, the paths in it, and the values that `stat` gives there |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |

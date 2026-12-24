@@ -318,6 +318,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
 static void start_side_tasks(Side *side) {
     Machine machine = {.scoped_values = &side->scoped_values, .touched_values = &side->touched_values, .tasks = &side->tasks};
     side->tasks.table = side->outer.table;
+    close_test_folder(&side->tasks);
     use_test_clock(!header.has_outside_effect[side - sides]);
     start_tasks(&machine, &(CallStack){.page = side->stack, .end = side->stack + STACK_LIMIT_SIZE + STACK_SIZE});
 }

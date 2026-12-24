@@ -4314,8 +4314,36 @@ end
 - **It is no function of Julia.** The comparison gives stock Julia a `call_system` of its own, so the same code of the library runs there too.
 - **The run process makes no value.** It writes an answer into an array of the program, or says how many bytes the answer needs. So the call can not start a search for free memory, and no value moves in it.
 - **Limit:** a call that waits, such as the read of a pipe, holds all tasks of the program. Stock Julia with one thread does the same for a file that `open` made.
-- **Limit:** a test that reaches a file needs `declares(outside_effect)` until parts 3 and 4 of the step are built.
 - **Shown by:** [FileTest.jl](../../test/FileTest.jl), and the random comparison `files`, in which Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results, exceptions and files.
+
+## 193. A test has files of its own
+
+**Built** in part 3 of step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([TestFolder.c](../../runtime/TestFolder.c), [Summary.gl](../../compiler/Summary.gl)). **The owner** approved the temporary
+folder of a test with section 21 of the plan on 2026-12-23: the path that a test sees is the same in each run, and a path of another place ends the run. **The points below are proposals.**
+
+```julia
+function test_save()                                         # no `declares(outside_effect)`
+    folder = mktempdir()                                     # "/tmp/giulia-test/jl_1", in each run
+    write(joinpath(folder, "a.txt"), "text")
+    return read(joinpath(folder, "a.txt"), String) == "text"
+end
+```
+
+- **The kernel keeps the test in its folder,** with `openat2` and `RESOLVE_IN_ROOT`. The probe [closed-folder.c](../../probe/closed-folder.c) tried `..`, links with an absolute name, links with `..`, and links to a name that does not
+  exist: each one ended at the root. An open with its close costs 530 ns.
+- **The run process follows the links too,** only to find the place that a path names. So a link that leads out of the folder ends the run, and the reason has the place. **Rejected:** only this code and not the root of the kernel,
+  because the code can have a fault. **Rejected:** only the kernel, because a link to another place would then lead to nothing, and the test would go on with a wrong answer.
+- **All that a test sees comes from the test:** the times from its clock, the inodes from the order of its questions, the size of a folder from a constant, the letters of `tempname` from numbers that repeat. A result of a test that
+  the store keeps would else be true for one run only ([decision 14](#14-a-test-result-depends-only-on-the-code)).
+- **One more value of a fact.** `FACT_ONLY_FILES` is a no of `no_outside_effect` and of `same_result` that only files make, alone or beside a print. A test can have it without a statement, as `FACT_ONLY_PRINTS` of
+  [decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test). Two values and not one, because a test that declares `outside_effect` uses the files of the machine. So its statement gets no warning, and that of a test
+  that only prints gets one.
+- **A process deletes the folder, and not the test.** It waits until the run process ends in any way. **Rejected:** the process that waits for the test deletes the folder, because a kill of this process leaves it.
+- **A test can write 1 GB in all.** `/tmp` can lie in the memory of the machine, and a loop without an end fills it in seconds.
+- **The files are a part of what a call did,** so [the report](../package/runtime/fault-report.md#a-test-with-files) compares them at the end of each changed call. **Rejected:** only the values. An edit that writes other bytes and gives the same number then
+  has no changed call that gives something else, and the report can only say that the two runs differ.
+- **Limit:** a file that belongs to the project, such as an example that a test reads, is another place until part 4 of the step makes it an input.
+- **Shown by:** [TestFolderTest.jl](../../test/TestFolderTest.jl), and the random comparison `files`, which runs the same calls in a test and in stock Julia.
 
 ## Open decisions
 

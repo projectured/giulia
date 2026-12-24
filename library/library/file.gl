@@ -830,13 +830,21 @@ function touch₆₂₆₈(path::String)::String
     return path
 end
 
-# The folder for files that nobody needs later. The language has no environment variables yet, so it is always the same one.
+# The folder for files that nobody needs later. The user can name it with an environment variable such as `TMPDIR`, and a test has a folder of its own.
 function tempdir₆₂₆₉()::String
-    return "/tmp"
+    size = NAME_SIZE
+    while true
+        bytes = Vector{UInt8}(undef, size)
+        result = call_system(:tempdir, bytes)
+        if result <= size
+            return String(copy(bytes))
+        end
+        size = result
+    end
 end
 
 # A new empty folder whose name nothing else has.
-function mktempdir₆₂₇₀(parent::String = "/tmp"; prefix::String = "jl_")::String
+function mktempdir₆₂₇₀(parent::String = tempdir(); prefix::String = "jl_")::String
     pattern = string(parent, prefix, "XXXXXX")
     if parent != "" && !endswith(parent, "/")
         pattern = string(parent, "/", prefix, "XXXXXX")
@@ -850,7 +858,7 @@ function mktempdir₆₂₇₀(parent::String = "/tmp"; prefix::String = "jl_"):
 end
 
 # The same for the time of a call. The folder goes away with all that is in it.
-function mktempdir₆₂₇₀(action::Function, parent::String = "/tmp"; prefix::String = "jl_")
+function mktempdir₆₂₇₀(action::Function, parent::String = tempdir(); prefix::String = "jl_")
     folder = mktempdir(parent; prefix)
     try
         return action(folder)
@@ -860,7 +868,7 @@ function mktempdir₆₂₇₀(action::Function, parent::String = "/tmp"; prefix
 end
 
 # A name in a folder that no file has.
-function tempname₆₂₇₁(parent::String = "/tmp"; suffix::String = "")::String
+function tempname₆₂₇₁(parent::String = tempdir(); suffix::String = "")::String
     if !isdir(parent)
         throw(ArgumentError(string(quote_name(parent), " is not a directory")))
     end
@@ -874,15 +882,11 @@ end
 
 # Ten letters and digits from the random numbers of the system. So the numbers that `rand()` gives the program do not change.
 function draw_letters₆₂₉₀()::String
-    file = open_file("/dev/urandom", 0)
-    try
-        bytes = read_part(file, -1, 10, "read")
-        for index in 1:length(bytes)
-            bytes[index] = codeunit("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                                    rem(Int(bytes[index]), 62) + 1)
-        end
-        return String(copy(bytes))
-    finally
-        call_system(:close, file)
+    bytes = Vector{UInt8}(undef, 10)
+    call_system(:getrandom, bytes)
+    for index in 1:length(bytes)
+        bytes[index] = codeunit("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                                rem(Int(bytes[index]), 62) + 1)
     end
+    return String(copy(bytes))
 end

@@ -176,7 +176,7 @@ end
 function get_fact_value_name(value::Int)
     if value == FACT_YES || value == FACT_DECLARED_YES
         return "yes"
-    elseif value == FACT_NO || value == FACT_DECLARED_NO || value == FACT_ONLY_PRINTS
+    elseif is_no(value)
         return "no"
     end
     return "unknown"

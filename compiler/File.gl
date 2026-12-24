@@ -4,7 +4,7 @@
 # The first value is the name of the function as a written symbol, so the compiler knows the types of the other values. The call gives a number that is not
 # negative, or the number of an error below 0. A function that gives bytes or numbers writes them into the array that the program gives it.
 #
-# Each call is an effect outside of the program, and gives another result each time.
+# Each call is an effect outside of the program, and gives another result each time. Only in a test it is none, because each test has files of its own.
 
 const SYSTEM_FORM = "write `call_system(:name, values...)` with a function of Linux for files, such as `:open`, `:stat` or `:mkdir`"
 
@@ -12,7 +12,8 @@ const SYSTEM_FORM = "write `call_system(:name, values...)` with a function of Li
 # line is the number of the function in `runtime/File.c`. A function that takes two types at a place has two lines.
 function list_system_calls()
     return ["open TII", "close I", "pread IBI", "pwrite ITI", "pwrite IBI", "ftruncate II", "futimens I", "stat TN", "lstat TN", "fstat IN", "scandir TB",
-            "readlink TB", "realpath TB", "getcwd B", "mkdir TI", "rmdir T", "unlink T", "rename TT", "symlink TT", "chmod TI", "mkdtemp TB"]
+            "readlink TB", "realpath TB", "getcwd B", "mkdir TI", "rmdir T", "unlink T", "rename TT", "symlink TT", "chmod TI", "mkdtemp TB",
+            "getrandom B", "tempdir B"]
 end
 
 # The type of the value at a place of a line of the list, where the first place is that of the symbol. It is 0 behind the last one.

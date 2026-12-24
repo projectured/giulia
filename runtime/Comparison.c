@@ -43,6 +43,7 @@ static struct {
     const char *value, *other;
     bool is_length;                     // two arrays with other numbers of elements
     char text[TEXT_ROOM], other_text[TEXT_ROOM];        // of something that is no value of the program, or ""
+    const FileDifference *file;         // of the bytes of a file, or NULL
 } difference;
 
 // ---------------------------------------------------------------------------------------------------------------------------- types
@@ -339,6 +340,7 @@ static bool compare_open_values(char *const *value, char *const *other) {
 
 static void start_object(char *object, char *other, int64_t type) {
     difference.text[0] = difference.other_text[0] = 0;
+    difference.file = NULL;
     difference.object = object;
     difference.other_object = other;
     difference.object_type = type;
@@ -442,6 +444,17 @@ static bool compare_lines(void) {
     return true;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------- files
+
+static bool compare_files(void) {
+    static FileDifference file;
+    if (!find_file_difference(&before->tasks, &now->tasks, &file)) return true;
+    start_root(file.path);
+    if (file.state) return set_text_difference(file.state, file.other_state);
+    difference.file = &file;
+    return false;
+}
+
 // Whether the tasks that give way wait for the same.
 static bool compare_wait_places(const Task *task, const Task *other) {
     static const char *const NAMES[] = {[WAIT_NONE] = "nothing", [WAIT_LINE] = "its next turn", [WAIT_CONDITION] = "a condition", [WAIT_TASK] = "the end of a task",
@@ -452,10 +465,10 @@ static bool compare_wait_places(const Task *task, const Task *other) {
     return !task->holder || match_objects(type, task->holder, other->holder) || set_difference(type, type, (const char *)&task->holder, (const char *)&other->holder);
 }
 
-// Compares two values, all that they hold, the places that the two runs wrote, and the tasks that can run. When nothing differs, the runs have the same
+// Compares two values, all that they hold, the places that the two runs wrote, the tasks that can run, and the files. When nothing differs, the runs have the same
 // memory. When something differs, the partners that this comparison found are no partners.
 static bool compare_runs(Side *side, Side *other_side, bool is_same_value) {
-    bool is_same = is_same_value && compare_effects(side) && compare_effects(other_side) && compare_lines();
+    bool is_same = is_same_value && compare_effects(side) && compare_effects(other_side) && compare_lines() && compare_files();
     for (int64_t index = 0; is_same && index < pair_count; index++) is_same = compare_pair(pairs[index]);
     if (is_same) {
         side->write_count = other_side->write_count = 0;
@@ -835,7 +848,7 @@ void describe_difference(const Side *side, Description *place, Description *old_
     bool is_length = difference.is_length && !is_bytes;
     if (is_length) add_format(place, "length(");
     if (!difference.object) {
-        add_format(place, "%s", difference.root);
+        add_bytes(place, difference.root, strlen(difference.root));
     } else if (!add_path(place, side, side->call, difference.object)) {
         add_format(place, "a ");
         add_name(place, object_type->name);
@@ -843,6 +856,11 @@ void describe_difference(const Side *side, Description *place, Description *old_
     }
     if (is_bytes) {
         describe_bytes(array->elements, array->count, other->elements, other->count, false, place, old_value, new_value);
+        return;
+    }
+    if (difference.file) {
+        const FileDifference *file = difference.file;
+        describe_bytes(file->bytes, file->count, file->other_bytes, file->other_count, false, place, old_value, new_value);
         return;
     }
     for (int64_t index = 0; index < difference.step_count; index++) add_way_step(place, difference.steps[index]);

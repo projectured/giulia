@@ -94,7 +94,7 @@ static struct {
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: case FAULT_WAIT: case FAULT_FILE: return false;
     default: return true;
     }
 }
@@ -564,7 +564,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         fault.first = fault.second = 0;
         break;
     }
-    case FAULT_LANGUAGE_LIMIT: set_fault(strlen(fault_text)); break;
+    case FAULT_LANGUAGE_LIMIT: case FAULT_FILE: set_fault(strlen(fault_text)); break;
     case FAULT_WAIT: set_fault(sprintf(fault_text, "each task waits for another one")); break;
     case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
@@ -1514,6 +1514,12 @@ void check_task_use(char **table, const char *function_name, bool is_wait) {
 void check_outside_effect(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+// Ends the run of a test that did with a file what no test can do.
+_Noreturn void stop_at_file(char **table, const char *text) {
+    snprintf(fault_text, sizeof fault_text, "%s", text);
+    stop(table, FAULT_FILE, 0, 0);
 }
 
 _Noreturn void throw_argument_error(char **table, const char *message) {

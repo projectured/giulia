@@ -72,7 +72,7 @@ function build_program(folder, file, rounds)
     counts = [length(program.slot_numbers), length(program.offsets)]
     for (name, factor) in FACTORS
         argument = string(max(1, round(Int, rounds * factor)))
-        write("$path.$name.run", Int64[counts; 1; program.caller_offset; 300_000_000; 2^32; program.slot_numbers[TEXT_SLOT]; entries; 0; program.slot_numbers["run_rounds(String)"]; ncodeunits(argument)], argument)
+        write("$path.$name.run", Int64[counts; 1; program.caller_offset; 300_000_000; 2^32; program.slot_numbers[TEXT_SLOT]; 0; entries; 0; program.slot_numbers["run_rounds(String)"]; ncodeunits(argument)], argument)
         write("$path.$name.profile", Int64[counts; program.slot_numbers["profile_$name()"]; caller_offset; 300_000_000; 1; entries; 0])
     end
     cp(program.code_path, "$path.code"; force = true)

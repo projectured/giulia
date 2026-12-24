@@ -365,6 +365,7 @@ typedef struct TaskLine {
     Task *first, *last;
     TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
     int64_t test_time;                  // what the clock of a test shows, in nanoseconds since 1970, or 0 for a run with the clocks of the system
+    struct TestFolder *folder;          // the files of a test, from its first use of one on
     RandomState random;                 // of the first task of the run
     TaskRecord *current;
     TaskRecord first_record;            // of the task that the run starts with
@@ -567,6 +568,7 @@ typedef struct {
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
+//   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, and the machine has the text
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -579,7 +581,7 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_MAINTAINS = 35, FAULT_NO_NUMBER, FAULT_OVERFLOW };
+             FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_MAINTAINS = 35, FAULT_NO_NUMBER, FAULT_OVERFLOW, FAULT_FILE = 39 };
 // The step 0 of a loop, a count of elements that is negative or too large, and an index of an array that is no whole number, whose text the machine has.
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX };
 
@@ -662,6 +664,7 @@ extern const CallStack *call_stack;     // that of the task that runs; the entri
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 void use_test_clock(bool is_test);
+int64_t read_run_clock(TaskLine *tasks);
 void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);
 void save_task_words(const Machine *machine, TaskWords *words);
@@ -690,6 +693,20 @@ void seed_numbers(char **table, int64_t seed);
 // The files, in `File.c`.
 int64_t call_system(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
 
+// The same in a run with the clock of a test, in `TestFolder.c`. `Main.c` writes it into `call_test_files`, and an executable has none.
+int64_t call_system_in_test(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
+void close_test_folder(TaskLine *tasks);        // deletes the files of the run before, if it had some
+
+// The first place where the files of two runs of a test differ.
+typedef struct {
+    const char *path;                   // until the next look
+    const char *state, *other_state;    // what stands there, or NULL when the bytes of a file or of a link differ
+    const char *bytes, *other_bytes;
+    int64_t count, other_count;
+} FileDifference;
+bool find_file_difference(const TaskLine *tasks, const TaskLine *other, FileDifference *difference);
+extern int64_t (*call_test_files)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
+
 // The random numbers, in `Random.c`.
 uint64_t draw_below(RandomState *state, uint64_t count);
 void draw_floats(RandomState *state, double *floats, int64_t count);
@@ -705,6 +722,7 @@ _Noreturn void throw_error(char **table, const char *message);
 _Noreturn void throw_task_failure(char **table, Task *task);
 void check_task_use(char **table, const char *function_name, bool is_wait);
 void check_outside_effect(char **table, const char *function_name);
+_Noreturn void stop_at_file(char **table, const char *text);
 void write_task_failure(char **table, const Task *task);
 _Noreturn void throw_sleep_error(char **table, double seconds, char *value);
 _Noreturn void throw_argument_error(char **table, const char *message);

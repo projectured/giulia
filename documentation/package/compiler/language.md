@@ -785,11 +785,14 @@ count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements 
 | `:mkdir`, `:chmod` | the path and the mode |
 | `:rmdir`, `:unlink`, `:rename`, `:symlink` | the path, or the two paths |
 | `:mkdtemp` | a path that ends with `XXXXXX`, and a `Vector{UInt8}` for the name of the new folder |
+| `:getrandom` | a `Vector{UInt8}`, which gets random bytes of the system |
+| `:tempdir` | a `Vector{UInt8}` for the name of the folder for files that nobody needs later: the value of the first environment variable of `TMPDIR`, `TMP`, `TEMP` and `TEMPDIR` that exists, or `/tmp` |
 
 - **The result** is a number that is not negative, or the number of an error of Linux below 0, such as -2 for a path that does not exist. A path with a byte 0 gives -4096.
 - **An array for an answer** has exactly the bytes of the answer after the call. When it is too small, it does not change, and the result is the number of bytes that the answer needs.
 - **A signal can end a call** that waits, with the result -4. The library then calls again.
-- **The facts of a method.** Each call is an effect outside of the program. So a test that reaches one needs `declares(outside_effect)`.
+- **The facts of a method.** Each call is an effect outside of the program, and can give another result each time.
+- **A test needs no statement for a call,** as for a print, because it has [files of its own](../library/library.md#the-files-of-a-test).
 
 ### The stop by a person
 

@@ -467,7 +467,7 @@ function describe_called_break(checker::FunctionChecker, summary::Summary, fact:
         return "after this call, the result can be a value that existed before, or another value can hold it"
     elseif fact == FACT_FRESH_RESULT
         return "the compiler can not say whether the result is fresh after this call"
-    elseif value == FACT_NO
+    elseif value == FACT_NO || value == FACT_ONLY_FILES
         return combine_texts(["this call", describe_no(fact, true)])
     end
     return combine_texts(["the compiler can not say whether this call", describe_possible_no(fact)])

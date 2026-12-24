@@ -124,13 +124,14 @@ end
 """
 Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments. An exception that ends a call
 must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing". `runtime_path` is the run process.
+With `has_test_clock`, each call has the clock, the random numbers and the files of a test.
 """
-function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30, runtime_path = get_runtime_path())
+function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30, runtime_path = get_runtime_path(), has_test_clock = false)
     request = IOBuffer()
     write_number(number) = write(request, Int64(number))
     write_text(text) = (write_number(ncodeunits(text)); write(request, text))
     foreach(write_number, (length(program.slot_numbers), length(program.offsets), length(calls), program.caller_offset,
-                           round(Int, 1e6 * time_limit), memory_limit, program.slot_numbers[TEXT_SLOT]))
+                           round(Int, 1e6 * time_limit), memory_limit, program.slot_numbers[TEXT_SLOT], has_test_clock))
     for (slot, offset) in program.offsets
         write_number(get!(() -> length(program.slot_numbers) + 1, program.slot_numbers, slot))
         write_number(offset)
