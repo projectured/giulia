@@ -65,8 +65,8 @@ The report of the next night has more faults of each part.
 
 The files in `compiler/` use only the part of Julia that the language has. The tests use the machine code that the compiler made of
 itself. If the compiler needs a feature more, stop and name it. When a test fails and the cause can be this machine code,
-read the results of `SelfCompileTest.jl` first: it compares the machine code with Julia, which runs the same source. `GIULIA_SETTINGS="copy limit=0"` is a setting for a test that must see
-which functions an edit alone compiles: no function then holds a copy of another one.
+run `julia --project=comparison comparison/compare.jl compiler` first: it compares the machine code with Julia, which runs the same source.
+`GIULIA_SETTINGS="copy limit=0"` is a setting for a test that must see which functions an edit alone compiles: no function then holds a copy of another one.
 
 ## The land
 

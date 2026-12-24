@@ -32,11 +32,11 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
+  F12 [label="Facts 12 · proof\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   TL1 [label="Limits of the tests 1 · for\none file and for one job", group=TL];
-  F12 [label="Facts 12 · proof\n(in work)", group=F];
   Y5 [label="Land on GitHub 5 · three\ndays of use (in work)", group=Y];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
 
