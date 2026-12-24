@@ -3160,7 +3160,7 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         return NAME_ANY
     end
     struct_type = find_field_struct(checker.program, type)
-    if struct_type == 0 && is_bound
+    if struct_type == 0 && is_bound && !names_open_field(checker, node.name, type)
         add_field_use!(checker, node, 0)
         add_check_error!(checker, node, combine_texts(["the use holds the field ~", get_text(names, node.name), " of one struct, and ", describe_value(checker, node.children[1]),
             " gives ", get_text(names, type), "; test the value with `isa` first, or write the name without its number"]))
@@ -3196,7 +3196,14 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
     return 0
 end
 
-# The type of an open use. `node` has only a name, and the object has the open type `type`.
+# Whether a general code finds the field with this number when it runs. The text knows the struct of `box.value` for `box::Box{T}`, so the use has the number of the field. In the general
+# code, the object has the type `Box`, and only the run knows `T`.
+function names_open_field(checker::FunctionChecker, field::Int, type::Int)
+    program = checker.program
+    return is_general_code(program.names, checker.closure_method) && find_numbered_struct(program, field, type) != 0
+end
+
+# The type of an open use. `node` has only a name, or the number of a field in a general code, and the object has the open type `type`.
 function find_open_use_type!(checker::FunctionChecker, node::Node, type::Int)
     program = checker.program
     names = program.names
@@ -4563,12 +4570,14 @@ function find_new_type!(checker::FunctionChecker, node::Node)
     if leaves_part_open(program, type)
         add_check_error!(checker, node, combine_texts(["`new` needs a type for each type parameter of ", get_text(names, get_type_name(names, type)), ", as in `new{T}(value)`"]))
         return 0
-    elseif node.name != NAME_NEW
-        fault = describe_parts_fault(program, type)
-        if fault != ""
+    end
+    fault = describe_parts_fault(program, type)
+    if fault != ""
+        # For `new(value)`, the type stands in the head of the method, which has the same error.
+        if node.name != NAME_NEW
             add_check_error!(checker, node, fault)
-            return 0
         end
+        return 0
     end
     return find_struct_type!(checker, node, type, types)
 end

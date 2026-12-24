@@ -891,3 +891,75 @@ const OTHER_CALLS = ["$name(hide($value), hide($other))" for (index, name) in en
 @testset "each way to a method with type parameters runs its general code" begin
     @test find_call_differences(OTHER_WAYS, OTHER_CALLS) == []
 end
+
+# A constructor calls a type in braces with a value of the type `Any`: `Held{T}(value)` with the `T` of the constructor itself, of the method around the call, and with an exact type.
+const HELD_VALUES = SHOWN_TYPES * """
+    abstract type AbstractHeld end
+    mutable struct Held{T} <: AbstractHeld
+        value::T
+        count::Int
+        function Held{T}(value) where {T}
+            return new{T}(value, 0)
+        end
+    end
+    mutable struct Late{T} <: AbstractHeld
+        value::Any
+        make::Function
+        function Late{T}(make::Function) where {T}
+            return new{T}(nothing, make)
+        end
+    end
+    function show_content(held::Held)::String
+        return string("(", show_value(held.value), held.count, ")")
+    end
+    struct Row
+        label::Held{Any}
+        size::Held{Int}
+        function Row(label, size)
+            return new(Held{Any}(label), Held{Int}(size))
+        end
+    end
+    struct Column{T}
+        held::Held{T}
+        function Column{T}(value) where {T}
+            return new{T}(Held{T}(value))
+        end
+    end
+    struct Table{T}
+        held::Held{T}
+        label::Held{Any}
+        size::Int
+        function Table(value::T, label; size = 1) where {T}
+            return new{T}(Held{T}(value), Held{Any}(label), size)
+        end
+    end
+    function make_row(value, other)
+        row = Row(value, other)
+        return string(show_value(row.label), show_value(row.size))
+    end
+    function make_number_column(value, other)
+        return string(show_value(Column{Int}(value).held), show_value(Column{Any}(other).held), show_value(Column{Item}(Label(3)).held))
+    end
+    function make_column(value::T, other) where {T}
+        return show_value(Column{T}(other).held)
+    end
+    function make_same_column(value::T, other) where {T}
+        return show_value(Column{T}(value).held)
+    end
+    function make_table(value, other)
+        table = Table(value, other; size = 3)
+        return string(show_value(table.held), show_value(table.label), table.size)
+    end
+    function make_late(value::T, other) where {T}
+        late = Late{T}(() -> other)
+        return string(late isa Late{T}, show_value(late.make()), late.value === nothing)
+    end
+    """
+const HELD_CALLS = ["$name(hide($value), hide($other))" for (index, name) in enumerate(("make_row", "make_number_column", "make_column", "make_same_column", "make_table", "make_late"))
+                    for (value, other) in [collect(zip(MADE_VALUES, MADE_VALUES)); [(value, "1") for value in MADE_VALUES]; shuffle(Xoshiro(200 + index), MADE_PAIRS)[1:30]]]
+
+@testset "a constructor calls a type in braces with a value whose type only the run knows" begin
+    differences = find_call_differences(HELD_VALUES, HELD_CALLS)
+    @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of"), differences) == []
+    @test length(differences) < 10
+end

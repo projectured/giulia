@@ -181,6 +181,9 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
     struct_type = type
     if node.name == NAME_ISDEFINED
         struct_type = find_field_struct(program, node.children[1].type)
+        if struct_type == 0 && is_bound && names_open_field(checker, name.name, node.children[1].type)
+            return true
+        end
     end
     place = 0
     if struct_type != 0 && (is_named_tuple_type(names, struct_type) || !is_plain_or_address(names, struct_type) && !is_vector_type(names, struct_type) &&

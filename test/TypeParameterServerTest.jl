@@ -475,6 +475,106 @@ end
     end
 end
 
+# The text knows the struct of `holder.size` for `holder::Holder{T}`, so the use has the number of the field. In a general code, the run finds the struct of the value.
+@testset "a general code reads the fields of a struct with type parameters" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            mutable struct Holder{T}
+                items::Vector{T}
+                size::Int
+                next::Union{Nothing,Holder{T}}
+            end
+            abstract type Thing end
+            mutable struct Node <: Thing
+                value::Int
+            end
+            function count_items(holder::Holder{T}, key::S)::Int where {T, S}
+                return holder.size
+            end
+            function count_items(holder::Holder{T})::Int where {T}
+                return length(holder.items)
+            end
+            function count_all(holder::Holder{T}, key::S)::Int where {T,S}
+                next = holder.next
+                if next === nothing
+                    return holder.size
+                end
+                return holder.size + next.size + count_all(next, key)
+            end
+            function add_item(holder::Holder{T}, key::S)::Int where {T,S}
+                holder.size = holder.size + 1
+                holder.size = holder.size + 1
+                return holder.size
+            end
+            function use_names(holder::Holder{T}, key::S)::Int where {T,S}
+                setfield!(holder, :size, getfield(holder, :size) + 1)
+                if isdefined(holder, :next)
+                    return getfield(holder, :size)
+                end
+                return 0
+            end
+            function use_closure(holder::Holder{T}, key::S)::Int where {T,S}
+                read_size = () -> holder.size
+                add_size = (count::Int) -> holder.size + count
+                return read_size() + add_size(1)
+            end
+            function hide(value)::Any
+                return value
+            end
+            function make_holder()
+                return Holder{Int}([1, 2], 2, Holder{Int}([3], 1, nothing))
+            end
+            function count_for(holder::Holder{Int}, thing::Thing)::Int
+                return count_items(holder, thing)
+            end
+            function test_struct()
+                return count_for(make_holder(), Node(1)) == 2
+            end
+            function test_length()
+                return count_items(hide(make_holder())) == 2
+            end
+            function test_all()
+                return count_all(hide(make_holder()), hide(1)) == 4
+            end
+            function test_write()
+                holder = make_holder()
+                return add_item(hide(holder), hide("a")) == 4 && holder.size == 4
+            end
+            function test_names()
+                holder = make_holder()
+                return use_names(hide(holder), hide("a")) == 3 && holder.size == 3
+            end
+            function test_closure()
+                return use_closure(hide(make_holder()), hide(1)) == 5
+            end
+            """)
+        @test contains(answer, "\"passed\": 6, \"problems\": []")
+        # A new name of the field reaches each use, and the code stays. A new test finds the field by its name of now.
+        @test contains(ask("rename", "Holder.size", "count"), "\"errors\": []")
+        @test contains(ask("show", "add_item"), "holder.count")
+        # The two fields of one type change their places, and no code changes. The call of the test reads the other one now.
+        answer = ask("set"; input = """
+            struct Span{T}
+                first::Int
+                last::Int
+                value::T
+            end
+            function get_first(span::Span{T}, key::S)::Int where {T,S}
+                return span.first
+            end
+            function test_again()
+                return count_for(make_holder(), Node(2)) == 2 && add_item(hide(make_holder()), hide(2)) == 4
+            end
+            function test_span()
+                return get_first(hide(Span{Int}(1, 2, 3)), hide("a")) == 1
+            end
+            """)
+        @test contains(answer, "\"passed\": 8, \"problems\": []")
+        answer = ask("set"; input = "struct Span{T}\n    last::Int\n    first::Int\n    value::T\nend")
+        @test contains(answer, "{\"test\": \"test_span()\", \"outcome\": \"failed\"")
+    end
+end
+
 @testset "a general code in both servers" begin
     with_both_servers() do ask
         answer = ask("set"; input = """

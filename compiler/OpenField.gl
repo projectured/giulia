@@ -38,6 +38,25 @@ function find_field_struct(program::Program, type::Int)
     return found
 end
 
+# The struct with the field with this number, when it is the only struct with fields that a value of an open type can be, or 0. Its open type parameters have unknown types: `Box{#1 {Any}}`
+# for `Union{Nothing,Box}`.
+function find_numbered_struct(program::Program, field::Int, type::Int)
+    found = 0
+    for member in get_member_types(program.names, type)
+        if !has_no_fields(program.names, member)
+            filled = fill_open_parts(program, member)
+            if found != 0 || filled == member || !has_layout(program, filled)
+                return 0
+            end
+            found = filled
+        end
+    end
+    if found == 0 || !has_number(ask_layout(program, found).field_names, field)
+        return 0
+    end
+    return found
+end
+
 # Whether the use of a field throws a `FieldError` for each value of an exact type. An array has fields in Julia that the language does not have, so it is none.
 function lacks_field(program::Program, type::Int, field::Int)
     names = program.names
@@ -70,7 +89,7 @@ function ask_field(program::Program, field::Int, type::Int)
     return FoundField(found_type, field_name, read_number_field!(reader))
 end
 
-# The structs whose condition reads the field of a use whose object has an open type. The use has a name and not the number of a field.
+# The structs whose condition reads the field of a use whose object has an open type.
 function ask_field_conditions(program::Program, field::Int, type::Int)
     found = Int[]
     if type == NAME_NAMED_TUPLE
@@ -87,8 +106,8 @@ function ask_field_conditions(program::Program, field::Int, type::Int)
 end
 
 # The answer of `ASK_FIELD`: the parts of a `FoundField`. For an open type, the structs whose condition reads the field follow, so a new condition reaches only
-# the uses of its fields. For a use with the number of a field, the name of now of this field follows, which the `FieldError` of the use holds. For an exact
-# type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when two fields of one type change their places, no code
+# the uses of its fields. When an exact type does not have the field with a number, the name of now of this field follows, which the `FieldError` of the use holds. For an
+# exact type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when two fields of one type change their places, no code
 # changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names of the fields, which `fieldnames` reads.
 function compute_field(program::Program, name::Int)
     names = program.names
@@ -104,18 +123,11 @@ function compute_field(program::Program, name::Int)
     field = get_number!(names, get_text_part(text, 1, place - 1))
     type = get_number!(names, get_text_part(text, place + 1, ncodeunits(text) - 1))
     bytes = UInt8[]
-    if is_thing_number(get_text(names, field))
-        append_name_field!(bytes, program, 0)
-        append_name_field!(bytes, program, 0)
-        append_number_field!(bytes, 0)
-        append_field!(bytes, ask_shown_name(program, field))
-        return make_text(bytes)
-    end
     found = FoundField(0, 0, 0)
     if is_open_type(program, type)
         found = FoundField(find_open_field_type(program, field, type), 0, 0)
     elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
-        found = find_struct_field(program, get_text(names, field), type)
+        found = find_struct_field(program, ask_shown_name(program, field), type)
     end
     append_name_field!(bytes, program, found.type)
     append_name_field!(bytes, program, found.field)
@@ -126,15 +138,29 @@ function compute_field(program::Program, name::Int)
         for struct_type in conditions
             append_name_field!(bytes, program, struct_type)
         end
+    elseif found.type == 0 && is_thing_number(get_text(names, field))
+        append_field!(bytes, ask_shown_name(program, field))
     end
     return make_text(bytes)
+end
+
+# The structs that have a field with this name, or the one with this number, when a value of an open type can be no other struct. `Box` stands for each type of a struct with type parameters.
+function list_field_structs(program::Program, field::Int, type::Int)
+    if !is_thing_number(get_text(program.names, field))
+        return read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+    end
+    found = find_numbered_struct(program, field, type)
+    if found == 0
+        return Int[]
+    end
+    return [get_type_family(program.names, found)]
 end
 
 # The structs with a condition that reads the field with this name, among those that a value of a type can be. Their order does not depend on that of the
 # definitions. A struct with type parameters is an open type, such as `Box`, or it gives each type with a condition of its own, such as `Box{Int}`.
 function list_condition_structs(program::Program, field::Int, type::Int)
     texts = String[]
-    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+    for struct_type in list_field_structs(program, field, type)
         if takes_type_parts(program, struct_type)
             add_form_conditions!(texts, program, struct_type, field, type)
         elseif is_subtype(program, struct_type, type) &&
@@ -202,7 +228,7 @@ end
 # `values::Vector{T}` of `box::Box`, because only the run knows `T`.
 function list_open_field_types(program::Program, field::Int, type::Int)
     types = Int[]
-    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+    for struct_type in list_field_structs(program, field, type)
         if can_meet(program, struct_type, type)
             # `Box` and `AbstractBox{Int}` share the type `Box{Int}`, and `Box` and a union can share more than one type.
             for member in get_member_types(program.names, narrow_type(program, struct_type, type))
