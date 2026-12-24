@@ -641,8 +641,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     A symbol, `nothing` and a struct throw the `MethodError` of `lastindex`, as in Julia, and the facts of a method know this exception. A random program with type parameters found the first fault. The
     random programs of `language` left out an `end` in the index of an open value, and now they write it. They found the fault of the default values.
 
-    *A known fault that stays:* with an own `getindex` of two indexes, the `end` in `items[own, end]` is the count of the elements of `items`. In Julia it is the last index of the second dimension, which
-    is 1 for a vector. `items[end, own]` is right. The next step is a correct number, or an error of the checker, in a commit of its own.
+    With an own `getindex` of two indexes, the `end` in `items[own, end]` was the count of the elements of `items`, without an error. In Julia it is the last index of the second dimension, which is 1 for a
+    vector. It is 1 now, and `items[end, own]` stays the count. For each other object with two or more indexes, the checker refuses an `end`: Julia throws a `MethodError` for a text and for a tuple, and a
+    program that needs this form for a value of an open type can test the type first.
   - *The cost in bytes:* the run process holds the code of the operations with open types, 35 KB. Each executable has a copy of it, also when its program has no
     such operation, so a small program needs 229,000 bytes in place of 192,000. The build knows which definitions a program reaches, so a later step can leave this code out. A compile of it for size and not for
     speed would save 8 KB. It is not done, because the operations would become slower.
