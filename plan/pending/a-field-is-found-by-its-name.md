@@ -619,7 +619,7 @@ The `new{T}()` leaves all fields empty, so the reads of `computation`, `dependen
 | 1 | the machine code of each function of the compiler that this step does not change | the same bytes | the same: 2,884 methods |
 | 2 | a read of a field that can be empty | 2 instructions more than the read of a full field | 2.000 more: 15.057 against 13.057 |
 | 3 | the same read in Julia, in a quiet time | not slower than Julia | not measured in a quiet time yet |
-| 4 | the compile of the compiler by itself | at most 2 % more instructions | not measured yet |
+| 4 | the compile of the compiler by itself | at most 2 % more instructions | 0.22 % more: 3,898,393,446 against 3,889,650,209 |
 
 ### Rejected
 
@@ -664,7 +664,7 @@ Parts 1 to 3 are one commit, because their tests ran together.
 - [x] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
 - [x] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
   read it, because Julia gives any bits there.
-- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents. Measures 1 and 2, the documents and decision 206 are done.
+- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents. Measures 1, 2 and 4, the documents and decision 206 are done. Measure 3 waits for a quiet time.
 
 ### What the code showed
 
@@ -692,6 +692,11 @@ Written on 2026-12-24, with parts 1 to 3.
   program shows that the hash changes when a struct gets a `new()`.
 - **Measure 2** reads `cell.value.total` and `cell.state` of 1,000 cells in a loop, with `Cell{Counter}`. Stock Julia needs 12.034 instructions against 10.034 for the same text, so both systems pay 2 instructions. A first look at the time,
   beside other work on the machine, gives 0.468 ns for each read in both systems.
+- **The loop of measure 2 has three instructions more in Giulia than in Julia,** also for a full field, and not from this step. In each pass, Giulia compares the index with the length of the array (two instructions) and reads the address of the
+  elements again (one). Julia does both one time before the loop, because the code between two reads writes nothing.
+- **Measure 4** compares the exact runs of `b22aff8c` and of this branch, in one job. The compiler as a file needs 0.22 % more instructions for the source of the commit `2bb1785`, and 0.69 % more for its own source, which this step made longer.
+  The rename of a function with 1,000 callers needs 0.90 % more. Four small executables, such as `Quicksort`, have 4,096 bytes more, which is 1.7 %: the run process is longer and needs one more page there. No other exact number is worse by
+  more than 0.6 %, and the programs of the measure have the same instructions as before.
 - **The cell of "Done when" is a test** in `EmptyFieldTest`, compared with stock Julia: cells of the types `String`, `Int`, `Vector{Int}` and `Union{Nothing,String}`, with readers, a write that makes them invalid, and a computation that throws.
   It has the type parameter `T` and `new{T}()`, as the editor writes them. The closure of a computation names the type of its argument, because the selection of a method with type parameters for a value of the type `Any` is not in the
   language yet.
