@@ -1024,6 +1024,8 @@ the branch of the type parameters, as its session says.
   that only the run knows, still ends the run as "not in the language yet", because Julia compares two tuples.
 - [x] **Short tuples, fault 30:** `(value..., 1)` takes a number, a character and a text, also when only the run knows the value.
   - **The owner, 2026-12-24:** "Yes", to the question about these five repairs on one branch before 6.2b.
+  - **The owner, 2026-12-25:** "yes, land and push short-tuples under those conditions". The conditions: all test files pass, the random comparisons show no difference, no measure is more than 2 % worse than its record on
+    `main`, and the coordinator gives the sign. The branch lands with the second shared entry of this day.
   - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
   - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
