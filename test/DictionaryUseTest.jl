@@ -21,6 +21,27 @@ const USES = [
     "set of an array" => """
         return string(length(Set([1, 2, 2])), Set([1, 2]) == Set([2, 1, 1]), Set([1]) == Set([1.0]))
         """,
+    # `Dict{Symbol,…}` has 6 types inside each other here, and the pairs in an array have 7.
+    "dict with 6 types inside each other" => """
+        repaints = Dict{Symbol,Vector{Tuple{Float64,Vector{Tuple{Int,Int,Int,Int}}}}}()
+        list = get!(() -> Tuple{Float64,Vector{Tuple{Int,Int,Int,Int}}}[], repaints, :main)
+        push!(list, (0.5, [(1, 2, 3, 4)]))
+        repaints[:other] = [(1.5, [(5, 6, 7, 8), (9, 10, 11, 12)])]
+        count = length(repaints[:main])
+        delete!(repaints, :main)
+        return string(count, length(repaints), haskey(repaints, :main), repaints[:other][1][2][2][4], length(collect(repaints)), length(merge(repaints, repaints)))
+        """,
+    # `keys` and `values` make a type with 8 types inside each other for the dictionary of dictionaries.
+    "dict with 8 types inside each other in the library" => """
+        repaints = Dict{Symbol,Vector{Tuple{Float64,Vector{Tuple{Int,Int,Int,Int}}}}}()
+        repaints[:main] = [(1.5, [(5, 6, 7, 8)])]
+        windows = Dict([4 => repaints])
+        total = 0
+        for key in keys(windows)
+            total = total + key + length(windows[key])
+        end
+        return string(total, 4 in keys(windows), length(keys(windows)), length(collect(values(windows))))
+        """,
     "set changes a number" => """
         return string(1.5 in Set{Float64}([1, 1.5]), length(Set{Int}([1.0, 1])))
         """,

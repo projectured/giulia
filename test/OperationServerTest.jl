@@ -1039,19 +1039,19 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             """
         growth = """
             function grow(item::T) where {T}
-                deep = Box(Box(Box(Box(Box(Box(1))))))
+                deep = Box(Box(Box(Box(Box(Box(Box(Box(Box(1)))))))))
                 find_size()
                 return grow(deep)
             end
             function start_growth(value::Int)
-                deep = Box(Box(Box(Box(Box(Box(value))))))
+                deep = Box(Box(Box(Box(Box(Box(Box(Box(Box(value)))))))))
                 find_size()
                 return grow(deep)
             end
             """
         wrong_size = "function find_size()\n    return other\nend"
         list_errors(answer) = sort([String(found.captures[1]) for found in eachmatch(r"\"slot\": \"([^\"]+)\", \"line\": \d+, \"message\"", answer)])
-        limit = "which has more than 5 types inside each other, is not in the language yet"
+        limit = "which has more than 8 types inside each other, is not in the language yet"
         with_both_servers() do ask
             set(text) = ask("set"; input = text)
             answer = set(program * growth)

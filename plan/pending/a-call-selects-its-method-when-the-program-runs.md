@@ -2089,7 +2089,7 @@ end
 - **A code has a slot of its own:** the method and the list of its types. The definition is the content for each of them.
 - **The text names the lists.** A call with known types names one, and the check for this list names the lists behind it. The codes that a test reaches are compiled before it runs, as today.
 - **A list with a type that is nested too deep gets no exact code,** because a method can call itself with `Box(x)`, then with `Box(Box(x))`, without an end. The general code does the work
-  there. The limit is 5 types inside each other, and part 6 checks this number. It depends only on the type. So an edit at another place never changes it.
+  there. The limit is 8 types inside each other (step 4.8). It depends only on the type. So an edit at another place never changes it.
 - **A call that selects its method in the run** takes the exact code when the test reaches this code by its text, and else the general code. So the codes of a test never depend on what
   ran before it.
 
@@ -2309,7 +2309,7 @@ the questions keep an answer for each made thing.
   values and closures. *Done when* random calls select the method that stock Julia selects, with the same types.
 - [x] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
 - [x] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
-- [x] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
+- [x] **Step 2.5: the ends.** The limit of the types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
 
 **The numbers for the last merge,** from the session "Giulia coordinator" on 2026-12-23. They change one time, at this merge, after one more question to that session: node kinds 55 and 56, `FAULT_NOT_YET` 34 as
 the last kind, question kinds 44 and 45 with their place in `list_row_constants()` of `server/ComputedTables.gl`, and decision 174.
@@ -2716,7 +2716,7 @@ calls of 15 forms have no other difference. The source of the editor has no limi
 - **The warning comes from a walk from the exact code up to its callers.** Each definition that leads to the stop gets one warning at its first call, and the message has each step of the way. So a warning needs
   no question of its own, and it compiles no caller. An exact code that no definition reaches gives no warning.
 - **The facts of a method with type parameters are those of each exact code** that a call reaches.
-- **An exact code has at most 5 types inside each other.** The limit stands here, because `grow(Box(x))` in `grow` else gives exact codes without end. The braces count, also those in the type of a closure. A
+- **An exact code has at most 8 types inside each other,** and had at most 5 before step 4.8. The limit stands here, because `grow(Box(x))` in `grow` else gives exact codes without end. The braces count, also those in the type of a closure. A
   call above the limit is a stop "not in the language yet", and the slot has no tree, so no question goes deeper.
 
 **The checks of steps 2.2 and 2.3:** 727 calls of methods with type parameters gave the results and the exceptions of stock Julia, with 66 differences. Each difference is a stop "not in the language yet", such as
@@ -3197,6 +3197,13 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     member below, and Giulia does not do this yet. The message gives the type to write.
   - *`Union` is a plain type now,* right behind `UnionAll` in the list of the fixed names, so `Any`, `Vector` and `Ptr` have the next numbers. A block that selects by a type has three numbers before its methods.
   - *`Union{Nothing,T}` in a general code has the type `Type`,* because it is `Nothing` when `T` is.
+- [x] **Step 4.8: at most 8 types inside each other, in place of 5.** The owner decided it on 2026-12-25: "yes, raise the limit to 8 and land it after entry 5". *Done when* a dictionary such as the field `recent_repaints` of the window
+  gives the results of stock Julia. The changes:
+  - **The reason:** this field has 6 types inside each other, so `delete!(backend.recent_repaints, id)` was refused, and with it the function that draws each frame. It is the deepest of about 3,350 written types in the source of the
+    editor. The library puts such a type into 2 more: `keys` of a dictionary of these dictionaries makes `KeySet{Int,Dict{Int,Dict{Symbol,…}}}` with 8.
+  - **The cost:** nothing for a program without a method that calls itself with a larger type. With such a method, the count of the codes at the limits 5 and 8 is 5 and 8 for one call, 31 and 255 for two calls, and 121 and 3,280 for three.
+    Two type parameters with three calls, of which one changes their places, give 682 and 43,690, which no normal program has. 255 codes need 1.1 s with one type parameter and 1.6 s with two, with their machine code.
+  - **For after the JSON editor:** a warning at the definition of a method with many exact codes, which names the count and the largest type.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
