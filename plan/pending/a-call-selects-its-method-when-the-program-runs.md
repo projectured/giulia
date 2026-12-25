@@ -505,7 +505,16 @@ result was 1,820 kB then.
    | 100, 1,000 | 40 → 16 ms | 39 → 16 ms | 45 → 31 MB | 9.6 → 10.3 MB |
    | 10, 1,000 | 13.3 → 13.1 ms | 12.9 → 11.9 ms | 44 → 49 MB | 8.3 → 8.6 MB |
 
-   Open before the land: measure 1 on a quiet machine, the merge with `main` with its exact measures and a new seed, and the word of the owner.
+   **Measure 1 holds.** On 2026-12-25 at 09:30, with `main` 316024ac5 in the branch and no other work on the machine, the median of 100 edits was 34 to 35 ms in five rounds. The limit is 100 ms, and
+   the result of 2026-12-24 was 531 ms. The slowest edit of each round took 213 to 222 ms. The cause is the search for free memory: an edit of this program leaves about 4 MB of garbage in the
+   holder, and the next holder searches after 128 MB. So in a series without a pause, each 31st edit waits about 180 ms for this search. With a pause of 0.6 s between the edits, the search runs in
+   the pause, and none of 51 edits was slow. The server without the change needed 414 ms for each edit in the same hour. It had no such edit in 60, because the garbage ended with the copy.
+
+   The exact measures of this state, against those of `main`: no count of instructions is worse by more than its step, and six rows are better. Two of them are the edit of an older program, with
+   29 % less.
+
+   The owner approved the land on 2026-12-25 with four conditions: the edit stays below 100 ms on a quiet machine, all test files pass after the merge, the random comparisons find no difference, and
+   no measure gets more than 2 % worse.
 
    With 400 methods and 10,000 functions, the first edit after a load needs 657 ms in place of 798 ms, and the second 279 ms in place of 456 ms: it writes the answers of the first search into the store.
 2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
