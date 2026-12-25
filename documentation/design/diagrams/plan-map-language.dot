@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  J6 [label="Operations 6 · questions\nabout types"];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   D7 [label="D7 · fields without a value", group=D];
   A4P [label="A4 · print: own show"];
@@ -35,12 +36,12 @@ digraph plan_map_language {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   C5 [label="C5 · check before\nan update\n(done on a branch)", group=C];
-  J6 [label="Operations 6 · questions\nabout types\n(done on a branch)"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  C4D [label="C4 · IdSet, dictionaries\n(IdSet on a branch,\ndictionaries in work)", group=C];
-  B4 [label="B4 · type parameters\nparts 1 and 2 of 6 are done\n(part 3 on a branch)", group=B];
+  P3 [label="Port 3 · the cells\n(the next goal,\nin work on a branch)", group=P];
+  C4D [label="C4 · IdSet, dictionaries\n(IdSet is done,\ndictionaries on a branch)", group=C];
+  B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is next", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
   B2 [label="B2 · abstract types\npart 6.4 of 6 is done\n(the edit in work)", group=B];
@@ -61,7 +62,6 @@ digraph plan_map_language {
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   D4 [label="D4 · own getproperty", group=D];
-  P3 [label="Port 3 · the cells\n(the next goal)", group=P];
   P4 [label="Port 4 · the JSON editor", group=P];
 
   // a step -> a step that needs it

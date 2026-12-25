@@ -11,7 +11,7 @@ digraph plan_map_progress {
   C [label="C · memory, exceptions\n2 of 6 done", group=C];
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n5 of 7 done", group=D];
-  J [label="Operations\n5 of 7 done", group=J];
+  J [label="Operations\n6 of 7 done", group=J];
   E [label="E · tasks and files\n3 of 7 done", group=E];
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
@@ -44,6 +44,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  J6 [label="6 · questions\nabout types", group=J];
   TL1 [label="1 · limits for a\nfile and a job", group=TL];
   D5 [label="5 · lists for\nrename and merge", group=D];
   D7 [label="7 · fields without\na value", group=D];
@@ -127,16 +128,16 @@ digraph plan_map_progress {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   F12 [label="12 · proof\n(done on a branch)", group=FF];
   C5 [label="5 · check before\nan update\n(done on a branch)", group=C];
-  J6 [label="6 · questions\nabout types\n(done on a branch)", group=J];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  P3 [label="3 · cells\n(in work)", group=P];
   C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
   WH7 [label="7 · open arenas\n(the probe\nin work)", group=WH];
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
   E4 [label="4 · processes,\nsockets, files\n(in work)", group=E];
   R3 [label="3 · function as\nan argument\n(in work)", group=R];
-  B4 [label="4 · type parameters\n2 of 6 parts done\n(part 3 on a branch)", group=B];
+  B4 [label="4 · type parameters\n3 of 6 parts done", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
@@ -150,6 +151,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  LO1 [label="1 · probe of\nten loops\n(can start now)", group=LO];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   PF3 [label="3 · memory\n(can start now)", group=PF];
   S1 [label="1 · probe\n(can start now)", group=S];
@@ -173,7 +175,6 @@ digraph plan_map_progress {
   SF2 [label="2 · the last value\nis the result", group=SF];
   SF3 [label="3 · a block\nwith a value", group=SF];
   SF4 [label="4 · const field,\nand the proof", group=SF];
-  LO1 [label="1 · probe of\nten loops", group=LO];
   LO2 [label="2 · four kinds\nof memory", group=LO];
   LO3 [label="3 · one check\nfor a block", group=LO];
   LO4 [label="4 · guard", group=LO];
@@ -194,7 +195,6 @@ digraph plan_map_progress {
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
   P2 [label="2 · the plans\nA to E", group=P];
-  P3 [label="3 · cells", group=P];
   P4 [label="4 · JSON editor", group=P];
   P5 [label="5 · rest of\nthe editor", group=P];
   P6 [label="6 · switch", group=P];
