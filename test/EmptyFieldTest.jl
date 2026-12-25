@@ -204,6 +204,91 @@ const PLAIN_FIELD_PROGRAM = TEXT_FUNCTIONS * """
                                                  "truetruetruetruefalse"]
 end
 
+# Fault 68: the search for an address in a type went around without an end when a struct comes back in itself through a union. Julia keeps such a value by its address, so
+# a field or an element without a value is empty and not `nothing`. A type that is only deep has no address.
+const CIRCLE_PROGRAM = TEXT_FUNCTIONS * """
+    struct Node
+        size::Int
+        next::Union{Nothing,Node}
+    end
+    struct Left{T}
+        other::Union{Nothing,T}
+    end
+    struct Right
+        other::Union{Nothing,Left{Right}}
+    end
+    struct Deep{T}
+        value::T
+    end
+    struct Twice
+        first::Deep{Int}
+        second::Deep{Int}
+    end
+    mutable struct Holder
+        node::Union{Nothing,Node}
+        left::Union{Nothing,Left{Right}}
+        right::Union{Nothing,Right}
+        deep::Union{Nothing,DEEP}
+        twice::Union{Nothing,Twice}
+        function Holder()
+            return new()
+        end
+    end
+    mutable struct Item
+        next::Union{Nothing,Item}
+        function Item()
+            return new()
+        end
+    end
+    function ask_field(text::String)
+        return string(isdefined(Holder(), Symbol(text)))
+    end
+    function read_field(text::String)
+        holder = Holder()
+        if text == "node"
+            return string(holder.node === nothing)
+        elseif text == "left"
+            return string(holder.left === nothing)
+        elseif text == "right"
+            return string(holder.right === nothing)
+        elseif text == "deep"
+            return string(holder.deep === nothing)
+        elseif text == "twice"
+            return string(holder.twice === nothing)
+        end
+        return string(Item().next === nothing)
+    end
+    function read_element(text::String)
+        if text == "node"
+            return string(Vector{Union{Nothing,Node}}(undef, 1)[1] === nothing)
+        elseif text == "left"
+            return string(Vector{Union{Nothing,Left{Right}}}(undef, 1)[1] === nothing)
+        elseif text == "right"
+            return string(Vector{Union{Nothing,Right}}(undef, 1)[1] === nothing)
+        elseif text == "deep"
+            return string(Vector{Union{Nothing,DEEP}}(undef, 1)[1] === nothing)
+        elseif text == "twice"
+            return string(Vector{Union{Nothing,Twice}}(undef, 1)[1] === nothing)
+        end
+        return string(Vector{Union{Nothing,Item}}(undef, 1)[1] === nothing)
+    end
+    """
+
+@testset "a struct that comes back in itself through a union has an address, so its place without a value is empty" begin
+    text = replace(CIRCLE_PROGRAM, "DEEP" => "Deep{Deep{Deep{Deep{Deep{Deep{Deep{Deep{Deep{Int}}}}}}}}}")
+    program = compile_program(text)
+    calls = [name => type for name in ("ask_field", "read_field", "read_element") for type in ("node", "left", "right", "deep", "twice", "item")]
+    @test find_differences(program, text, calls) == []
+    withenv(() -> (@test find_differences(program, text, calls) == []), SEARCH_AT_EACH_VALUE...)
+    @test [type => only(run_calls(program, ["ask_field" => type])).text for type in ("node", "left", "right", "deep", "twice")] ==
+          ["node" => "false", "left" => "false", "right" => "false", "deep" => "true", "twice" => "true"]
+    # Julia knows no struct before its definition, so only the language has two structs that name each other.
+    make_pair(kind, body) = ask_about("$kind A\n b::Union{Nothing,B}\nend\nstruct B\n a::Union{Nothing,A}\nend\nfunction $body\nend")
+    @test find_errors(make_pair("struct", "make_list()\n return Vector{Union{Nothing,A}}(undef, 1)")) == []
+    @test find_errors(make_pair("mutable struct", "A()\n return new()")) == []
+    @test find_errors(make_pair("struct", "A()\n return new()")) == [("A()", 2, "`new` leaves the field b of A without a value, which only a `mutable struct` permits")]
+end
+
 # The `new` of a struct with type parameters stands in the text one time, and the type of the field says whether a read of it has the check.
 const TYPE_PARAMETER_EMPTY_PROGRAM = TEXT_FUNCTIONS * """
     mutable struct Slot{T}
@@ -253,6 +338,27 @@ const TYPE_PARAMETER_EMPTY_PROGRAM = TEXT_FUNCTIONS * """
         return string(shown, get_value(set_value!(slot, 5)))
     end
     """
+
+@testset "a struct with a field of a type that the program does not have can be the type of an empty field" begin
+    for kind in ("struct", "mutable struct"), type in ("Union{Nothing,Inner}", "Union{Nothing,Tuple{Int,Inner}}", "Inner", "Union{Nothing,Missing2}", "Vector{Inner}")
+        messages = [(slot, message) for (slot, _, message) in find_errors(ask_about("""
+            struct Inner
+                value::Missing2
+            end
+            $kind Outer
+                size::Int
+                inner::$type
+                function Outer()
+                    return new(1)
+                end
+            end
+            function read_inner(outer::Outer)
+                return outer.inner
+            end
+            """))]
+        @test any(((slot, message),) -> slot == "Inner" && contains(message, "Missing2"), messages)
+    end
+end
 
 @testset "a field without a value of a struct with type parameters" begin
     program = compile_program(TYPE_PARAMETER_EMPTY_PROGRAM)

@@ -1498,3 +1498,63 @@ const USES_OF_HELD = [
     calls = ["run_result" => "a"; ["run_$(held)_$(use)" => "ab" for ((held, _), (use, _)) in cases]]
     @test find_differences(compile_program(text), text, calls) == []
 end
+
+# Fault 76: the type of the object of an open use can name a closure in its braces, as `Keeping{T}` in an exact code. This name has parentheses.
+const CLOSURE_IN_OPEN_TYPE = TEXT_FUNCTIONS * """
+    abstract type Keeping{T} end
+    struct Keeper{T} <: Keeping{T}
+        action::T
+    end
+    mutable struct Counter{T} <: Keeping{T}
+        action::T
+        count::Int
+    end
+    struct Place{T}
+        item::Keeping{T}
+    end
+    function make_adder(count::Int)
+        return x -> x + count
+    end
+    function add_three(x::Int)
+        return x + 3
+    end
+    @noinline function pick(action::T, is_counter::Bool)::Keeping{T} where {T}
+        if is_counter
+            return Counter{T}(action, 4)
+        end
+        return Keeper{T}(action)
+    end
+    function use_array(action::T)::Int where {T}
+        items = Keeping{T}[Keeper{T}(action), Counter{T}(action, 2)]
+        return items[1].action(5) + items[2].action(6) + items[2].count
+    end
+    function use_field(action::T)::Int where {T}
+        return Place{T}(Keeper{T}(action)).item.action(5)
+    end
+    function use_result(action::T)::Int where {T}
+        return pick(action, true).action(5) + pick(action, false).action(6)
+    end
+    function use_write(action::T)::Int where {T}
+        item = pick(action, true)
+        item.count = 9
+        item.action = action
+        return item.count + item.action(1)
+    end
+    function use_names(action::T)::Int where {T}
+        item = pick(action, false)
+        name = Symbol("action")
+        if isdefined(item, :action) && isdefined(item, name) && !isdefined(item, :count)
+            return length(fieldnames(typeof(item)))
+        end
+        return 0
+    end
+    """
+
+@testset "an open use of a field whose object has a type with a closure in its braces" begin
+    uses, actions = ["array", "field", "result", "write", "names"], ["closure" => "make_adder(ncodeunits(text))", "function" => "add_three", "text" => "x -> x + ncodeunits(text)"]
+    text = CLOSURE_IN_OPEN_TYPE * join("function run_$(use)_$(name)(text::String)\n    return string(use_$use($action))\nend\n" for use in uses for (name, action) in actions)
+    program = compile_program(text)
+    calls = ["run_$(use)_$(name)" => "ab" for use in uses for (name, _) in actions]
+    @test find_differences(program, text, calls) == []
+    @test only(run_calls(program, ["run_array_closure" => "ab"])).text == "17"
+end

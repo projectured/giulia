@@ -1,7 +1,7 @@
 # Compares the rules of the type parameters with stock Julia, for random types and methods: which type is below which one, which method a call selects and
 # with which types, which methods accept the same calls, and which method or default constructor makes a value of a type in braces.
 
-load_helpers("LanguageRun")
+load_helpers("CallComparison", "LanguageRun")
 
 using Random: Xoshiro
 
@@ -844,6 +844,52 @@ function compare_made_types(random, count)
     return differences, length(unique(types[kept]))
 end
 
+"The type of a field of the struct `name{T,S}`, which can name the type parameters, the struct itself behind an address or in a union, and the structs before it."
+function make_random_field_type(random, name, owners, depth)
+    choice = rand(random, 1:9)
+    (depth <= 1 || choice <= 2) && return rand(random, ["T", "T", "S", "Int8", "Int", "Bool", "String", "Any"])
+    choice == 3 && return "Vector{$(make_random_field_type(random, name, owners, depth - 1))}"
+    choice == 4 && return rand(random, ["Union{Nothing,$name{T,S}}", "Vector{$name{T,S}}", "Vector{Union{Nothing,$name{S,T}}}"])
+    choice == 5 && return "Union{Nothing,$(make_random_field_type(random, name, owners, depth - 1))}"
+    # In Julia, a tuple with a union or `Any` as a part has no exact type.
+    choice == 6 && return "Tuple{$(join((rand(random, ["T", "S", "Int8", "Int"]) for _ in 1:rand(random, 1:3)), ","))}"
+    choice == 7 && return "@NamedTuple{a::Int8,b::$(make_random_field_type(random, name, owners, 1))}"
+    return isempty(owners) ? "T" : "$(rand(random, owners)){$(rand(random, ["T,S", "S,T", "T,Int8", "Int,T"]))}"
+end
+
+"""
+Let general codes make arrays without values of random structs that no text names with exact types, and structs with empty fields, and compare with stock Julia which elements
+and fields are `nothing` and which have no value. Each type has `Nothing`, because a struct of numbers that nobody wrote has any bits in Julia. Return the differences, and the number of the calls.
+"""
+function compare_empty_values(random, count)
+    definitions, owners, types = "", String[], String[]
+    for index in 1:count
+        name = "E$index"
+        fields = [make_random_field_type(random, name, owners, 3) for _ in 1:rand(random, 1:4)]
+        head = rand(random, 1:4) == 1 ? "mutable struct" : "struct"
+        definitions *= "$head $name{T,S}\n$(join("    x$place::$type\n" for (place, type) in enumerate(fields)))end\n"
+        push!(owners, name)
+        append!(types, ["Union{Nothing,$name{T,S}}", "Union{Nothing,$(make_random_field_type(random, name, owners, 3))}"])
+    end
+    definitions *= "mutable struct Empty{T}\n    size::Int8\n    value::T\n    function Empty{T}() where {T}\n        return new{T}(1)\n    end\nend\n"
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    calls = String[]
+    for (index, type) in enumerate(types)
+        definitions *= """
+            function make_array_$index(first::T, second::S)::Any where {T,S}
+                return Vector{$type}(undef, 2)
+            end
+            function make_field_$index(first::T, second::S)::Any where {T,S}
+                return Empty{$type}()
+            end
+            """
+        (first_value, _), (second_value, _) = rand(random, filter(pair -> !occursin(r"[A-Z]\w*[({\[]", pair[1]) || pair[1] == "Any[1]", PARAMETER_VALUES), 2)
+        push!(calls, "string(make_array_$index(hide($first_value), hide($second_value))[2] === nothing)", "string(make_field_$index(hide($first_value), hide($second_value)).value === nothing)")
+    end
+    differences = find_call_differences(definitions, calls)
+    return ["$(first(difference)) with $(types[cld(findfirst(==(first(difference)), calls), 2)]): $(last(difference))\n$definitions" for difference in differences], length(calls)
+end
+
 "The `::` before the type of an argument, and not one in the type of a tuple with names."
 const ARGUMENT_SIGN = r"(?<=[(]|, )::"
 count_arguments(head) = count(ARGUMENT_SIGN, head)
@@ -870,11 +916,13 @@ function compare_type_parameters(random, count)
     test_differences = compare_random_tests(random, count, count)
     run_differences, run_selections = compare_run_selections(random, count ÷ 5)
     run_type_differences, run_types = compare_made_types(random, count ÷ 3)
+    empty_differences, empty_count = compare_empty_values(random, count ÷ 15)
     sure_differences, sure_count, _ = compare_sure_losses(random, count)
-    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; run_type_differences; sure_differences])
+    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; run_type_differences; empty_differences;
+                          sure_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], selected_in_run = run_selections["a call"],
-            made_in_run = run_types, sure_without_winner = sure_count)
+            made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count)
 end

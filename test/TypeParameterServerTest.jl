@@ -339,6 +339,37 @@ end
     end
 end
 
+# The compiler gives the condition of `Row` the type parameters of the struct, and their limits name `Row` again. The run selects the method in `use`, whose general code has an
+# error, so the checker knows this code only as the one that blocks the call, also when the caller has an error of its own.
+@testset "the uses of a struct whose limit names it, and of a method that the run selects" begin
+    text = """
+        struct Row{T<:Row}
+            items::Vector{T}
+        end
+        maintains(Row, row -> length(row.items) < 9)
+        function draw(value::Int)
+            return 1
+        end
+        function draw(value::T) where {T}
+            return missing_value
+        end
+        function use(value)
+            return draw(value)
+        end
+        function use_wrong(value)
+            size = missing_size
+            return draw(value)
+        end
+        """
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = text)
+        ask(arguments...) = last(send(first(arguments), "main", Base.tail(arguments)...))
+        @test contains(ask("uses", "Row"), "{\"slot\": \"maintains(Row)\", \"lines\": [\"maintains(Row, row -> length(row.items) < 9)\"]}")
+        @test contains(ask("show", "draw(Any)"), "\"callers\": [\"use(Any)\", \"use_wrong(Any)\"]")
+        @test all(contains(ask("uses", "draw(Any)"), "{\"slot\": \"$slot\", \"lines\": [\"return draw(value)\"]}") for slot in ("use(Any)", "use_wrong(Any)"))
+    end
+end
+
 # The type `Box{Float64}` stands in no text of the program. The run of a test and that of a profile make it.
 @testset "a run that can not make a type says so, and changes nothing" begin
     text = """
@@ -730,6 +761,66 @@ end
         @test contains(answer, "for a call that selects in the run: count_boxes(Vector) calls itself and has no written result type")
         answer = ask("set"; input = "function count_boxes(boxes::Vector{T})::Int where {T}\n    return count_boxes(boxes[1]) + 1\nend\nfunction test_boxes()\n    return use_boxes([[1]]) == 2\nend")
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, ")
+    end
+end
+
+@testset "a circle through the general code of a method that stops is an error of the method" begin
+    # The general code of `draw(Kept)` stops at the text of `T`, so the check of this code does not see the call that closes the circle.
+    make_program(result) = """
+        struct Plain
+            value::Any
+        end
+        struct Kept{T}
+            value::Any
+        end
+        function draw(plain::Plain)::Nothing
+            draw(plain.value)
+            return nothing
+        end
+        function draw(kept::Kept{T})$result where {T}
+            print(T)
+            draw(kept.value)
+            return nothing
+        end
+        function draw(value::Int)::Nothing
+            print(value)
+            return nothing
+        end
+        function test_plain()
+            draw(Plain(Plain(1)))
+            return true
+        end
+        """
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = make_program(""))
+        @test contains(answer, "\"errors\": [{\"slot\": \"draw(Kept)\", \"line\": 3, \"message\": \"draw(Kept) calls itself and has no written result type\"}]")
+        @test contains(ask("show", "draw(Plain)"), "\"blocked_by\": \"draw(Kept)\"")
+        answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(T)\n    draw(kept.value)\n    return nothing\nend")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
+    end
+    # Two methods that wait for each other name each other.
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = """
+            struct Left{T}
+                value::Any
+            end
+            struct Right{T}
+                value::Any
+            end
+            function draw(left::Left{T}) where {T}
+                print(T)
+                paint(left.value)
+                return nothing
+            end
+            function paint(right::Right{T}) where {T}
+                print(T)
+                draw(right.value)
+                return nothing
+            end
+            """)
+        for (method, other) in (("draw(Left)", "paint(Right)"), ("paint(Right)", "draw(Left)"))
+            @test contains(answer, "\"message\": \"$method calls itself through $other, and none of them has a written result type\"")
+        end
     end
 end
 

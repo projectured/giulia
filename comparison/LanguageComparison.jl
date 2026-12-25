@@ -13,7 +13,7 @@ load_test_definitions("LanguageRun", "find_thrown_types", "can_throw", "run_in_j
 load_test_definitions("ExecutableComparison", "find_file_reason")
 load_test_definitions("KeptObjects"; except = ("describe_body_slot", "read_definition", "list_result_objects"))
 load_test_definitions("CallDepths")
-load_test_definitions("LanguageComparison", "TEXT_MODULE", "CHECKED_TEXT_MODULE", "compare_language_programs", "is_no_winner", "is_missing_operation", "list_exact_types",
+load_test_definitions("LanguageComparison", "TEXT_MODULE", "CHECKED_TEXT_MODULE", "compare_language_programs", "is_no_winner", "is_missing_operation",
                       "compare_selections", "find_julia_selection", "write_julia_signature", "write_slot_type", "normalize_signature")
 
 """

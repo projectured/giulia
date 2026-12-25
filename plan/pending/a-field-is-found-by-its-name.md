@@ -254,7 +254,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
   It comes before step 4, which waits for the general code of plan B. [Section 17](#17-the-design-of-step-5) has the design, also for the tests of a `rename`.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
-- [ ] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts. It starts after step 3 is on `main`.
+- [x] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts.
 
 ## 11. The proof and the measures
 
@@ -789,7 +789,7 @@ Parts 1 to 3 are one commit, because their tests ran together.
 - [x] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
 - [x] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
   read it, because Julia gives any bits there.
-- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents. The four measures, the documents and decision 206 are done. Measure 3 does not hold, so the land needs an answer of the owner.
+- [x] **Part 5: the cost.** Measures 1 to 4, and the documents with decision 206. Measure 3 does not hold: the read is 7 % slower than in Julia. The owner accepted this on 2026-12-24.
 
 ### What the code showed
 
@@ -849,6 +849,12 @@ Written on 2026-12-24, with parts 1 to 3.
   The seed has 80 more functions and is 1.6 % larger. `CloneTest` needs 13.1 % of the budget.
 - **The times,** measured in turns against `9ba410bdb` on 2026-12-24, five turns with four processors, and each side ran only the group `executables`: the first build of the compiler needs 1.5 % more time, and the whole run 1.5 % more cycles and 1.0 % more
   instructions. A build after an edit needs 2.6 % more time. The seed is 1.6 % larger. A run of three groups at the same time showed 16 to 23 % for the first build, because this branch has one more part, the renames of a field, on the same four processors.
+- **The records,** 2026-12-24, from an exact run of the merge with `equal-and-hash` and `main`: 13 rows have a worse record and the rename of a field has its first one. Four rows are more than 2 % worse than on `main`: `load` 2.6 %, the seed
+  2.1 %, the memory of CompilerRounds 3.5 %, and the largest memory of the compile 6.7 %. The owner accepted them on 2026-12-24, and also the slower read in measure 3.
+- **Fault 68,** 2026-12-25: the first entry for the land was red in `queries` and `loads`. The search for an address in a type (`has_no_address`) had no end for a struct that comes back in itself through a union, such as `Union{Nothing,Node}` in `Node`.
+  `main` had the fault too, for an array of such values. The search now has the types around it, and such a struct has an address, as in Julia. A type that gets longer in each step still has no end in the compile of a whole program; that is fault 71,
+  and a tuple with a union as a part is fault 72. With the repair, CompilerRounds has 55 searches for free memory in place of 54, so a round needs 1.9 % more instructions than in the group before and 2.2 % more than its record on `main`.
+  The same source as before (2bb1785) needs no more. The owner accepted this on 2026-12-25, and 6.8 % more for the largest memory of the compile against the group before.
 - **Each test file ran after the last change of the source.** Two failed, and both faults were in the tests. The helper that gives a program to stock Julia could define a constructor before its struct, and Julia then drops the methods of the function, so the
   random edits of `LanguageServerTest` found a difference that is not in the language. The seed of `ProofTest` did not reach a start of the server again, so it has another one.
 - **The cell of "Done when" is a test** in `EmptyFieldTest`, compared with stock Julia: cells of the types `String`, `Int`, `Vector{Int}` and `Union{Nothing,String}`, with readers, a write that makes them invalid, and a computation that throws.
