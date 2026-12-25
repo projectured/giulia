@@ -986,6 +986,53 @@ end
     end
 end
 
+# The general code has a result type in spite of its error, so no answer about its caller names the code.
+@testset "an error in a general code that only a selection reaches stands in the method, in both servers" begin
+    with_both_servers() do ask
+        found = "for a call that selects in the run: "
+        write_test(body) = "function test_open()\n    $body\nend\n"
+        bodies = ("return get_item(open_it(Row([1, 2]))) == 1", "return get_item(open_it(Row([1, 2])), 2) == 2")
+        for (index, body) in enumerate(bodies)
+            text = write_test(body)
+            if index == 1
+                text = """
+                    struct Row{T}
+                        items::Vector{T}
+                    end
+                    function get_item(row::Row{T}, place::Int = 1)::Int where {T}
+                        return row.items[place]
+                    end
+                    keeps(get_item, no_outside_effect)
+                    function open_it(value)::Any
+                        return value
+                    end
+                    """ * text
+            end
+            @test (body, contains(ask("set"; input = text), found)) == (body, true)
+            @test (body, contains(ask("show", "get_item(Row, Int)"), found)) == (body, true)
+            @test (body, contains(ask("explain", "test_open()"), "test_open() can not run, because ")) == (body, true)
+            # The store still has the general code after this edit, and nothing reaches it.
+            answer = ask("set"; input = write_test("return true"))
+            @test (body, contains(answer, "\"error\":"), contains(answer, found), contains(ask("show", "get_item(Row, Int)"), found)) == (body, false, false, false)
+            @test (body, contains(ask("test"), "\"passed\": 1, \"problems\": []")) == (body, true)
+        end
+        # The method has an error of its own when the struct has no type parameter any more. A new program asks for no general code of it, and the store still has one.
+        method = """
+            function get_item(row::Row{T}, place::Int = 1) where {T<:Integer}
+                return row.items[place]
+            end
+            function open_it(value)::Any
+                return value
+            end
+            """ * write_test("chosen = open_it(get_item)\n    return get_item(open_it(Row([1, 2]))) == 1 && chosen(Row([1, 2]), 2) == 2")
+        ask("set", "--whole"; input = "# group main.gl\nstruct Row{T}\n    items::Vector{T}\nend\n" * method)
+        @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
+        plain = "struct Row\n    items::Vector{Int}\n    function Row(items::Vector{Int}, more::Int = 1)\n        return new(items)\n    end\nend\n"
+        answer = ask("set", "--whole"; input = "# group main.gl\n" * plain * method)
+        @test contains(answer, "Row has no type parameters") && !contains(answer, found)
+    end
+end
+
 # The random comparison `histories` of `run-comparisons.jl` does such edits with much work.
 @testset "after an edit, an older slot of a method blocks no function, and each blocked test has an error" begin
     mktempdir() do folder
