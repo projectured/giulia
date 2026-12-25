@@ -77,5 +77,5 @@ folder `build/` has no `server/groups`, so a store of a test has no branch `serv
 
 - A seed has the code for x86-64 only.
 - A change of the server that needs a new part of the language needs two commits, as this document says.
-- Steps 4 to 6 of the plan [the-system-needs-no-julia.md](../../../plan/pending/the-system-needs-no-julia.md) are open: the tests of the compiler
-  and of the server without Julia, the end of the Julia package, and the proof.
+- Steps 5 and 6 of the plan [the-system-needs-no-julia.md](../../../plan/pending/the-system-needs-no-julia.md) are open: the tests of the server
+  without Julia, the end of the Julia package, and the proof.

@@ -5,8 +5,12 @@
 #   julia --project=comparison comparison/compare.jl reader 1 --seed 1007    one of these rounds
 #   julia --project=comparison comparison/compare.jl --time 2400             each comparison for its part of 2,400 s, with at least one round
 #   julia --project=comparison comparison/compare.jl reader --time 300 --processes 3    the same in three processes, each one with seeds of its own
+#   julia --project=comparison comparison/compare.jl reader --land --processes 3        the rounds of a land, which are the same ones in each run
 #
 # With the option `--rounds-only`, no chosen program runs. Only the first one of the processes runs them.
+#
+# With `--land`, a process makes the rounds that the field `land` of its kind names, so two runs of a commit test the same seeds. A `--time` is then only a second limit: when it ends
+# first, the output says how many rounds ran, and this is no difference. A land does not look for new seeds. The night does.
 #
 #   kind       what it compares
 #   names      the names that no function can have, and the order of the operators
@@ -23,6 +27,8 @@
 #              an executable and in an instance
 #   compiler   the source of the compiler, and in each round 20 random programs and 2,000 random changes of the compiler: the compiler as machine code and its source
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
+#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 7 to 9 minutes, and
+#              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`
 #
 # It starts a server of its own with a new store from the seed, which takes about 30 s. The exit code is 1 when a comparison found a difference, and a line for each
 # round with one has the command that repeats it.
@@ -35,37 +41,46 @@ using Test
 
 foreach(file -> include("$file.jl"), ("CompilerProgram", "Definition", "Giulia"))
 
-# Each kind with the file that has it, the comparison of the chosen programs, the rounds when the arguments name no count, and one round.
+# Each kind with the file that has it, the comparison of the chosen programs, the rounds when the arguments name no count, one round, and the rounds of a land: those of the process that also runs
+# the chosen programs, and those of each other process. On GitHub, they need about 250 s with three processes.
 const COMPARISONS = (
-    names = (; file = "NamesComparison", compare_chosen = () -> compare_names(), rounds = 0, compare = nothing),
-    reader = (; file = "ReaderComparison", compare_chosen = () -> compare_chosen_readers(), rounds = 8, compare = random -> compare_random_texts(random, 1000)),
-    printer = (; file = "PrinterComparison", compare_chosen = () -> compare_chosen_prints(), rounds = 2, compare = random -> compare_random_prints(random, 60)),
-    language = (; file = "LanguageComparison", compare_chosen = () -> compare_chosen_programs(), rounds = 2, compare = random -> compare_language_programs(random, 20)),
-    library = (; file = "LibraryComparison", compare_chosen = () -> compare_chosen_calls(), rounds = 1, compare = random -> compare_library(random, 1250, 10)),
-    types = (; file = "TypesComparison", compare_chosen = () -> compare_chosen_types(), rounds = 4, compare = random -> compare_random_types(random, 4000)),
-    code = (; file = "CodeComparison", compare_chosen = () -> compare_chosen_code(), rounds = 2, compare = random -> compare_random_code(random, 20)),
-    compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, compare = random -> compare_compilers(random, 20)))
+    names = (; file = "NamesComparison", compare_chosen = () -> compare_names(), rounds = 0, land = (0, 0), compare = nothing),
+    reader = (; file = "ReaderComparison", compare_chosen = () -> compare_chosen_readers(), rounds = 8, land = (14, 14), compare = random -> compare_random_texts(random, 1000)),
+    printer = (; file = "PrinterComparison", compare_chosen = () -> compare_chosen_prints(), rounds = 2, land = (5, 6), compare = random -> compare_random_prints(random, 60)),
+    language = (; file = "LanguageComparison", compare_chosen = () -> compare_chosen_programs(), rounds = 2, land = (1, 3), compare = random -> compare_language_programs(random, 20)),
+    library = (; file = "LibraryComparison", compare_chosen = () -> compare_chosen_calls(), rounds = 1, land = (6, 6), compare = random -> compare_library(random, 1250, 10)),
+    types = (; file = "TypesComparison", compare_chosen = () -> compare_chosen_types(), rounds = 4, land = (38, 38), compare = random -> compare_random_types(random, 4000)),
+    code = (; file = "CodeComparison", compare_chosen = () -> compare_chosen_code(), rounds = 2, land = (14, 14), compare = random -> compare_random_code(random, 20)),
+    compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, land = (7, 8), compare = random -> compare_compilers(random, 20)),
+    var"julia-tests" = (; file = "JuliaTestsComparison", compare_chosen = () -> compare_julia_tests(TESTS_FOLDER, ONLY_TEST), rounds = 0, land = (0, 0), compare = nothing))
 const KINDS = map(string, keys(COMPARISONS))
+"The kinds that run when the arguments name none. The tests of Julia give a number and no yes or no."
+const DEFAULT_KINDS = filter(!=("julia-tests"), KINDS)
 
-"Take an option and its number out of the arguments. Without the option, the number is `default`."
-function take_option!(arguments, name, default)
+"Take an option and its value out of the arguments. Without the option, the value is `default`."
+function take_option!(arguments, name, default, read_value = text -> parse(Int, text))
     place = findfirst(==(name), arguments)
     place === nothing && return default
-    return parse(Int, last(splice!(arguments, place:(place + 1))))
+    return read_value(last(splice!(arguments, place:(place + 1))))
 end
+
+const NO_CHOSEN_PROGRAMS, ROUNDS_OF_A_LAND = "--rounds-only", "--land"
+const REST_ARGUMENTS = filter(!in((NO_CHOSEN_PROGRAMS, ROUNDS_OF_A_LAND)), ARGS)
+const TESTS_FOLDER = abspath(take_option!(REST_ARGUMENTS, "--folder", joinpath(ROOT_FOLDER, "build", "julia-tests"), String))
+const ONLY_TEST = take_option!(REST_ARGUMENTS, "--only", nothing, String)
 
 "The kinds, the count of the rounds or `nothing`, the first seed, the seconds for each kind or `nothing`, and the number of processes."
 function read_arguments(arguments)
     seed, time_limit, process_count = take_option!(arguments, "--seed", 1000), take_option!(arguments, "--time", nothing), take_option!(arguments, "--processes", 1)
     kinds = filter(in(KINDS), arguments)
     counts = tryparse.(Int, filter(!in(KINDS), arguments))
-    length(counts) <= (time_limit === nothing) && !(nothing in counts) || error("say kinds of $(join(KINDS, ", ")), --seed with a number, and a count of rounds or --time with seconds")
-    isempty(kinds) && (kinds = collect(KINDS))
+    length(counts) <= (time_limit === nothing && !(ROUNDS_OF_A_LAND in ARGS)) && !(nothing in counts) ||
+        error("say kinds of $(join(KINDS, ", ")), --seed with a number, and a count of rounds, --time with seconds or --land")
+    isempty(kinds) && (kinds = collect(DEFAULT_KINDS))
     return kinds, isempty(counts) ? nothing : only(counts), seed, time_limit === nothing ? nothing : time_limit / length(kinds), process_count
 end
 
-const NO_CHOSEN_PROGRAMS = "--rounds-only"
-const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT, PROCESS_COUNT = read_arguments(filter(!=(NO_CHOSEN_PROGRAMS), ARGS))
+const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT, PROCESS_COUNT = read_arguments(REST_ARGUMENTS)
 
 # The seeds of a process start so many after those of the process before it. A night has 10,000 seeds.
 const SEEDS_OF_A_PROCESS = 3000
@@ -89,15 +104,22 @@ end
 
 PROCESS_COUNT == 1 || exit(run_processes() ? 0 : 1)
 
-include("Compiler.jl")
+# The tests of Julia ask no question to the compiler, so they need no build of it. They are also no test of the memory, whose settings make a server slow.
+if CHOSEN_KINDS == ["julia-tests"]
+    foreach(name -> delete!(ENV, name), MEMORY_SETTINGS)
+elseif "julia-tests" in CHOSEN_KINDS
+    error("`julia-tests` runs alone, because its server has other settings")
+else
+    include("Compiler.jl")
+end
 
 """
 Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.
-With a time in the arguments, a new round starts until `end_time`, and `count` has no meaning.
+A new round starts until `end_time`, and the first one always runs. `count` is the largest number of rounds, or `nothing`.
 """
 function compare_rounds(kind, compare, count, end_time)
     seed = FIRST_SEED
-    while TIME_LIMIT === nothing ? seed < FIRST_SEED + count : seed == FIRST_SEED || time() < end_time
+    while (count === nothing || seed < FIRST_SEED + count) && (seed == FIRST_SEED || time() < end_time)
         counts = try
             # The parser of Julia prints a long message about each of its own errors.
             with_logger(() -> compare(MersenneTwister(seed)), NullLogger())
@@ -111,14 +133,29 @@ function compare_rounds(kind, compare, count, end_time)
         @test counts.different == 0
         seed += 1
     end
+    made = seed - FIRST_SEED
+    if count === nothing || made == count
+        println("$kind: $made rounds from seed $FIRST_SEED")
+    else
+        # GitHub shows a line with this mark at the top of the page of a run.
+        mark = get(ENV, "GITHUB_ACTIONS", "") == "true" ? "::warning::" : ""
+        println("$(mark)$kind: only $made of $count rounds from seed $FIRST_SEED, because the time of $(round(Int, TIME_LIMIT)) s ended. ",
+                "This is no difference, but the seeds $seed to $(FIRST_SEED + count - 1) did not run.")
+    end
+end
+
+"The number of rounds of this process for a kind, or `nothing` when only the time ends them."
+function get_round_count((; rounds, land))
+    ROUNDS_OF_A_LAND in ARGS && return land[NO_CHOSEN_PROGRAMS in ARGS ? 2 : 1]
+    return TIME_LIMIT === nothing ? something(ROUND_COUNT, rounds) : nothing
 end
 
 @testset "Giulia and stock Julia" begin
     @testset "$kind" for kind in CHOSEN_KINDS
-        (; file, compare_chosen, rounds, compare) = COMPARISONS[Symbol(kind)]
-        end_time = time() + something(TIME_LIMIT, 0)
+        (; file, compare_chosen, compare) = COMPARISONS[Symbol(kind)]
+        end_time = time() + something(TIME_LIMIT, Inf)
         include_comparison(file)
         NO_CHOSEN_PROGRAMS in ARGS || Base.invokelatest(with_logger, compare_chosen, NullLogger())
-        compare === nothing || Base.invokelatest(compare_rounds, kind, compare, something(ROUND_COUNT, rounds), end_time)
+        compare === nothing || Base.invokelatest(compare_rounds, kind, compare, get_round_count(COMPARISONS[Symbol(kind)]), end_time)
     end
 end
