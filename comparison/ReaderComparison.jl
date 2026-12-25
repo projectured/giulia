@@ -4,7 +4,7 @@
 foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "SlotComparison"))
 load_test_definitions("Example", "EXAMPLE")
 load_test_definitions("RandomEdit", "EXTRA_TOKENS", "split_tokens", "mutate")
-load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "TYPE_PARAMETER_PROGRAM", "MAINTAINED_PROGRAM", "JOINED_TEXT_PROGRAM", "TUPLE_PROGRAM", "TASK_PROGRAM", "NAMED_TUPLE_PROGRAM", "PIECES", "PLACES")
+load_test_definitions("LanguageText", "split_definitions", "CLOSURE_PROGRAM", "TYPE_PARAMETER_PROGRAM", "MAINTAINED_PROGRAM", "JOINED_TEXT_PROGRAM", "TUPLE_PROGRAM", "TASK_PROGRAM", "NAMED_TUPLE_PROGRAM", "LIST_CALL_PROGRAM", "PIECES", "PLACES")
 load_test_definitions("JuliaReader", "JuliaReader", "describe_definitions", "describe_node", "describe_closure_block", "describe_single_statement", "describe_float")
 load_test_definitions("LanguageComparison", "LANGUAGE_RULES", "FORM_RULES", "STRICTER_TEXTS", "CONDITION_IN_VALUE", "CONDITION_WITHOUT_LEVEL", "HIDDEN_QUESTION", "CALLED_SYMBOL",
                       "split_kinds", "has_misread_method", "find_messages", "is_stricter", "JULIA_TOKENS", "compare_random_texts", "describe_reading", "read_text", "BREAK_TOKENS",
