@@ -323,11 +323,11 @@ const SOURCES = [
             place::NamedTuple
         end
 
-        function name_kind(value::DataType)::String
+        @noinline function name_kind(value::DataType)::String
             return "a type"
         end
 
-        function name_kind(value::UnionAll)::String
+        @noinline function name_kind(value::UnionAll)::String
             return "a type that stands for others"
         end
 

@@ -92,6 +92,8 @@ The lists are right only when they know each source of a value. The sources, and
 | an element of `Vector{T}(undef, 1)`, or a field that `new{T}(size)` leaves without a value, where `T` stands only in the braces of another type, as in `Kind{Point}()` | the types in the braces of a made type count as made, and so do those in the braces of the type above it, of an abstract type and of a union that stand there: rule 4 |
 | a tuple in an open place | it has the number of `Tuple` in front of it, and the types of its parts stand in the value. So when `Tuple` is in the second list, each type of a tuple counts as made, also with names |
 | `[a, b]` with values of a type that only the run knows | the run process finds the type of the array from the values, and the code names no type. So arrays of all types count as made when the first list has the code of a method for all types of its type parameters |
+| a type as a value that only the run knows, such as `fieldtype(typeof(x), name)`, and the field `expected` of a `TypeError` | the run process makes its box, with the type `DataType` or `UnionAll`, and the code names only `Type`. So a code that names `Type` counts both as made |
+| a value whose type comes from a list of types, as in `f(kind::Type{T}) where {T}` with `kind` from `subtypes(Shape)` | the language refuses `Type{T}` on `main` today. It comes with the types that select a method. From then on, the types of a list in the file count as made (an open item of step 2) |
 | an operation with open values, such as `a + b` | it makes the types of the language that its code names: the numbers, `Char`, `Symbol`, `Bool` and `String`. The types of its methods do not count, as for each open call |
 | an exception that the run process makes, such as `BoundsError` | a function with a `catch` names all exception types of the language and the types of the values in them, and so does each function that makes a task or waits for one: rule 2 |
 | the result of a method that an open call selects | a method can give a struct that can not change as its plain fields, and its code then names no type. The code of the open call puts the result into a box and names the type there. So when rule 3 accepts a method and the result of the call has an open type, the type of the result of the method counts as made |
@@ -192,15 +194,13 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - [x] The two lists, with a function of their own for each rule. They are in a file of their own, [ExecutableSlots.gl](../../server/ExecutableSlots.gl), because `Build.gl` writes the file, and which slots go into it is another question.
 - [x] The check for errors still uses all methods that the calls can reach (P6).
 - [x] The run process fills the empty places of the table (section 4.3).
-- [x] A test for each source of section 4.2: [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl) has 37 programs. Each one makes a value in one way only, and an open call then needs a method for it. A tuple with names and the values that end a run have tests of their own.
+- [x] A test for each source of section 4.2: [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl) has 38 programs. Each one makes a value in one way only, and an open call then needs a method for it. A tuple with names and the values that end a run have tests of their own.
 - [x] A test for the trap of section 4.2: a small method that an open call copies, and that makes a value of a type that nothing else makes.
 - [x] A test that a file has no method of a type that the program does not make. It compares the counts of the functions with and without four methods for such a type.
-- [ ] After the merge of the second shared entry (f3c7450fa): the run process then makes a box for a type that only the run knows, such as `fieldtype(typeof(value), name)`, and the code names only `Type`. So a code that names `Type` must count `DataType` and
-  `UnionAll` as made, with a program in [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
-  State on 2026-12-25 at 13:10: `main` (5d3e31b6d) is merged. The rule stands in `list_inner_types`, and the program "the type of a field that only the run knows" stands in the
-  test. Neither one ran yet, because `build/giulia` of the worktree is older than the merge: its run said "there is no type UnionAll". Next: build the worktree again, run
-  this program without the rule, where it must fail, and with the rule. Then run ExecutableSlotsTest, ExecutableTaskTest, BuildTest, DocumentationTest, SeedTest and
-  CloneErrorTest, and the comparisons `executables` and `executable-tasks` with a few rounds. Then read `types-that-select` (5c8006704) for a value that a rule must keep.
+- [x] The run process makes the box of a type that only the run knows, such as `fieldtype(typeof(value), name)` (f3c7450fa), and the code names only `Type`. So a code that names `Type` counts `DataType` and `UnionAll` as made. Without this rule, the program
+  "the type of a field that only the run knows" of the test ends with the text of section 4.3.
+- [ ] After the merge of the third shared entry (`types-that-select`): count the types of a list as made, that is those of `subtypes(T)` and of `list_argument_types(f, place)`. A method `f(kind::Type{T}) where {T}` then gets its `T` from such a list, and an element of
+  `Vector{T}(undef, 1)` has this type, but no code names it. `main` has no `Type{T}` yet, so no program can show this now. Add a program for it to the test, and one for `new{typeof(a)}(a)`, whose code names the block `forms`, which a rule reads already.
 - [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it before the land, because one of its processes needs up to 7 GB.
 
 **What the build of this step decided:**

@@ -74,6 +74,7 @@ rule adds a slot or a type:
 | an array of a type that the run makes, such as `T[a, b]` | arrays of all types count as made when the program has the code of a method for all types of its type parameters |
 | a struct of a type that the run makes, such as `Held{typeof(x)}` | the name of the struct stands for each type with this name |
 | an element or a field that no code wrote: `Vector{T}(undef, 1)[1]`, or the field that `new{T}(size)` leaves out, where `T` comes from a value `Kind{Point}()` | rule 4: `Point` stands in the braces of a made type |
+| a type as a value that only the run knows, such as `fieldtype(typeof(x), name)` | a code that names `Type` can make a `DataType` and a `UnionAll` |
 | the result of an operation with open values, such as `a + b` | the numbers, `Char`, `Symbol`, `Bool` and `String` count as made |
 | the result of a method that an open call selects | its type counts as made when the call has an open result |
 
