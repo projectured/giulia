@@ -1307,6 +1307,32 @@ The steps of part 5:
   `test/OpenStep.jl`, tests, and documents. The scripts and the drafts for step 5 stand on the same branch in the folder `drafts/`.
 - [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
 
+#### How part 6 is built
+
+Written on 2026-12-25, before the code. These points are proposals of the assistant, inside the approved design above.
+
+**What the editor needs.** The source of the editor has 125 definitions with `options...` behind the `;`, and 335 calls with such a list. In about 110 of the calls the list is the `options...` of the method around the call. In most of the
+other ones it is a variable with a written tuple with names, such as `styles = (color = blue, size = 3)`.
+
+- **The keywords of a call are one tuple with names,** `(; size = 1, options..., color = 2)`, as Julia merges them: a name keeps its first place, and the last value with this name wins. So the step for this tuple comes first, and it gives the
+  form `(; options...)` too.
+- **With names that the compiler knows,** the type of this tuple is known, and the call is the call with these keywords: `draw(text; size = t.size, color = t.color)`. Each rule of a call with keywords holds without a change.
+- **With other names,** the run process makes the tuple. When it is empty, the call is `draw(text)`, which can select a method without keywords, as in Julia. Else the call has one keyword without a name for all of them, and selects its method by the
+  values before the `;` as each call with keywords does.
+- **The small code of the method for this one keyword** does for each keyword in the order of the definition what a small code does now: it takes the value from the tuple, or it computes the default value. Then it compares the number of the names that it found with the
+  number of the names in the tuple. When they differ, it throws the `MethodError`. So this code belongs to the method, and a new keyword compiles no caller.
+- **`function draw(text; color = 1, options...)`** has one body, and `options` has the type `NamedTuple` there. The slot of the body names it `options::Vararg{Any}`, so no call with a keyword of the name `options` has the same slot. The small code gives it the names that
+  the method does not have.
+- **A limit from the approved design:** in Julia, `options` is a `Base.Pairs`, and a loop over it gives `name => value`. Here it is a tuple with names. A loop over `options` in the body is refused with a message, so that it gives no other values than Julia.
+
+The steps of part 6:
+
+- [ ] **6, step 1:** the text of the three forms, `(; options...)`, `draw(text; options...)` and `function draw(text; options...)`, in the parser, the reader and the printer. The checker refuses them with a message.
+- [ ] **6, step 2:** a tuple with names from lists, with known and with other names.
+- [ ] **6, step 3:** the call with keywords from a value.
+- [ ] **6, step 4:** the definition with `options...`.
+- [ ] **6, step 5:** the random programs, the measure, the documents, and the decision.
+
 ## 15. The design of steps 4 and 5
 
 Written on 2026-12-22, before the code. It follows sections 4, 5 and 7. **The owner decided one point on this day** (decision 12): the library contains definitions as each other program, so it
