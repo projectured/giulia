@@ -34,6 +34,28 @@ const VALUES = """
     end
     """
 
+# The type `Small` stands only in the braces of another type, and no code makes a value of it. The code of an open call copies a very small method, so `name_slowly` has a loop.
+const KINDS = """
+    struct Kind{T}
+    end
+
+    function make_list(kind::Kind{T}) where {T}
+        return Vector{T}(undef, 1)
+    end
+
+    function name_slowly(value)::String
+        return "another"
+    end
+
+    function name_slowly(value::Small)::String
+        text = "small"
+        for index in 1:2
+            text = string(text, " ", index)
+        end
+        return text
+    end
+    """
+
 # Each program makes a value only in one way, and an open call then needs a method for this value: the name, the definitions, the start function, and the output.
 # A program with a missing source ends with the error of the run process.
 const SOURCES = [
@@ -153,6 +175,82 @@ const SOURCES = [
             return () -> T[value]
         end
         """, "values = Any[Small(1), 2]\n    makers = Any[make_maker(values[1]), 2]\n    println(name_kind(makers[1]()))", "list\n"),
+    ("an element that no code wrote, with a type from the braces of a value", KINDS, "kinds = Any[Kind{Small}(), 2]\n    println(name_slowly(make_list(kinds[1])[1]))", "small 1 2\n"),
+    ("a type in the braces of a type in braces", KINDS * """
+        function make_list(kind::Kind{Kind{T}}) where {T}
+            return Vector{T}(undef, 1)
+        end
+        """, "kinds = Any[Kind{Kind{Small}}(), 2]\n    println(name_slowly(make_list(kinds[1])[1]))", "small 1 2\n"),
+    ("a type in the braces of the type above", KINDS * """
+        abstract type Shape{T} end
+
+        abstract type Round{T} <: Shape{T} end
+
+        struct Ball <: Round{Small}
+        end
+
+        function make_list(shape::Shape{T}) where {T}
+            return Vector{T}(undef, 1)
+        end
+        """, "shapes = Any[Ball(), 2]\n    println(name_slowly(make_list(shapes[1])[1]))", "small 1 2\n"),
+    ("a type in the braces of an abstract type in braces", KINDS * """
+        abstract type Shape{T} end
+
+        function make_list(kind::Kind{Shape{T}}) where {T}
+            return Vector{T}(undef, 1)
+        end
+        """, "kinds = Any[Kind{Shape{Small}}(), 2]\n    println(name_slowly(make_list(kinds[1])[1]))", "small 1 2\n"),
+    ("a type in a tuple in braces", KINDS * """
+        function make_list(kind::Kind{Tuple{Int,T}}) where {T}
+            return Vector{T}(undef, 1)
+        end
+        """, "kinds = Any[Kind{Tuple{Int,Small}}(), 2]\n    println(name_slowly(make_list(kinds[1])[1]))", "small 1 2\n"),
+    ("a field that a constructor leaves without a value", KINDS * """
+        mutable struct Cell{T}
+            size::Int
+            item::T
+
+            function Cell{T}(size::Int) where {T}
+                return new{T}(size)
+            end
+        end
+
+        function make_cell(kind::Kind{T}) where {T}
+            return Cell{T}(1)
+        end
+        """, "kinds = Any[Kind{Small}(), 2]\n    println(name_slowly(getfield(make_cell(kinds[1]), :item)))", "small 1 2\n"),
+    ("a field without a value whose type has a type parameter and the type", KINDS * """
+        struct Both{T,S}
+            first::T
+            second::S
+        end
+
+        mutable struct Cell{T}
+            size::Int
+            item::Both{T,Small}
+
+            function Cell{T}(size::Int) where {T}
+                return new{T}(size)
+            end
+        end
+
+        function make_cell(kind::Kind{T}) where {T}
+            return Cell{T}(1)
+        end
+        """, "kinds = Any[Kind{Int}(), 2]\n    println(name_slowly(getfield(getfield(make_cell(kinds[1]), :item), :second)))", "small 1 2\n"),
+    ("the result of a method beside one that needs a keyword", """
+        function act(value::Int)
+            return Small(value)
+        end
+
+        function act(value::Bool)
+            return Other("c")
+        end
+
+        function act(value::String; size::Int)
+            return Other(value)
+        end
+        """, "values = Any[1, \"b\"]\n    println(name_kind(act(values[1])))", "small\n"),
     ("a number that an operation with open values makes", """
         function name_kind(value::Float64)::String
             return "float"

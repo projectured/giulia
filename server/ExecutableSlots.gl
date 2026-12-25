@@ -10,7 +10,8 @@
 #   a value that the code makes, a value that C gives, an exception that a run can catch     the code names the type: `read_code!`
 #   a value that an operation makes, such as `a + b` with open values                        `read_open_call!`
 #   the result of a method that an open call selects                                         `accept_methods!`
-#   a part of another value                                                                  `add_made_parts!`
+#   a field of another value, and an open tuple                                              `add_made_fields!`
+#   an element of an array, a part of a tuple, a `T` in the braces of another type           `add_inner_types!`
 #   a type that the run makes, such as `Held{typeof(x)}`, and for an array `Vector{T}`       `read_forms!`, and for an array `has_run_types`
 #   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`
 
@@ -38,9 +39,32 @@ mutable struct ExecutableLists
     named_places::NumberMap
     made::Vector{Int}                        # the types of the values that the program can make
     made_places::NumberMap
+    outer::Vector{Int}                       # the types whose inner types count as made: those of `made`, and the open types that stand in them or that the code names
+    outer_places::NumberMap
     waiting_methods::Vector{SelectableMethod}
     waiting_ends::Vector{Int}                # the slots `ended T` whose function for the text is not in `kept` yet
     ended::Vector{Int}
+end
+
+# What the program needs because of one kept slot. A step can ask a question that has no answer yet, and it then starts again. So it keeps its finds apart from the lists until it has
+# each answer.
+struct SlotNeeds
+    kept::Vector{Int}
+    named::Vector{Int}
+    made::Vector{Int}
+    made_names::Vector{Int}                  # `Vector`, or the name of a struct with type parameters
+    methods::Vector{SelectableMethod}
+end
+
+# Whether a step had each answer that it needs. When one was missing, the step must start again, and the program has this answer then.
+function has_each_answer!(program::Program)
+    needed = program.needed
+    if needed == 0
+        return true
+    end
+    program.needed = 0
+    find_answer!(program, needed)
+    return false
 end
 
 function add_kept!(lists::ExecutableLists, slot::Int)
@@ -72,10 +96,12 @@ function list_direct_names(program::Program, slot::Int)
     return read_code_slots(program, find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot))
 end
 
-# An abstract type has no value of its own, and no type below it counts as made.
+# An abstract type has no value of its own, and no type below it counts as made. But a type can stand in its braces.
 function add_made!(program::Program, lists::ExecutableLists, type::Int)
     if type == NAME_TUPLE || type == NAME_NAMED_TUPLE || !is_open_type(program, type)
         add_made_type!(lists, type)
+    else
+        add_outer!(lists, type)
     end
 end
 
@@ -86,37 +112,89 @@ function add_made_type!(lists::ExecutableLists, type::Int)
         set_value!(lists.made_places, type, 1)
         push!(lists.made, type)
     end
+    add_outer!(lists, type)
 end
 
-# The types of the parts of a made type: the fields of a struct, the elements of an array and the parts of a tuple. The read of a field with an open name puts such a part into
-# an open place, and the run process then takes its type from the description.
-function add_made_parts!(program::Program, lists::ExecutableLists, type::Int)
+function add_outer!(lists::ExecutableLists, type::Int)
+    if find_value(lists.outer_places, type) == 0
+        set_value!(lists.outer_places, type, 1)
+        push!(lists.outer, type)
+    end
+end
+
+# The types that stand in a type: the elements of an array, the parts of a tuple, the types of a union, what an address points to, the types in braces, and the type above it, which
+# can have braces of its own. A method with type parameters takes such a type out of the type of a value: `make_list(kind::Kind{T}) where {T}` makes a `Vector{T}(undef, 1)`,
+# and its element is a `T` that no code made before.
+function list_inner_types(program::Program, type::Int)
     names = program.names
-    parts = Int[]
-    if type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_language_supertype(type)
-        return
+    inner = Int[]
+    if type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type)
+        return inner
+    elseif is_union_type(names, type)
+        return get_member_types(names, type)
+    elseif is_address_type(names, type)
+        push!(inner, get_address_target(names, type))
+        return inner
     elseif is_vector_type(names, type)
-        push!(parts, get_element_type(names, type))
-    elseif is_own_type(names, type) && !is_function_type(names, type) && is_open_type(program, type)
-        # The name of a struct with type parameters. The program makes the value of a field with such a type before it makes the struct.
-        parts = list_field_types(ask_tree(program, type))
-    else
-        kind = get_value_kind(program, type)
-        if kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
-            parts = copy(ask_layout(program, type).field_types)
-        end
-        if kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
-            push!(parts, get_form_type(names, type))
+        push!(inner, get_element_type(names, type))
+        return inner
+    elseif holds_tuples(names, type)
+        return list_tuple_types(names, type)
+    end
+    for part in get_type_parts(names, type)
+        if !is_type_value(names, part)
+            push!(inner, get_part_type(names, part))
         end
     end
-    for part in parts
-        for member in get_member_types(names, part)
+    if is_own_type(names, type)
+        push!(inner, ask_supertype(program, type))
+    end
+    return inner
+end
+
+# The types of the fields of a made type. The read of a field with an open name puts such a part into an open place, and the run process then takes its type from the
+# description. A tuple can also become an open tuple.
+function list_made_field_types(program::Program, type::Int)
+    names = program.names
+    if type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_language_supertype(type)
+        return Int[]
+    elseif is_own_type(names, type) && !is_function_type(names, type) && is_open_type(program, type)
+        # The name of a struct with type parameters. The program makes the value of a field with such a type before it makes the struct.
+        return list_field_types(ask_tree(program, type))
+    end
+    kind = get_value_kind(program, type)
+    if kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
+        return [get_form_type(names, type)]
+    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
+        return copy(ask_layout(program, type).field_types)
+    end
+    return Int[]
+end
+
+function add_types!(program::Program, lists::ExecutableLists, types::Vector{Int})
+    for type in types
+        for member in get_member_types(program.names, type)
             if has_type(program, member)
                 add_made!(program, lists, member)
             end
         end
     end
-    return
+end
+
+function add_inner_types!(program::Program, lists::ExecutableLists, type::Int)
+    types = list_inner_types(program, type)
+    while !has_each_answer!(program)
+        types = list_inner_types(program, type)
+    end
+    add_types!(program, lists, types)
+end
+
+function add_made_fields!(program::Program, lists::ExecutableLists, type::Int)
+    types = list_made_field_types(program, type)
+    while !has_each_answer!(program)
+        types = list_made_field_types(program, type)
+    end
+    add_types!(program, lists, types)
 end
 
 # A made value can be called, so the program needs the entries of its calls.
@@ -141,9 +219,12 @@ function make_waiting_method(program::Program, call_types::Vector{Int}, taken_ty
 end
 
 # The methods that the direct code of an open call can select.
-function add_direct_methods!(program::Program, lists::ExecutableLists, call::Int, result::Int)
+function add_direct_methods!(program::Program, needs::SlotNeeds, call::Int, result::Int)
     names = program.names
     direct = find_direct_calls(program, call)
+    if program.needed != 0
+        return
+    end
     types = get_selecting_types(names, call)
     methods = copy(direct.methods)
     calls = copy(direct.slots)
@@ -155,6 +236,10 @@ function add_direct_methods!(program::Program, lists::ExecutableLists, call::Int
         named_result = 0
         if is_open_type(program, result)
             named_result = find_known_result_type(program, methods[index])
+            if named_result == NAME_NOTHING
+                # The method gives no value, or its call always ends with an exception.
+                named_result = NAME_NOTHING_TYPE
+            end
         end
         taken = get_selecting_types(names, methods[index])
         compared = get_selecting_types(names, calls[index])
@@ -164,23 +249,26 @@ function add_direct_methods!(program::Program, lists::ExecutableLists, call::Int
                 taken[place] = compared[place]
             end
         end
-        push!(lists.waiting_methods, make_waiting_method(program, types, taken, methods[index], named_result))
+        push!(needs.methods, make_waiting_method(program, types, taken, methods[index], named_result))
     end
     return
 end
 
 # The methods in the block `methods f(T)`, from which the run process selects.
-function add_block_methods!(program::Program, lists::ExecutableLists, block::Int)
+function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, direct::Vector{Int})
     names = program.names
     call = get_inner_slot(names, block)
     types = get_selecting_types(names, call)
-    entries = list_direct_names(program, block)
     for method in find_possible_methods(program, call)
         code = find_call_code(program, method, call)
-        taken = copy_first_types(find_widest_types(program, get_positional_slot(names, method)), length(types))
-        for entry in entries
+        widest = find_widest_types(program, get_positional_slot(names, method))
+        if program.needed != 0
+            return
+        end
+        taken = copy_first_types(widest, length(types))
+        for entry in direct
             if (has_slot_start(names, entry, OPEN_SLOT_START) || has_slot_start(names, entry, BOXED_SLOT_START)) && get_inner_slot(names, entry) == code
-                push!(lists.waiting_methods, make_waiting_method(program, types, taken, entry, 0))
+                push!(needs.methods, make_waiting_method(program, types, taken, entry, 0))
             end
         end
     end
@@ -199,6 +287,9 @@ function can_select(program::Program, lists::ExecutableLists, method::Selectable
                 index = index + 1
             end
         end
+        if program.needed != 0
+            return false
+        end
         method.next_made[place] = index
         if index != 0
             return false
@@ -212,7 +303,11 @@ function accept_methods!(program::Program, lists::ExecutableLists)
     waiting = lists.waiting_methods
     lists.waiting_methods = SelectableMethod[]
     for method in waiting
-        if can_select(program, lists, method)
+        is_possible = can_select(program, lists, method)
+        while !has_each_answer!(program)
+            is_possible = can_select(program, lists, method)
+        end
+        if is_possible
             add_kept!(lists, method.slot)
             if method.result != 0
                 add_made!(program, lists, method.result)
@@ -224,37 +319,40 @@ function accept_methods!(program::Program, lists::ExecutableLists)
 end
 
 # The code of an open call, which names the type of each method only to compare it. So none of these types counts as made.
-function read_open_call!(program::Program, lists::ExecutableLists, slot::Int)
+function read_open_call!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
     names = program.names
     call = get_inner_slot(names, slot)
-    add_direct_methods!(program, lists, call, find_known_result_type(program, slot))
+    add_direct_methods!(program, needs, call, find_known_result_type(program, slot))
     if find_call_operation(program, call) != 0 && can_have_language_values(program, get_selecting_types(names, call))
         for type in FIRST_TYPE:NAME_STRING
-            add_made!(program, lists, type)
+            push!(needs.made, type)
         end
     end
-    for named in list_direct_names(program, slot)
+    open_tree = find_open_tree(program, call)
+    equality = find_called_equality(program, call)
+    for named in direct
         if is_type_slot(names, named) || has_slot_start(names, named, HAS_SLOT_START)
-            add_named!(program, lists, named)
-        elseif has_slot_start(names, named, METHODS_SLOT_START) && get_inner_slot(names, named) == call || named == find_open_tree(program, call) ||
-               named == find_called_equality(program, call)
-            add_kept!(lists, named)
+            push!(needs.named, named)
+        elseif has_slot_start(names, named, METHODS_SLOT_START) && get_inner_slot(names, named) == call || named == open_tree || named == equality
+            push!(needs.kept, named)
         end
     end
     return
 end
 
 # The block `forms Held` says how the run makes a type such as `Held{typeof(x)}`.
-function read_forms!(program::Program, lists::ExecutableLists, slot::Int)
+function read_forms!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
     names = program.names
     if ask_tree(program, get_inner_slot(names, slot)).kind != NODE_ABSTRACT_TYPE
-        add_made_type!(lists, get_inner_slot(names, slot))
+        push!(needs.made_names, get_inner_slot(names, slot))
     end
-    for named in list_direct_names(program, slot)
+    for named in direct
         if is_type_slot(names, named)
-            add_named!(program, lists, named)
+            # A constructor can leave a field without a value, also a field of the type `Pair{T,Circle}`.
+            push!(needs.named, named)
+            push!(needs.made, get_slot_type(names, named))
         else
-            add_kept!(lists, named)
+            push!(needs.kept, named)
         end
     end
     return
@@ -270,43 +368,71 @@ function has_run_types(program::Program, slot::Int)
 end
 
 # Each type that the code of a method names counts as made. A test such as `x isa Circle` names its type too, and the file can then have a method too many.
-function read_code!(program::Program, lists::ExecutableLists, slot::Int)
+function read_code!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
     if has_run_types(program, slot)
         # The code of `T[a, b]` or `[a, b]` names no type for the array.
-        add_made_type!(lists, NAME_VECTOR)
+        push!(needs.made_names, NAME_VECTOR)
     end
-    for named in list_direct_names(program, slot)
+    for named in direct
         if is_type_slot(program.names, named)
-            add_named!(program, lists, named)
-            add_made!(program, lists, get_slot_type(program.names, named))
+            push!(needs.named, named)
+            push!(needs.made, get_slot_type(program.names, named))
         else
-            add_kept!(lists, named)
+            push!(needs.kept, named)
         end
     end
     return
 end
 
-function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
+# What the program needs because of a kept slot, whose code names the slots `direct`. The answer has no meaning while `program.needed` is not 0.
+function find_slot_needs(program::Program, slot::Int, direct::Vector{Int})
     names = program.names
-    if has_slot_start(names, slot, ENDED_SLOT_START)
-        if can_write_end(program, slot)
-            push!(lists.waiting_ends, slot)
-        end
-    elseif has_slot_start(names, slot, SELECT_SLOT_START)
-        read_open_call!(program, lists, slot)
+    needs = SlotNeeds(Int[], Int[], Int[], Int[], SelectableMethod[])
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        read_open_call!(program, needs, slot, direct)
     elseif has_slot_start(names, slot, METHODS_SLOT_START)
-        add_block_methods!(program, lists, slot)
-        for named in list_direct_names(program, slot)
+        add_block_methods!(program, needs, slot, direct)
+        for named in direct
             if is_type_slot(names, named)
-                add_named!(program, lists, named)
+                push!(needs.named, named)
             end
         end
     elseif has_slot_start(names, slot, HAS_SLOT_START) || is_type_list_slot(names, slot)
-        add_named!(program, lists, slot)
+        push!(needs.named, slot)
     elseif has_slot_start(names, slot, FORMS_SLOT_START)
-        read_forms!(program, lists, slot)
+        read_forms!(program, needs, slot, direct)
     else
-        read_code!(program, lists, slot)
+        read_code!(program, needs, slot, direct)
+    end
+    return needs
+end
+
+function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
+    if has_slot_start(program.names, slot, ENDED_SLOT_START)
+        if can_write_end(program, slot)
+            push!(lists.waiting_ends, slot)
+        end
+        return
+    end
+    direct = list_direct_names(program, slot)
+    needs = find_slot_needs(program, slot, direct)
+    while !has_each_answer!(program)
+        needs = find_slot_needs(program, slot, direct)
+    end
+    for kept in needs.kept
+        add_kept!(lists, kept)
+    end
+    for named in needs.named
+        add_named!(program, lists, named)
+    end
+    for type in needs.made
+        add_made!(program, lists, type)
+    end
+    for name in needs.made_names
+        add_made_type!(lists, name)
+    end
+    for method in needs.methods
+        push!(lists.waiting_methods, method)
     end
     return
 end
@@ -356,7 +482,7 @@ end
 # The slots that an executable needs when its run starts with some slots: a function, and the types of its arguments.
 function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
-    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), SelectableMethod[], Int[], Int[])
+    lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), SelectableMethod[], Int[], Int[])
     for slot in starts
         if is_type_slot(names, slot)
             add_named!(program, lists, slot)
@@ -367,20 +493,24 @@ function find_executable_slots(program::Program, starts::Vector{Int})
     end
     kept_count = 0
     made_count = 0
+    outer_count = 0
     is_done = false
     while !is_done
-        while kept_count < length(lists.kept) || made_count < length(lists.made)
+        while kept_count < length(lists.kept) || made_count < length(lists.made) || outer_count < length(lists.outer)
             if kept_count < length(lists.kept)
                 kept_count = kept_count + 1
                 read_kept_slot!(program, lists, lists.kept[kept_count])
-            else
+            elseif made_count < length(lists.made)
                 made_count = made_count + 1
-                add_made_parts!(program, lists, lists.made[made_count])
+                add_made_fields!(program, lists, lists.made[made_count])
                 add_called_entries!(program, lists, lists.made[made_count])
+            else
+                outer_count = outer_count + 1
+                add_inner_types!(program, lists, lists.outer[outer_count])
             end
         end
         accept_methods!(program, lists)
-        if kept_count == length(lists.kept) && made_count == length(lists.made)
+        if kept_count == length(lists.kept) && made_count == length(lists.made) && outer_count == length(lists.outer)
             add_end_texts!(program, lists)
             is_done = kept_count == length(lists.kept)
         end

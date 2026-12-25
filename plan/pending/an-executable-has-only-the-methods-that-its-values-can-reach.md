@@ -77,7 +77,7 @@ The builder keeps two lists: the methods that the program reaches, and the types
 2. For a method of the first list, each method that its code calls directly comes into the first list, and each type that its code names comes into the second list.
 3. For an open call of a method of the first list, a method that can fit the call comes into the first list when, for each open place of the call, the second list has an *exact* type that the method accepts there. A test such as
    `x isa AbstractDict` brings an abstract type into the list. No value has this type, so it accepts no method, and it brings no type below it.
-4. For a type of the second list, the types of its fields and of its elements come into the second list. A read of a field with an open name puts such a part into an open place, and the run process then takes the number of its type from the description of the struct.
+4. For a type of the second list, the types of its fields, of its elements and in its braces come into the second list, and so do those in the braces of the type above it. A read of a field with an open name puts such a part into an open place, and the run process then takes the number of its type from the description of the struct.
 
 In the example of section 1, the second list has `Circle`, `Int`, `Vector{Any}` and the types of the arguments. No rule brings `Dict`, so no method that needs a `Dict` comes into the first list.
 
@@ -89,6 +89,7 @@ The lists are right only when they know each source of a value. The sources, and
 |---|---|
 | a `new`, a constructor, an array, a number or a text in an open place | the code names the type: rule 2 |
 | a part of another value | rule 4 |
+| an element of `Vector{T}(undef, 1)`, or a field that `new{T}(size)` leaves without a value, where `T` stands only in the braces of another type, as in `Kind{Point}()` | the types in the braces of a made type count as made, and so do those in the braces of the type above it, of an abstract type and of a union that stand there: rule 4 |
 | a tuple in an open place | it has the number of `Tuple` in front of it, and the types of its parts stand in the value. So when `Tuple` is in the second list, each type of a tuple counts as made, also with names |
 | `[a, b]` with values of a type that only the run knows | the run process finds the type of the array from the values, and the code names no type. So arrays of all types count as made when the first list has the code of a method for all types of its type parameters |
 | an operation with open values, such as `a + b` | it makes the types of the language that its code names: the numbers, `Char`, `Symbol`, `Bool` and `String`. The types of its methods do not count, as for each open call |
@@ -97,6 +98,7 @@ The lists are right only when they know each source of a value. The sources, and
 | the result of a closure or of a function that is a value, such as `f(x)` with an open `f` | the code of the slot `called f(Any)` puts the result into a box and names its type. This code counts as the code of a method: rule 2. It also names the types of the arguments that it tests, and P3 accepts that |
 | a type that the program makes while it runs, such as `Held{typeof(x)}` | each type of the same family counts as made |
 | a call of a type that only the run knows, such as `T(3)` with `T = first(subtypes(Shape))` | the language refuses this call today, so no program shows the source. It comes with the types that select a method (step 4.5 of [a-call-selects-its-method-when-the-program-runs.md](a-call-selects-its-method-when-the-program-runs.md)). From then on, each struct that has a description in the file counts as made when the code of the first list has such a call. The branch that lands second adds the rule and its test |
+| a value from the braces of a type, such as the symbol `S` of `Val{S}` | the language refuses `Val{S}` today, so no program shows the source. It comes with the types that select a method too. From then on, the type of such a value (`Symbol`, `Int` or `Bool`) counts as made. The branch that lands second adds the rule and its test |
 | a value in the text of a request | a file has no requests. The arguments of the command are texts |
 | an address of a library of C that the program reads as a `T` | the code that reads it names `T`: rule 2 |
 
@@ -190,10 +192,10 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - [x] The two lists, with a function of their own for each rule. They are in a file of their own, [ExecutableSlots.gl](../../server/ExecutableSlots.gl), because `Build.gl` writes the file, and which slots go into it is another question.
 - [x] The check for errors still uses all methods that the calls can reach (P6).
 - [x] The run process fills the empty places of the table (section 4.3).
-- [x] A test for each source of section 4.2: [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl) has 29 programs. Each one makes a value in one way only, and an open call then needs a method for it. A tuple with names and the values that end a run have tests of their own.
+- [x] A test for each source of section 4.2: [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl) has 37 programs. Each one makes a value in one way only, and an open call then needs a method for it. A tuple with names and the values that end a run have tests of their own.
 - [x] A test for the trap of section 4.2: a small method that an open call copies, and that makes a value of a type that nothing else makes.
 - [x] A test that a file has no method of a type that the program does not make. It compares the counts of the functions with and without four methods for such a type.
-- [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3.
+- [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it before the land, because one of its processes needs up to 7 GB.
 
 **What the build of this step decided:**
 
@@ -202,13 +204,21 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - **The order of the rules.** The functions for the text of a value that ends the run come last (section 4.1, rule 1).
 - **The file is no subset of the file of today.** A program whose only `throw` of an open value is in a method that the file does not have needs the functions for single types, and today it has one function for all types.
 
-**The numbers of 2026-12-25,** the builder of `main` and the new one, on the same machine one after the other. The results of all 254 runs are equal:
+- **The types in braces count as made.** The first version read only the fields, the elements and the parts of a tuple. The session that looks for faults found the hole (its fault 99): with `Kind{Point}()`, a method `where {T}` makes a `Point` with no constructor. The rule goes
+  through each type that stands in a made type, and it keeps the open types on the way in a list of their own (`outer`), because an abstract type is no made type but can have `Point` in its braces.
+- **A method whose call always ends with an exception.** The compiler gives it the result `nothing`, which is no type. The first version took it as one, and the build then stopped with a fault of the server. The random programs found it (seed 72000, program 59): an open call, and one
+  of its methods needs a keyword that the call does not give.
+- **A step starts again when an answer is missing.** The questions about results and calls do not call each other: the first one without an answer goes into `program.needed`, and the function that asks must find it and start again. So each step keeps its finds apart until it has all
+  answers. No program of the tests reaches this case, because the check for errors before it asks the same questions.
+
+**The numbers of 2026-12-25,** the builder of `main` and the new one, on the same machine one after the other. The results of all runs are equal: 1,428 runs of the 120 programs, whose files have the rule for the braces, and 254 runs of the other rows, whose files are from before this rule:
 
 | With the library of `main` | Bytes of the file | Functions | The first build | A repeated build |
 |---|---|---|---|---|
 | the `print` of section 5 | 329,185 → 320,481 | 123 → 86 | 208 → 177 ms | 53 → 36 ms |
 | `push!`, `length` and `==` | 302,305 → 294,689 | 69 → 40 | 80 → 30 ms | 21 → 14 ms |
 | 20 random programs, the mean | 450,724 → 418,103 | 381 → 321 | 577 → 487 ms | 150 → 108 ms |
+| 120 random programs with the seeds 72000 and 73000, the mean | 440,938 → 403,366 | 355 → 286 | | |
 | the compiler as a program | 2,957,537 → 2,935,329 | 2,844 → 2,804 | 11.5 → 10.2 s | 636 → 481 ms |
 
 The times have a noise of about 17 %: the compiler without a library has the same functions with both builders, and its times differ by this much.

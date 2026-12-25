@@ -66,13 +66,14 @@ rule adds a slot or a type:
 1. The start function is in the first list. `Vector{String}` is in the second list when the function takes the arguments.
 2. A slot that the code of a method calls comes into the first list, and a type that this code names comes into the second list. The code that makes a value in an open place names its type.
 3. A method that an open call can select comes into the first list when the second list has a type for each open place that the method takes. The code of the open call names the types of all its methods, only to compare them, so these names add no type.
-4. The parts of a made type are made types too: the fields of a struct, the elements of an array and the parts of a tuple.
+4. The types that stand in a made type are made types too: the fields of a struct, the elements of an array, the parts of a tuple, and the types in braces, also in the braces of the type above it.
 
 | A value that the code of a method does not name | The rule |
 | --- | --- |
 | a tuple | `Tuple` stands for each tuple, also with names |
 | an array of a type that the run makes, such as `T[a, b]` | arrays of all types count as made when the program has the code of a method for all types of its type parameters |
 | a struct of a type that the run makes, such as `Held{typeof(x)}` | the name of the struct stands for each type with this name |
+| an element or a field that no code wrote: `Vector{T}(undef, 1)[1]`, or the field that `new{T}(size)` leaves out, where `T` comes from a value `Kind{Point}()` | rule 4: `Point` stands in the braces of a made type |
 | the result of an operation with open values, such as `a + b` | the numbers, `Char`, `Symbol`, `Bool` and `String` count as made |
 | the result of a method that an open call selects | its type counts as made when the call has an open result |
 
