@@ -1199,14 +1199,15 @@ end
 
 # Whether an array can have an element of a type without a value, which `Vector{T}(undef, count)` makes. The first address in such an element is 0: a
 # text, a symbol, a type, an array, a struct that can change and a value of an open type are an address. A number is 0 instead, as each other element.
+# A type that the program does not have has no value: a field can name it, and a kept program can still ask about it after an edit took it away.
 function can_be_undefined(checker::FunctionChecker, type::Int)::Bool
     names = checker.program.names
     if type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(checker.program, type)
         return !holds_nothing_first(checker, type)
-    elseif is_plain_or_address(names, type)
+    elseif is_plain_or_address(names, type) || !is_layout_known(checker.program, type)
         return false
     end
-    return find_undefined_field(checker, type) != 0 || get_layout!(checker, type).is_mutable
+    return find_undefined_field(checker, type) != 0 || !is_tuple_type(names, type) && get_layout!(checker, type).is_mutable
 end
 
 # Whether a field of a struct can be without a value, so that each read of it needs a check. Each `new` of the struct fills the fields before it.
@@ -1233,7 +1234,12 @@ end
 # The place of the first field of a struct, or of the first part of a tuple, that is an address in an element without a value, or 0. A field of an open type is one,
 # also when it can be `nothing`, because only an element that is itself of such a type gets the value `nothing`.
 function find_undefined_field(checker::FunctionChecker, type::Int)
-    field_types = get_layout!(checker, type).field_types
+    field_types = Int[]
+    if is_tuple_type(checker.program.names, type)
+        field_types = get_part_types(checker.program.names, type)
+    else
+        field_types = get_layout!(checker, type).field_types
+    end
     for index in 1:length(field_types)
         if is_open_type(checker.program, field_types[index]) || can_be_undefined(checker, field_types[index])
             return index
