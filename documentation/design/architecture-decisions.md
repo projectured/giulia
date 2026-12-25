@@ -5557,7 +5557,7 @@ The constructor of a document of the editor checks each field against its declar
 
 ## 250. A closure has one code for each count of values that a call can give
 
-**Built** in [Closure.gl](../../compiler/Closure.gl) and [ClosureCheck.gl](../../compiler/ClosureCheck.gl) by [five forms for the JSON editor](../../plan/pending/five-forms-for-the-json-editor.md). **The owner** ordered
+**Built** in [Closure.gl](../../compiler/Closure.gl) and [ClosureCheck.gl](../../compiler/ClosureCheck.gl) by [five forms for the JSON editor](../../plan/done/five-forms-for-the-json-editor.md). **The owner** ordered
 the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 belong to other branches.
 
 `(a, b = 1) -> a + b` has two methods in Julia: one for two values, and one for one value, which computes `b` and calls the first one. A function with a name has a slot of its own for the second method.
@@ -5575,7 +5575,7 @@ the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 
 
 ## 251. The run tests a name, a type and an element of an open type
 
-**Built** in [FieldName.gl](../../compiler/FieldName.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl) and [MadeType.gl](../../compiler/MadeType.gl) by [five forms for the JSON editor](../../plan/pending/five-forms-for-the-json-editor.md).
+**Built** in [FieldName.gl](../../compiler/FieldName.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl) and [MadeType.gl](../../compiler/MadeType.gl) by [five forms for the JSON editor](../../plan/done/five-forms-for-the-json-editor.md).
 **The owner** ordered the work on 2026-12-25. **The form is a proposal.**
 
 - **`getfield(value, name)` with an open `name`** finds the field by its name for a symbol and by its number for an `Int`, and `S <: T` tests that each open side is a type. Each other value throws the `TypeError` of Julia,

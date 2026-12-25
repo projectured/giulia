@@ -1,8 +1,8 @@
 # Five forms for the JSON editor
 
-> **Status (2026-12-25):** the owner said yes to the work on a branch ("Yes to all repairs and lands"), and then "Yes" to the land and the push when all checks at GitHub pass, with
-> 4.9 % more instructions for "the compiler as a file compiles its source". The branch is `json-editor-forms`. The five parts are built, and also the test `value isa T` with a type of the
-> run (2.6), which the coordinator of the sessions asked for first, after the owner said to do the way to the JSON editor first. The land is left. It comes behind the branch `open-property`.
+> **Status (2026-12-25):** complete, and on `main` since 1d695b052. The five parts are built, and also the test `value isa T` with a type of the run (2.6), which the coordinator of the
+> sessions asked for first, after the owner said to do the way to the JSON editor first. The owner approved the land and the push, and accepted 4.1 % more largest memory than the record on
+> `main` when the compiler as a file compiles its source.
 
 ## 1. The problem
 
@@ -114,4 +114,4 @@ compiler that compiles itself, the measures of the record, and one round of rand
 5. [x] `type <: T` with an open value (2.3), and `value isa T` with a type of the run (2.6).
 6. [x] `getfield` with an open name (2.3).
 7. [x] The checks of section 3 on this machine, the documents of the language, and the report to the owner.
-8. [ ] The land, after the word of the owner: all test files and all random comparisons at GitHub, and the new records.
+8. [x] The land, after the word of the owner: all test files and all random comparisons at GitHub, and the new records. All 32 jobs passed, and 7 records changed.
