@@ -41,9 +41,10 @@ digraph plan_map {
   HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   SF [label="The simple forms of Julia\n0 of 4 steps"];
   WH [label="Memory without a search\n1 of 6 steps"];
+  CO [label="A collect changes no\nprogram that stays\n0 of 4 steps"];
   S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
   H [label="A struct as a function,\nfirst item of a list\n2 of 3 steps"];
-  S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
+  S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 4 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
   M [label="Macros\n1 of 6 steps"];
   X [label="Executables\n4 of 5 steps\nneeds plans B to E"];
@@ -73,6 +74,7 @@ digraph plan_map {
   S5 -> S6;
   P -> S6;
   S1 -> S7 [style=dashed];
+  CO -> S7 [label="step 3", style=dashed];
   S7 -> S8 [label="steps 4, 5"];
   S7 -> S10 [label="steps 4, 5"];
   S7 -> S9 [label="step 6"];

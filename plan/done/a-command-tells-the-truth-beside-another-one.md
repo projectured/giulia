@@ -143,7 +143,7 @@ Step 5 is one run for the whole entry, which has parts of other branches:
 ## 7. What stays open
 
 - **The edit says nothing about a function without machine code.** The first word comes at `test`. An example is a method that writes a field of a struct with `maintains` and then calls a closure of its own. The
-  check gives this closure no error, and the engine gives it no code. The rule "a function that a method calls and that has no code is an error at the edit" would show it. The owner wants this rule, and it gets a plan of its own.
+  check gives this closure no error, and the engine gives it no code. The rule "a function that a method calls and that has no code is an error at the edit" would show it. The owner wants this rule, and it has [a plan of its own](../pending/an-edit-names-a-function-without-code.md).
 - **An update of a program of `giulia run` beside a `collect`** can get a refusal with a fault, and nobody tries it again until the branch moves.
 - **A wrong `# group` line in the middle of a text** becomes the comment of the definition below it, without an error.
 - **A right `# group` line with a space in front of it, directly above a definition,** becomes its comment too. `show` then prints this comment as the line of a group, so a later `set` of this text moves the

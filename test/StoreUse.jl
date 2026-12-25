@@ -38,3 +38,23 @@ function find_code_faults(store)
     ends = [offset + size for (_, offset, size, _) in rows]
     return append!(faults, [rows[index][1] * " has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < ends[index-1]])
 end
+
+"The code files in the folder of a store of the server in the language, in the order of their numbers."
+list_code_files(folder) = sort!(filter(startswith("code-"), readdir(folder)); by = name -> parse(Int, chopprefix(name, "code-")))
+
+"The path of the code file of a store of the server in the language, when no request holds an older one."
+get_code_path(folder) = joinpath(folder, only(list_code_files(folder)))
+
+"The blocks of a store of the server in the language whose bytes are not those of their row, or whose place is in another block."
+function find_block_faults(folder)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    rows = try
+        run_query!(database, "SELECT answer, place, size, hash FROM code ORDER BY place")
+    finally
+        Giulia.close_database!(database)
+    end
+    bytes = read(get_code_path(folder))
+    hash(block) = Int(Giulia.CompilerInJulia.compute_text_hash(String(block)) >>> 1)
+    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place-7:place+size]) != stored]
+    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < rows[index-1][2] + rows[index-1][3]])
+end

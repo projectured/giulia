@@ -45,6 +45,12 @@ function make_request_program_text()::String
         "    end",
         "    return total",
         "end",
+        "function Base.iterate(table::Table, state::Int = 1)",
+        "    if state > length(table.rows)",
+        "        return nothing",
+        "    end",
+        "    return (table.rows[state], state + 1)",
+        "end",
         "function add_row!(table::Table, row::Int)",
         "    push!(table.rows, row)",
         "end",
@@ -247,7 +253,7 @@ function test_request_code_reaches_the_slot_of_the_type_of_its_value()
            describe_request(program, "x = nothing\n1") == "arguments: -; value: Int; results: x::Nothing"
 end
 
-# Stock Julia runs each request as a function, with these types for its value and for its variables. `RequestTest.jl` asks Julia again.
+# Stock Julia runs each request as a function, with these types for its value and for its variables. The folder `comparison` asks Julia again.
 function test_request_gives_the_types_of_julia()
     return find_wrong_request([
         RequestCase("sum_rows(table)", "arguments: table; value: Int; results: -"),
@@ -265,6 +271,7 @@ function test_request_gives_the_types_of_julia()
         RequestCase("rows = table.rows\nrows[1]", "arguments: table; value: Int; results: rows::Vector{Int}"),
         RequestCase("name = table.name\nname", "arguments: table; value: String; results: name::String"),
         RequestCase("total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "arguments: table; value: Int; results: total::Int"),
+        RequestCase("for row in table\n    total = total + row\nend\ntotal", "arguments: table, total; value: Int; results: total::Int"),
         RequestCase("flag = total > 3 && true\nflag", "arguments: total; value: Bool; results: flag::Bool"),
         RequestCase("table.rows", "arguments: table; value: Vector{Int}; results: -"),
         RequestCase("copy(table.rows)", "arguments: table; value: Vector{Int}; results: -"),

@@ -9,7 +9,7 @@
 
 ## 1. The goal
 
-A program that runs for days, such as an editor, holds values of its structs. Today an update of an instance is refused when a variable can hold
+A program that runs for days, such as an editor, holds values of its structs. Today an update of an instance is refused when it holds
 a value of a struct that changed ([instance.md](../../documentation/package/runtime/instance.md#an-update)). The agent then moves the data by
 hand, or it starts the program again.
 

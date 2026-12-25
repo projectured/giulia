@@ -124,6 +124,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
   each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
   only this code.
+  With keywords, the slot also has the types of the values that the call gives, as in `default f(Int; size::Int)`. A closure has the type `Function` there, and a value that holds a closure
+  has the type `Any`, because the layout of a closure is a part of the check of its method, which waits for the result type of this slot.
 - **The methods of the language.** `a + b` of two numbers is one or more instructions in the code of the caller, with the change of each number into the type of the result before them
   ([decision 165](../../design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values)). `a != b` of two structs has the made slot
   `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, `isless` of two numbers, `isequal` and `hash`, and `iterate` of an array, a text or a tuple

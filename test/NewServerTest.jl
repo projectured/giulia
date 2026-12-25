@@ -1,4 +1,4 @@
-load_helpers("AddressState", "EditCost", "Example", "GitUse", "InstanceUse", "NewServerUse", "NewStoreUse", "OpenValueProgram", "OutputProgram")
+load_helpers("AddressState", "EditCost", "Example", "GitUse", "InstanceUse", "NewServerUse", "NewStoreUse", "OpenValueProgram", "OutputProgram", "StoreUse")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -7,26 +7,6 @@ ask_text(send, arguments...; input = "") = last(send(arguments...; input))
 has_same_main(one, other) = all(([], ["--numbers"])) do words
     show(send) = replace(ask_text(send, "show", "main", words...), r"^# program \d+" => "# program")
     return show(one) == show(other)
-end
-
-"The code files in the folder of a store of the server in the language, in the order of their numbers."
-list_code_files(folder) = sort!(filter(startswith("code-"), readdir(folder)); by = name -> parse(Int, chopprefix(name, "code-")))
-
-"The path of the code file of a store of the server in the language, when no request holds an older one."
-get_code_path(folder) = joinpath(folder, only(list_code_files(folder)))
-
-"The blocks of a store of the server in the language whose bytes are not those of their row, or whose place is in another block."
-function find_block_faults(folder)
-    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-    rows = try
-        run_query!(database, "SELECT answer, place, size, hash FROM code ORDER BY place")
-    finally
-        Giulia.close_database!(database)
-    end
-    bytes = read(get_code_path(folder))
-    hash(block) = Int(Giulia.CompilerInJulia.compute_text_hash(String(block)) >>> 1)
-    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place-7:place+size]) != stored]
-    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < rows[index-1][2] + rows[index-1][3]])
 end
 
 "The number of the rows of some tables in a store of the server in the language."

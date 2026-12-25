@@ -1173,6 +1173,34 @@ function test_checker_selects_only_among_the_methods_with_a_keyword()
         TypeCase(make_wide_call_text("wide(\"a\")"), "g(Any)", "String"), TypeCase(make_wide_call_text("wide(value)"), "g(Any)", "Any")]) == ""
 end
 
+# The first method has a default value, and only the second one has the keyword `scale`.
+function make_second_keyword_text(arguments::String, call::String)::String
+    return combine_texts(["function f(", arguments, ")\n return \"first\"\nend\nfunction f(a::Int, b::Int; scale::Int = 3)\n return scale\nend\n",
+                          "function g(value::Any)\n return ", call, "\nend"])
+end
+
+# As in Julia, a method without a keyword takes no call with one, also when the method that gets its default value has the keyword.
+function test_checker_gives_no_keyword_to_a_default_value_of_a_method_without_one()
+    return find_first_wrong_case([
+        make_error_case(make_second_keyword_text("a::Int, b = 1", "f(1; scale = 4)"), "g(Any)", 2, "f(Int) has no keyword scale"),
+        make_error_case(make_second_keyword_text("a::Int, b = 1", "f(value; scale = 4)"), "g(Any)", 2, "f(Int) has no keyword scale"),
+        make_error_case(make_second_keyword_text("a, b::Int = 1", "f(1; scale = 4)"), "g(Any)", 2, "f(Any) has no keyword scale"),
+        make_valid_case(make_second_keyword_text("a::Int, b = 1", "f(1)")), make_valid_case(make_second_keyword_text("a::Int, b = 1", "f(1, 2; scale = 4)"))]) == ""
+end
+
+# A method with another keyword takes the call, and the method that gets its default value decides, as in Julia.
+function test_checker_gives_a_keyword_to_a_default_value_of_a_method_with_another_one()
+    text = make_second_keyword_text("a, b::Int = 1; other::Int = 7", "f(1; scale = 4)")
+    return find_first_wrong_case([make_valid_case(text)]) == "" && find_first_wrong_type_case([TypeCase(text, "g(Any)", "Int")]) == ""
+end
+
+# No method that can fit the open value has the keyword. The method with the keyword takes only a text, which the default value of another method can lead to.
+function test_checker_names_each_method_without_the_keyword_of_a_third_one()
+    text = combine_texts([make_keyword_shapes_text(), "function tell(shape::Circle)\n return \"circle\"\nend\nfunction tell(value, size::Int = 1)\n return \"value\"\nend\n",
+                          "function tell(text::String, size::Int = 1; mark::Int = 3)\n return \"text\"\nend\nfunction g(shape::Shape)\n return tell(shape; mark = 4)\nend"])
+    return has_one_of_two_errors(text, "g(Shape)", 2, "tell(Any) has no keyword mark; tell(Circle) has no keyword mark", "tell(Circle) has no keyword mark; tell(Any) has no keyword mark")
+end
+
 function make_meet_text(call::String)::String
     return combine_texts(["function meet(a::Int, b::Any; size::Int = 1)\n return 1\nend\nfunction meet(a::Any, b::Int; size::Int = 1)\n return 2\nend\n",
                           "function meet(a::Int, b::Int)\n return 3\nend\nfunction g()\n return ", call, "\nend"])
@@ -1436,6 +1464,17 @@ function test_checker_gives_no_type_of_a_branch_that_never_runs()
         SlotType("grows_in_loop(Box)", "Int"), SlotType("narrows_to_member(Union{Int,Shape})", "Int"), SlotType("grows_in_chain(Box)", "Int")]) == ""
 end
 
+# A loop has more passes while the types of its variables grow, and the end of an index needs a variable without a name in each pass. The types are those that Julia finds.
+function test_checker_finds_the_types_when_a_later_pass_needs_a_variable_without_a_name()
+    text = combine_texts([make_colored_shapes_text(),
+        "function grows_before_index(x::Box)\n y = nothing\n sum = 0\n for number in 1:3\n  if y isa Box\n   sum = sum + [y.size, 2][end]\n  end\n  y = x\n end\n",
+        " whole = 1\n text = \"text\"\n real = 2.5\n return string(sum, whole, text, real)\nend\n",
+        "function grows_in_closure(x::Box)\n add = function (first::Int)\n  y = nothing\n  sum = first\n  for number in 1:3\n   if y isa Box\n",
+        "    sum = sum + [y.size, 2][end]\n   end\n   y = x\n  end\n  whole = 1\n  text = \"text\"\n  return string(sum, whole, text)\n end\n return add(1)\nend\n"])
+    return find_wrong_check_errors(text, SlotError[]) == "" &&
+           find_wrong_defined_result_types(text, [SlotType("grows_before_index(Box)", "String"), SlotType("grows_in_closure(Box)", "String")]) == ""
+end
+
 # The blocks of a `try`, and a branch that ends with a `throw`.
 function make_dead_blocks_text()::String
     return combine_texts([make_colored_shapes_text(),
@@ -1477,6 +1516,20 @@ end
 function test_checker_takes_the_call_of_a_method_that_never_reaches_its_result_as_a_value()
     text = combine_texts([make_ending_text(), "function g()\n return end_here(Box(1), 1; name = \"b\")\nend\nfunction h()\n return [g(), 1]\nend"])
     return find_wrong_check_errors(text, SlotError[]) == "" && get_slot_result_type(text, "g()") == "nothing" && get_slot_result_type(text, "h()") == "nothing"
+end
+
+# In a program from a text, the names give the order of the types in a union. In a store, it comes from the random numbers of the structs.
+function test_checker_gives_the_errors_of_a_union_that_do_not_depend_on_the_order_of_its_types()
+    text = "struct Holder\n shape::Union{Box,Ring}\nend\nfunction hold(shape::Union{Box,Ring})\n return 1\nend\n"
+    slot = "hold(Union{Box,Ring})"
+    broken_ring = combine_texts(["struct Ring\n inner::Box\nend\n", text])
+    broken_box = combine_texts(["struct Box\n inner::Ring\nend\n", text])
+    return find_first_wrong_case([
+               CheckCase(broken_ring, [SlotError("Ring", 2, "there is no type Box"), SlotError("Holder", 2, "there is no type Box"), SlotError(slot, 1, "there is no type Box")]),
+               CheckCase(broken_box, [SlotError("Box", 2, "there is no type Ring"), SlotError("Holder", 2, "there is no type Ring"), SlotError(slot, 1, "there is no type Ring")]),
+               CheckCase(text, [SlotError("Holder", 2, "there is no type Box"), SlotError("Holder", 2, "there is no type Ring"),
+                                SlotError(slot, 1, "there is no type Box"), SlotError(slot, 1, "there is no type Ring")])]) == "" &&
+           get_slot_check(check_text(broken_ring), slot).blocked_by == "Ring" && get_slot_check(check_text(broken_box), slot).blocked_by == "Box"
 end
 
 # A type without a value decides no test, so the function has the error or the obstacle of the type.
@@ -1830,6 +1883,61 @@ function test_checker_selects_an_own_push_for_the_elements_of_an_array()
            starts_with(errors[1].message, "the call push!(Vector{Oil}, Oil) fits push!(Any, Paint) and push!(Vector{Oil}, Oil), and none of them accepts fewer types")
 end
 
+# Julia has methods of its own for each array, and it finds some calls ambiguous between one of them and an own method.
+
+# A program with own methods for a struct `Color` and a function with a call of one of them, where `v` is an array, `c` a color and `a` any value. `message` is the error
+# of the call, or "".
+function make_color_call_case(methods::String, body::String, message::String)::CheckCase
+    text = combine_texts(["struct Color\n red::Int\nend\n", methods, "function f(v::Vector{Int}, c::Color, a::Any)\n ", body, "\nend\n"])
+    if message == ""
+        return make_valid_case(text)
+    end
+    return make_error_case(text, "f(Vector{Int}, Color, Any)", 2, message)
+end
+
+# The error of a call of the function `name` that Julia finds ambiguous for an array, because the own method `method` takes other values too.
+function make_array_call_message(name::String, call::String, method::String)::String
+    return combine_texts(["Julia has a method of `", name, "` for each array, and it finds the call ", call, " ambiguous for an array, because ", method,
+                          " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"])
+end
+
+function test_checker_refuses_an_own_index_that_julia_finds_ambiguous_for_an_array()
+    any_index = "function Base.getindex(items, color::Color)\n return 1\nend\n"
+    own_index = "function Base.getindex(items::Vector{Int}, color::Color)\n return 2\nend\n"
+    union_index = "function Base.getindex(items::Union{Color,Vector{Int}}, color::Color)\n return 3\nend\n"
+    return find_first_wrong_case([
+        make_color_call_case(any_index, "return v[c]", make_array_call_message("getindex", "getindex(Vector{Int}, Color)", "getindex(Any, Color)")),
+        make_color_call_case(any_index, "return a[c]", make_array_call_message("getindex", "getindex(Any, Color)", "getindex(Any, Color)")),
+        make_color_call_case(any_index, "return c[c]", ""), make_color_call_case(combine_texts([any_index, own_index]), "return v[c]", ""),
+        make_color_call_case(own_index, "return v[c]", ""), make_color_call_case(union_index, "return v[c]", ""),
+        make_color_call_case(union_index, "return c[c]", ""), make_color_call_case(union_index, "return a[c]", "")]) == ""
+end
+
+function test_checker_refuses_an_own_push_that_julia_finds_ambiguous_for_an_array()
+    any_push = "function Base.push!(items, color::Color)\n return 4\nend\n"
+    own_push = "function Base.push!(items::Vector{Int}, color::Color)\n return 5\nend\n"
+    union_push = "function Base.push!(items::Union{Color,Vector{Int}}, color::Color)\n return 9\nend\n"
+    return find_first_wrong_case([
+        make_color_call_case(any_push, "push!(v, c)\n return 1", combine_texts(["the call push!(Vector{Int}, Color) fits push!(Any, Color) and push!(Vector{Int}, Color), and none ",
+                             "of them accepts fewer types; write a method for push!(Vector{Int}, Color), or make one of them narrower"])),
+        make_color_call_case(any_push, "push!(a, c)\n return 1", make_array_call_message("push!", "push!(Any, Color)", "push!(Any, Color)")),
+        make_color_call_case(any_push, "push!(c, c)\n return 1", ""), make_color_call_case(combine_texts([any_push, own_push]), "push!(v, c)\n return 1", ""),
+        make_color_call_case(union_push, "push!(v, c)\n return 1", ""), make_color_call_case(union_push, "push!(a, c)\n return 1", "")]) == ""
+end
+
+function test_checker_refuses_an_own_change_of_an_element_that_julia_finds_ambiguous_for_an_array()
+    any_place = "function Base.setindex!(items::Vector{Int}, color::Color, place)\n return 6\nend\n"
+    whole_place = "function Base.setindex!(items::Vector{Int}, color::Color, place::Int)\n return 7\nend\n"
+    any_value = "function Base.setindex!(items, value, color::Color)\n return 8\nend\n"
+    return find_first_wrong_case([
+        make_color_call_case(any_place, "v[1] = c\n return 1", combine_texts(["the call setindex!(Vector{Int}, Color, Int) fits setindex!(Vector{Int}, Color, Any) and ",
+                             "setindex!(Vector{Int}, Color, Int), and none of them accepts fewer types; write a method for setindex!(Vector{Int}, Color, Int), or make one of them narrower"])),
+        make_color_call_case(any_place, "v[a] = c\n return 1", make_array_call_message("setindex!", "setindex!(Vector{Int}, Color, Any)", "setindex!(Vector{Int}, Color, Any)")),
+        make_color_call_case(any_value, "v[c] = 1\n return 1", make_array_call_message("setindex!", "setindex!(Vector{Int}, Int, Color)", "setindex!(Any, Any, Color)")),
+        make_color_call_case(any_place, "v[c] = c\n return 1", ""), make_color_call_case(whole_place, "v[1] = c\n return 1", ""),
+        make_color_call_case(any_value, "c[c] = 1\n return 1", "")]) == ""
+end
+
 # An error in an own method blocks its callers, also through a method of the language.
 function test_checker_blocks_the_callers_of_an_own_method_with_an_error()
     broken = replace_text(make_own_methods_text(), "a.red == b.red", "a.blue == b.red")
@@ -2097,10 +2205,10 @@ function test_checker_finds_the_step_that_breaks_same_result()
     return combine_texts([find_wrong_broken_step(object), find_wrong_broken_step(scoped)]) == ""
 end
 
-# An array of a scoped value is no argument, and the compiler does not know who else has it.
+# The scoped values are one more argument of each method, so a change of the array of a scoped value counts.
 function test_checker_finds_the_step_that_breaks_reads_only()
-    found = make_broken_step("reads_only", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 3,
-                             "`FOUND[]` gives an object that the compiler does not know", "the compiler can not say what this call changes")
+    found = BrokenStep("reads_only", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 4,
+                       "`push!` changes an object of a scoped value", "this call can change an object of a scoped value", "`push!` changes a value", true)
     others = BrokenStep("reads_only", " others = items\n push!(others, 1)\n return 1", 4, "`push!` changes items", "this call can change items",
                         "`push!` changes a value", true)
     object = make_broken_step("reads_only", " objectid(items)\n return 1", 3, "`objectid` changes the memory of the run",
@@ -3608,20 +3716,23 @@ function make_count_twice_text(writes::String)::String
     return combine_texts(["function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, ", writes, ")\n count_shape!(shapes[1], counter)\nend\n"])
 end
 
-# The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for the caller
+# The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for the next call
 # are more than those of the declaration of the caller, which counts, and the caller gets no warning.
 function test_checker_gives_no_warning_for_changes_after_a_declared_call()
+    all = "count_all!(shapes, counter, values)"
     twice = "count_twice!(shapes, counter)"
     return find_first_wrong_message_case([
-        make_changes_silent_case(["writes, Counter.total, shapes"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, shapes")),
+        make_changes_silent_case(["writes, Counter.total, shapes"], [all, all], make_count_all_text("Counter.total, shapes")),
         make_changes_silent_case(["writes, shapes"], [twice, twice], make_count_twice_text("shapes"))]) == ""
 end
 
-# An array of numbers and a struct of numbers hold no other object, so the compiler finds no more than their change.
-function test_checker_warns_about_declared_changes_after_a_call_that_changes_only_numbers()
+# One call changes only what it declares, because what it puts into an object is not there at its start. An array of numbers and a struct of numbers hold
+# no other object, so the compiler finds no more than their change also for a second call.
+function test_checker_warns_about_declared_changes_after_a_call_that_changes_no_more()
     needed = "the compiler finds what the method changes, so this `declares` is not needed"
     twice = "count_twice!(shapes, counter)"
     return find_first_wrong_message_case([
+        make_changes_warning_case(["writes, Counter.total, shapes"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, shapes"), needed),
         make_changes_warning_case(["writes, Counter.total, values"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, values"), needed),
         make_changes_warning_case(["writes, counter"], [twice, twice, "counter.total = 2"], make_count_twice_text("counter"), needed)]) == ""
 end

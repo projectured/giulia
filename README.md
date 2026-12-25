@@ -101,6 +101,7 @@ libraries. A Julia program that the compiler accepts gives the result of stock J
 You need Linux on x86-64, git, a C compiler, SQLite 3, and LLVM with a version from 20 to 23. On Ubuntu 26.04:
 
 ```sh
+sudo apt update
 sudo apt install git build-essential libsqlite3-0 libllvm22
 ```
 

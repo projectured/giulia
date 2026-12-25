@@ -1,10 +1,11 @@
 # A part of a program runs without a search
 
-> **Status (2026-12-24):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done. **The owner dropped step 2, the early release, on 2026-12-24.**
+> **Status (2026-12-25):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done. **The owner dropped step 2, the early release, on 2026-12-24.**
 > A second measurement showed that its facts cost about 20 times as much as all searches of the run ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). Nothing of the other steps is built. The design is in [memory without a search](../../documentation/design/memory-without-a-search.md).
 >
-> **The open arenas** came to this plan on 2026-12-24: P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner approved them on the same day. Nothing of them is built. Step 7 starts with a probe,
-> and it waits for the JSON editor and for the divided check.
+> **The open arenas** came to this plan on 2026-12-24: P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner approved them on the same day. The owner approved the probe of
+> step 7 before the JSON editor, and it is done ([section 9.9](#99-the-probe-of-the-open-arenas)): 63 % of the bytes become free at the end of a question. Nothing else of step 7 is built. **The owner,
+> 2026-12-25: the build of step 7 waits** until the JSON editor and the check on all processors are done, and a new measurement comes before the decision.
 
 ## 1. The goal
 
@@ -54,6 +55,9 @@ assistant. The owner approved them with the plan on 2026-12-22.
 | P16 | **The result of the block is copied out,** and so is an exception that leaves it. The copy takes only the values of the arena, and it keeps each older value as it is. After a write as in P15, nothing is copied. | A result without references only. The program would then write each list out by hand. |
 | P17 | **Open arenas can lie in each other and in a closed one.** A block starts no task and does not wait: both are errors. | One open arena at a time. A question of the compiler asks other questions, so the inner work would have no arena. |
 | P18 | **A probe comes first,** and it stops the step when less than one half of the bytes become free. The step waits for the JSON editor, as steps 2 to 6, and for the divided check of [the check on all processors](the-check-of-a-program-uses-all-processors.md). | The work without a probe. Each process of the divided check gives all its memory back at its end, so the gain after it can be small. |
+
+**The probe proposes a change of P14** ([section 9.9](#99-the-probe-of-the-open-arenas)), which the owner decides together with the build of step 7: a check at each write of a reference that a block reaches, and no proof. All these checks cost 0.05 % of the
+instructions of the compiler, and a proof from the summaries costs much more than it saves. Nothing turns a check off, as the owner decided.
 
 ## 3. How difficult it is
 
@@ -156,8 +160,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 6: the proof and the measures.** Section 6, with a report in this plan. The program is a small network simulation: packets with shared contents, two arenas on two threads, and one ordinary thread that
   makes garbage beside them.
 - [ ] **Step 7: the open arenas.** It needs none of steps 2 to 6. Closures and the facts 6 and 11 are on `main`. Four parts:
-  1. *The probe* on the compiler: the questions of [section 10.6](#106-what-the-probe-must-answer), with the numbers in section 9. It changes no compiler.
-  2. *The machine:* pages that belong to a block, the growth of an array where it lies, the end of a block, the end that gives up, and a search that keeps the pages of each block apart.
+  1. ~~*The probe* on the compiler: the questions of [section 10.6](#106-what-the-probe-must-answer), with the numbers in section 9. It changes no compiler.~~ Done on 2026-12-25, with the results in
+     [section 9.9](#99-the-probe-of-the-open-arenas). Parts 2 to 4 wait for the JSON editor, for the check on all processors, and for a new measurement of the same `set` after both.
+  2. *The machine:* pages that belong to a block, the growth of an array where it lies, the end of a block, the end that gives up, a search that keeps the pages of each block apart, and the limit for a search, which decides
+     whether the gain is memory or time.
   3. *The compiler:* `run_in_arena` and `make_beside`, the proof for a write, the check of each other write, the errors of P17, and the writes with a check in `explain`.
   4. *The first use:* the questions of the compiler that make much garbage run in open arenas.
 
@@ -212,7 +218,8 @@ a page that becomes free. Faults on purpose in the proof of the compiler show th
 - **The library.** Functions such as `map` and `sort` must work with the wrappers, or say with an error why they do not.
 - **An open arena that always gives up.** One forgotten write in a block takes its whole gain away, and the program stays correct, so nobody sees it. So the answer of `explain` names the writes with a
   check, and a report of the run counts the blocks that gave up and names their writes.
-- **Open arenas give little after the divided check.** This is the reason for the probe, for measure 9 and for the place of step 7 after the check on all processors.
+- **Open arenas give little after the divided check.** This is the reason for measure 9 and for the place of step 7 after the check on all processors. The probe measured a `set` in one process, so it does not answer this.
+- **The memory does not get less by itself.** With the limit of today, the arenas save time and no memory. The limit for a search must change in the same step.
 - **A copy of the process.** An instance and a holder copy their process. The first write to each page is then slow, also in an arena. A request of an agent must wait for the end of a block that keeps `never_waits`.
 
 ## 9. The results of the probe
@@ -439,6 +446,100 @@ Step 2 is dropped, so nothing of this is planned. All points were proposals of t
    tell LLVM which writes can touch a value, and such notes are wrong without it.
 8. **The end of a loop pass** is a later part. It gives nothing in the compiler, and in `BinaryTree.gl` the bytes that become free within 16 MB go from 46 % to 94 %.
 
+### 9.9 The probe of the open arenas
+
+The probe ran on 2026-12-24 and 2026-12-25, on the `main` of 2026-12-25 (0ab9bab0b). Each call of `compute_text`, which computes the answer of one question, was a block. At its end, the probe freed each value of the block that nobody
+outside held, and wrote a pattern over it. All runs gave the same answers as without the blocks, and each table of the store had the same number of rows.
+
+**The result: the open arenas free enough, and their checks cost almost nothing.** The gain can be memory or time, and the limit for a search decides between them.
+
+| A `set`, with the usual limit for a search | 2,997 functions | 11,985 functions |
+|---|---|---|
+| bytes that the process takes | 6,114 MB | 23,945 MB |
+| **of these free at the end of a question** (measure 9: one half) | **61.8 %** | **63.1 %** |
+| today: searches, their time, largest memory | 24, 1.5 to 1.8 s, 0.50 GB | 65, 12.4 to 12.9 s, 1.40 GB |
+| arenas and the limit of today | 8, 0.8 to 0.9 s, 0.48 GB | 20, 4.2 s, 1.45 to 1.49 GB |
+| arenas and 38 % of this limit | 22, 1.4 to 1.5 s, 0.31 GB | 53, 10.6 s, 1.03 GB |
+| arenas and 30 % of this limit | not measured | 66, 12.7 s, 0.97 GB |
+
+- **The largest memory** is that of the whole process today, and only that of the values with the arenas. The process has about 0.02 GB more. The probe itself needs much more memory, because it moves no value that stays, so its own process
+  says nothing about this.
+- **Why the limit decides:** a search starts after 256 MB of new memory, or after as much as lives. So the largest memory of a large program is about two times what lives, and less garbage alone does not change it. A search after a part of
+  this memory changes it: the largest memory is then what lives, and this part of it. With 62 % less garbage, a search after 30 to 38 % of the memory gives about the number of searches of today.
+- **Measure 10** (30 % less memory in no more time): the small program needs about 33 % less memory with 22 searches in place of 24. The large one needs 29 to 31 % less with 66 searches in place of 65. So it is just at the
+  limit of the measure, and nothing is left for the cost of the blocks.
+- **The time of a search changes with the other work of the machine.** So the counts of the searches say more than their time.
+- **The program is larger than in measure 9.** Four copies of the compiler had 9,200 functions when this plan began, and now they have 11,985.
+
+**1. Which questions free the memory.** Five kinds have 96 % of the free bytes, in both programs. In the `set` of 11,985 functions:
+
+| Question | Made, MB | Free at its end | Share of all free bytes |
+|---|---|---|---|
+| `ASK_BODY` | 7,762 | 96.7 % | 49.6 % |
+| `ASK_CODE` | 5,006 | 95.9 % | 31.7 % |
+| `ASK_TREE` | 1,187 | 98.2 % | 7.7 % |
+| `ASK_RESULT_TYPE` | 708 | 96.3 % | 4.5 % |
+| `ASK_COPY` | 399 | 99.5 % | 2.6 % |
+
+The rest of the memory comes from code outside of a question. With five more functions as blocks (`read_definitions`, `find_marked_parts!`, `write_states!`, `store_answer!` and `write_state!`), 85 % of all bytes become free in the `set` of
+2,997 functions. But some of these blocks are long, and the probe starts no search in a block. So the largest memory was 0.35 GB with 20 searches, more than with the questions alone. The questions are the better first use.
+
+**2. Which writes break the rule.** 7 places in 7 functions, the same in both programs: `get_question!`, `load_question!`, `compute_answer!`, `compute_record!`, `get_number!` of a `TextTable`, `find_marked_parts!` and `set_answer!`. Each of
+them puts a value into the tables of the program, as [section 10.1](#101-the-problem) expects. They need `make_beside`. With the five other functions, it is 12 places.
+
+**3 and 6. Which writes need a check, and what the facts for P14 cost.** The compiler that compiles its own source has 2,701 places with a write, and 907 of them can put a reference into a value. The others write a number. While a block is
+open, these 907 places write 2.3 million references:
+
+| What shows that the owner lies in the block | Places that ran | Writes |
+|---|---|---|
+| the facts of the method alone | 34 | 13 % |
+| and the summaries of the methods that it calls | 3 | 58 % |
+| nothing | 90 | 29 % |
+
+**A check at each of the 907 places costs 0.05 % of the instructions** (14.300 and 14.307 · 10⁹, medians of 8 runs) and 1.8 % more machine code. This check compares the address of the owner with the start of the block. The runs never took the
+way of an older owner, which 4 % of the writes take, and which must also find the block of the new value. So the compiler needs no proof for a write: a check at each write of a reference is enough. This is a proposal of the assistant for
+P14, and the owner decides it together with the build.
+
+**4. Which questions make too little garbage.** One third of the blocks free less than 4 KB, and together 1 % of the bytes. The `set` of 11,985 functions has 261,162 blocks. At the 30 ns of measure 12, all of them cost 8 ms, so no kind needs
+an exception.
+
+**5. The divided check** is not on `main` yet, so this question stays open. Each of its processes ends soon, so its memory goes back without a search. The arenas give less there.
+
+**What does not get better:**
+
+- **An edit of one function.** Its questions take 1.3 MB, so no search starts today.
+- **A small program,** which makes less than 256 MB of garbage in a `set`.
+- **The memory that lives.** An arena frees only garbage, so the gain of the largest memory is always less than one half.
+
+**Beside the other plans that reduce the same cost.** Their numbers come from a `set` of 9,197 functions, so they do not compare exactly with the table above:
+
+| | Searches | Largest memory |
+|---|---|---|
+| the usual search | 58, 8.3 s | 0.9 GB |
+| the later search of [the check of a program](the-check-of-a-program-uses-all-processors.md), when 8 GB are free | 17, 3.0 s | 1.5 GB |
+| [less garbage](the-compiler-makes-less-garbage.md) (steps 2 and 3, a proposal): 28 % fewer bytes | about 42 (computed) | as today |
+
+The later search gives about the same time as the arenas with the limit of today, but only when much memory is free. Less garbage and the arenas free partly the same bytes, so their gains do not add up.
+
+**How to run it again.** The probe needs a worktree of 0ab9bab0b with `git apply probe/open-arenas.patch`. Nothing of the patch comes to `main` as code.
+
+```bash
+julia --project=. probe/early-release.jl <folder> compiler plain:compiler checked:compiler taken:compiler        # compile the forms
+sh probe/open-arenas.sh <folder> compiler                              # run with and without the blocks, and compare
+python3 probe/open-arenas-report.py <folder> compiler                  # the kinds, and the places that break the rule
+julia --project=. probe/open-arenas-writes.jl <folder> compiler        # the writes that the facts show
+GIULIA_SEARCH_RESERVE=1000000 GIULIA_ARENA_SEARCH=38 julia --project=. probe/open-arenas-server.jl <folder> 1 4        # a `set` on a server
+```
+
+| File | What it does |
+|---|---|
+| [open-arenas.patch](../../probe/open-arenas.patch) | the hooks in the compiler and in the machine, which free the values of a block |
+| [open-arenas.sh](../../probe/open-arenas.sh) | runs a program with and without the blocks, and compares the answers |
+| [open-arenas-report.py](../../probe/open-arenas-report.py) | the tables of a report |
+| [open-arenas-writes.jl](../../probe/open-arenas-writes.jl) | what the facts of the compiler show about each write |
+| [open-arenas-server.jl](../../probe/open-arenas-server.jl) | a `set` and three edits on a server, with and without the blocks |
+| [early-release.jl](../../probe/early-release.jl) | compiles a program, also with a check at each write of a reference |
+
 ## 10. The open arenas
 
 The owner asked for this section on 2026-12-24, after a comparison of the closed arenas with [the memory regions for stock Julia](https://github.com/JuliaLang/julia/pull/63038), and approved it on the same day.
@@ -505,7 +606,7 @@ A variable that the block shares with the code around it lies in a box outside, 
 A method that gets both values as arguments, such as `push!`, often can not know it, so its write keeps the check.
 
 **What a check costs:** in [the measurements of the regions of stock Julia](https://github.com/levy/julia/blob/gc-regions-master-evidence/contrib/memory-regions/MEASUREMENTS.md), a write with an active check takes 1.43 ns, and
-0.38 ns when no region is in use. These numbers say nothing about Giulia yet.
+0.38 ns when no region is in use. In the probe on the compiler of Giulia, a check at each write of a reference costs 0.05 % of the instructions ([section 9.9](#99-the-probe-of-the-open-arenas)).
 
 **When a check finds a write that breaks the rule,** the write happens, and the block remembers it. With blocks in each other, each block between the two values remembers it too. At its end, such a block frees nothing: its pages
 become pages of the memory around it. A report of the run names the write.
@@ -550,6 +651,8 @@ one did, nothing is copied.
   memory of all processes together.
 
 ### 10.6 What the probe must answer
+
+**The answers are in [section 9.9](#99-the-probe-of-the-open-arenas).** The probe answered questions 1 to 4 and 6. Question 5 stays open, because the divided check is not on `main`.
 
 1. How many bytes of a `set` with 2,300 and with 9,200 functions become free at the end of their question, for each kind of question?
 2. Which writes break the rule, and how many places of the compiler must use `make_beside`? By a search in the text, only `Question.gl`, `TextTable.gl` and the files of the store write into the tables of the program.
