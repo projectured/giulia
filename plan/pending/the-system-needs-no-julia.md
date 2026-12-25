@@ -969,7 +969,7 @@ some of the files:
 
 ## 15. The design of step 5
 
-Written on 2026-12-25, before the work. All choices are proposals of the assistant. The owner said that the code starts after the fourth shared entry of the waiting branches is on `main`.
+Written on 2026-12-25, before the work. All choices are proposals of the assistant, and the owner approved the design on the same day, with its rule for a new test. The code starts after the fourth shared entry of the waiting branches is on `main`.
 
 ### The problem: the tests in Julia grow faster than a port can move them
 
