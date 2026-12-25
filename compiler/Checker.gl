@@ -615,13 +615,11 @@ end
 function check_passes!(first::FunctionChecker)
     checker = first
     check_tree_once!(checker)
-    closure_count = 0
     shared_count = 0
-    before = ""
-    while has_grown_type(checker) || shared_count != length(checker.shared_names) || before != describe_closures(checker, closure_count)
-        closure_count = length(checker.closures)
+    before = String[]
+    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before)
         shared_count = length(checker.shared_names)
-        before = describe_closures(checker, closure_count)
+        before = list_closure_texts(checker)
         last = checker
         checker = make_checker(first.program, first.slot, first.tree, first.is_request, first.has_unknown_types, list_named_types(last))
         use_closures!(checker, last)
