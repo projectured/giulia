@@ -76,10 +76,10 @@ commit that needs a new seed and has none.
 
 ## The seed in git
 
-The seed in git has the code of 5,129 functions in 4,952,012 bytes: `code` has 4,511,867 bytes, `table` 90,142, and `source` 350,003. The numbers are those of the seed of 2026-12-25, and
-they change with each new seed.
+The seed in git has about 5 MB with the code of about 5,100 functions (2026-12-25). Nine tenths of it are the file `code`. The row "the seed in git" of
+[record.tsv](../../../measure/record.tsv) has the exact size.
 
-- **The cost of a new seed:** git keeps each version. On 2026-12-26, `main` had 111 versions of `code`, with 20 MB in the repository.
+- **The cost of a new seed:** git keeps each version. On 2026-12-26, `main` had more than 100 versions of `code`, with about 20 MB in the repository.
 - **Two branches with a new seed** can not merge their seeds, because the files hold machine code. Each branch makes its seed again after its merge with `main`, and they
   [land one after the other](../../guide/testing-guide.md#the-land-on-github).
 
