@@ -81,6 +81,16 @@ the `TypeError` of Julia. Such a test tells the checker nothing about the variab
 For each part: a test that compares the results with stock Julia, a test of the messages, and the near test files. For the branch: a new seed, an exact comparison of the
 compiler that compiles itself, the measures of the record, and one round of random comparisons for each kind that has the form.
 
+**The results of 2026-12-25,** with the fourth shared entry (c50bcbac4) below the branch:
+
+- The near test files pass, also the ones that compile the compiler with itself. One round each of `memory`, `scopes` and `executables` shows no difference. Their random programs
+  have the new forms now.
+- The nine methods of the key press with an operation on a value of an open type give the results of Julia as small programs, and so does the check of the constructors with
+  `value isa T` and the write into the cell behind it.
+- The new seed has 22 functions more, and the second clone of a chain writes the same seed.
+- **The cost:** against the fourth entry, no exact row is more than 1.2 % worse but one. "The compiler as a file compiles its source, instructions" is 4.9 % worse: the source grew by
+  0.6 %, and the run passes the limit of one more search for free memory, 10 in place of 9. One search needs about 640 million instructions, which is 4.1 %. The same row for a fixed older source did not change.
+
 ## 4. The steps
 
 1. [x] The message about a value with an error (2.5).
@@ -89,4 +99,5 @@ compiler that compiles itself, the measures of the record, and one round of rand
 4. [x] A list with an open value (2.4).
 5. [x] `type <: T` with an open value (2.3), and `value isa T` with a type of the run (2.6).
 6. [x] `getfield` with an open name (2.3).
-7. [ ] The checks of section 3, the documents of the language, and the report to the owner.
+7. [x] The checks of section 3 on this machine, the documents of the language, and the report to the owner.
+8. [ ] The land, after the word of the owner: all test files and all random comparisons at GitHub, and the new records.
