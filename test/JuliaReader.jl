@@ -6,7 +6,8 @@ Both readers give their trees as texts here, such as `(function f ((x Int)) Int 
 """
 module JuliaReader
 
-using Giulia: CompilerInJulia
+# The compiler as the module around this one sees it. The folder `comparison` has another module of this name.
+import ..Compiler
 
 "The text holds something that is not in the language."
 struct NotInLanguageException <: Exception end
@@ -96,7 +97,7 @@ is_scoped_value(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :Sco
                          (is_literal(value.args[2]) || value.args[2] === :nothing)
 
 # The names that the language itself uses for a type or a function, so no struct of a program has one.
-const LANGUAGE_NAMES = Set(Symbol.(filter(!isempty, CompilerInJulia.make_names().texts[CompilerInJulia.FIRST_TYPE:CompilerInJulia.LAST_FUNCTION])))
+const LANGUAGE_NAMES = Set(Symbol.(filter(!isempty, Compiler.make_names().texts[Compiler.FIRST_TYPE:Compiler.LAST_FUNCTION])))
 
 "Whether a value is a call such as `Color(1, Point(2, 3))`, whose values are literals, `nothing` or other such calls."
 function is_struct_call(value)

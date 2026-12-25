@@ -54,11 +54,11 @@ end
         @test endswith(find_message(command), Compiler.COMMAND_SIGN_FORM)
     end
     for (command, form) in ("`~`" => Compiler.COMMAND_HOME_FORM, "`ls ~/a`" => Compiler.COMMAND_HOME_FORM, "`a 'b\nc'`" => Compiler.COMMAND_LINE_FORM, "`a \\\n b`" => Compiler.COMMAND_LINE_FORM,
-                            "`a\u00a0b`" => Compiler.COMMAND_BYTE_FORM, "`a\x01b`" => Compiler.COMMAND_BYTE_FORM, "`a 'b`" => Compiler.COMMAND_OPEN_FORM, "`a \"b`" => Compiler.COMMAND_OPEN_FORM,
+                            "`a\u00a0b`" => Compiler.COMMAND_BYTE_FORM, "`a\x01b`" => Compiler.COMMAND_BYTE_FORM, "`a\xffb`" => Compiler.COMMAND_BYTE_FORM, "`a 'b`" => Compiler.COMMAND_OPEN_FORM, "`a \"b`" => Compiler.COMMAND_OPEN_FORM,
                             "```a```" => Compiler.COMMAND_QUOTES_FORM, "`a \\\\\\` b`" => Compiler.COMMAND_TICK_FORM, "`a \\\\`" => Compiler.COMMAND_END_FORM)
         @test endswith(find_message(command), form)
     end
-    @test !isempty(find_messages(in_function("`a \$(`b`)`")))
+    @test endswith(first(find_messages(in_function("`a \$(`b`)`"))), Compiler.COMMAND_VALUE_FORM)
     @test !isempty(find_messages(in_function("`a \$`")))
     @test !isempty(find_messages(in_function("`a \$ b`")))
     @test !isempty(find_messages(in_function("`a \$(b`")))

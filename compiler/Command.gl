@@ -41,7 +41,7 @@ function parse_command!(parser::Parser, token::Token)::Node
         byte = get_byte(text, first)
         if starts_command_value(byte, quote_byte)
             if find_value_end(lexer) > token.last
-                return finish_other(parser, token, COMMAND_VALUE_FORM)
+                return fail!(parser, COMMAND_VALUE_FORM)
             end
             push!(values, parse_text_value!(parser, lexer))
             if parser.has_fault

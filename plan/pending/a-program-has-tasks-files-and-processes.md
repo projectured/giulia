@@ -1553,6 +1553,9 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - `test/ProcessTest.jl` compares 14 programs with stock Julia: the print, the pipelines, buffers and files as streams, 32 ends of a program, 17 errors at the start, signals, `detach`, and 400,000 bytes through `cat`. It has a server with tests that leave programs behind,
       and an executable with the output, the errors and the exit code of a script of Julia.
     - 10,000 turns with 13,333 programs, one after the other, leave no open file and no dead process. They need 6.2 s, and 5.8 s in stock Julia.
+    - The short comparisons `library` (175,000 calls), `reader`, `printer`, `language` and `tasks` show no difference. `reader` and `printer` did not start with part 1 or part 2,
+      because `JuliaReader.jl` used the package and `comparison/Compiler.jl` did not know the commands. Both are repaired.
+    - Of 35 random faults in `Command.gl`, `CommandTest` finds 26. Two of the others gave new texts, and one of these showed a message that did not name the rule. The seven others change nothing that a program sees.
     - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
