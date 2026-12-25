@@ -82,20 +82,76 @@ function read_result_type(program::Program, text::String)
     return answer.result_type
 end
 
-# The same for the function in a slot before the edit.
-function read_old_result_type(bound::BoundProgram, slot::Int)
-    program = bound.program
-    link = program.store
-    stored = link.questions[get_question!(program, ASK_FUNCTION, slot)]
+# The answer to a question before the edit, or "" without one.
+function read_old_answer(program::Program, kind::Int, name::Int)
+    stored = program.store.questions[get_question!(program, kind, name)]
     if stored.answer == 0
-        return 0
+        return ""
     end
-    return read_result_type(program, get_answer_text!(program, stored.answer))
+    return get_answer_text!(program, stored.answer)
+end
+
+# The type that the function in a slot gave before the edit, or 0.
+function read_old_result_type(bound::BoundProgram, slot::Int)
+    return read_result_type(bound.program, read_old_answer(bound.program, ASK_FUNCTION, slot))
+end
+
+# As `find_default_method`, for the methods before the edit. `slot` has no keywords.
+function find_old_default_method(program::Program, slot::Int)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    types = get_slot_types(names, call)
+    name = find_function_name(program, call)
+    for method in read_lines(program, read_old_answer(program, ASK_METHODS, get_list_name(names, name)))
+        text = read_old_answer(program, ASK_TREE, method)
+        if text != "" && has_first_types(program, method, name, types) && count_required_arguments(names, read_tree!(TextReader(text, 1), names)) <= length(types)
+            return method
+        end
+    end
+    return 0
+end
+
+# Add the slots that the compiler made from a method before an edit that changed or removed it. The code of such a slot that only throws an error, as for a keyword that the
+# method does not have, does not call the method, so the search from the method to its callers does not find it.
+function add_old_code_slots!(slots::Vector{Int}, program::Program, method::Int)
+    names = program.names
+    if find_question_text!(program, ASK_TREE, method) == read_old_answer(program, ASK_TREE, method)
+        return
+    end
+    methods = get_question!(program, ASK_METHODS, get_list_name(names, find_function_name(program, method)))
+    for read in [get_question!(program, ASK_TREE, method), methods]
+        for reader in list_stored_readers(program, read)
+            slot = load_name!(program, div(reader, KIND_ROOM))
+            if rem(reader, KIND_ROOM) == ASK_TREE && slot != method && !is_closure_slot(names, slot) && read_old_answer(program, ASK_TREE, slot) != ""
+                if has_slot_start(names, slot, DEFAULT_SLOT_START)
+                    made_method = find_old_default_method(program, get_general_slot(names, get_positional_slot(names, slot)))
+                else
+                    made_method = find_made_method(program, slot)
+                end
+                if made_method == method
+                    add_number!(slots, slot)
+                end
+            end
+        end
+    end
+end
+
+# The numbers in the store of the questions whose answer read a question before the edit. The table of the readers can have too many.
+function list_stored_readers(program::Program, read::Int)
+    link = program.store
+    stored = link.questions[read]
+    if stored.number == 0
+        return Int[]
+    end
+    statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+    bind_number!(statement, 1, stored.number)
+    return take_numbers!(statement)
 end
 
 # The definitions that called the method in a slot before the edit, as `find_method_callers` gives those of now.
 function list_old_calling_definitions(bound::BoundProgram, slot::Int)
     callers = make_method_callers(bound.program, slot)
+    add_old_code_slots!(callers.slots, bound.program, slot)
     place = 1
     while place <= length(callers.slots)
         for caller in list_old_callers(bound, callers.slots[place])
@@ -112,17 +168,12 @@ function list_old_callers(bound::BoundProgram, slot::Int)
     link = program.store
     callers = Int[]
     for read in list_call_questions!(program, slot)
-        stored = link.questions[read]
-        if stored.number != 0
-            statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
-            bind_number!(statement, 1, stored.number)
-            for reader in take_numbers!(statement)
-                if is_body_kind(rem(reader, KIND_ROOM))
-                    state = read_state(link, reader)
-                    caller = load_name!(program, div(reader, KIND_ROOM))
-                    if state.answer != 0 && is_calling(program, state.answer, slot) && !has_number(callers, caller) && !is_closure_slot(program.names, caller)
-                        push!(callers, caller)
-                    end
+        for reader in list_stored_readers(program, read)
+            if is_body_kind(rem(reader, KIND_ROOM))
+                state = read_state(link, reader)
+                caller = load_name!(program, div(reader, KIND_ROOM))
+                if state.answer != 0 && is_calling(program, state.answer, slot) && !has_number(callers, caller) && !is_closure_slot(program.names, caller)
+                    push!(callers, caller)
                 end
             end
         end

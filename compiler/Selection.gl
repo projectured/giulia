@@ -501,6 +501,13 @@ function copy_first_types(types::Vector{Int}, count::Int)
     return first
 end
 
+# Whether some types are those of the first arguments of a method of the function `name`, and the method has more arguments.
+function has_first_types(program::Program, method::Int, name::Int, types::Vector{Int})
+    method_types = get_slot_types(program.names, method)
+    return count_fixed_arguments(program.names, method_types) > length(types) && find_function_name(program, method) == name &&
+           has_same_numbers(copy_first_types(method_types, length(types)), types)
+end
+
 # The method whose default values a slot `default f(Int)` gives: the first one of `ASK_METHODS` that gives this slot, or 0.
 function find_default_method(program::Program, slot::Int)
     names = program.names
@@ -508,9 +515,7 @@ function find_default_method(program::Program, slot::Int)
     types = get_slot_types(names, call)
     name = find_function_name(program, call)
     for method in ask_methods(program, name)
-        method_types = get_slot_types(names, method)
-        if count_fixed_arguments(names, method_types) > length(types) && find_function_name(program, method) == name && has_same_numbers(copy_first_types(method_types, length(types)), types) &&
-           count_required_arguments(names, ask_tree(program, method)) <= length(types)
+        if has_first_types(program, method, name, types) && count_required_arguments(names, ask_tree(program, method)) <= length(types)
             return method
         end
     end
