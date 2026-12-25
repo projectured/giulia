@@ -596,6 +596,20 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             merge_branch!(store, "a", "b")
             @test show(store, "b") == show(store, "a")
         end
+        # Both branches changed `Bag`, and `Box` goes away. The conflict shows the field with its number, and its text can be the decision. A `Box` in this text is
+        # there again, and it has no field of `Bag`.
+        for (kept, error) in (([], "Boxₙ was deleted"), ([box], "Box has no field sizeₙ"), ([make_struct("Box", "width")], "Box has no field sizeₙ"))
+            with_program(join((box, read_box, make_struct("Bag", "count")), "\n")) do store, edit
+                edit("a", "delete", "Box")
+                field = match(r"size[₀-₉]+", show(store, "a")).match
+                edit("a", "set"; input = make_struct("Bag", field) * "\n" * make_reader("Bag", field))
+                edit("b", "set"; input = make_struct("Bag", "weight"))
+                @test find_conflicts(() -> merge_branch!(store, "a", "b")) == ["Bag"]
+                merge_branch!(store, "a", "b"; resolutions = Resolutions(join([make_struct("Bag", field); kept], "\n"), []))
+                @test find_errors(store, "b") == [error] && all(part -> contains(show(store, "b"), part), [bag; read_bag; kept])
+                @test contains(show(store, "b"), "struct Box") == !isempty(kept)
+            end
+        end
         # Each branch gave the field another name. The new field has the name of the source, and no question is about the name.
         with_moved_field() do store, edit
             edit("a", "rename", "Bag.size", "weight"), edit("b", "rename", "Box.size", "width")

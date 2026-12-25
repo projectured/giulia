@@ -31,6 +31,7 @@
 
 using Base: JuliaSyntax
 using Base.CoreLogging: NullLogger, with_logger
+using Base.ScopedValues: ScopedValue
 using Random: MersenneTwister, shuffle
 using Test
 

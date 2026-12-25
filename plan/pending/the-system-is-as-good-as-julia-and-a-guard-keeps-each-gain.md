@@ -1360,6 +1360,8 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
 - [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
+- [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
+- [ ] The notes in the product, on the branch `write-notes`. **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and the land are open.
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1656,3 +1658,78 @@ The other programs stay within 1 %, but `GrownArray` shows 1.022 in the form 6. 
 all registers on the stack of the task, below the 128 bytes that LLVM uses, and the second handler calls `arrive_at_check` there. The test [closed-page.c](../../probe/closed-page.c) closes the page about 640 times in a loop
 with sums of floats. Each time gives one arrival on the stack of the loop, and the sum stays the same. An exception leaves the second handler 200 of 200 times. The walk of the profile (`find_running_frame` in
 `runtime/WaitingCalls.c`) already starts at an instruction that is no call, so the exception can list its calls.
+
+### 23.9 The probe of the notes about writes and reads
+
+**The question.** An array is an object with the address of its elements and their number. LLVM does not know that a write of an element never changes these two words. So a loop reads both words again after each write. A
+note at each read and write tells LLVM the kind of the memory (`!tbaa` metadata), and two different kinds never share memory. What does Giulia gain?
+
+**The forms.** The probe ran on 2026-12-24, on main a429fae3, with code for the processor of this machine:
+
+1. Two kinds: the header of an array, and its elements.
+2. Four kinds: also the fields of objects that change, and the marks that say which functions ran.
+3. The kinds of the form 2, where numbers, floats and addresses are apart in elements and in fields.
+
+**The programs of the measure**, against the code without notes. The instructions are the difference of two runs. The times are 13 runs in turns, with 2 cores of a machine with other work:
+
+| Program | Instructions, form 1 | Instructions, form 2 | Time, form 2: least / median |
+|---|---|---|---|
+| `Fannkuch` | **0.880** | **0.880** | 0.880 / 0.926 |
+| `Bodies` | 1.000 | 0.959 | 0.998 / 0.998 |
+| `Quicksort` | 0.965 | 0.965 | 0.997 / 0.999 |
+| `MatrixProduct` | 0.993 | 0.993 | 0.998 / 1.000 |
+| the other six | 1.000 | 1.000 | 0.965 to 1.010 / 0.977 to 1.010 |
+
+- **The form 3 gives the same counts as the form 2,** so it is not needed.
+- **`Fannkuch` gains as much as with the read of a page,** and the check in the loop does not change. Its inner loop reads the header one time in each pass, and not three times.
+- **The outputs of all ten programs are the same** in each form.
+
+**The compiler as a program,** a round is the work on its own source, with fixed addresses:
+
+| Compiler | Instructions of a round | Cycles of a round | Size of the file |
+|---|---|---|---|
+| without notes | 1.000 | 1.000 | 2,356,513 bytes |
+| the same source, compiled with notes; its output is the same | 0.996 | 0.980 | 2,362,145 bytes |
+| it also writes the notes | 1.011 | 1.012 | 2,362,273 bytes |
+
+So the compiler gets 0.4 % faster from its own notes, and it needs 1.5 % more instructions to write them. The probe joins each note from parts. The form 2 needs only four fixed texts, so a build can lower this cost. One
+build of the compiler took 9.3 s without notes and 9.1 s with them, so LLVM does not need clearly more time.
+
+**Why the notes are right.** Each place of the memory keeps its kind until the run process takes it away in a search, and a search runs only in a call. LLVM reads all of the memory again after a call that it does not know. A
+read or a write without a note can touch each kind, so a place that the compiler forgets costs speed and gives no wrong result. A wrong note can give a wrong result. So `unsafe_load`, `unsafe_store!`, the boxes of
+variables and the words of the machine get no note.
+
+**The rule that the notes need: an address gets a new use only behind an instruction that LLVM sees as a write of all of the memory.** Today this holds. The code takes new memory itself (`allocate` in
+`compiler/LlvmHelper.gl`), but only the search gives memory back, and the search is a call of the run process. A release of memory in the code of a function, without a search, would break the rule: LLVM could move a write
+to the old value behind a write to the new one. So such a release must call a function of the run process that LLVM does not know, or have an instruction that LLVM sees as a write of all of the memory. The session that
+plans the memory management got this rule.
+
+**The proposal of the assistant,** which the owner approved on 2026-12-24 ("I agree"): build the form 2, on the branch `write-notes`. Its land needs a new yes.
+
+- **The end of the step:** `Fannkuch` needs at least 10 % fewer instructions, `Bodies` and `Quicksort` at least 3 % fewer, and the compiler at most 1 % more. The comparison `executables` with random programs passes, and one
+  new test reads the text for LLVM and finds a note at each read and write of an element, a header and a field.
+- **A planted fault** shows that a wrong note does not pass: a version that gives a header the note of an element must fail in `executables` or in the new test. The session for adversarial tests then searches for faults
+  in the last commit before the land.
+- **The marks of a field without a value,** which another branch brings, get one kind at each read and at each write, or no note.
+- **The cost:** the text for LLVM of most functions changes one time, so the land needs a new seed. No row of the records gets worse by more than 2 %.
+
+**As built on 2026-12-24,** on a6d062ec, which has tuples of each length, `Ref` and the functions of arrays:
+
+- **The notes have the name "kinds of the memory" in the code.** The ends of the lines are four constants, so the compiler joins no text for them.
+- **The instructions of a round** are those of the probe: `Fannkuch` 0.880, `Bodies` 0.959, `Quicksort` 0.965, `MatrixProduct` 0.993, and the others 1.000.
+- **The new places since the probe:** `setfield!` and `getfield` with a name, and the array that a function makes.
+- **The planted faults:** three versions of the compiler had a wrong kind at one place each: the count at `pop!`, the count at `push!`, and the write of a field. Each one failed in
+  `MemoryKindTest.jl`, in the test of the text and in the test of the results. The second one also stopped the compiler itself.
+- Decision 207 and `machine-code.md` have the rule, on the branch `write-notes`.
+
+**Not on `main`: the shared entry of 2026-12-25 took this part out again, with the word of the owner.** The complete tests found a loss that the measures do not show. LLVM knows the length of `[depth]` now, so a register
+keeps the address of the new array through the call of a recursion. Each frame of the stack then holds a word that points into a page with new values. For each such word, `find_value` of
+[Machine.c](../../runtime/Machine.c) walks from the start of the page.
+
+- **The loss:** one call of `run_array` in [FullStackProgram.gl](../../test/FullStackProgram.gl), with 280,000 frames, needs 15,707 million instructions in place of 268 million. The test goes over its limit of 1 s.
+- **Three rows of the measures get worse with this part, against `main` 316024ac:** `show main wrap` after an edit of 100 functions of another branch needs 13.8 % more instructions, a round of `CompilerRounds` 2.3 %, and the
+  first build of the compiler 2.0 %. Without the part they are 0 to 0.8 % worse. The cause of the first row is not known yet, so the next step looks for it.
+- **The same weakness is there without the kinds:** a recursion whose frames use their array after the call needs 2,520 million instructions when a search comes after each 300,000 values. With the usual limits of a search, no
+  search falls into this recursion, and it needs 25 million.
+- **The next step, as an own land with its own yes:** a search writes the start of each value of such a page into the marks, one time for each page. The marks are free then, because the search clears them after it read the
+  stack. The step also gets a test, and `write-notes` comes back with it.
