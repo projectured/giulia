@@ -215,7 +215,7 @@ index 36a5fc758..f864183dc 100644
  end
  
 diff --git a/runtime/Machine.c b/runtime/Machine.c
-index 4e0b198b8..a18bfd344 100644
+index 4e0b198b8..6e2488ece 100644
 --- a/runtime/Machine.c
 +++ b/runtime/Machine.c
 @@ -6,6 +6,7 @@
@@ -331,7 +331,7 @@ index 4e0b198b8..a18bfd344 100644
      if (!memory.values_between_searches) memory.since += count * PAGE_SIZE;
      return first;
  }
-@@ -4161,6 +4180,491 @@ static int64_t count_memory(char **table) {
+@@ -4161,6 +4180,493 @@ static int64_t count_memory(char **table) {
      return memory.taken + (run->next ? run->next - get_page_start(memory.room_page) : 0) - uncounted;
  }
  
@@ -442,11 +442,13 @@ index 4e0b198b8..a18bfd344 100644
 +    __builtin_unreachable();
 +}
 +
-+// No search starts by itself in the machine. With `GIULIA_ARENA_SEARCH`, one starts between two blocks, after as many new bytes that are not free as today.
++// No search starts by itself in the machine. With `GIULIA_ARENA_SEARCH`, one starts between two blocks. The value of the setting is a percentage: 100 is as many
++// new bytes that are not free as today, and with 15 a search comes after 15 % of them.
 +static void set_arena_limit(int64_t live) {
++    const char *part = getenv("GIULIA_ARENA_SEARCH");
 +    memory.limit = INT64_MAX;
 +    arena.live = live;
-+    arena.search_size = getenv("GIULIA_ARENA_SEARCH") ? compute_search_size(live) : 0;
++    arena.search_size = part ? compute_search_size(live) / 100 * atoi(part) : 0;
 +}
 +
 +// The probe takes no address two times between two searches.
@@ -584,7 +586,15 @@ index 4e0b198b8..a18bfd344 100644
 +    if (arena.is_off) return;
 +    const TypeDescription *description = (const TypeDescription *)table[type];
 +    ArenaSite *site = find_arena_site(slot, node, type);
-+    bool can_hold = description->place_count > 0 && index > 0;
++    // The bytes of the written field or element, and whether they can hold a reference. A write of a number into an object that has other fields with references can not.
++    int64_t first = 0, last = description->size;
++    if (index > 0 && description->kind != DESCRIPTION_ARRAY) {
++        const JuliaPart *part = find_julia_part(description);
++        if (index <= part->count) first = part->fields[2 * (index - 1)];
++        if (index < part->count) last = part->fields[2 * index];
++    }
++    bool can_hold = false;
++    for (int64_t place = 0; index > 0 && place < description->place_count; place++) can_hold |= description->places[place] >= first && description->places[place] < last;
 +    if (arena.depth == 0) {
 +        site->outside += can_hold;
 +        return;
@@ -604,15 +614,7 @@ index 4e0b198b8..a18bfd344 100644
 +        }
 +    }
 +    if (!can_hold) return;
-+    const char *data = owner;
-+    int64_t first = 0, last = description->size;
-+    if (description->kind == DESCRIPTION_ARRAY) {
-+        data = ((const Array *)owner)->elements + (index - 1) * description->size;
-+    } else {
-+        const JuliaPart *part = find_julia_part(description);
-+        if (index <= part->count) first = part->fields[2 * (index - 1)];
-+        if (index < part->count) last = part->fields[2 * index];
-+    }
++    const char *data = description->kind == DESCRIPTION_ARRAY ? ((const Array *)owner)->elements + (index - 1) * description->size : owner;
 +    bool is_broken = false;
 +    for (int64_t place = 0; place < description->place_count; place++) {
 +        if (description->places[place] < first || description->places[place] >= last) continue;
@@ -823,7 +825,7 @@ index 4e0b198b8..a18bfd344 100644
  // ------------------------------------------------------------------------------------------------------------------------ the check
  
  // Calls `visit` for each value that can live: each value of a page that got values after the last search, and each marked value of
-@@ -4226,6 +4730,7 @@ static void check_value(char **table, char *value, uint64_t *starts) {
+@@ -4226,6 +4732,7 @@ static void check_value(char **table, char *value, uint64_t *starts) {
  
  // With the setting `GIULIA_CHECK_MEMORY`, it checks each value that can live after a call. It is for the tests of the search for free memory.
  void check_memory(char **table) {
@@ -831,7 +833,7 @@ index 4e0b198b8..a18bfd344 100644
      if (!memory.is_checked) return;
      close_room(get_machine(table));
      uint64_t *starts = calloc(memory.page_count * (PAGE_SIZE / 512) + 1, sizeof *starts);         // one bit for each 8 bytes
-@@ -4316,6 +4821,7 @@ void start_run(Program *program, const CallStack *stack) {
+@@ -4316,6 +4823,7 @@ void start_run(Program *program, const CallStack *stack) {
          memory.limit = memory.values_between_searches ? memory.values_between_searches : compute_search_size(0);
          memory.is_searched = false;
          machine.next = machine.end = memory.room_end = NULL;
