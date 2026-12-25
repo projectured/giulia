@@ -340,6 +340,12 @@ The keeper is a copy of the server that holds the store open. It waits for a cha
 and brings the log into the database. A loss of power can take the changes of this time away. When the keeper ends, the requests go on, and the
 last process that closes the store brings the log into the database.
 
+**The size of the log.** SQLite starts the log again when a write finds all of it in the database. While edits come without a pause, there is always
+a newer one. So from 64 MB on, the keeper does not wait for the end of the 10 s. It brings the log into the database, then keeps the writers out for the
+few pages that came meanwhile, and makes the log empty. A request that reads an old state still needs the log, for example while its tests run. The keeper
+waits for it at most 0.1 s, so no edit waits for a long test. It tries again when the log has 64 MB more, so the log can grow as long as such a request
+runs.
+
 At the start of the server, a copy of the keeper makes the commits that wait for each git branch ([git.md](git.md#a-move-and-its-commit)), and then ends.
 
 ## The variables of the environment
@@ -397,6 +403,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | Test | What it checks |
 | --- | --- |
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
+| [KeeperTest.jl](../../../test/KeeperTest.jl) | the log of the store gets small while edits come without a pause, and a request that reads an old state stops no edit |
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [RequestEndTest.jl](../../../test/RequestEndTest.jl) | each agent gets an answer when the system gives the server no process or no file, and when the error output of the server is closed or full |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |

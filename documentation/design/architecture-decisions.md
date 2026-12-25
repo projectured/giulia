@@ -1221,6 +1221,10 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
 - **Why the store gives the questions one at a time:** an edit of one definition reaches about 50 questions of a program with 10,000 functions. To read the 120,000 questions of such a program needs much more time and memory.
 - **When another agent was faster:** the transaction sees that the branch has another program. The request cancels the transaction, opens the new program, merges its edit into it, and writes again.
 - **The keeper** is the one process that stays: a copy of the server that holds the store open and brings the log of SQLite into the database after each pause of 10 s.
+  - **From 64 MB on,** it does this at once, and makes the log empty with `wal_checkpoint(TRUNCATE)` after `wal_checkpoint(PASSIVE)`. **A proposal** of the assistant. With `PASSIVE` alone, the log has no limit while
+    edits come without a pause: 110 to 476 MB in 30 s, because a newer edit is always there when the work ends.
+  - **Rejected:** only `TRUNCATE`. It keeps the writers out while it copies the whole log. After `PASSIVE`, only a few pages are left.
+  - **Rejected:** `TRUNCATE` with the wait of the requests, 10 minutes. One request with a long test then stops each edit until its end. The keeper waits 0.1 s and tries again later.
 - **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
   copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
 - **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
