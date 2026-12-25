@@ -1925,6 +1925,8 @@ because Julia makes another type with a `UInt8`.
 - **"Giulia plain tuples"** builds `f(items...)`.
 - **"Giulia compatibility"** reads `for i = 1:3` and `for i in a, j in b`. One function reads one head of a loop, `x in items`, `x = items` or `(a, b) in pairs`, and stops before a `,` or a second `for`. Its caller
   decides what follows: in a `for` statement, a `,` is a loop in a loop, and in a list from a rule it makes a matrix, which part 4.5 brings. The session that lands second takes the function of the other one.
+  This function is `parse_loop_head!` of `compiler/Parser.gl` on the branch `simple-spellings` (8f320dfe2, 2026-12-25). It gives a `NODE_FOR` with a `NODE_NONE` in the place of the block.
+- **"Giulia operation functions"** (branch `json-editor-forms`) builds `[x]` where only the run knows the type of `x`. Step 4.3.1 calls its function that makes a list with the type of a value.
 
 **The steps.** The number is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
@@ -1943,11 +1945,14 @@ because Julia makes another type with a `UInt8`.
     compares 37 values, and 37 values with 12 states each, with stock Julia.
   - *Measured, 3,000,000 passes over a `Vector{Int}` in a method with `items::AbstractVector{Int}`:* 15 ns for each pass with no own `iterate`, 17 to 19 ns with one, and 84 ns when each pass calls `iterate`. An own list needs 116 to
     138 ns there, and 8 ns in a method with `items::A` and `A<:AbstractVector{Int}`. `probe/library-of-arrays/OpenLoopTest.jl` measures it: give its path to `test/runtests.jl`.
+  - *The print `[4, 5]` of an own list* is a part of the language (`show_array`, `count_items`, `read_item` and `show_item` in `LanguagePrint.gl`), because rule P1 refuses `Base.show(io, items::AbstractVector)`. The
+    type before the `[` follows the rules of Julia: `Track(Int32[1])` prints `Int32[1]`, and a list in an `AbstractVector{Int32}[…]` omits it. `AbstractArrayTest` compares 28 values, each one with its exact type and as an `Any`, with stock
+    Julia. The answer to an agent (`Print.c`) still shows the struct, because it runs no code of the program.
   - *Next steps, in this order.*
     1. Write the library: `size(items::Vector{T})` gives `(length(items),)`, `length(items)` of an own list comes from `size(items)[1]`, and `iterate` counts the places from 1. `==`, `isequal`, `hash` and `copy` can go
        over `collect(items)`, so an own list has the hash of the array with its elements. Use the form `items::A` with `A<:AbstractVector`, because `items::AbstractVector{T}` gives no exact code.
     2. Change `in`, `isempty`, `first`, `last` and `reverse` of `library/library/array.gl`, and the second list of `append!`, from `Vector{T}` to this form. Look first whether a call finds `T` in `A<:AbstractVector{T}`.
-    3. `end` in an index of an own list (`NODE_LAST_INDEX`), as `lastindex` of Julia. The print of an own list is that of `collect(items)`; compare a list of lists with stock Julia, because Julia omits the type of an inner list.
+    3. `end` in an index of an own list (`NODE_LAST_INDEX`), as `lastindex` of Julia.
   - *Limits that stay.* `first, second = items` does not call an own `iterate`. A loop over `Union{Nothing,Stack}` needs a test with `isa` when `iterate` has a state.
 - [ ] **4.2.3: the ranges as values.** `UnitRange`, `StepRange`, `OneTo` and their abstract types, `first:last` and `first:step:last` as calls of the library, `eachindex` as a value, and `items[a:b]`, `items[2:end]` and
   `text[a:b]`, which make a copy.
@@ -1956,8 +1961,10 @@ because Julia makes another type with a `UInt8`.
 - [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
 - [ ] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for the limit of an empty list of an open type.
+  - *The cases that the random lists must reach,* because Julia widens the type of a list with `promote_typejoin` and not with `typejoin` alone: `Nothing` with `Int` gives `Union{Nothing,Int}`, `Int` with `Float64` gives
+    `Real`, two structs give their nearest common abstract type, `Box{Int}` with `Box{String}` gives `Box`, and `Tuple{Int}` with `Tuple{String}` gives `Tuple{Any}`.
 
-**Later points, outside of these parts:** a real `view` (decision 238); the number in braces of an own struct (decision 236); the plan of decision 235; `Type{T}` as an argument, for
+**Later points, outside of these parts:** a real `view` (decision 238); the number in braces of an own struct (decision 236); [the plan of decision 235](a-value-that-can-be-nothing-stays-in-registers.md); `Type{T}` as an argument, for
 `IndexStyle(::Type{<:ImmutableList})` and `collect(T, items)`, with part 4 of the type parameters; the matrices and `[… for x in a, y in b]` with part 4.5.
 
 ### How part 4.1 is built
