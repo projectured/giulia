@@ -193,6 +193,64 @@ get_region(value::Union{Place,Elements}) = getfield(value, :region)
 "What an array has that no other one has. It keeps no memory alive."
 get_identity(values::Elements) = (get_region(values).number, values.address)
 
+"""
+Copy a struct and all that it holds into the region `new`, which holds nothing yet, and clear the region where they were. The calls of the compiler leave all that they make in a
+region, and the new one gets only what the struct holds. The caller has no other value of the old region after this call, and it can use this region again. Two places that hold the
+same value hold the same copy. The copy follows a value inside of another one by a call, so a deep tree needs a deep stack.
+"""
+function move_value!(value::T, new::Region) where {T<:Place}
+    old = get_region(value)
+    old !== new && new.next == new.start + FIRST_PLACE || error("a value moves only into an empty region")
+    old.is_shared && error("the values of a shared region can be in other regions")
+    GC.@preserve old new begin
+        write_address!(new.start, getfield(value, :address))
+        move_part!(T, new.start, old, new)
+        @ccall memset(old.start::Ptr{Cvoid}, 0::Cint, get_used_size(old)::Csize_t)::Ptr{Cvoid}
+        old.next = old.start + FIRST_PLACE
+        return T(read_address(new.start), new)
+    end
+end
+
+# `Compiler.jl` adds a method of each one for the structs of the compiler: move all that the fields at an address hold, and the size of a struct that can change.
+function move_parts! end
+function get_data_size end
+
+# Move what the part of a value at `place` holds.
+move_part!(::Type{<:Union{Number,Bool,Nothing}}, ::Ptr{UInt8}, ::Region, ::Region) = nothing
+move_part!(::Type{T}, place::Ptr{UInt8}, old::Region, new::Region) where {T<:Value} = move_parts!(T, place, old, new)
+
+move_part!(::Type{String}, place::Ptr{UInt8}, old::Region, new::Region) =
+    move_object!(Returns(nothing), text -> 8 + unsafe_load(Ptr{Int}(text)) + 1, place, old, new)
+
+move_part!(::Type{T}, place::Ptr{UInt8}, old::Region, new::Region) where {T<:Place} =
+    move_object!(data -> move_parts!(T, data, old, new), Returns(get_data_size(T)), place, old, new)
+
+function move_part!(::Type{Elements{T}}, place::Ptr{UInt8}, old::Region, new::Region) where {T}
+    move_object!(Returns(24), place, old, new) do array
+        count, size = unsafe_load(Ptr{Int}(array + 8)), get_size(T)
+        elements = make_elements!(new, count, size)
+        unsafe_copyto!(elements, read_address(array), count * size)
+        write_array!(array, elements, count, count)
+        foreach(index -> move_part!(T, elements + (index - 1) * size, old, new), 1:(T <: Union{Number,Bool} ? 0 : count))
+    end
+end
+
+# The place before the data of an object that moved has the address of its copy. A value outside of the old region stays where it is.
+function move_object!(move_content!::Function, get_object_size::Function, place::Ptr{UInt8}, old::Region, new::Region)
+    source = read_address(place)
+    old.start <= source < get_end(old) || return nothing
+    target = read_address(source - HEADER_SIZE)
+    if !(new.start <= target < get_end(new))
+        size = get_object_size(source)
+        target = make_object!(new, size)
+        unsafe_copyto!(target, source, size)
+        write_address!(source - HEADER_SIZE, target)
+        move_content!(target)
+    end
+    write_address!(place, target)
+    return nothing
+end
+
 "The region of the first value that has one, or `nothing`."
 find_region(::Tuple{}) = nothing
 find_region(values::Tuple) = first(values) isa Union{Place,Elements} ? get_region(first(values)) : find_region(Base.tail(values))
