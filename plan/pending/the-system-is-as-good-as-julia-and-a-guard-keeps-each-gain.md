@@ -1361,7 +1361,8 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 - [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
-- [ ] The notes in the product, on the branch `write-notes`. **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and the land are open.
+- [ ] The notes in the product, now on the branch `write-notes-again` with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and
+  the land are open, and the land needs an own yes.
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1733,3 +1734,35 @@ keeps the address of the new array through the call of a recursion. Each frame o
   search falls into this recursion, and it needs 25 million.
 - **The next step, as an own land with its own yes:** a search writes the start of each value of such a page into the marks, one time for each page. The marks are free then, because the search clears them after it read the
   stack. The step also gets a test, and `write-notes` comes back with it.
+
+### 23.11 The notes come back
+
+The branch `write-notes-again` starts from `main` a18ba666. It has the notes of section 23.9 again, with a repair for each of the two losses that took them out.
+
+**The search walks one time through a page (35abd24f).** The first word of the stack that points into a new page writes the start of each value of the page into the marks (`mark_starts` in
+[Machine.c](../../runtime/Machine.c)). Each other word finds its value with a search backward in the marks, 64 bits at a time. `clear_marks` clears them after the search read the stack, as before. One call of `run_array`, with a
+search after each 1,000,000 values, in millions of instructions:
+
+| | Without the notes | With the notes |
+|---|---|---|
+| without this repair | 268 | 15,707 |
+| with this repair | 206 | 339 |
+
+So a deep recursion is also cheaper without the notes. The new test `test_full_stack_run_kept_array` keeps an array in each of 100,000 frames, and the last call searches, ten times. It needs 1,170 million instructions. On `main` it
+came to the time limit of 10 s of the count, after more than 109,000 million, so it fails there under the limit of 1 s of a test.
+
+**The fixed end of a text for LLVM is no part of the text (45e9f445).** The cause of the row `show main wrap` after an edit of 100 functions of another branch was the length of the texts. The names of the kinds are nine lines, about
+230 bytes, and each text for LLVM had them at its end, behind the attributes of about 100 bytes. After an edit, the holder reads the new texts from the store and computes the hash of each byte. A profile of this one request
+showed the whole difference in the loop of `compute_text_hash`. Now the end is `LLVM_TEXT_END` in `server/CodeBlock.gl`, and `parse_llvm_text` adds it. This file is a part of the number of each block, so another end still gives new blocks.
+
+| `show main wrap` after an edit of 100 functions | Instructions |
+|---|---|
+| without the notes | 17,142,797 |
+| with the notes in each text | 19,366,200 |
+| with the notes, and the end outside of the text | 16,342,679 |
+
+The last value is from a run with two processors, and the first two with four. Without the notes, two processors gave 17.16 million in a profile run, so the number of the processors changes little.
+
+- **Green on 45e9f445:** `MemoryKindTest`, `WaitingCallsTest`, `CodeTest`, `LanguageProgramTest`, `LanguageTest`, `ExplanationTest`, `ProfileTest`, `BuildTest`, `NewServerTest`, `InstanceCommandTest`, `ProgramRunTest`, `StoreTest`,
+  `DocumentationTest`. The comparisons `memory`, `tasks` and `scopes` with 4 rounds each found no difference on the commit before it, which has the notes and the repair of the search.
+- **Open:** the new seed, the exact run, the look of another session at the change of the search, and the word of the owner for the land.
