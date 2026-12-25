@@ -69,7 +69,8 @@ the function, because Julia keeps only the later one of the two.
 
 A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
 values before the `;` select the method, and the keywords do not, as in Julia. But a call with keywords selects only among the methods that have
-a keyword, when one of them fits. A keyword that the call does not give gets its default value, which can use each argument before it. The order
+a keyword, when one of them fits. A method without a keyword takes no call with one, also not when its default values lead to a method that has the keyword.
+A keyword that the call does not give gets its default value, which can use each argument before it. The order
 of the keywords in a call changes nothing.
 
 When the compiler knows the method, a call that gives a keyword that the method does not have, a value that never fits the type of its keyword, or no
@@ -141,6 +142,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   the first one.
 - **The compiler checks a method two times.** The check of the definition says what is wrong for each type, such as a field that `Box{T}` does not have. The check of the code for exact types finds the
   places where these types do not fit. Such a place is no error: the run stops there with the exception of Julia, and each definition that leads to it gets a warning.
+  With a tuple as the value, `value[3]` and `a, b = value` throw a `BoundsError` when the tuple has too few parts, and `value + 1` throws a `MethodError`. Before the exception, `a` gets its part, as in Julia.
   The default value of a keyword can be such a place. The call then computes each default value, and stops with a `MethodError`, as in Julia.
 - **An own method of an operation** can have type parameters. The argument that makes it a method of the program is then a type such as `Box{T}`, or a type parameter with a limit such as
   `T<:Item`. `function Base.length(x::T) where {T}` is an error, because it takes each value.
@@ -179,7 +181,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
-| `Type` | the abstract type above `DataType`: each type as a value ([below](#a-type-as-a-value)) |
+| `UnionAll` | the type of `NamedTuple` as a value, because `NamedTuple` stands for each type with names and parts |
+| `Type` | the abstract type above `DataType` and `UnionAll`: each type as a value ([below](#a-type-as-a-value)) |
 | `Number`, `Real`, `Integer`, `Signed`, `Unsigned`, `AbstractFloat`, `AbstractString`, `AbstractChar` | the abstract types of Julia above the numbers, the texts and the characters: `Int <: Signed <: Integer <: Real <: Number`, `UInt8 <: Unsigned <: Integer`, `Bool <: Integer`, `Float64 <: AbstractFloat <: Real`, `String <: AbstractString` and `Char <: AbstractChar`. A program can put its own struct or abstract type below them, such as `struct Money <: Number`. |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
@@ -223,7 +226,7 @@ place of an open type is an address also, and a number there gets a box
 
 ### A type as a value
 
-A field, an argument, a result, a variable and an element of an array can hold a type. The place has the type `DataType` or `Type`:
+A field, an argument, a result, a variable and an element of an array can hold a type. The place has the type `DataType`, `UnionAll` or `Type`:
 
 ```julia
 struct ForeignWrite <: Exception
@@ -237,10 +240,11 @@ function test_foreign_write()
 end
 ```
 
-- **Both types hold the same values,** because each type that is a value of the language is a `DataType`. In Julia, `Type` also has the unions and the types with open type parameters, such as `Vector`.
-- **A value of the type `Type` is a value of an open type:** the write into the place makes a box. A field with the type `DataType` needs none.
+- **`NamedTuple` is the only `UnionAll`,** and each other type that is a value of the language is a `DataType`. So `NamedTuple isa DataType` is `false`, and a call `pick(NamedTuple)` selects no method for a `DataType`.
+  A place of the type `Type` holds both. In Julia, `Type` also has the unions, and `Vector` and `Box` without braces are a `UnionAll` too ([decision 229](../../design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)).
+- **A value of the type `Type` is a value of an open type:** the write into the place makes a box. A field with the type `DataType` or `UnionAll` needs none.
 - **What a program can do with it:** `===`, `==`, `isa`, the print, a call that selects its method, and [the functions that find the fields](#the-functions-that-find-a-field-by-its-name).
-- **`Type` itself is no value,** and neither is `Vector` or `Box` without braces. In Julia, `Type isa DataType` is `false`, so the language would give a wrong answer.
+- **`Type` itself is no value,** and neither is `Vector` or `Box` without braces.
 - **Nothing of a program stands below `Type`,** and no own method of `show` takes it.
 
 ## The statements
@@ -275,7 +279,7 @@ end
 | a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` in a method of the struct, with a value for each field or [for the first ones](#a-field-without-a-value) |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
 | a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
-| a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `subtypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
+| a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `isbitstype(T)`, `subtypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
@@ -1036,10 +1040,11 @@ A tuple is a list of values that can not change, and each part has its own type.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.
 - **Not in the language yet:** `...` on the left side of `=`, names in names on the left side, and an argument of a method that is taken apart. A call selects no method by the types in a tuple that only the run knows: `use(value)` with `value::Any` is refused when a method of `use` has a
   tuple type at this place. With a keyword, as in `use(value; size = 2)`, only the methods that have a keyword count. `typeof` of such a tuple is refused too, and `typeof` of a value of an open
-  type stops the run when the value is a tuple.
+  type ends the run when the value is a tuple. No `catch` takes this end.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
   program runs, and throw a `TypeError` for another value.
-- **Three small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
+- **A loop over `()` runs zero times.** The compiler knows this from the type, so the body gets no check and no code, as each other [code that never runs](#the-types).
+- **Two small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. `Tuple{Union{Int,Nothing}}` is not below
   `Union{Tuple{Int},Tuple{Nothing}}`.
 - **A program can throw a tuple.** A run that `throw((1, "a"))` ends has the exception `Tuple{Int64, String}` in the answer, and `throw((width = 1,))` gives `@NamedTuple{width::Int64}`.
 
@@ -1068,7 +1073,7 @@ end
 
 - **These types are open types.** `Tuple{Int,Int}` is below `Tuple{Vararg{Int}}`, and each tuple type is below `Tuple`. A tuple with names is not below `Tuple`, as in Julia.
 - **One type has one text.** `Tuple{Vararg{Any}}` is `Tuple`, and `Tuple{Vararg{Int,2}}` is `Tuple{Int,Int}`.
-- **A list in a tuple is a tuple, a tuple with names, or an array.** The code computes all values from left to right, and then it reads the lists. So `(items..., push!(items, 2))` has the new element, as in Julia.
+- **A list in a tuple is a tuple, a tuple with names, an array, a text, a character or a number.** A text gives its characters, and a character or a number is one element, as in Julia. The code computes all values from left to right, and then it reads the lists. So `(items..., push!(items, 2))` has the new element, as in Julia.
 - **When the text gives the count of each list,** the result is a tuple with a known number of parts. So `(pair..., 'c')` with `pair::Tuple{Int,String}` has the type `Tuple{Int,String,Char}`.
 - **Else the parts from the first such list on have one type together:** the type that is above all others, or `Any`. `(steps..., walk)` with `steps::Tuple{Vararg{Step}}` and a struct `Walk <: Step` has the
   type `Tuple{Vararg{Step}}`. With a `String` in the place of `walk`, the type is `Tuple`.
@@ -1079,8 +1084,8 @@ end
   `catch` takes this end.
 - **A method can have the type `Tuple`,** as `pick(steps::Tuple)`, beside `pick(options::NamedTuple)` and `pick(value)`.
 - **`==` of two such tuples** needs one exact type for all parts, as in `Tuple{Vararg{Int}}`. It is an operation with values of open types, so an own `==` that calls it needs a written result type. `===` takes each tuple.
-- **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with a text or a number `name` is
-  refused, and Julia takes the characters of the text, or the number as one element.
+- **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with another value `name`, such as a struct with its own
+  `iterate`, is refused, or ends the run when only the run knows the value.
 
 ## Tuples with names
 
@@ -1111,7 +1116,7 @@ The parts of a tuple can have names. The type has the names and the types of the
 - **`(; b = 1, a = 2)` prints as `(b = 1, a = 2)`,** and `(; b, a)` keeps its form. The type prints as `@NamedTuple{width::Int,height::Int}`.
 - **Not in the language yet:** `(; options...)`, `(; name => value)`, `(; width, height) = size`, `size[:width]`, a call of the type, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
   with the type `NamedTuple` or with a tuple type which is not exact, such as `Tuple{Int,Any}`. A call selects no method by the types in a tuple with names that only the run knows, but it
-  selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type stops the run when the value is one.
+  selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type ends the run when the value is one.
   In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
 
 ## Scoped values
@@ -1143,8 +1148,8 @@ end
 - **A scoped value is a definition and no value:** a program writes its name only in `NAME[]` and in the pairs of a `with`. A `with` has one pair or more, and names each scoped value one time.
 - **An edit of the first value** also reaches a program that runs, and runs only the tests again that read the first value.
 - **The facts of a method:** a read makes the fact "the same result each time" a no, because the result depends on more than the arguments. At the safety level 2, a run ends at a read inside
-  of a method that declares `same_result`. So a method that keeps `same_result` can not read a scoped value. When the value can be an object, such as an array, the compiler does not know this object, and a
-  method that reads the value can not keep `reads_only`. A `with` breaks `exact_types` only when a scoped value has an open type and its new value gets a box, such as a number that the method computes for `Union{Int, Nothing}`.
+  of a method that declares `same_result`. So a method that keeps `same_result` can not read a scoped value. The objects that the scoped values have, such as an array, count as the objects of one more
+  argument: a method that changes one can not keep `reads_only`, and a method that only reads them can. An object that the method itself makes and gives with a `with` is none of them. A method with a `declares` whose calls the compiler does not know can put the object of a scoped value into an argument that it changes. So after such a call, a second change of this argument counts as one of the scoped value, when the program has a scoped value with an object that can change. A `with` breaks `exact_types` only when a scoped value has an open type and its new value gets a box, such as a number that the method computes for `Union{Int, Nothing}`.
 
 The reasons are in [decision 159](../../design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
 
@@ -1187,6 +1192,7 @@ end
 - **`schedule(task, exception; error = true)`** ends the wait of a task with an exception, which its `try` can take. A task that did not start fails with it. `notify(condition, exception; error = true)` does
   the same for the tasks that wait for the condition.
 - **What a new task gets:** the scoped values and the declarations that are active where the program makes it. It gets no `try`, no measure and no `throws` of its maker.
+  So the task keeps the objects of these scoped values, also when its function does not read them.
 - **The end.** The run ends when its first task ends, which is the one that called the function of the run. The other tasks then go away without their `finally`, as at the end of a program in Julia. A request of an
   instance fails then ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
 - **When each task waits,** the run ends with the reason `each task waits for another one`. No `catch` takes it. Stock Julia hangs there. The answer of a test lists the calls of each task
@@ -1414,7 +1420,7 @@ end
 - **A new name of the field does not change the use.** `giulia uses main Label.size` lists the open uses that can mean the field ([command-reference.md](../../guide/command-reference.md#the-queries)).
 - **`item.size = 3`** writes the field, and changes a number into the type of the field, as in each other place. A value without the field gives its `FieldError` before this change, and a value
   that does not fit gives the `MethodError` of `convert`. A struct that can not change ends the run.
-- **A field that only Julia has,** such as `size` of an array, `hash` of a `DataType`, or a variable from outside that a closure uses, ends the run. No `catch` takes these ends.
+- **A field that only Julia has,** such as `size` of an array, `hash` of a `DataType`, `body` of a `UnionAll`, or a variable from outside that a closure uses, ends the run. No `catch` takes these ends.
 - **A `Task`** gives its `state`, `result` and `exception`, as when the compiler knows the type. A write into one of them ends the run.
 - **A tuple** without names has no field with a name, so the run ends there too. Julia throws a `FieldError` with the type of the tuple, and the language has no
   `typeof` of a tuple in the place of an open type.
@@ -1452,7 +1458,7 @@ end
 
 ## The questions about a type
 
-These functions take a type as a value, or give one ([decision 216](../../design/architecture-decisions.md#216-a-question-about-a-type-has-the-answer-of-julia-and-the-run-process-has-the-names-and-the-lists)). A type as a value has the type `DataType`: it is the name of a type in the text, `typeof(value)`, or a variable.
+These functions take a type as a value, or give one ([decision 216](../../design/architecture-decisions.md#216-a-question-about-a-type-has-the-answer-of-julia-and-the-run-process-has-the-names-and-the-lists)). A type as a value has the type `DataType`, or `UnionAll` for `NamedTuple`: it is the name of a type in the text, `typeof(value)`, or a variable.
 
 ```julia
 function describe(type::DataType)::String
@@ -1470,6 +1476,7 @@ end
 | `S <: T` | whether each value of `S` is a value of `T` |
 | `isabstracttype(T)`, `isconcretetype(T)` | whether `T` has the definition `abstract type`; whether a value can have the type `T` itself |
 | `isstructtype(T)`, `ismutabletype(T)` | whether `T` is a struct in Julia, as a tuple and a text are; whether a value of it can change in Julia, as an array and a text |
+| `isbitstype(T)` | whether each value of `T` is only bits, as a number and a struct that has only numbers in its fields. `isbitstype(typeof(value))` is `isbits(value)`. |
 | `subtypes(T)` | a new `Vector{Any}` with the types right below an abstract type of the program, in the order of their names |
 | `list_argument_types(f, place)` | a new `Vector{DataType}` with the types that the methods of `f` have at a place, each one once, in the order of their names |
 
@@ -1493,10 +1500,12 @@ end
   A new method compiles itself and no caller of `list_argument_types`. The tests that used the list run again. The same holds for a new type and `subtypes`.
 - **The function must be known to the compiler,** and the place is a number in the text.
 - **What the language does not have is an error of the edit.** When only the run knows the type, it ends the run, and no `catch` takes the end:
-  - `supertype` of an array, of an address, of `DataType` and of an `IOContext`, because the type above it in Julia is no value in the language;
+  - `supertype` of an array, of an address, of `DataType`, of `UnionAll` and of an `IOContext`, because the type above it in Julia is no value in the language;
+  - `isbitstype` of the type of a closure that uses a variable of an open type. In Julia, this type names the type of the value in the variable. `isbits(value)` gives the answer;
   - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof` of the type of a function;
   - `subtypes` of a type of the language, such as `Real`, because Julia has other types below it;
-  - `subtypes(T)` and `list_argument_types(f, place)` with a type in the list that is no value of the language: a struct with type parameters without its braces, such as `Box`, a union, `Type`, or a type parameter of a method.
+  - `subtypes(T)` and `list_argument_types(f, place)` with a type in the list that is no value of the language: a struct with type parameters without its braces, such as `Box`, a union, `Type`, or a type parameter of a method;
+  - `list_argument_types(f, place)` with `NamedTuple` in the list, because it is no `DataType`.
 
 ## The functions that find a field by its name
 
@@ -1522,7 +1531,7 @@ end
 | `fieldtype(T, name)` | the type of the field, or a `FieldError` |
 | `fieldnames(T)`, `fieldcount(T)` | a tuple with the names of the fields in their order, and how many fields the type has, or an `ArgumentError` for an abstract type |
 
-- **`T` is each value of the type `DataType` or `Type`:** the name of a type, `typeof(value)`, a variable, or a field such as `write.cell_type`.
+- **`T` is each value of the type `DataType`, `UnionAll` or `Type`:** the name of a type, `typeof(value)`, a variable, or a field such as `write.cell_type`.
 - **What the compiler knows is an error before the run,** and no exception: `getfield(label, :depth)`, `fieldtype(Label, :depth)`, and `fieldnames(Item)` with the abstract type `Item`.
 - **A symbol in the text beside its struct is a use of the field.** `getfield(label, :size)` with `label::Label` is `label.size`, and `hasfield(Label, :size)` is `true` already when the function compiles. A new name of the field is
   the new name in such a symbol, and `uses` finds it. When the struct loses the field, each such use has an error, also in `hasfield` and `isdefined`.
@@ -1538,6 +1547,7 @@ end
 - **`getfield(value, name)` of a field without a value** throws an `UndefRefError`, as `value.size` does.
 - **No number is a name.** `getfield(value, 1)` is refused.
 - **A `Task`, a `Base.Condition`, an `IOBuffer` and an `IOContext` are refused,** because Julia has other fields there: `task.state` calls a method, and `hasfield(Task, :state)` is `false`.
+- **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field, because this type can be `NamedTuple`.
 - **`fieldtype` gives no union and no `Type`,** because both are no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
 - **The condition of a struct** takes `list.count` and `isdefined(list, :count)`, and no `getfield(list, :count)`.
 
@@ -1862,7 +1872,7 @@ reach the method.
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``` `eachindex(items)` with one array stands only behind the `in` of a `for`, …``` | another use of `eachindex`, such as `places = eachindex(items)` |
 | ``` write a list in a tuple with a `,`, …``` | `(items...)`, which has no `,` |
-| ``` `...` in a tuple needs a tuple or an array, …``` | `(name..., 1)`, where `name` is a text or a number |
+| ``` `...` in a tuple needs a tuple, an array, a text, a character or a number, …``` | `(name..., 1)`, where `name` is a symbol, `nothing` or a struct |
 | ``` `...` before the `=` is not in the language yet; …``` | `a, rest... = items` |
 | ``each part of a tuple with names has a name, as in `(width = 3, height = 4)`, …`` | `(width = 3, 4)`, `(; f(x))` |
 | ``` `...` and `=>` in a tuple with names are not in the language yet; …``` | `(; options...)`, `(; name => value)` |
@@ -1975,7 +1985,6 @@ Each of them has a plan:
 - A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
 - `hasmethod` and `invoke` take no type in braces as the function.
 - `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
-- `NamedTuple` as a value has the type `DataType`, so `NamedTuple isa DataType` is `true`. It is `false` in Julia, where this value has the type `UnionAll`. The questions about a type have the answer of Julia for `NamedTuple` too.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values), such as one with methods that differ only in the types of tuples.
 - The two ends of a range and a text with values need values of exact types.
 - A value that Julia changes in a place and that is no number, no `Bool` and no `Char` is refused: a `Vector{Int}` for a field `Vector{Float64}`, a tuple of an `Int` for

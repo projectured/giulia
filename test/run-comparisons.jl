@@ -17,15 +17,15 @@
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives; each method that makes no value declares it, and each other one the bytes that the compiler knows, and a run ends when
-#              the method made more; and in these programs and in 20 programs of objects, the result and the arguments hold after each call only what the
-#              summary of the method says
+#              the method made more; and in these programs and in 20 programs of objects, some with exceptions, `Ref`, scoped values or tasks, the result
+#              and the arguments hold after each call only what the summary of the method says
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
-#              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the four tests such as `isabstracttype`,
+#              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the five tests such as `isabstracttype`,
 #              `subtypes` and `list_argument_types` too
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names
@@ -90,6 +90,7 @@
 # when this time ended before the rounds of the short comparison, and when the rounds of a kind did too little of what the kind compares.
 
 include("Workers.jl")
+include("TestFiles.jl")
 
 # Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
 # round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night makes at most its number of rounds in the time of the job.
@@ -185,11 +186,12 @@ count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault 
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
 and for each other one the file with what it printed. With `has_all_output`, all that these rounds printed comes at the end. Return whether there is
-none, and whether at least `least_round_count` rounds ended, with at least the mean count that `least` names.
+none, and whether at least `least_round_count` rounds ended, with at least the mean count that `least` names. `server` is the path of the server that all processes use, or
+`nothing` when a process builds it.
 """
-function run_comparison(kind, seeds; least_round_count, least, process_count, has_all_output, limits...)
+function run_comparison(kind, seeds; least_round_count, least, process_count, has_all_output, server, limits...)
     counts, different_seeds, outputs, ended_count = Dict{String,Int}(), String[], String[], 0
-    make_command(some_seeds) = `$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`
+    make_command(some_seeds) = addenv(`$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`, "GIULIA_TEST_SERVER" => server)
     piece_count = min(ROUNDS_OF_A_PROCESS, cld(length(seeds), process_count))
     least_free_memory = Sys.free_memory()
     timer = Timer(_ -> least_free_memory = min(least_free_memory, Sys.free_memory()), 0; interval = 0.1)
@@ -251,9 +253,12 @@ else
         exit(2)
     end
     seeds = select_part(range(options.seed; length = round_count), options.part)
+    end_time = time() + options.time
     build_package()
+    # The processes use one build of the server, because each build checks the whole compiler and needs almost 4 GB, also when no function changed.
+    server = loads_helper(joinpath(@__DIR__, "$(comparison.helper).jl"), "NewServerUse") ? build_test_server() : nothing
     has_passed = run_comparison(arguments[1], seeds; least_round_count = min(length(seeds), comparison.short),
-                                least = get(comparison, :least, nothing), process_count = options.processes, has_all_output = options.full,
-                                time_limit = options.limit, memory_limit = options.memory * 2^20, end_time = time() + options.time)
+                                least = get(comparison, :least, nothing), process_count = options.processes, has_all_output = options.full, server,
+                                time_limit = options.limit, memory_limit = options.memory * 2^20, end_time)
     exit(has_passed ? 0 : 1)
 end

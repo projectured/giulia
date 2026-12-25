@@ -123,7 +123,7 @@ typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll` and `Type`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
                                         // knows the type of a part, and a `Text` with the names
@@ -672,8 +672,8 @@ typedef struct {
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
     void *last_empty_entries[5];
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
-    // `are_lists` has a 1 gives its elements, and each other value is one part.
-    char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists);
+    // `are_lists` has a 1 gives its elements, and each other value is one part. `types` is that of the operations.
+    char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);
     // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
     // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);
@@ -930,6 +930,58 @@ __attribute__((visibility("hidden"))) FindCFunction find_c_function;
 // After this, the code asks `find` for the address of a C function, and calls `compare` in place of `memcmp` and `move` in place of `memmove`.
 void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count),
                          void *(*move)(void *target, const void *source, size_t count));
+
+// What an update asks an instance about its values. `OldValue.h` describes the check, and `server/InstanceUpdate.gl` gives each type its kind.
+enum OldKind {
+    KEPT_TYPE,
+    OLD_TYPE,                           // no value of it can stay: a struct with other fields, a function that is gone, or a closure with other variables
+    OLD_HOLDER                          // its own memory holds a value of an old type, or its name has a type that is gone
+};
+typedef struct {
+    int64_t type;                       // the number of its type, or 0 when the table has no description of it
+    char *bytes;
+    int64_t size;
+} HeldVariable;
+typedef struct {
+    int64_t slot_count;
+    uint8_t *kinds;                     // an `enum OldKind` for the number of each type
+    int64_t pair_count;
+    int64_t *pairs;                     // for each pair the type of a place, and that of a value that this place can not hold in the newer program
+    int64_t variable_count;
+    HeldVariable *variables;
+} OldTypes;
+
+// The values that can not stay. A way leads from a start to one of them. Its parts are in the order from the old value to the start.
+enum { TYPE_WAY_LIMIT = 10 };                // the ways for each type
+enum WayStart {
+    START_VARIABLE,                     // `number` is the place of the variable in `OldTypes`
+    START_SCOPED_VALUE,                 // the slot of the scoped value that a `with` gave
+    START_C,                            // C keeps the address
+    START_WORD,                         // a word of a variable that can be an address; `number` as for a variable
+    START_TASK,                         // a task that waits or can run; `number` is the type of its function, or 0
+    START_STACK                         // the stack of a task; `number` is the type of its function, or 0 for the task that runs
+};
+typedef struct {
+    int64_t type, index;                // the type of what has the part, and the number of the part from 1 on
+    const Text *names;                  // the names of all parts of a tuple with names, or NULL when the type has them
+} WayPart;
+typedef struct {
+    enum WayStart start;
+    int64_t number;
+    int64_t first_type;                 // the type of the value at the start, or 0 when the old value itself is there; below 0 for the block of an array
+    int64_t part_count, room;
+    WayPart *parts;
+} Way;
+typedef struct {
+    int64_t type, count, way_count;
+    uint64_t patterns[TYPE_WAY_LIMIT];       // the hash of each way without the indexes of arrays
+    Way ways[TYPE_WAY_LIMIT];
+} OldValues;
+typedef struct {
+    int64_t count;
+    OldValues *types;
+} OldReport;
+
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
 AddWaitingCalls add_waiting_calls;
@@ -943,13 +995,16 @@ void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);
 void free_kept_tasks(Program *program);
+void forget_last_run(Program *program);
+void find_old_values(char **table, const OldTypes *old, OldReport *report);
+void free_old_report(OldReport *report);
+void correct_type_values(char **table, const OldTypes *types);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 size_t get_written_memory(void);
 void give_back_free_memory(void);
 void delay_searches(int64_t reserve);
 void end_search_delay(void);
-int64_t get_fixed_count(void);
 const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
 // of the condition.

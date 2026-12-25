@@ -2663,12 +2663,30 @@ end
     counts = compare_kept_objects(MersenneTwister(1), 6)
     @test counts.different == 0
     @test counts.checked >= 200 && counts.results >= 100 && counts.kept >= 20 && counts.fresh >= 20
+    counts = compare_kept_objects(MersenneTwister(1), 2; given_forms = OBJECT_FORMS)
+    @test counts.different == 0
+    @test all(>=(8), (counts.caught, counts.references, counts.scoped, counts.tasks))
+    find_differences(change!; options...) = compare_kept_objects(MersenneTwister(1), 2; change!, options...).different
     # The check finds a summary that misses what the result is, what it holds, or what an argument keeps.
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.given = 0).different > 0
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.held = 0).different > 0
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> foreach(empty!, (summary.keepers, summary.kept_objects))).different > 0
+    @test find_differences((slot, summary) -> summary.given = 0) > 0
+    @test find_differences((slot, summary) -> summary.held = 0) > 0
+    @test find_differences((slot, summary) -> foreach(empty!, (summary.keepers, summary.kept_objects))) > 0
     # It also finds a result that is not fresh.
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES).different > 0
+    @test find_differences((slot, summary) -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES) > 0
+    # And it finds a wrong summary of the functions of one form.
+    for form in OBJECT_FORMS
+        @test find_differences(; given_forms = [form]) do slot, summary
+            is_function_of_form(form, slot) || return
+            summary.given = summary.held = 0
+            foreach(empty!, (summary.keepers, summary.kept_objects))
+        end > 0
+    end
+    # A summary that leaves out what the scoped values have at the start of the call is wrong for the methods that read them, and for a task, which keeps them.
+    leave_out(objects) = objects & ~(1 << (Compiler.SCOPED_OBJECT - 1) | 1 << (Compiler.SCOPED_PARTS - 1))
+    @test find_differences(; given_forms = filter(form -> form.name in ("with", "Task"), OBJECT_FORMS)) do slot, summary
+        summary.given, summary.held = leave_out(summary.given), leave_out(summary.held)
+        map!(leave_out, summary.kept_objects, summary.kept_objects)
+    end > 0
 end
 
 # A small round of the same comparison.

@@ -460,6 +460,24 @@ end
     end
 end
 
+# The caller has the only error, and its message names the method that needs the result type.
+@testset "a method takes a closure of its caller and has no written result type in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            function apply(action::T) where {T}
+                return action()
+            end
+            function test_apply()
+                return apply(() -> 1) == 1
+            end
+            """)
+        @test contains(answer, "{\"slot\": \"test_apply()\", \"line\": 2, \"message\": \"test_apply() gives a closure of its own to apply(Any), which needs a written result type\"}")
+        @test !contains(answer, "calls itself")
+        ask("set"; input = "function apply(action::T)::Int where {T}\n    return action()\nend")
+        @test contains(ask("test"), "\"passed\": 1")
+    end
+end
+
 # A method can call itself with a known type, as `again(nothing)`. Then its check needs the result type of its own exact code, and the exact code has the error.
 @testset "a method in a circle with its exact code names the missing result type in both servers" begin
     with_both_servers() do ask
@@ -982,6 +1000,53 @@ end
         @test contains(answer, warning("width")) && contains(answer, error)
         answer = ask("set"; input = "function find_size()\n    return 1\nend")
         @test contains(answer, warning("width")) && contains(answer, error) && !contains(answer, "find_nothing")
+    end
+end
+
+# The general code has a result type in spite of its error, so no answer about its caller names the code.
+@testset "an error in a general code that only a selection reaches stands in the method, in both servers" begin
+    with_both_servers() do ask
+        found = "for a call that selects in the run: "
+        write_test(body) = "function test_open()\n    $body\nend\n"
+        bodies = ("return get_item(open_it(Row([1, 2]))) == 1", "return get_item(open_it(Row([1, 2])), 2) == 2")
+        for (index, body) in enumerate(bodies)
+            text = write_test(body)
+            if index == 1
+                text = """
+                    struct Row{T}
+                        items::Vector{T}
+                    end
+                    function get_item(row::Row{T}, place::Int = 1)::Int where {T}
+                        return row.items[place]
+                    end
+                    keeps(get_item, no_outside_effect)
+                    function open_it(value)::Any
+                        return value
+                    end
+                    """ * text
+            end
+            @test (body, contains(ask("set"; input = text), found)) == (body, true)
+            @test (body, contains(ask("show", "get_item(Row, Int)"), found)) == (body, true)
+            @test (body, contains(ask("explain", "test_open()"), "test_open() can not run, because ")) == (body, true)
+            # The store still has the general code after this edit, and nothing reaches it.
+            answer = ask("set"; input = write_test("return true"))
+            @test (body, contains(answer, "\"error\":"), contains(answer, found), contains(ask("show", "get_item(Row, Int)"), found)) == (body, false, false, false)
+            @test (body, contains(ask("test"), "\"passed\": 1, \"problems\": []")) == (body, true)
+        end
+        # The method has an error of its own when the struct has no type parameter any more. A new program asks for no general code of it, and the store still has one.
+        method = """
+            function get_item(row::Row{T}, place::Int = 1) where {T<:Integer}
+                return row.items[place]
+            end
+            function open_it(value)::Any
+                return value
+            end
+            """ * write_test("chosen = open_it(get_item)\n    return get_item(open_it(Row([1, 2]))) == 1 && chosen(Row([1, 2]), 2) == 2")
+        ask("set", "--whole"; input = "# group main.gl\nstruct Row{T}\n    items::Vector{T}\nend\n" * method)
+        @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
+        plain = "struct Row\n    items::Vector{Int}\n    function Row(items::Vector{Int}, more::Int = 1)\n        return new(items)\n    end\nend\n"
+        answer = ask("set", "--whole"; input = "# group main.gl\n" * plain * method)
+        @test contains(answer, "Row has no type parameters") && !contains(answer, found)
     end
 end
 
