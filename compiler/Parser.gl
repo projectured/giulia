@@ -1913,10 +1913,12 @@ function make_float(parser::Parser, start::Token)
     return node
 end
 
-# The character or the text in quotes that a token holds.
+# The character, the text or the command in quotes that a token holds.
 function make_quoted_node(parser::Parser, token::Token)
     if get_byte(parser.text, token.first) == 39
         return make_character_node(parser, token)
+    elseif get_byte(parser.text, token.first) == 96
+        return parse_command!(parser, token)
     end
     return make_text_node(parser, token)
 end

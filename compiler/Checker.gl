@@ -2421,6 +2421,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = get_literal_type(checker.program.names, node)
     elseif node.kind == NODE_JOINED_TEXT
         type = find_joined_text_type!(checker, node)
+    elseif node.kind == NODE_COMMAND
+        type = find_command_type!(checker, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
     elseif node.kind == NODE_FIELD
@@ -3816,6 +3818,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
                 get_text(program.names, types[1]), " and ", get_text(program.names, types[2])]))
         end
         return NAME_BOOL
+    elseif node.name == NAME_CMD_GEN
+        add_check_error!(checker, node, "a command needs the method `Base.cmd_gen(words::Tuple)`, which the library has in the group `library/command.gl`")
+        return 0
     elseif node.name == NAME_HASH
         if length(types) > 2
             add_check_error!(checker, node, "`hash` needs 1 or 2 values, as in `hash(x)` and `hash(x, seed)`")

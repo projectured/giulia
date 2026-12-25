@@ -75,6 +75,8 @@ const NODE_FIELD_NAME = 58                   # a symbol in the text that names a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
 const NODE_SPLAT = 60                        # `steps...`: its child is the list
+const NODE_COMMAND = 64                      # a command such as `git log $name`: `name` is its text, with the byte 1 in the place of each value, and the
+                                             # children are the values. The checker puts a call in its place, so no code of a function has one.
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
