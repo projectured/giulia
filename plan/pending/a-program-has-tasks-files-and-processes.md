@@ -1517,8 +1517,14 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A run of `evaluate`, `explain` and `giulia run` has the text for `stderr` in a field of its own, `error_output`.
     - A function that a test of Giulia calls in a copy of the run process has an empty standard input. The input of this process is the request.
     - Tests: `test/OutsideTest.jl` has the wait with pipes, the environment and the texts of both outputs in a run, an instance, a report and an executable.
-  - [ ] **The library:** the streams, `ENV`, `homedir` and `getpid`. `withenv` and a loop over `ENV` need the type `Pair`, which part 3 of the plan of the memory brings. So these two come after it.
-    The branch `dictionaries` has the type `KeyError` too, in `library/library/set.gl`, and both branches have the same text of it. The branch that comes to `main` second deletes its own copy when it merges `main`.
+  - [x] **The library:** the streams, `ENV`, `homedir` and `getpid` ([library.md](../../documentation/package/library/library.md#the-standard-streams)). `withenv` and a loop over `ENV` need the type `Pair`, which part 3 of the plan
+    of the memory brings. So these two come after it. The facts of the build:
+    - **One read for each kind of input.** The group `library/stream.gl` has the abstract type `InputStream` above `IOStream` and `StandardInput`. A type gives `has_byte!`, `move_bytes!` and `read_up_to!`, and `read`, `readline`,
+      `readlines`, `readuntil` and `eof` are methods with a type parameter on top of these three. The pipes and the sockets of parts 2 and 4 use them too.
+    - `eachline(stdin)` gives each line when the loop asks for it, and `eachline` of a file still gives an array.
+    - `iswritable(stdin)` is `false`. Julia gives `true` when the input is a file, and `false` for a pipe.
+    - The branch `dictionaries` has the type `KeyError` too, in `library/library/set.gl`, and both branches have the same text of it. The branch that comes to `main` second deletes its own copy when it merges `main`.
+    - Tests: `test/LibraryOutsideTest.jl` runs 8 random programs with the standard streams as an executable and as a script of Julia. On 2026-12-25, 200 more with another seed gave the same output, errors and exit code.
   - [ ] **The proof:** the comparison with stock Julia, and the documents.
 - [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.

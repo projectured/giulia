@@ -1,15 +1,19 @@
 # A file that stays open, with the functions, the results and the exceptions of Julia. Each write goes to the file at once, so a file that nobody closes loses
 # nothing. A read takes a part of the file and keeps the rest of it for the next read.
 
-# How many bytes a read of an open file takes at a time, and the numbers of errors of Linux that a function here looks for.
+# How many bytes a read of an open file takes at a time, a count that no stream has, and the numbers of errors of Linux that a function here looks for.
 const STREAM_PART_SIZE₇₀₂₃ = 32768
+const MORE_THAN_ALL₇₀₆₇ = 4611686018427387904
 const CLOSED_FILE₇₀₂₄ = 9
 const IS_FOLDER₇₀₂₅ = 21
 const NO_PLACE₇₀₂₆ = 29
 
+# A stream that a program reads. Its own methods of `has_byte!`, `move_bytes!` and `read_up_to!` take the bytes, and all other reads are made from these three.
+abstract type InputStream₇₀₆₈ <: IO end
+
 # An open file. `place` is where the bytes after those in `part` start in the file, and `next` is the index of the next byte in `part`. A pipe and a terminal have
 # no places, and `has_places` is `false` after the first read or write of one.
-mutable struct IOStream₇₀₂₇ <: IO
+mutable struct IOStream₇₀₂₇ <: InputStream
     name₇₀₅₆::String
     file₇₀₅₇::Int                            # the number of the open file, or -1 after `close`
     is_readable₇₀₅₈::Bool
@@ -132,13 +136,19 @@ function isopen₈₀(stream::IOStream)::Bool
     return stream.file >= 0
 end
 
+function isreadable₇₀₃₀ end
+
 function isreadable₇₀₃₀(stream::IOStream)::Bool
     return stream.is_readable
 end
 
+function iswritable₇₀₃₁ end
+
 function iswritable₇₀₃₁(stream::IOStream)::Bool
     return stream.is_writable
 end
+
+function flush₇₀₃₂ end
 
 # Every write is in the file already.
 function flush₇₀₃₂(stream::IOStream)
@@ -257,6 +267,8 @@ function truncate₇₀₄₅(stream::IOStream, size::Int)::IOStream
     return stream
 end
 
+function has_byte!₇₀₄₆ end
+
 # ------------------------------------------------------------------------------------------------------------------------------------- the reads
 #
 # Whether a byte is there for the next read. After the end of the file, it asks the file again. A pipe without a byte waits for one. A file that is not open for reads has none, as
@@ -289,9 +301,11 @@ function has_byte!₇₀₄₆(stream::IOStream)::Bool
     end
 end
 
-function eof₇₀₄₇(stream::IOStream)::Bool
+function eof₇₀₄₇(stream::T)::Bool where {T<:InputStream}
     return !has_byte!(stream)
 end
+
+function peek₇₀₄₈ end
 
 # The next byte, which stays the next one.
 function peek₇₀₄₈(stream::IOStream)::UInt8
@@ -300,6 +314,8 @@ function peek₇₀₄₈(stream::IOStream)::UInt8
     end
     return stream.part[stream.next]
 end
+
+function move_bytes!₇₀₄₉ end
 
 # Move up to `count` bytes to the end of an array.
 function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::IOStream, count::Int)
@@ -315,15 +331,13 @@ function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::IOStream, count::
     return nothing
 end
 
-function read₆₈₃₈(stream::IOStream)::Vector{UInt8}
+function read₆₈₃₈(stream::T)::Vector{UInt8} where {T<:InputStream}
     bytes = UInt8[]
-    while has_byte!(stream)
-        move_bytes!(bytes, stream, length(stream.part))
-    end
+    move_bytes!(bytes, stream, MORE_THAN_ALL)
     return bytes
 end
 
-function read₆₈₃₈(stream::IOStream, count::Int)::Vector{UInt8}
+function read₆₈₃₈(stream::T, count::Int)::Vector{UInt8} where {T<:InputStream}
     if count < 0
         throw(ArgumentError("invalid GenericMemory size: the number of elements is either negative or too large for system address width"))
     end
@@ -333,12 +347,14 @@ function read₆₈₃₈(stream::IOStream, count::Int)::Vector{UInt8}
 end
 
 # The rest of the file as a text. The type must be `String`.
-function read₆₈₃₈(stream::IOStream, type::DataType)::String
+function read₆₈₃₈(stream::T, type::DataType)::String where {T<:InputStream}
     if type !== String
         throw(ArgumentError("the library reads a file only as a `String` or as its bytes"))
     end
     return String(copy(read(stream)))
 end
+
+function read_up_to!₇₀₅₀ end
 
 # The bytes up to the first `last`, with it, or the rest of the file.
 function read_up_to!₇₀₅₀(stream::IOStream, last::UInt8)::Vector{UInt8}
@@ -357,8 +373,10 @@ function read_up_to!₇₀₅₀(stream::IOStream, last::UInt8)::Vector{UInt8}
     return bytes
 end
 
+function readline₇₀₅₁ end
+
 # Without `keep`, the line has neither its `\n` nor a `\r` before it.
-function readline₇₀₅₁(stream::IOStream; keep::Bool = false)::String
+function readline₇₀₅₁(stream::T; keep::Bool = false)::String where {T<:InputStream}
     bytes = read_up_to!(stream, UInt8(10))
     if !keep && length(bytes) > 0 && bytes[end] == UInt8(10)
         pop!(bytes)
@@ -369,7 +387,7 @@ function readline₇₀₅₁(stream::IOStream; keep::Bool = false)::String
     return String(copy(bytes))
 end
 
-function readlines₆₈₃₉(stream::IOStream; keep::Bool = false)::Vector{String}
+function readlines₆₈₃₉(stream::T; keep::Bool = false)::Vector{String} where {T<:InputStream}
     lines = String[]
     while has_byte!(stream)
         push!(lines, readline(stream; keep))
@@ -381,7 +399,8 @@ function eachline₆₈₄₀(stream::IOStream; keep::Bool = false)::Vector{Stri
     return readlines(stream; keep)
 end
 
-function readuntil₇₀₅₂(stream::IOStream, last::UInt8; keep::Bool = false)::Vector{UInt8}
+function readuntil₇₀₅₂(stream::T, last::UInt8;
+                       keep::Bool = false)::Vector{UInt8} where {T<:InputStream}
     bytes = read_up_to!(stream, last)
     if !keep && length(bytes) > 0 && bytes[end] == last
         pop!(bytes)
@@ -389,12 +408,12 @@ function readuntil₇₀₅₂(stream::IOStream, last::UInt8; keep::Bool = false
     return bytes
 end
 
-function readuntil₇₀₅₂(stream::IOStream, last::Char; keep::Bool = false)::String
+function readuntil₇₀₅₂(stream::T, last::Char; keep::Bool = false)::String where {T<:InputStream}
     return readuntil(stream, string(last); keep)
 end
 
 # The text up to the first place where `last` ends, or the rest of the file.
-function readuntil₇₀₅₂(stream::IOStream, last::String; keep::Bool = false)::String
+function readuntil₇₀₅₂(stream::T, last::String; keep::Bool = false)::String where {T<:InputStream}
     count = ncodeunits(last)
     if count == 0
         return ""

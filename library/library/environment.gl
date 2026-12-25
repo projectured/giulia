@@ -1,0 +1,125 @@
+# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, and the number of the process. A test that uses one of them needs
+# `declares(outside_effect)`, because all of them are the outside.
+
+# What Julia throws for a key that nothing has.
+struct KeyError₇₀₈₃ <: Exception
+    key₇₀₉₈
+end
+
+function Base.showerror(io::IO, exception::KeyError)::Nothing
+    print(io, "KeyError: key ")
+    show(io, exception.key)
+    print(io, " not found")
+    return nothing
+end
+
+struct EnvDict₇₀₈₄
+end
+
+const ENV₇₀₈₅ = EnvDict()
+
+# The first sizes of the arrays for the value of a variable, and for all variables.
+const VARIABLE_SIZE₇₀₈₆ = 256
+const ENVIRONMENT_SIZE₇₀₈₇ = 4096
+
+# The value of a variable, or `nothing`.
+function find_variable₇₀₈₈(name::String)::Union{Nothing,String}
+    bytes = Vector{UInt8}(undef, VARIABLE_SIZE)
+    result = call_system(:getenv, name, bytes)
+    if result > length(bytes)
+        bytes = Vector{UInt8}(undef, result)
+        result = call_system(:getenv, name, bytes)
+    end
+    if result >= 0
+        return String(copy(bytes))
+    elseif result == NAME_WITH_ZERO
+        throw_file_error("getenv", result, name)
+    end
+    return nothing
+end
+
+function Base.getindex(environment::EnvDict, name::String)::String
+    value = find_variable(name)
+    if value isa String
+        return value
+    end
+    throw(KeyError(name))
+end
+
+function haskey₇₀₈₉(environment::EnvDict, name::String)::Bool
+    return find_variable(name) isa String
+end
+
+function get₅₇₉₃(environment::EnvDict, name::String, default)
+    value = find_variable(name)
+    if value isa String
+        return value
+    end
+    return default
+end
+
+function get₅₇₉₃(make_default::Function, environment::EnvDict, name::String)
+    value = find_variable(name)
+    if value isa String
+        return value
+    end
+    return make_default()
+end
+
+# Each value gives its text, as in Julia, so `nothing` gives the text `nothing`.
+function Base.setindex!(environment::EnvDict, value, name::String)
+    text = string(value)
+    check_variable(call_system(:setenv, name, text), "setenv", name, text)
+    return environment
+end
+
+function check_variable₇₀₉₀(result::Int, call::String, name::String, value::String)
+    if result == NAME_WITH_ZERO
+        throw_file_error(call, result, name, value)
+    elseif result < 0
+        throw(SystemError(call, Int32(-result), nothing))
+    end
+    return nothing
+end
+
+function delete!₇₀₉₁(environment::EnvDict, name::String)::EnvDict
+    check_variable(call_system(:unsetenv, name), "unsetenv", name, "")
+    return environment
+end
+
+# The names of all variables. A text without a `=` is none.
+function keys₇₀₉₂(environment::EnvDict)::Vector{String}
+    bytes = Vector{UInt8}(undef, ENVIRONMENT_SIZE)
+    size = call_system(:environ, bytes)
+    if size > length(bytes)
+        bytes = Vector{UInt8}(undef, size)
+        call_system(:environ, bytes)
+    end
+    names = String[]
+    name = UInt8[]
+    is_name = true
+    for byte in bytes
+        if byte == UInt8(0)
+            name = UInt8[]
+            is_name = true
+        elseif is_name && byte == UInt8(61)
+            push!(names, String(copy(name)))
+            is_name = false
+        elseif is_name
+            push!(name, byte)
+        end
+    end
+    return names
+end
+
+function homedir₇₀₉₃()::String
+    path = find_variable("HOME")
+    if path isa String && ncodeunits(path) > 0
+        return path
+    end
+    throw(IOError("homedir(): no such file or directory (ENOENT)", Int32(-NO_ENTRY)))
+end
+
+function getpid₇₀₉₄()::Int32
+    return Int32(call_system(:getpid))
+end

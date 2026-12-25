@@ -428,7 +428,7 @@ texts. `println()` writes only the new line. A call gives no value, so it is a s
 - **A print gives no other [task](#tasks) a turn.** This is the order of stock Julia with its output in a file. With a terminal or a pipe, a print of stock Julia lets the tasks
   that can run go on, so a program that needs one order says it with `wait` or `yield`. The text of one call stays whole in both.
 - **A text for the standard error output** has the same rules. An executable writes it at once, without the buffer. The answers of `evaluate` and `explain` have it in the field `error_output`, and `giulia run` writes a line such as
-  `{"step": 3, "error_output": "no color\n"}`. `println(stderr, …)` is not in the language yet.
+  `{"step": 3, "error_output": "no color\n"}`. `stderr` is a value of [the library](../library/library.md#the-standard-streams).
 
 ## An output
 
