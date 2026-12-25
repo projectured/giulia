@@ -1899,6 +1899,7 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call
   f(Shape, Shape) fits f(Shape, Box) and f(Box, Shape) with the types of its values, and none of them accepts fewer types". Julia gives a
   `MethodError` in both cases.
+- **Where only Julia can have a winner,** the run ends as at each other limit of the language, and no `catch` takes this end, as the last part of this decision says.
 - **An error in a method that can fit** blocks each function that calls `select f(T)`, as an error blocks each caller of a call with exact types.
   The server in Julia follows the checks of the four slots. The server in the language finds the methods that can fit the call, because no
   question of the slots leads back to the function. The four slots are no test, and `blocked_count` does not count them. Found by the random
@@ -1913,6 +1914,25 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   also for the two faults, the test "a call with a value of an open type selects its method when the program runs" of
   [CheckerTest.jl](../../test/CheckerTest.jl), and the test "a call with an open value that can reach a method with an error blocks its function,
   as in the server in Julia" of [NewServerTest.jl](../../test/NewServerTest.jl).
+
+**Where Julia can have a winner, the run ends.** **A decision of the assistant** of 2026-12-24.
+
+- **The problem:** Julia has an order for some pairs of methods where none accepts fewer types, such as `f(::Union{Int,Nothing})` beside `f(::Integer)`. `f(1)` runs the first one there. A
+  `MethodError` in its place goes into a `catch`, and the program runs on with another result than in Julia.
+- **The rule:** the run throws the `MethodError` only when it is sure that Julia has no winner either. Each method that fits must lose against another one that fits: this one accepts fewer
+  types, or the first one surely does not win against it. Else the run ends with "…; Julia can prefer one of them, and the language does not know which one", and no `catch` takes this end.
+- **A method surely does not win against another one** when one place decides (`loses_surely` of [TypeMatch.gl](../../compiler/TypeMatch.gl)). A place decides in two cases:
+  - The type of the first method is above that of the other one, and none of the two names a type parameter.
+  - Both types have one name: none is a union, a type parameter or a `Type{T}`. One of them has nothing in braces. The type of the first method is not below that of the other one.
+- **How sure this is:** the rule was never wrong for 2,090,532 random pairs of methods beside `Base.morespecific` of stock Julia. For two methods that have only types without braces and without
+  unions, the rule always decides. So a program without unions and without type parameters keeps its `MethodError`.
+- **In the block:** a second list of rows behind the rows of the order, with one bit for each other method. The block has them only when a pair without an order can have a winner in Julia. The bit 36
+  of the first word says so.
+- **`hasmethod` in the run** gives `false` where the call throws the `MethodError`, as in Julia, and ends the run where the call ends it.
+- **A call with exact types** needs no such rule. The compiler refuses it, and in an exact code it is a stop that no `catch` takes.
+- **Rejected:** the order of Julia for unions in this step. Its rule has special cases for unions, for braces and for type parameters, and each one needs a comparison of its own.
+- **Shown by:** the test "a catch takes the end of a call without a winner only when Julia has no winner" of [LanguageTest.jl](../../test/LanguageTest.jl), the test "a method that surely does not win
+  against another one does not win in Julia" of [TypeParameterTest.jl](../../test/TypeParameterTest.jl), and the random calls of `compare_run_selections`.
 
 ## 107. The record of a test names each method that a call with values of open types selected
 
@@ -1935,7 +1955,7 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 
 **A selection without a winner is such a row too.** **A decision of the assistant** of 2026-12-24.
 
-- **What it is:** two methods fit the types of the values, and none of them accepts fewer types. The call or the `hasmethod` throws a `MethodError`, and a `catch` can take it.
+- **What it is:** two methods fit the types of the values, and none of them accepts fewer types. The call throws a `MethodError`, and a `catch` can take it. The `hasmethod` gives `false`.
 - **Why:** the test can then pass, and a third method gives the call another end. Without the row, the kept result stayed valid after this edit. The key of the row is the answer of
   `ASK_SELECTION`, which names both methods, so an edit that adds or deletes one of them changes it.
 - **One row for each list of types,** as for each other selection, so a loop that takes 300,000 such exceptions does not fill the record.
@@ -2059,7 +2079,8 @@ of the plan.
 - **With `typeof(x)` of a value of an open type,** the code gives the run process the type at each place and the block `has f(T)`. This block has
   the form of `methods f(T)`, with the place of each method in place of its entry, and it needs no result type. `has_method` of the run process
   finds the winner as `select_method` does. When no method fits, it gives `false`, and the table gets a row with the entry 0. A call that finds
-  such a row stops as on a miss. Two methods without a winner stop the run with the message of a call.
+  such a row stops as on a miss. Two methods without a winner give `false` too, or end the run where Julia can have a winner
+  ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
 - **The record of a test** gets each new row of `has_method` too, also a row without a method, so a new method runs a test again where it changes
   the answer.
 - **A type that does not exist** has no number, so the block can not have a method with such a type. This method blocks the function that asks, as
@@ -2068,13 +2089,13 @@ of the plan.
   the question needs neither, so a method with an error in its body does not stop a question.
 - **Rejected:** the block `methods f(T)` for the question. Its code needs the result type of each method, and its entries compile code that the
   question never calls.
-- **Rejected:** `false` for two methods without a winner, which Julia gives. The rule of the language finds no winner for some pairs where Julia
-  finds one, so `false` can be another answer than that of Julia.
+- **Rejected:** `false` for each two methods without a winner. The rule of the language finds no winner for some pairs where Julia finds one, so `false` can be another answer than that
+  of Julia.
 - **Cost:** a struct with the default constructor is refused, because Julia converts each value for it. A union at another place of a question
   that the run process answers is refused, because a union has no description. The start of each function with such a question has memory for
   its types.
 - **Shown by:** `run_hasmethod` and `fail_hasmethod` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia,
-  the test "a hasmethod that the run process answers stops for two methods without a winner" of [LanguageTest.jl](../../test/LanguageTest.jl), the
+  the test "a hasmethod that the run process answers gives false without a winner, and stops where only Julia has one" of [LanguageTest.jl](../../test/LanguageTest.jl), the
   test "hasmethod asks whether one method takes the types and wins" of [CheckerTest.jl](../../test/CheckerTest.jl), and the test "a new method
   runs again only the tests whose hasmethod it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
   [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -3688,6 +3709,10 @@ block of code and no description of a type holds the name of a field.
   code of the request does not name. **Rejected: the names of each struct with each update.** Most requests have no open use, and would send them for nothing.
 - **A use with the number of a field whose object gets an open type has an error,** and the compiler does not put the name back. **Rejected: the name comes back.** The use can
   then mean the field of another struct, which nobody wrote. The other way is safe: an open use gets its number when the compiler knows the struct.
+- **In a general code, such a use keeps its number,** when the object can be a value of only one struct with fields, and this struct has the field. `box.value` with `box::Box{T}` has the type `Box`
+  there. The run finds the field by its name of now, and the row in the record of a test holds the place of the field. **A decision of the assistant** of 2026-12-24. **Rejected: the name in the
+  code.** A new name of the field then compiles the code again. **Shown by:** "a general code reads the fields of a struct with type parameters" in
+  [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl).
 - **`x.size` with `x::Union{Nothing,Label}` holds the number,** when the union has one struct and no other member has fields. A new name of the field then reaches this use too.
   **Rejected: the use stays open.** The most common test in a program is `=== nothing`, and a use without it means only this one struct.
 - **A struct with two fields of one name ends the run too,** because the name does not say which field the use means. A new name or a merge can make such a struct.
@@ -4417,8 +4442,8 @@ tests that wrote it. The other points are proposals of the assistant. [language.
 
 - **An own `show` or `print` is one more method of a call.** So the facts of a method, an exception, a task and the search for free memory need no rule for it. **Rejected:** a print in C that calls own methods in the middle of its work.
 - **An own method takes two arguments, and only types of the program at the second place.** So no program changes the print of a number or of an array. `Function` is no such type here, in contrast to the methods of an operation: the print of a function is its name.
-- **An error in a method of the language stands at each call that reaches it** ([LanguageError.gl](../../compiler/LanguageError.gl)). No agent can edit this method, and its written result type hides its error from the callers. An example is a print of an `Any` beside an
-  own `show` with type parameters, which the run can not select. `ASK_FUNCTION` finds the error, and a request finds it the same way. **Rejected:** the error in `ASK_BODY`. An own `show` that prints an `Any` would wait for itself.
+- **An error in a method of the language stands at each call that reaches it** ([LanguageError.gl](../../compiler/LanguageError.gl)). No agent can edit this method, and its written result type hides its error from the callers. An example is a print of an `Any` that
+  reaches a call whose method the run can not select. `ASK_FUNCTION` finds the error, and a request finds it the same way. **Rejected:** the error in `ASK_BODY`. An own `show` that prints an `Any` would wait for itself.
 - **The answer of `evaluate` and of `explain` keeps the print in C** ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). It shows each field, and no code of the program runs for it.
 - **A run process gets the names of now,** and not the long numbers of the store, because a program can compare and cut a text with a name in it. An `update` gives an instance each name of a type that changed.
 - **The record of a test names each thing whose name is in a text,** as `name Box`, and its key is the name of now. So a new name repeats exactly these tests. The row is in the record of the selections, one time for each type.
@@ -4598,6 +4623,27 @@ build it is a choice of the assistant. In the process of a request, a search tha
 - **The measures** ([run-measures.jl](../../test/run-measures.jl)) keep the usual limits, so their numbers do not depend on the free memory.
 - **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
   [HolderTest.jl](../../test/HolderTest.jl).
+
+## 188. A method with type parameters has one general code for the types that only the run knows
+
+**Built** by part 3 of step 4 of [a call selects its method](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) ([SelectionCode.gl](../../compiler/SelectionCode.gl),
+[MadeType.gl](../../compiler/MadeType.gl), [TypeMatch.h](../../runtime/TypeMatch.h), [MadeType.h](../../runtime/MadeType.h)). **The owner** approved the design of step 4 on 2026-12-22. **The owner** decided on 2026-12-24
+that a general code runs a condition without the check of the compiler: "Run a condition without the check when only the run knows the type." The other points are decisions of the assistant.
+
+- **The rule:** a call whose values have types that the compiler knows runs an exact code, one for each list of types. A call that selects its method in the run reaches the general code of the method, which is one for all
+  types. [machine-code.md](../package/compiler/machine-code.md#the-exact-codes-and-the-general-code-of-a-method) has both codes.
+- **Why no exact code for the types of the run:** an executable has no compiler, so it can not make a code for a type that it meets first in the run. Julia compiles such a code while the program runs.
+- **The run finds the types of the type parameters** when it selects the method, with the rules of the compiler, and gives the general code a list of them. So `Vector{T}`, `Box{T}` and `value isa T` mean the types of
+  this call.
+- **The run makes a type that no text of the program names,** such as `Box{Box{Int}}` in a function that puts a value into one box more at each call. The type has a number, a description and a name as each other type.
+- **Only a run whose program never changes makes a type:** a test, a call, a profile and an executable. An instance and `giulia run` stop there, because the number of such a type means nothing after an update.
+- **A stop is no wrong result.** A form that the general code does not have ends the run with "not in the language yet", at the place of the form and not before it.
+- **Cost for a call:** a selection in the run needs 216 instructions, also without type parameters. `Box{T}(value)` needs 596 and `value isa Box{T}` 416, measured on 2026-12-24.
+- **Cost for an executable:** the code that matches and makes types is a part of the small run process, so each executable has it, also when its program has no general code: 273,608 bytes in place of 241,200.
+- **Rejected:** the match of the types in the general code itself. Each caller would then write a match for each method that can fit.
+- **Rejected:** the forms of the fields and of the limits in the description of each struct. Each program with a `Box{Int}` would have them, and only a general code reads them.
+- **Shown by:** [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl), [MadeTypeTest.jl](../../test/MadeTypeTest.jl), [GeneralConditionTest.jl](../../test/GeneralConditionTest.jl), [HiddenComparisonTest.jl](../../test/HiddenComparisonTest.jl) and the random comparison
+  `type-parameters` of [run-comparisons.jl](../../test/run-comparisons.jl), beside stock Julia. A run process with `-DCHECK_MADE_TYPES` makes each type of the program again and compares its description with that of the compiler.
 
 ## 189. Two signs are operators without a meaning in the language
 
@@ -5042,6 +5088,29 @@ system each time, and `flush` does nothing. Julia collects up to 32,768 bytes an
 - **Rejected: a buffer in the `IOStream`,** as long as nothing writes it at the end of the run, and when the run stops at an exception or at Ctrl-C.
 - **Possible later: a buffer in the run process,** which knows each end of a run. It needs a new call of the system and no change of a program.
 - **Shown by:** [StreamTest.jl](../../test/StreamTest.jl), and the random comparison `files`.
+
+## 216. A question about a type has the answer of Julia, and the run process has the names and the lists
+
+**Built** on 2026-12-24 in step 6 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types)
+([TypeQuestion.gl](../../compiler/TypeQuestion.gl), [TypeQuestion.h](../../runtime/TypeQuestion.h)). **The owner** approved the functions with the plan, chose `list_argument_types` as one function that gives the types with a method, and
+ordered this part on 2026-12-24. The points below are proposals of the assistant. [language.md](../package/compiler/language.md#the-questions-about-a-type) has the rules for a program, and
+[machine-code.md](../package/compiler/machine-code.md#a-question-about-a-type) the code.
+
+- **The compiler answers for a type that it knows,** and the run process reads the description of each other type. So a branch such as `if T <: Number` is no code in an exact code of another type.
+- **No block of code holds a name.** `nameof(Label)` asks the run process too, which has the names of now, and the record of a test gets the row `name Label`. So a new name compiles nothing, and repeats the tests that asked for it.
+- **A list of types is a slot that only the run process reads,** `below Item` or `arguments get_extensions(1)`, as the block `methods width(Item)` is. A caller holds only the number of the slot. So a new type or a new method compiles its own
+  code and the list, and no caller, and it repeats the tests that read the list.
+- **A new input of the compiler, `ASK_SUBTYPES`,** has the types whose definition names a type as the one above it. Without it, the list `below Item` needs a search in all types, and each new struct computes each list again.
+- **A type that only the run knows** has no slot in the code. The process goes to its list from `below Any`, along the types above it. A list names the lists of the abstract types in it, so the code needs no table of all types.
+- **The order is the one of the names,** as in Julia. The process sorts, because it has the names of now, and a list in the store has none.
+- **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
+- **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
+  `supertype(Vector{Int})`.
+- **One answer of the values stays wrong:** `NamedTuple isa DataType` is `true`, because the language has no type `UnionAll`. The questions about a type have the answer of Julia for `NamedTuple`.
+- **Rejected:** a constant list in the code of each caller. Then each new type compiles the callers of `subtypes`.
+- **Rejected:** a search in the program table by the run process. It would find types that the program does not have any more, and the record of a test could not say what it read.
+- **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
+  [TypeQuestionServerTest.jl](../../test/TypeQuestionServerTest.jl) counts the blocks and the tests of each edit in both servers, and asks in an instance and in an executable. The comparison `prints` asks about pairs of random types.
 
 ## Open decisions
 

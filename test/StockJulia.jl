@@ -1,6 +1,7 @@
 # The functions and the type of the language that stock Julia does not have. Each module of a program gets them, so that the program runs in stock Julia too.
 
 using Giulia: ConditionError, DeclarationError, add_condition_checks
+using InteractiveUtils: subtypes
 
 "What the programs printed in stock Julia since the last `take_printed`."
 const PRINTED = IOBuffer()
@@ -84,7 +85,8 @@ take_printed() = String(take!(PRINTED))
 """
 Give a module of a program the type `ConditionError`, a `print` and a `println` that write to `PRINTED` without an `IO`, and `fix_address!` and `free_address!` with a list of its own. Julia does not move a value, so a fix only keeps the value
 alive. The list lives as long as the module, and a run of the machine starts with an empty list. Only a program that does not free what it fixes
-sees this difference. `ScopedValue` and `with` are names of a module of Julia that a program does not name.
+sees this difference. `ScopedValue` and `with` are names of a module of Julia that a program does not name. `list_argument_types` gives the types of the methods that the
+module has.
 """
 function add_language_functions!(julia_module::Module)
     fixed = IdDict{Any,Int}()
@@ -102,6 +104,17 @@ function add_language_functions!(julia_module::Module)
         end
         return nothing
     end
+    # A type of the module has the name of the module before it, unless the module is `Main`.
+    get_type_text(type) = replace(string(type), "$julia_module." => "")
+    function list_argument_types(f, place)
+        signatures = [Base.unwrap_unionall(method.sig).parameters for method in methods(f, julia_module)]
+        types = unique(signature[place+1] for signature in signatures if place < length(signature))
+        return sort!(collect(DataType, types); by = get_type_text)
+    end
+    Core.eval(julia_module, :(const list_argument_types = $list_argument_types))
+    # Without a module, `subtypes` looks only into the modules that a package or `Main` holds.
+    find_subtypes(type) = subtypes(julia_module, type)
+    Core.eval(julia_module, :(const subtypes = $find_subtypes))
     Core.eval(julia_module, :(const fix_address! = $fix_address!))
     Core.eval(julia_module, :(const free_address! = $free_address!))
     Core.eval(julia_module, :(const print = $print_in_memory))

@@ -8,7 +8,7 @@
 //   slots, the selections, the inputs, the calls that waited (the count of them, and the slot and the place of each one that `WaitingCalls` holds), and
 //   then the text of the fault. The inputs and this text are bytes that fill whole numbers. A test that did not stop has no fault, of the kind 0. A test with a full stack has no fault
 //   either, but it has the calls. A test depends on the memory when its stack was full, also when a `catch` took the exception, and when a search
-//   made a weak reference empty.
+//   made a weak reference empty. The outcome of a test that made a type counts as one of them, because no table of the server has the number of this type.
 //
 // A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
 // places of the call, and the type at each place. An input is a question of the test about a file of the machine (`Input.c`).
@@ -63,7 +63,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     use_test_clock(!has_outside_effect);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
-    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied();
+    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types();
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
@@ -138,6 +138,7 @@ void run_tests(const char *code_path, const char *agent_folder) {
     answer_file = take_answer_file();
 
     prepare_calls(MEMORY_LIMIT);
+    allow_made_types();
     TestCopy *copies = allocate(header.copy_count, sizeof *copies);
     for (int64_t index = 0; index < header.copy_count; index++) {
         copies[index].marks = map_memory(program.marks_size, PROT_READ | PROT_WRITE, MAP_SHARED);

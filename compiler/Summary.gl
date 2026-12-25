@@ -578,6 +578,7 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
     for statement in tree.children[3].children
         if statement.kind == NODE_REQUIRES
             add_side_steps_of!(facts, checker, statement.children[1], 1)
+            add_side_test!(facts, checker, statement.children[1], true)
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), true, statement.number)
         elseif statement.kind == NODE_PROVIDES
             # The name of the result has the number of the first variable after the arguments, and a `provides` reads no variable of the body.
@@ -588,6 +589,7 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
             end
             add_side_steps_of!(facts, checker, statement.children[1], 0)
             checker.variable_types = types
+            add_side_test!(facts, checker, statement.children[1], false)
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), false, statement.number)
         elseif statement.kind == NODE_DECLARES && (get_text(names, statement.name) == ENDS_WORD || get_text(names, statement.name) == MAKES_WORD)
             for value in statement.children
@@ -619,7 +621,7 @@ function add_condition_steps!(facts::LocalFacts, checker::FunctionChecker)
         if found.kind == BREAK_MAKE
             kind = STEP_CONDITION
         end
-        start_step!(facts, kind, array, call, get_condition_slot(names, found.type), found.node)
+        start_step!(facts, kind, array, call, find_condition_slot(checker.program, found.type), found.node)
         facts.fields[length(facts.fields)] = get_text(names, NAME_CONDITION_ERROR)
     end
 end
@@ -654,6 +656,13 @@ function add_side_steps_of!(facts::LocalFacts, checker::FunctionChecker, express
             end
             add_made_bytes!(facts, steps.kinds[step], steps.fields[step], steps.nodes[step], bytes, source == STEP_REPEATS)
         end
+    end
+end
+
+# A `requires` or a `provides` of an open type throws for each value that is no `Bool`, as an `if` does.
+function add_side_test!(facts::LocalFacts, checker::FunctionChecker, condition::Node, is_start::Bool)
+    if condition.type != 0 && is_open_type(checker.program, condition.type)
+        add_side_throw!(facts, get_text(checker.program.names, NAME_TYPE_ERROR), is_start, condition.number)
     end
 end
 
@@ -912,6 +921,9 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         end
     elseif kind == NODE_RETURN && length(statement.children) > 0 && statement.children[1].kind == NODE_STOP
         add_value_steps!(facts, checker, statement.children[1])
+    elseif kind == NODE_RETURN && is_maintained_condition(checker.tree)
+        add_value_steps!(facts, checker, statement.children[1])
+        add_test_throws!(facts, checker, statement.children[1])
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
@@ -1094,6 +1106,11 @@ function add_type_test_step!(facts::LocalFacts, checker::FunctionChecker, type::
     program = checker.program
     if type == 0 || test == 0 || name != NAME_ISA && !can_meet(program, type, test)
         return
+    elseif is_run_type(checker, test)
+        if !is_subtype(program, type, test) && can_meet(program, type, open_code_type(checker, test))
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+        return
     end
     if is_open_type(program, type) && finds_open_part(program, test) || !is_open_type(program, type) && finds_known_part(program, type, test)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
@@ -1162,7 +1179,7 @@ end
 # such element.
 function add_undefined_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
     names = checker.program.names
-    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker, get_element_type(names, type))
+    if type != 0 && is_array_type(names, type) && can_be_undefined(checker, find_item_type(names, type))
         add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
     end
 end
@@ -1337,17 +1354,30 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
 end
 
-# An array that is taken apart into `count` parts can have too few elements, and so can a tuple whose count of parts only the run knows. The run process gives each
-# part of such a tuple.
+# An array that is taken apart into `count` parts can have too few elements, and so can a value of an open type and a tuple whose count of parts only the run knows. The run
+# process gives each part of such a value.
 function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, count::Int, node::Node)
-    if type != 0 && is_vector_type(checker.program.names, type)
-        add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
-        add_undefined_throws!(facts, checker, type, node)
-    elseif type != 0 && is_open_tuple_type(checker.program.names, type)
+    if type != 0 && is_open_tuple_type(checker.program.names, type)
         if count > length(read_tuple_parts(checker.program.names, type).types)
             add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
         end
         add_chosen_part_step!(facts, checker, type, node)
+    elseif type != 0 && (is_vector_type(checker.program.names, type) || gives_open_elements(checker.program, type))
+        add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
+        add_undefined_throws!(facts, checker, type, node)
+        add_walk_step!(facts, checker, type, node)
+    end
+end
+
+# The run process gives each element of a value of an open type as a value of an open type, in a box when its type needs one. The value can be an array with an element without a
+# value. A tuple whose count of parts only the run knows has a step of its own, that of `add_chosen_part_step!`.
+function add_walk_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if type != 0 && is_open_type(checker.program, type) && !is_open_tuple_type(checker.program.names, type)
+        if !is_array_type(checker.program.names, type)
+            add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
+        end
+        add_open_step!(facts, STEP_OPEN_USE, NAME_GETINDEX, node.number)
+        add_make!(facts, checker, NAME_GETINDEX, node)
     end
 end
 
@@ -1674,6 +1704,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
+        add_walk_step!(facts, checker, values.type, node)
         add_pass_steps!(facts, checker, array, type, node.target, node)
         add_undefined_throws!(facts, checker, values.type, values)
         if node.name == 0
@@ -1729,10 +1760,12 @@ function get_pass_type(checker::FunctionChecker, values::Node)
         return NAME_CHAR
     elseif lists_open_names(values)
         return NAME_SYMBOL
-    elseif values.type != 0 && is_vector_type(names, values.type)
-        return get_element_type(names, values.type)
+    elseif values.type != 0 && is_array_type(names, values.type)
+        return find_item_type(names, values.type)
     elseif values.type != 0 && holds_tuples(names, values.type) && length(list_tuple_types(names, values.type)) > 0
         return find_common_type(list_tuple_types(names, values.type))
+    elseif gives_open_elements(checker.program, values.type)
+        return find_open_element_type(checker.program, values.type)
     end
     return 0
 end
@@ -1882,6 +1915,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)
+        elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
+            add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         end
         if !can_hold_object(program, node.type)
             return 0
@@ -2000,7 +2035,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return add_value_call_steps!(facts, checker, node)
     elseif kind == NODE_TYPED_VALUE
         value = add_value_steps!(facts, checker, node.children[1])
-        if !is_subtype(program, node.children[1].type, node.children[2].name)
+        if node.name == 1
+            value = place_value!(facts, checker, value, node.children[1].type, NAME_ANY, node)
+            add_run_change!(facts, checker, node)
+            add_make!(facts, checker, node.type, node)
+            return value
+        elseif !is_subtype(program, node.children[1].type, node.children[2].name)
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_DECLARE, node)
         end
@@ -2013,6 +2053,29 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return get_constant_value!(facts, node)
     end
     return 0
+end
+
+# The run process changes a value into a type that only the run knows, as `convert` of Julia does. It throws each exception that such a change can throw.
+function add_run_change!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+    add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
+    add_throw!(facts, checker, NAME_CODE_POINT_ERROR, node)
+    add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
+    add_open_step!(facts, STEP_OPEN_USE, get_number!(checker.program.names, "convert"), node.number)
+end
+
+# The code makes an array or a struct of a type that only the run knows. The run process changes each value into the type of its place.
+function add_run_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    add_make!(facts, checker, node.type, node)
+    value = add_new_value!(facts, 0, node)
+    for child in node.children
+        add_held_value!(facts, checker, get_argument(child), value, NAME_ANY, node)
+    end
+    if length(node.children) > 0
+        add_run_change!(facts, checker, node)
+    end
+    add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+    return value
 end
 
 # A tuple such as `(steps..., step)` holds the values that its lists hold. When only the run knows the count of its parts, the run process reads the lists.
@@ -2067,6 +2130,11 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_held_value!(facts, checker, part, value, part.type, node)
         end
         return value
+    elseif node.kind == NODE_TYPED_ARRAY && is_run_type(checker, node.name) || node.kind == NODE_ARRAY && is_open_type(checker.program, node.type)
+        return add_run_value_steps!(facts, checker, node)
+    elseif is_open_type(checker.program, node.type)
+        # `T[]`
+        add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
     end
     count = length(node.children)
     if node.kind == NODE_EMPTY_ARRAY
@@ -2257,6 +2325,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         elseif name == NAME_ISA
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_ISA, node)
+        elseif name == NAME_SUBTYPE && node.type != 0 && needs_type_of_question(program, node)
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         return 0
     elseif is_vector_type(program.names, name)
@@ -2264,11 +2334,15 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_value_steps!(facts, checker, node.children[1])
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         made_bytes = UNKNOWN_BYTES
-        if node.children[1].kind == NODE_INTEGER && node.children[1].name >= 0
+        if is_run_type(checker, name)
+            add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        elseif node.children[1].kind == NODE_INTEGER && node.children[1].name >= 0
             made_bytes = compute_array_bytes(checker, name, node.children[1].name)
         end
-        add_make_step!(facts, checker, STEP_MAKE, name, node, made_bytes)
+        add_make_step!(facts, checker, STEP_MAKE, node.type, node, made_bytes)
         return add_new_value!(facts, 0, node)
+    elseif makes_run_struct(checker, node)
+        return add_run_value_steps!(facts, checker, node)
     elseif makes_struct(program, node)
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.
@@ -2356,6 +2430,13 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_HOLD, value, element, node)
         end
         return value
+    elseif lists_types(name)
+        add_value_steps!(facts, checker, node.children[1])
+        if name == NAME_SUBTYPES && node.type != 0 && get_question_type(program, node.children[1]) == 0
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+        add_make!(facts, checker, node.type, node)
+        return add_new_value!(facts, 0, node)
     elseif finds_fields(name)
         return add_field_call_steps!(facts, checker, node)
     elseif name == NAME_STRING_CALL
@@ -2423,7 +2504,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
     if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
-       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type)
+       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker.program, node)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)
@@ -3529,7 +3610,8 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         # The run of the method also runs its conditions and measures, so the cost of such a call is a cost of the method.
         summary = summaries[facts.places[step]]
         is_changed = apply_called_value!(solution, FACT_EXACT_TYPES, step, summary.values[FACT_EXACT_TYPES])
-        return apply_called_value!(solution, FACT_MAKES_NOTHING, step, summary.values[FACT_MAKES_NOTHING]) || is_changed
+        is_changed = apply_called_value!(solution, FACT_MAKES_NOTHING, step, summary.values[FACT_MAKES_NOTHING]) || is_changed
+        return apply_unknown_side!(solution, step, summary) || is_changed
     elseif kind == STEP_START
         values = summaries[facts.places[step]].values
         is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, values[FACT_NO_OUTSIDE_EFFECT])
@@ -3688,6 +3770,21 @@ function apply_called_value!(solution::FactSolution, fact::Int, step::Int, value
         return true
     end
     return false
+end
+
+# A condition of a general code can call a method that only the run finds, and it has no check then. So nothing is known about what such a call changes.
+function apply_unknown_side!(solution::FactSolution, step::Int, summary::Summary)::Bool
+    if summary.is_known
+        return false
+    end
+    is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, summary.values[FACT_NO_OUTSIDE_EFFECT])
+    is_changed = apply_called_value!(solution, FACT_SAME_RESULT, step, summary.values[FACT_SAME_RESULT]) || is_changed
+    if solution.is_known
+        solution.is_known = false
+        solution.unknown_causes[FACT_READS_ONLY] = step
+        return true
+    end
+    return is_changed
 end
 
 # A call changes the objects of the caller that the summary names, and puts into them what the summary says. A called method whose keepers are not known

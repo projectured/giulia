@@ -617,6 +617,8 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     empty_file(STDIN_FILENO);
     answer_file = take_answer_file();
     prepare_signals();
+    // The two programs have one table of made types, and a type can have another layout in each program. `server/Explanation.gl` knows the start of this text.
+    refuse_made_types("a type that no text of the program names, in a run for an explanation,");
 
     Side *old_side = &sides[0], *new_side = &sides[1];
     enum Difference outcome = NO_DIFFERENCE;
