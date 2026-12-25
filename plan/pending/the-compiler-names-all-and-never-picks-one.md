@@ -332,20 +332,25 @@ the names in the compiler are the long numbers.
 
 - **Decided (F):** the cause is the first call in the text. Where the text gives no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
 
-**6. The name of a type parameter decides (open).** This is a second place of fault 89. The session "Giulia type parameters" found it, and the owner did not decide about it yet. Decision C is only about the
-order of the random numbers.
+**6. The text of the method's union decides (open).** This is a second place of fault 89. The session "Giulia type parameters" found it, and the owner did not decide about it yet. Decision C is only about the
+order of the random numbers. Here each store gives the same answer, but `main` gives another value than stock Julia, without an error:
 
-```julia
-f(::Union{Type{T},Type{Vector{T}}}) where {T} = T
-g(::Union{Type{Z},Type{Vector{Z}}}) where {Z} = Z
-```
+| The type of `x` in the method | The call | `T` in Giulia | `T` in stock Julia |
+|---|---|---|---|
+| `Union{Vector{T},Vector{Vector{T}}}` | `[[1]]` | `Vector{Int}` | `Vector{Int}` |
+| `Union{Vector{Z},Vector{Vector{Z}}}` | `[[1]]` | `Int` | `Vector{Int}` |
+| `Union{Vector{Vector{T}},Vector{T}}` | `[[1]]` | `Vector{Int}` | `Int` |
+| `Union{Tuple{T,Any},Tuple{Any,T}}` | `(1, "a")` | `String` | `Int` |
+| `Union{Tuple{Any,T},Tuple{T,Any}}` | `(1, "a")` | `String` | `String` |
 
-The session says that `f(Vector{Int})` gives `Vector{Int}` in Giulia, that `g(Vector{Int})` gives `Int`, and that stock Julia gives `Int` for both. The probe did not check this in Giulia: only the branch
-`types-that-select` has `Type{…}` in such a union. `fit_member!` of `TypeMatch.gl` and `fit_member` of `TypeMatch.h` take the first member of the method's union that fits, and the members have the order of
-their texts. So each store gives the same answer, but another name of the type parameter gives another one.
+`fit_member!` of `TypeMatch.gl` and `fit_member` of `TypeMatch.h` take the first member of the method's union that fits, and a union keeps its members in the order of their texts. So the name of the type parameter
+decides. In stock Julia, the first member in the text of the method wins in these five calls. But this is no rule for all: `f(::Union{Type{T},Type{Vector{T}}}) where {T}` gives `Int` for `f(Vector{Int})`, which
+is the second member. The branch `types-that-select` brings this form into Giulia.
 
 - *Proposal:* the same error as in decision C, when two members that have a type parameter in their braces fit with different types. A type parameter that is a member itself comes last, as in Julia, so
   `f([1])` with `f(x::Union{T,Vector{S}}) where {T,S}` stays as it is.
+- *Other way:* the order in the text of the method. A union must then keep this order, although two unions with the same members are one type. For `Type{…}`, the answer is then still another one than in Julia.
+- *The editor:* none of its 618 method heads with `where` has two such members in one union.
 - *The order of the work:* the repair lands after `types-that-select`.
 
 ## 4. The steps
