@@ -136,8 +136,8 @@ function get₅₇₉₃(make::Function, dictionary::D, key::S) where {S, D<:Sto
 end
 
 # Put an entry behind the others, whose key the dictionary does not have.
-function add_entry!₇₁₄₄(dictionary::D, key::K, value::V, key_hash::UInt32) where {K, V,
-        D<:StoredDict{K,V}}
+function add_entry!₇₁₄₄(dictionary::D, key::S, value::W, key_hash::UInt32) where {S, W,
+        D<:StoredDict}
     if is_full(dictionary.index)
         close_gaps!(dictionary.keys, dictionary.index.hashes)
         close_gaps!(dictionary.values, dictionary.index.hashes)
@@ -149,8 +149,9 @@ function add_entry!₇₁₄₄(dictionary::D, key::K, value::V, key_hash::UInt3
     return nothing
 end
 
-# A number changes into the type of the keys or of the values, as in an array. When the dictionary has an equal key, the new one takes its place, as in Julia.
-function put_entry!₇₁₄₅(dictionary::Dict{K,V}, key::K, value::V) where {K, V}
+# Put a key and a value that have the types of the dictionary, as `take_key` and `make_item` give them. The header does not name `K` and `V` for them, because a run compares
+# no tuple with a type parameter yet. When the dictionary has an equal key, the new one takes its place, as in Julia.
+function put_entry!₇₁₄₅(dictionary::Dict{K,V}, key::S, value::W) where {S, W, K, V}
     key_hash = make_key_hash(hash(key))
     number = find_equal_key(dictionary.keys, dictionary.index, key, key_hash)
     if number == 0
@@ -162,7 +163,7 @@ function put_entry!₇₁₄₅(dictionary::Dict{K,V}, key::K, value::V) where {
     return nothing
 end
 
-function put_entry!₇₁₄₅(dictionary::IdDict{K,V}, key::K, value::V) where {K, V}
+function put_entry!₇₁₄₅(dictionary::IdDict{K,V}, key::S, value::W) where {S, W, K, V}
     number = find_same_key(dictionary.keys, dictionary.index, key)
     if number == 0
         add_entry!(dictionary, key, value, make_key_hash(objectid(key)))
