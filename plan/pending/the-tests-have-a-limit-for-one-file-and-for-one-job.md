@@ -51,7 +51,7 @@ The owner approved the other decisions with the plan, on 2026-12-24. The questio
 
 | | Proposal | Rejected |
 |---|---|---|
-| P1 | The limit of a file is a count of its own: 429 G instructions, and 462 G for `CloneTest`. The line of a file shows its share of this limit. | A share of a budget that has no meaning any more. |
+| P1 | The limit of a file is a count of its own: 429 G instructions, and 462 G for `CloneTest`. The owner set 490 G for `CloneTest` on 2026-12-25, when the shared entry of repairs needed 462.8 G, and on the same day for `TestProgramTest`, which needed 425 G on `main`. The line of a file shows its share of this limit. | A share of a budget that has no meaning any more. |
 | P2 | The tests of one job take at most 10 minutes. The workflow shares the kinds of comparisons between the jobs with a table of their seconds. The daily check computes the median of the last five runs for each kind and for each part of the test files, and it writes a finding when a job of a land with all kinds needs more than 10 minutes with these numbers. GitHub stops a job after 25 minutes, and not after 20: a job needs up to 2.5 minutes before its tests, and one machine can be two times slower than another one. | A red job after 10 minutes. Then a good branch leaves the queue by chance, because its machine is slow. Also a limit of 8 minutes with the stop at 20: the comparisons of today fill 84 to 95 % of it, so the next features break it again. With 10 minutes they fill 67 to 76 %. |
 | P3 | An entry has at most 20 jobs with tests, because GitHub gives 20 machines at a time. | No limit for the count. Then more jobs hide the growth, and the entries wait for each other. |
 | P4 | The daily check still computes the sum and keeps it in its table. The sum alone is never a finding. | No sum. Then nobody sees a jump, such as a file that costs two times more after one land. |
@@ -186,5 +186,8 @@ branch with own `==` and `hash` (bead666e):
 - **All 98 files on 2026-12-25,** two runs with 3 processes that started with an empty folder: 9,035 and then 8,732 G instructions, and 276 and then 334 MB on the disk. All files passed. The files nearest to their limits were
   `CloneTest` with 94 %, `TestProgramTest` with 92 %, `KeptAnswerTest` with 85 % and `ProofTest` with 71 %. The two runs used at most 8.7 GB of memory.
 - **A run without `--processes` counts 2 GB for each process.** With 1 GB for each one, a job with 14 GB and 8 cores started 8 processes, and the system ended three of them. The owner approved this on 2026-12-25.
+- **`TestProgramTest` stays one file.** It needed 99 % of 429 G on `main` a624d097. Two files were measured: the tests of the checker, the requests and the binder need 88 % and 48 s, and the other tests of the compiler 79 % and
+  41 s. The whole file needs 98 % and 46 s. The compiler as a program costs 23 %, and with the 15 tests of `RequestTest.gl`, which use it, 73 %. So two files make all tests more expensive, and nobody waits less.
+  Step 3 looks at this common part.
 - **Rejected:** no kept code, because `TypeParameterTest` then needs almost three times the instructions. A link in `build/depot` to a cache, because a copy of the project for a fault must use the folder of its project: the
   setting `JULIA_OBJCACHE_PATH` goes to each child process by itself.

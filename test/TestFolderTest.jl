@@ -166,6 +166,21 @@ const FOLDER_TEXT = """
         return string(length(readdir(joinpath(tempdir(), "wide"))))
     end
 
+    # Ask for a file again and again with a path that has `..`, and count the answers that are an error.
+    function ask_through_parent(text::String)::String
+        write(joinpath(tempdir(), "a.txt"), text)
+        mkdir(joinpath(tempdir(), "folder"))
+        path = joinpath(tempdir(), "folder", "..", "a.txt")
+        numbers = Vector{Int}(undef, 14)
+        error_count = 0
+        for step in 1:parse(Int, text)
+            if call_system(:stat, path, numbers) < 0
+                error_count = error_count + 1
+            end
+        end
+        return string(error_count, " errors")
+    end
+
     # Leaves a tree with a folder without rights, and ends in one of a few ways.
     function leave_files(text::String)::String
         inner = joinpath(mktempdir(), "a", "b")
@@ -276,6 +291,38 @@ end
             result = with_open_file_limit(() -> withenv(() -> run_with_files(name, argument), "TMPDIR" => folder), 256)
             @test (name, result.outcome, result.text) == (name, Giulia.passed, expected)
             @test (name, read_names_after(folder)) == (name, [])
+        end
+    end
+end
+
+# A process that renames a file without a pause, and says when it does so. It ends with the test, and after a minute in each case.
+const RENAME_PROGRAM = """
+    function rename_without_pause(first, second)
+        write(first, "")
+        end_time = time() + 60
+        round = 0
+        while time() < end_time
+            for step in 1:1000
+                @ccall rename(first::Cstring, second::Cstring)::Cint
+                @ccall rename(second::Cstring, first::Cstring)::Cint
+            end
+            round += 1
+            round == 1 && println("ready")
+        end
+    end
+    rename_without_pause(joinpath(ARGS[1], "first"), joinpath(ARGS[1], "second"))
+    """
+
+@testset "a path with `..` leads to its place while another process renames files" begin
+    mktempdir() do folder
+        process = open(`$(Base.julia_cmd()) --startup-file=no -e $RENAME_PROGRAM $folder`)
+        try
+            @test readline(process) == "ready"
+            @test run_with_files("ask_through_parent", "200000").text == "0 errors"
+            @test process_running(process)
+        finally
+            kill(process, Base.SIGKILL)
+            wait(process)
         end
     end
 end

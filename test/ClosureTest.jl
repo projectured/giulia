@@ -843,6 +843,73 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
             return "other"
         end
     end
+    # Each call leaves out a default value and gives a keyword a closure, or a value that holds one.
+    struct Holder{T}
+        value::T
+    end
+    struct Route
+        start::Int
+        change
+        function Route(start::Int, step::Int = 1; change = 2)
+            return new(start + step, change)
+        end
+    end
+    function tell_change(count::Int, step::Int = 1; change = 2)
+        return string(step, " ", change(count))
+    end
+    function tell_written(count::Int, step::Int = 1; change::Function)::String
+        return string(step, " ", change(count))
+    end
+    function tell_each(value::T, step::Int = 1; other::T = value, change = 2) where {T}
+        return string(step, " ", other, " ", change(value))
+    end
+    function tell_held(count::Int, step::Int = 1; held = 2)
+        return string(step, " ", held.value(count))
+    end
+    function tell_first(count::Int, step::Int = 1; parts = 2)
+        return string(step, " ", parts[1](count))
+    end
+    # The method with all arguments is another one. The method with the default value does not have its keyword, or has another type for it.
+    function tell_other(count::Int, step = 1; size = 2)
+        return "the first method"
+    end
+    function tell_other(count::Int, step::Int; change = 3)
+        return string(step, " ", change(count))
+    end
+    function tell_wider(count::Int, step = 1; change::Int = 2)
+        return "the first method"
+    end
+    function tell_wider(count::Int, step::Int; change = 3)
+        return string(step, " ", change(count))
+    end
+    function run_left_out(text::String)
+        count = ncodeunits(text)
+        return tell_change(count; change = value -> value + 9)
+    end
+    function run_left_out_written(text::String)::String
+        count = ncodeunits(text)
+        change = value -> value + count
+        return tell_written(4; change)
+    end
+    function run_left_out_forms(text::String)
+        count = ncodeunits(text)
+        texts = [tell_change(count, 1; change = value -> value + 9), tell_change(4; change = value -> (other -> other + value)(count))]
+        push!(texts, tell_each(count; change = value -> value - 5))
+        push!(texts, tell_each(count; other = 7, change = value -> value * count))
+        push!(texts, tell_held(count; held = Holder(value -> value + 6)))
+        push!(texts, tell_held(count; held = Holder(value -> value + count)))
+        push!(texts, tell_first(count; parts = (value -> value + 2, 3)))
+        push!(texts, tell_other(count; change = value -> value + 3))
+        push!(texts, tell_wider(count; change = value -> value + 4))
+        values = Any[count]
+        push!(texts, tell_change(values[1]; change = value -> value + count))
+        return join_texts(texts, ", ")
+    end
+    function run_left_out_struct(text::String)
+        count = ncodeunits(text)
+        route = Route(count; change = value -> value + count)
+        return string(route.start, " ", route.change(5))
+    end
     """
 
 const PLACES_OF_FUNCTIONS = ["a"^count for count in 0:10]
@@ -958,6 +1025,27 @@ const OPERATION_TEXT = TEXT_FUNCTIONS * """
     """
 
 const OPERATION_CALLS = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
+
+# The method of default values keeps the exact type of each value that holds no closure, so a wrong type is an error of the edit, and a number needs no memory.
+@testset "a call that leaves out a default value hides only the types of closures" begin
+    methods = """
+        function f(a::Int, b = 1; c = 2)
+            return 0
+        end
+        function f(a::Int, b::Int; c::Int = 3)
+            return a + b + c
+        end
+        function g(a::Int, b::Int = 1; c::Int = 2)
+            return a + b + c
+        end
+        """
+    program = ask_about(methods * "function use(a::Int)\n    return f(a; c = a)\nend\n")
+    @test find_errors(program) == [] && read_made_bytes(program, ["use(Int)"]) == [0]
+    for (call, message) in ("f(a; c = \"b\")" => "the keyword c of f(Int, Int) needs Int, the call gives String", "g(a; c = \"b\")" => "the keyword c of g(Int) needs Int, the call gives String",
+                            "g(a; c = x -> x + a)" => "the keyword c of g(Int) needs Int, the call gives Function")
+        @test find_errors(ask_about(methods * "function use(a::Int)\n    return $call\nend\n")) == [("use(Int)", 2, message)]
+    end
+end
 
 @testset "closures with the own methods of an operation" begin
     for copy_limit in (Compiler.COPY_LIMIT, 0)
@@ -1352,7 +1440,7 @@ end
 
 # A struct or a tuple that holds a closure of the method. While the body of the method is checked, only the checker knows the variables of the closure, so no question
 # about the struct can wait for them.
-const HELD_CLOSURE_HEAD = TEXT_FUNCTIONS * """
+const HOLDING_STRUCTS = TEXT_FUNCTIONS * """
     struct Holder{F}
         action::F
     end
@@ -1364,6 +1452,9 @@ const HELD_CLOSURE_HEAD = TEXT_FUNCTIONS * """
         action::F
         next::Union{Nothing,Chain{F}}
     end
+    """
+
+const HELD_CLOSURE_HEAD = HOLDING_STRUCTS * """
     @noinline function get_open(value)
         return value
     end
@@ -1469,4 +1560,53 @@ const CLOSURE_IN_OPEN_TYPE = TEXT_FUNCTIONS * """
     calls = ["run_$(use)_$(name)" => "ab" for use in uses for (name, _) in actions]
     @test find_differences(program, text, calls) == []
     @test only(run_calls(program, ["run_array_closure" => "ab"])).text == "17"
+end
+
+# A method without a type for its argument reads the field that holds a closure of its caller, so the run finds the field by its name in the description of the struct.
+const OPEN_READ_HEAD = HOLDING_STRUCTS * """
+    mutable struct MutableCell{T}
+        value::T
+    end
+    function get_action(held)
+        return held.action
+    end
+    function call_action(held)
+        return held.action()
+    end
+    function get_next(held)
+        return held.next
+    end
+    function set_action(held, action)
+        held.action = action
+        return held
+    end
+    function get_value(cell)
+        return cell.value
+    end
+    function call_keyword(step::Int; held = 2)
+        return step + held.action()
+    end
+    """
+
+const OPEN_READS = [
+    "read" => "get_action(Holder(() -> count))()", "text" => "call_action(Holder(() -> string(text, count)))", "slot" => "call_action(set_action(Slot(add, 2), add))",
+    "chain" => "call_action(get_next(Chain(add, Chain(add, nothing))))", "tuple" => "get_action(Holder((() -> count, 2)))[1]()", "nested" => "call_action(get_action(Holder(Holder(add))))",
+    "any" => "call_action(Any[Holder(add)][1])", "two" => "(call_action(Holder(() -> count)), call_action(Holder(add)))", "inner" => "call_action(Holder(() -> call_action(Holder(() -> count))))",
+    "shared" => "call_action(Holder(raise)) + total", "same" => "get_action(Holder(add)) === add", "keyword" => "call_keyword(1; held = Holder(() -> count))",
+    "cell" => "get_value(MutableCell(add))()"]
+
+@testset "a method without a type for its argument reads a closure of its caller from a struct" begin
+    text = OPEN_READ_HEAD * join("""
+        function run_$name(text::String)
+            count = ncodeunits(text) + 9
+            total = 0
+            add = () -> count + 2
+            raise = () -> begin
+                total = total + count
+                return total
+            end
+            return string($call)
+        end
+        """ for (name, call) in OPEN_READS)
+    @test find_differences(compile_program(text), text, ["run_$name" => "ab" for (name, _) in OPEN_READS]) == []
 end

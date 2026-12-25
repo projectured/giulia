@@ -7,7 +7,7 @@ end
 include("ProgramRun.jl")
 load_test_definitions("StockJulia")
 foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomLanguageProgram"))
-load_test_definitions("LanguageText", "TEXT_FUNCTIONS", "DESCRIPTION_FUNCTIONS", "LANGUAGE_PROGRAM")
+load_test_definitions("LanguageText", "TEXT_FUNCTIONS", "DESCRIPTION_FUNCTIONS", "LANGUAGE_PROGRAM", "read_library_group")
 load_test_definitions("LanguageTest", "EXCEPTION_FUNCTIONS", "FAULTS", "FAULTS_WITH_MISSING_FIELD", "MADE_EXCEPTIONS", "LANGUAGE_ARGUMENTS", "make_language_calls")
 load_test_definitions("LanguageRun", "find_thrown_types", "can_throw", "run_in_julia", "describe_wrong_index", "NUMBER_MESSAGES", "describe_in_julia", "define_struct_prints",
                       "define_in_julia", "sort_unions", "is_same", "has_reached_limit")
@@ -61,11 +61,30 @@ function compare_summaries()
     counts = compare_kept_objects(MersenneTwister(1), 6)
     @test counts.different == 0
     @test counts.checked >= 200 && counts.results >= 100 && counts.kept >= 20 && counts.fresh >= 20
+    counts = compare_kept_objects(MersenneTwister(1), 2; given_forms = OBJECT_FORMS)
+    @test counts.different == 0
+    @test all(>=(8), (counts.caught, counts.references, counts.scoped, counts.tasks))
+    count_faults(change!; options...) = compare_kept_objects(MersenneTwister(1), 2; change!, options...).different
     # The check finds a summary that misses what the result is, what it holds, or what an argument keeps. It also finds a result that is not fresh.
-    for change! in (summary -> summary.given = 0, summary -> summary.held = 0, summary -> foreach(empty!, (summary.keepers, summary.kept_objects)),
-                    summary -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES)
-        @test compare_kept_objects(MersenneTwister(1), 2; change!).different > 0
+    for change! in ((slot, summary) -> summary.given = 0, (slot, summary) -> summary.held = 0,
+                    (slot, summary) -> foreach(empty!, (summary.keepers, summary.kept_objects)),
+                    (slot, summary) -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES)
+        @test count_faults(change!) > 0
     end
+    # And it finds a wrong summary of the functions of one form.
+    for form in OBJECT_FORMS
+        @test count_faults(; given_forms = [form]) do slot, summary
+            is_function_of_form(form, slot) || return
+            summary.given = summary.held = 0
+            foreach(empty!, (summary.keepers, summary.kept_objects))
+        end > 0
+    end
+    # A summary that leaves out what the scoped values have at the start of the call is wrong for the methods that read them, and for a task, which keeps them.
+    leave_out(objects) = objects & ~(1 << (Compiler.SCOPED_OBJECT - 1) | 1 << (Compiler.SCOPED_PARTS - 1))
+    @test count_faults(; given_forms = filter(form -> form.name in ("with", "Task"), OBJECT_FORMS)) do slot, summary
+        summary.given, summary.held = leave_out(summary.given), leave_out(summary.held)
+        map!(leave_out, summary.kept_objects, summary.kept_objects)
+    end > 0
     counts = compare_call_depths(MersenneTwister(1), 10)
     @test counts.different == 0
     @test counts.exact >= 20 && counts.refused >= 5
