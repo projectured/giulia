@@ -1139,12 +1139,15 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     - A code with the written type `::Any` has its calls in an answer of its own kind (`ASK_PROPERTY_BODY`), and the search for callers did not read this kind. `main` has this part of the fault, also for a known struct.
     - An open use has the type `Any` without a question about the codes behind it, so nobody asked for their check. The server now asks for it at the edit, only in a program with an own `getproperty` or `setproperty!`.
   - **Fault 128: `uses` lost each name that an own method with a type parameter hands on,** as `getproperty(barrier::T, name::Symbol) where {T<:Wrap}`. The check of such a method knows no types. Its general code does, and the search reads that now.
-  - **The exact measures of the joined entry against the records of `main`,** with a trial seed of a4c8059c3 and 7459c5448 and without the last commits of `dictionaries`. Five rows of the entry are more than 2 % worse, and each one is about the
-    compiler that works on its own source: the memory of `CompilerRounds` 8.0 %, the compiler as a file with its source 5.3 %, a build without an edit 3.5 %, a build after an edit 3.3 %, and a round of `CompilerRounds` 2.7 %.
+  - **The exact measures of the joined entry against the records of `main`,** at the seeded commit 2a9354ba5. Six rows are more than 2 % worse, and the owner accepted them on 2026-12-25: five with the word for the land, in the window of the session
+    that coordinates the lands, and the size of the seed after it.
+    - The memory of `CompilerRounds` 8.0 %, the compiler as a file with its own source 5.7 %, a build without an edit 3.6 %, a build after an edit 3.3 %, a round of `CompilerRounds` 3.2 %, and the seed in git 2.05 %.
     - **The longer source is the cause.** It grew by 2.1 %. With the new source, also the compiler of `main` needs 521,064 kB in place of 482,872 kB and 2.3 % more instructions for a round, because one more search for free memory comes. For one
       source, the new compiler needs 0.01 % more memory and 0.5 % more instructions.
     - **Of the two rows of the build, about half comes with `dictionaries`:** `giulia build` finds the methods that a file can leave out.
-    - **Better are** `set --whole` after a change of one function (18.7 %), `uses` (8.3 %), `compare` (6.1 %) and `load` (1.5 to 5.8 %). A new method of a function with 300 methods that have an error needs 3.0 G instructions in place of 52.6 G.
+    - **Better are** `set --whole` after a change of one function (18.7 %), `uses` (8.4 %), `compare` (6.2 %) and `load` (1.5 to 5.8 %). A new method of a function with 300 methods that have an error needs 3.0 G instructions in place of 52.6 G.
+  - **The checks before the land, on 2026-12-25:** 68 near files with 17,201 checks, 88 random rounds of `properties`, `queries` and `field-renames` without a difference, and a seed of 5,038 functions that stays equal in the second clone. An early run
+    of all tests at GitHub had one red job, the reader with the seed 7010, and the last merge of `dictionaries` has its repair.
   - **A known limit of the lists:** when a merge gives the names of two fields of a struct to each other, no name is lost, so the answer has no `open_uses`. An open use `x.size` then reads the other field, and its tests run again.
 
 ### What this step needs, and what needs it
