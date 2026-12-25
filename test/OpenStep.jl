@@ -17,7 +17,7 @@ function list_open_steps(program, slot)
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
                              place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|collect_tuple|collect_list|collect_names|find_part|take_part|take_named_part|find_field|read_field|write_field|take_called_field|write_called_field|ask_fields|list_field_names|ask_type|convert_value)\b", code.text)
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|collect_tuple|collect_list|collect_names|find_part|take_part|take_named_part|find_field|read_field|write_field|take_called_field|take_field_at|write_called_field|ask_fields|list_field_names|ask_type|convert_value)\b", code.text)
     # `ismutable` and `isbits` ask about the type of a value.
     for question in (Compiler.ASK_HAS_IDENTITY, Compiler.ASK_IS_BITS)
         occursin("call i64 @describe_value(ptr %table, i64 $question, ", code.text) && push!(steps, "a question about the type of a value")

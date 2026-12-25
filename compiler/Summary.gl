@@ -1414,7 +1414,16 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         return
     end
     object = add_value_steps!(facts, checker, target.children[1])
-    if calls_method(target)
+    if is_property_place(target) && calls_method(target)
+        slot = checker.called_slots[target.target]
+        add_property_throw!(facts, checker, target)
+        add_select_step!(facts, checker, slot, target)
+        types = get_called_types(checker, slot)
+        arguments = [place_value!(facts, checker, object, target.children[1].type, types[1], target.children[1]), 0,
+                     place_value!(facts, checker, value, type, types[3], source)]
+        add_call_step!(facts, checker, target, slot, arguments)
+        return
+    elseif calls_method(target)
         slot = checker.called_slots[target.target]
         add_select_step!(facts, checker, slot, target)
         types = get_called_types(checker, slot)
@@ -1511,6 +1520,14 @@ function add_field_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     end
 end
 
+# The call of an own `getproperty` or `setproperty!` with a value of a union, such as `Union{Nothing,Label}`: each value that is not of the struct has no field.
+function add_property_throw!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    type = node.children[1].type
+    if type != 0 && is_open_type(checker.program, type)
+        add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    end
+end
+
 # The run process gives the value of an open use in a box when the type of the field needs one, and a part of a tuple with names always. When all fields
 # that it can find have one exact type, the code reads the value at its place. For `Tuple{Any,Int}`, the code gets a value of an open type and takes the parts out of it.
 function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
@@ -1563,15 +1580,17 @@ function describe_reference_field(checker::FunctionChecker, type::Int)
     return combine_texts([get_text(names, type), ".", get_text(names, layout.field_names[1])])
 end
 
-# The steps of a function that finds the fields of a struct by their names. A `getfield` with a symbol in the text is the use of a field.
+# The steps of a function that finds the fields of a struct by their names. A `getfield` or a `getproperty` with a symbol in the text is the use of a field.
 function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     requires(finds_fields(node.name))
     program = checker.program
-    has_symbol = takes_field_name(node.name) && node.children[2].kind == NODE_FIELD_NAME
+    has_symbol = takes_field_name(node.name) && has_field_symbol(node)
     if node.name == NAME_SETFIELD
         return add_setfield_steps!(facts, checker, node)
-    elseif node.name == NAME_GETFIELD && has_symbol
-        return add_value_steps!(facts, checker, get_field_use(node))
+    elseif node.name == NAME_SETPROPERTY
+        return add_setproperty_steps!(facts, checker, node)
+    elseif (node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY) && (has_symbol || get_field_use(program.names, node).kind == NODE_INDEX)
+        return add_value_steps!(facts, checker, get_field_use(program.names, node))
     end
     object = add_value_steps!(facts, checker, node.children[1])
     if takes_field_name(node.name) && !has_symbol
@@ -1579,18 +1598,24 @@ function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
     if node.type == 0
         return 0
-    elseif node.name == NAME_GETFIELD
+    elseif node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY
         return add_named_read_steps!(facts, checker, node, object)
     end
     type = get_asked_type(program, node)
-    if node.name == NAME_FIELDNAMES || node.name == NAME_FIELDCOUNT
+    if node.name == NAME_FIELDNAMES || node.name == NAME_FIELDCOUNT || node.name == NAME_PROPERTYNAMES
         if type == 0
             add_open_step!(facts, STEP_OPEN_USE, node.name, node.number)
+        end
+        if type == 0 && node.name != NAME_PROPERTYNAMES
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         end
-        if node.name == NAME_FIELDNAMES
+        if node.name != NAME_FIELDCOUNT && !hides_fields(program.names, node.name, type)
             add_make!(facts, checker, node.name, node)
         end
+    elseif hides_fields(program.names, node.name, type)
+        return 0
+    elseif finds_by_number(node) && type != 0 && !has_empty_field(checker, type)
+        return 0                             # the count of the fields gives the answer
     elseif has_symbol && type == 0
         add_open_step!(facts, STEP_OPEN_USE, make_field_slot(program.names, node.children[2].name), node.number)
     elseif !has_symbol
@@ -1608,12 +1633,17 @@ function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     return 0
 end
 
-# The steps of `getfield(value, name)` for a name that is a value. The run process gets the value and gives the field as values of an open type.
+# The steps of `getfield(value, name)` or of `getproperty(value, name)` for a name or a number that is a value. The run process gets the value and gives the field as values of an open type.
 function add_named_read_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, object::Int)
     program = checker.program
     type = node.children[1].type
     struct_type = find_field_struct(program, type)
-    add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    if finds_by_number(node)
+        struct_type = find_struct_at(program, type)
+        add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
+    else
+        add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    end
     if type != NAME_NAMED_TUPLE && !is_tuple_type(program.names, type) && (struct_type == 0 || has_empty_field(checker, struct_type))
         # The name is a value, so a field of each struct can be the one that the run finds.
         add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
@@ -1694,6 +1724,67 @@ function add_setfield_steps!(facts::LocalFacts, checker::FunctionChecker, node::
         end
     end
     return value
+end
+
+# The steps of `setproperty!(value, name, new_value)`, which gives the value that the field then has. A symbol in the text writes the field as an assignment does. Without one, the
+# whole object changes, and the run process can change the new value into each type of numbers.
+function add_setproperty_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    use = make_field_use(node)
+    source = node.children[3]
+    if node.children[2].kind == NODE_FIELD_NAME
+        value = add_value_steps!(facts, checker, source)
+        assignment = Node(NODE_ASSIGNMENT, 0, [use, source], node.first, node.last, node.line, node.number, 0, 0)
+        add_given_value_steps!(facts, checker, assignment, use, 0, value, source.type)
+        return get_written_value!(facts, checker, value, node)
+    end
+    object = add_value_steps!(facts, checker, node.children[1])
+    add_value_steps!(facts, checker, node.children[2])
+    value = add_value_steps!(facts, checker, source)
+    type = node.children[1].type
+    if node.type == 0 || type == 0
+        return value
+    end
+    for exception in [NAME_FIELD_ERROR, NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
+        add_throw!(facts, checker, exception, node)
+    end
+    add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, VALUE_FIELD_SLOT), node.number)
+    placed = place_value!(facts, checker, value, source.type, NAME_ANY, source)
+    struct_type = find_field_struct(program, type)
+    if struct_type != 0
+        field_types = get_layout!(checker, struct_type).field_types
+        for field_type in field_types
+            add_change_make!(facts, checker, source.type, field_type, node)
+            if find_placed_type(program, source.type, field_type) != 0
+                add_make!(facts, checker, field_type, node)
+            end
+        end
+        add_part_boxes!(facts, checker, source.type, field_types, node)
+    elseif can_be_tuple(program.names, source.type) || can_be_number(program, source.type)
+        add_make!(facts, checker, node.name, node)
+    end
+    if object != 0
+        add_step!(facts, STEP_STORE, object, placed, node)
+    end
+    return get_written_value!(facts, checker, value, node)
+end
+
+# What a `setproperty!` gives. A value that holds no object can be one behind the change into the type of the field: a number in a box, which the field holds too.
+function get_written_value!(facts::LocalFacts, checker::FunctionChecker, value::Int, node::Node)
+    if value == 0 && node.type != 0 && can_hold_object(checker.program, node.type)
+        return get_constant_value!(facts, node)
+    end
+    return value
+end
+
+# Whether a value of a type can be a number, a `Char` or a `Bool`, which change into the type of a place.
+function can_be_number(program::Program, type::Int)
+    for number in FIRST_TYPE:NAME_BOOL
+        if type != 0 && can_meet(program, type, number) && (is_real_type(number) || number == NAME_CHAR)
+            return true
+        end
+    end
+    return false
 end
 
 # A `for` over a range or over a text has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
@@ -1995,7 +2086,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for child in node.children
             push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
         end
+        if kind == NODE_CALL && is_property_name(node.name)
+            add_property_throw!(facts, checker, node)
+        end
         return add_method_steps!(facts, checker, node, arguments)
+    elseif kind == NODE_FIELD_NAME
+        return 0                             # the name in the call of an own `getproperty`
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
@@ -2338,6 +2434,13 @@ const OPEN_CALL_SLOT = "the call of a value"
 
 # The call of a closure gets the closure as its first value, and a method of a struct gets the struct.
 function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    if calls_computed_new(node)
+        for part in node.children[1].children
+            if part.kind == NODE_CALL
+                add_value_steps!(facts, checker, part)
+            end
+        end
+    end
     if node.name != 0
         return add_value_steps!(facts, checker, node.children[2])
     end

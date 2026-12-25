@@ -368,7 +368,7 @@ const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|a
 has_constant_box(text) = contains(text, r"^@b\$0_"m)
 # These take memory only for a value that needs a box, for a number that changes, or for the last index of a value of an open type, which the code does not say.
 # The run at level 2 checks a method that has one and makes nothing.
-const FIELD_CALL = r"call [^\n]*@(read_field|write_field|take_called_field|write_called_field|convert_value|compute_operation)\("
+const FIELD_CALL = r"call [^\n]*@(read_field|write_field|take_called_field|take_field_at|write_called_field|convert_value|compute_operation)\("
 
 "The bytes and the alignment of a value of a type of LLVM, as `{ i64, [2 x i32], ptr }`, from the place in the text on, and the next place."
 function read_type_size(text, place = 1)

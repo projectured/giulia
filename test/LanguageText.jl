@@ -91,6 +91,11 @@ const TYPE_PARAMETER_PROGRAM = """
         function Couple(first::K) where {K}
             return new{K,Item}(first, nothing, Couple{K,<:Item}[])
         end
+
+        function Couple(first, others::Vector{Couple{K,<:Item}}) where {K}
+            second = others[1].second
+            return new{K, typeof(second)}(first, second, others) # the second type is that of a value
+        end
     end
 
     abstract type Base{K, V} end
@@ -486,7 +491,7 @@ const PIECES = [
     "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
     "::Union{Box{Int},Box{Bool},Nothing}", "::Int{Int}", "::Any{Int}", "::Nothing{Int}", "::Tuple{Int}", "::length{Int}", "::Cint{Int}", "::Box{Cint}", "::Vector{Cint}", "::Box{Vector}", "::Type{Type{Int}}", "::Box{Val{:a}}", "::Box{:a}", "::Vector{:a}", "::Vector{<:Any}", "::x{Int}",
     "Val(:a)", "Val(1)", "Val(x)", "Val()", "Val(x, x)", "Val{:a}()", "Val{:a}(x)", "Val{:a}(; x)", "Val{1}()", "Val{x}()", "Val{:a}", "Vector{Int}()", "Union{Int,Bool}(x)", "Type{Int}(x)", "Type(x)", "Int{Int}(x)", "Type", "Val", "Vector", "Vector[]", "Type = 1", "Val = 1", "Val -> 1",
-    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
+    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "new{typeof(x)}(x)", "new{ typeof( x ) , Int }(x, x)", "new{Int,typeof(x)}(x)", "new{typeof(x)}()", "new{typeof(x)}", "new{typeof(1)}(x)", "new{typeof(f)}(x)", "new{typeof(x, x)}(x)", "new{typeof()}(x)", "new{f(x)}(x)", "new{typeof(x),<:Int}(x, x)", "new{typeof(x),1}(x)", "new{typeof(x)}(x; a = 1)", "new{Vector{typeof(x)}}(x)", "Box{typeof(x)}(x)", "Box{typeof(x)}", "::Box{typeof(x)}", "Vector{typeof(x)}(undef, 1)", "x isa typeof(x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
     "hasmethod(f, Tuple{Box{Int}})", "hasmethod(f, Tuple{<:Int})", "hasmethod(f, Tuple{Val{:a}, Type{Int}})", "hasmethod(f, Tuple{Int}) where T", "ccall((:f, L), Ptr{Box{Int}}, ())",
     "const A = Int", "const A = Cint", "const A = Box{Int}", "const A = Box{<:Int}", "const A = Union{Int,Bool}", "const A = Vector", "const A = Vector{T} where T", "const A = Vector{T} where {T}", "const A = nothing", "const A = length", "const A = Box{Int}(1)", "const A = Tuple{Int}", "const A{T} = Vector{T}",
     "abstract type A{T} end", "abstract type A{T} <: B{T} end", "abstract type A{T<:B} <: C end", "abstract type A{} end", "abstract type A{T, T} end", "abstract type A{T} x end", "struct B{T} x::T end", "struct B{T}x::T end", "struct B{T}<:A{T}x::T end", "struct B{T}<:A x::T end", "struct B{T}\n x::T\nend", "mutable struct B{K, V<:Item} <: C{K,V}\n x::Vector{V}\nend",

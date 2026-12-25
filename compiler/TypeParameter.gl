@@ -224,6 +224,25 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
 end
 
+# The same for the type of an argument of the function `name`. `Type{Label}` is such a type, and it can be a member of a union there. The functions of the language have
+# methods of Julia with such types, so a method of them has none yet.
+function describe_unchecked_argument(names::TextTable, name::Int, type::Int)
+    if !has_type_of_type_member(names, type) || !has_program_methods(name)
+        return describe_unchecked_type(names, type)
+    end
+    for member in get_member_types(names, type)
+        part = member
+        if is_type_of_type(names, member)
+            part = get_part_type(names, get_type_of_value(names, member))
+        end
+        message = describe_unchecked_type(names, part)
+        if message != ""
+            return message
+        end
+    end
+    return ""
+end
+
 # The type in braces, or the type of a limit or of a part that repeats in braces.
 function get_part_type(names::TextTable, part::Int)
     if is_limit(names, part)

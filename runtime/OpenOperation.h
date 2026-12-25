@@ -912,18 +912,25 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
     return false;
 }
 
-// The first walk counts the parts and the second one finds the size of the tuple. The third one writes the types, because a search for free memory reads them when
-// the last one makes a tuple for a part.
+// The first walk finds the types of the parts, which say how large the tuple is. The tuple gets them before the second walk, because a search for free memory reads them when
+// this walk makes a tuple for a part. The list of the types stays for the next tuple, with 4 bytes for each part of the largest one.
 static char *collect_tuple(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types) {
+    static int32_t *part_types;
+    static int64_t room;
     const SourceWalk start = {.sources = values, .are_lists = are_lists, .types = types, .source_count = count};
     int64_t part_count = 0;
-    for (SourceWalk walk = start; find_next_source_part(table, &walk);) part_count++;
+    for (SourceWalk walk = start; find_next_source_part(table, &walk);) {
+        if (part_count == room) {
+            room = 2 * room + 16;
+            part_types = reallocate(part_types, room * sizeof *part_types);
+        }
+        part_types[part_count++] = (int32_t)walk.type;
+    }
     TuplePart part = {.end = get_values_place(part_count)};
-    for (SourceWalk walk = start; find_next_source_part(table, &walk);) add_part(table, &part, walk.type);
+    for (int64_t index = 0; index < part_count; index++) add_part(table, &part, part_types[index]);
     Tuple *tuple = (Tuple *)make_object(table, type, part.end);
     tuple->count = part_count;
-    int64_t index = 0;
-    for (SourceWalk walk = start; find_next_source_part(table, &walk);) tuple->types[index++] = (int32_t)walk.type;
+    if (part_count) memcpy(tuple->types, part_types, part_count * sizeof *part_types);
     part = (TuplePart){.tuple = tuple};
     for (SourceWalk walk = start; find_next_source_part(table, &walk);) {
         const char *value = walk.inline_type ? make_open_value(table, walk.inline_type, walk.value) : walk.value;
