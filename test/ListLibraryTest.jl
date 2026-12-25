@@ -239,7 +239,8 @@ const LIST_PROGRAM = LIST_TYPES * """
     end
     function run_sizes(text::String)
         numbers = read_numbers(text)
-        return string(size(numbers), size(numbers, 1), size(numbers, 2), size(Track(numbers)), size(Track(numbers), 1), size(Steps(4), 3), lastindex((1, text)), lastindex(()), lastindex(numbers, 1), lastindex(Steps(4), 1), lastindex(Track(numbers), 2))
+        sizes = string(size(numbers), size(numbers, 1), size(numbers, 2), size(Track(numbers)), size(Track(numbers), 1), size(Steps(4), 3), lastindex((1, text)), lastindex(()), lastindex(numbers, 1), lastindex(Steps(4), 1), lastindex(Track(numbers), 2))
+        return join_texts([sizes, try_call(() -> size(numbers, 0)), try_call(() -> size(Steps(4), -1))], "; ")
     end
     """
 

@@ -37,7 +37,7 @@ function findfirst₆₈₇₅(test::F, items::A)::Union{Nothing,Int} where {F<:
 end
 
 # Keep only the items for which the test is `true`, in their order.
-function filter!₇₀₈₉(test::F, items::Vector{T})::Vector{T} where {F, T}
+function filter!₇₁₂₃(test::F, items::Vector{T})::Vector{T} where {F, T}
     kept = 0
     for item in items
         items[kept + 1] = item
@@ -49,7 +49,7 @@ function filter!₇₀₈₉(test::F, items::Vector{T})::Vector{T} where {F, T}
 end
 
 # The item for which the function gives the largest value, and the first one of them.
-function argmax₇₀₉₀(measure::F, items::A)::T where {F, T, A<:AbstractVector{T}}
+function argmax₇₁₈₀(measure::F, items::A)::T where {F, T, A<:AbstractVector{T}}
     if length(items) == 0
         throw(ArgumentError("reducing over an empty collection is not allowed"))
     end
@@ -66,7 +66,7 @@ function argmax₇₀₉₀(measure::F, items::A)::T where {F, T, A<:AbstractVec
     return best
 end
 
-function argmax₇₀₉₀(measure::F, items::Tuple)::Any where {F}
+function argmax₇₁₈₀(measure::F, items::Tuple)::Any where {F}
     if length(items) == 0
         throw(ArgumentError("reducing over an empty collection is not allowed"))
     end
@@ -84,8 +84,8 @@ function argmax₇₀₉₀(measure::F, items::Tuple)::Any where {F}
 end
 
 # The function that `==(x)` gives.
-struct EqualTo₇₀₉₁{T} <: Function
-    x₇₀₉₂::T
+struct EqualTo₇₁₈₁{T} <: Function
+    x₇₁₈₃::T
 end
 
 function (test::EqualTo{T})(value::S) where {T, S}
@@ -107,52 +107,16 @@ function any₆₈₇₃(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,
 end
 
 # Whether the test is `true` for each item of the list. The items after the first one without it get no test.
-function all₇₀₉₈(test::F, items::A)::Bool where {F, A<:AbstractVector}
+function all₇₁₈₂(test::F, items::A)::Bool where {F, A<:AbstractVector}
     for item in items
         test(item) || return false
     end
     return true
 end
 
-function all₇₀₉₈(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,Tuple}}
+function all₇₁₈₂(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,Tuple}}
     for item in items
         test(item) || return false
     end
     return true
-end
-
-# The smallest item, by `min`. So `NaN` is smaller than each other number, as in Julia.
-function minimum₇₁₁₀(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}
-    check_not_empty(length(items))
-    least = items[1]
-    for place in 2:length(items)
-        least = min(least, items[place])
-    end
-    return least
-end
-
-# The smallest result of a function for the items. No written type can name the result of `measure`.
-function minimum₇₁₁₀(measure::F, items::A)::Any where {F, A<:Union{AbstractVector,NamedTuple,Tuple}}
-    check_not_empty(length(items))
-    least = measure(items[1])
-    for place in 2:length(items)
-        least = min(least, measure(items[place]))
-    end
-    return least
-end
-
-function check_not_empty₇₁₁₁(count::Int)
-    if count == 0
-        throw(ArgumentError("reducing over an empty collection is not allowed; consider supplying `init` to the reducer"))
-    end
-    return nothing
-end
-
-# The results of a function for the parts of a tuple.
-function map₇₁₁₂(change::F, items::Tuple)::Tuple where {F}
-    results = Any[]
-    for item in items
-        push!(results, change(item))
-    end
-    return (results...,)
 end

@@ -1,7 +1,7 @@
 # `Some{T}`, a value that is there also when it is `nothing`, and `something`, the first value that is there.
 
-struct Some₇₀₉₅{T}
-    value₇₀₉₇::T
+struct Some₇₁₈₅{T}
+    value₇₁₈₇::T
 end
 
 # `Some(1)`, or only the value when the text around it says the type.
@@ -16,33 +16,33 @@ function Base.show(io::IO, some::Some{T})::Nothing where {T}
     return nothing
 end
 
-function something₇₀₉₆(value::T) where {T}
+function something₇₁₈₆(value::T) where {T}
     return value
 end
 
-function something₇₀₉₆(value::Nothing)
+function something₇₁₈₆(value::Nothing)
     throw(ArgumentError("No value arguments present"))
 end
 
-function something₇₀₉₆(value::Some{T}) where {T}
+function something₇₁₈₆(value::Some{T}) where {T}
     return value.value
 end
 
-function something₇₀₉₆(value::A, other::B) where {A, B}
+function something₇₁₈₆(value::A, other::B) where {A, B}
     if value === nothing
         return something(other)
     end
     return something(value)
 end
 
-function something₇₀₉₆(value::A, other::B, last::C) where {A, B, C}
+function something₇₁₈₆(value::A, other::B, last::C) where {A, B, C}
     if value === nothing
         return something(other, last)
     end
     return something(value)
 end
 
-function something₇₀₉₆(value::A, other::B, third::C, last::D) where {A, B, C, D}
+function something₇₁₈₆(value::A, other::B, third::C, last::D) where {A, B, C, D}
     if value === nothing
         return something(other, third, last)
     end

@@ -572,6 +572,14 @@ const OPEN_ITERATES = COLLECTIONS * """
         end
         return string(name_item(next[1]), typeof(next[2]), next[2])
     end
+    # The names of the fields are symbols, also beside an `iterate` that can take an unknown value.
+    function walk_names(value)
+        text = ""
+        for name in fieldnames(typeof(value))
+            text = string(text, name, isdefined(value, name), hasfield(typeof(value), name), ";")
+        end
+        return text
+    end
     @noinline function hide(value)
         return value
     end
@@ -585,6 +593,7 @@ const OPEN_STATES = ["1", "2", "3", "0", "-1", "9223372036854775807", "nothing",
     # `first, second = node` does not call `iterate` yet, and two nodes are never the same in two runs.
     calls = ["$name(hide($value))" for name in ("walk", "walk_parts", "walk_twice", "step") for value in OPEN_VALUES if !(contains(name, r"parts|twice") && startswith(value, "Node"))]
     append!(calls, ["string(walk_vector($value))" for value in ("Stack([1, 2])", "[4, 5]", "nothing", "Stack(Int[])")])
+    append!(calls, ["walk_names(hide($value))" for value in ("Head(1, End())", "Money(3)", "Plain(1)", "End()")])
     @test find_call_differences(OPEN_ITERATES, calls) == []
     # The run searches the memory at each new value, and the loop keeps its values through each search.
     @test withenv(() -> find_call_differences(OPEN_ITERATES, filter(contains(r"^(walk|step)"), calls)), "GIULIA_SEARCH_EACH" => "1") == []

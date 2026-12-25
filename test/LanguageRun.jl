@@ -308,7 +308,8 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return replace(exception.msg, "$program_module." => "")
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     # Julia makes some of these exceptions without the value.
-    exception isa BoundsError && return !isdefined(exception, :a) || exception.a isa Union{Array,Tuple,NamedTuple,String} ? "the index " : "a value of "
+    # A pair comes here from `a, b, c = pair`, which reads its parts by their index.
+    exception isa BoundsError && return !isdefined(exception, :a) || exception.a isa Union{Array,Tuple,NamedTuple,String,Pair} ? "the index " : "a value of "
     exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "
