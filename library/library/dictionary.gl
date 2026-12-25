@@ -270,6 +270,11 @@ function empty!₆₈₇₁(dictionary::D)::D where {D<:StoredDict}
     return dictionary
 end
 
+# The program expects `count` entries. Each list of a dictionary grows by two times when it is full, so the hint changes nothing.
+function sizehint!₇₁₆₈(dictionary::D, count::Int)::D where {D<:AbstractDict}
+    return dictionary
+end
+
 function Base.copy(dictionary::Dict{K,V})::Dict{K,V} where {K, V}
     return copy_entries!(Dict{K,V}(), dictionary)
 end

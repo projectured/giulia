@@ -165,7 +165,8 @@ end
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
-- **What is missing:** `Dict("a" => 1, "b" => 2)` with two pairs or more as arguments, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `sizehint!`; `convert` of a dictionary, so a field
+- **`sizehint!(dictionary, count)`** gives the dictionary back and changes nothing, because its lists grow by two times when they are full.
+- **What is missing:** `Dict("a" => 1, "b" => 2)` with two pairs or more as arguments, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `convert` of a dictionary, so a field
   `Dict{String,Any}` takes no `Dict{String,Int}`.
 
 ## `Ref`

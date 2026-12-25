@@ -185,6 +185,14 @@ const USES = [
         e = IdDict{Any,Any}(:b => 6)
         return string(a["a"], typeof(a) === Dict{String,Int}, b[:i], c[1.0].second, length(c), d[:a], typeof(d) === IdDict{Symbol,Int}, e[:b], typeof(e) === IdDict{Any,Any})
         """,
+    "dict with a hint about its size" => """
+        a = Dict{Int,Int}(1 => 2)
+        b = sizehint!(a, 100)
+        b[3] = 4
+        c = sizehint!(IdDict{Any,Any}(), length(a))
+        c[:a] = 5
+        return string(a === b, length(a), a[1], a[3], length(c), c[:a])
+        """,
     "dict in a field of an open value, with a tuple as the key" => """
         key = (UInt64(7104739804277045943), 1)
         layouts = NamedTuple[(; spans = Any[1], by_key = Dict{Any,Any}(key => (; kind = :text, key = key, x = 0)), width = 7)]
