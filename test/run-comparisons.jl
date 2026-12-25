@@ -25,7 +25,7 @@
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
-#              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the four tests such as `isabstracttype`,
+#              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the five tests such as `isabstracttype`,
 #              `subtypes` and `list_argument_types` too
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names

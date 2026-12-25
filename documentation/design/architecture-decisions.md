@@ -5183,7 +5183,8 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
 - **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
   `supertype(Vector{Int})`.
-- **One answer of the values stays wrong:** `NamedTuple isa DataType` is `true`, because the language has no type `UnionAll`. The questions about a type have the answer of Julia for `NamedTuple`.
+- **`isbitstype(T)`** came on 2026-12-25 by an order of the owner, for a test of the cells of the editor. `isbitstype(typeof(value))` is `isbits(value)`. In Julia, the type of a closure names the type of the value in each of its
+  variables. Here, the type of a closure does not say it for a variable of an open type, so the question has no right answer for such a closure. It is an error of the edit, or ends the run.
 - **Rejected:** a constant list in the code of each caller. Then each new type compiles the callers of `subtypes`.
 - **Rejected:** a search in the program table by the run process. It would find types that the program does not have any more, and the record of a test could not say what it read.
 - **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
@@ -5252,8 +5253,24 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **It stands above `DataType` as `AbstractChar` stands above `Char`.** So the selection of a method, `isa`, a union, a limit of a type parameter and the change of a value in a place need no rule of their own.
 - **It is no other name for `DataType`.** Then `f(kind::Type)` and `f(kind::DataType)` would be one method, and Julia has two. And `Type{Int}`, which selects a method by the type, needs a type above it later.
 - **A place of the type `Type` holds a box,** as each place of an open type does. The value in it is the address of the description, as in a place of the type `DataType`.
-- **`Type` is no value.** In Julia it is a `UnionAll`, so `Type isa DataType` is `false`, and the language has no type for such values. The check refuses the name as a value, as it does for `Vector`. When only the run knows
+- **`Type` is no value.** The check refuses the name as a value, as it does for `Vector`. When only the run knows
   the struct, `fieldtype` of such a field ends the run. For this, the description of `Type` has the kind of a union with the one member `DataType`.
-- **The functions that find fields take a value of the type `Type`,** because each such value is a `DataType` in the language.
+- **The functions that find fields take a value of the type `Type`,** because each such value is a type.
 - **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
+
+## 229. `NamedTuple` as a value has the type `UnionAll`
+
+**Built** on 2026-12-25 for the fault that [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types) names
+([Type.gl](../../compiler/Type.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl), [TypeQuestion.h](../../runtime/TypeQuestion.h)). **The owner** ordered the type for the value `NamedTuple` on 2026-12-25. The points below are
+proposals of the assistant. [language.md](../package/compiler/language.md#a-type-as-a-value) has the rules for a program.
+
+- **The problem:** `NamedTuple isa DataType` was `true`, `DataType[NamedTuple]` was no error, and `pick(NamedTuple)` selected the method for a `DataType`. Julia has another answer for each.
+- **`UnionAll` stands below `Type`, beside `DataType`.** So the selection of a method, `isa`, a union and a place of the type `Type` need no rule of their own.
+- **A value has the same form as a `DataType`:** the address of the description. Only the number of the type before the value in a box is another one. So the print, the hash and the functions that take a type read both in one way.
+- **One function says which of the two types a type has,** `get_type_of_type` in the compiler, and `is_type_of_many` in the run process. A later step can give `Vector` and `Box` this type there.
+- **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
+- **The description of `Type` names both types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
+- **A type parameter as a value keeps the type `DataType` in a general code.** The run ends before such a code can use a type parameter that stands for `NamedTuple`, so no value has a wrong type.
+- **Rejected:** `NamedTuple` as no value, as `Vector` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
+- **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.

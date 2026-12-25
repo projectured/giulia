@@ -320,7 +320,7 @@ A list of types is the entry of a slot that only the run process reads, as the b
 
 The list starts with the count of its types. Each type has two numbers:
 
-- the slot of the type; below 0 for a type that is no value of the language, such as `Box`; and 0 for a type with a type parameter of a method. The run ends when it reaches one of the last two.
+- the slot of the type; below 0 for a type that an array of the type `Vector{DataType}` can not hold, such as `Box` or `NamedTuple`; and 0 for a type with a type parameter of a method. The run ends when it reaches one of the last two.
 - the slot of the list below it, when it is an abstract type without braces or a family of abstract types such as `Holder`, and else 0.
 
 A caller holds only the number of the slot. So a new struct below `Item` compiles the list `below Item` again, and no caller. For a type that only the run knows, the code names the slot `below Any`. The process then goes from list

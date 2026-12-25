@@ -651,9 +651,9 @@ function add_object_uses!(uses::Vector{ObjectUse}, node::Node)
     end
 end
 
-# The type that a value of the type `DataType` is. A type that only the run knows can be each one.
+# The type that a value of the type `DataType` or `UnionAll` is. A type that only the run knows can be each one.
 function find_named_type(object::Node)
-    if object.type != NAME_DATA_TYPE
+    if !is_type_of_types(object.type)
         return 0
     elseif object.kind == NODE_NAME && object.target == 0
         return object.name

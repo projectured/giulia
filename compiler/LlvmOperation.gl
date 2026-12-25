@@ -875,7 +875,7 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
             seed = get_type_number!(writer, type)
         end
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", seed, ")"])
-    elseif is_open_type(checker.program, type) || type == NAME_DATA_TYPE
+    elseif is_open_type(checker.program, type) || is_type_of_types(type)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", write_converted!(writer, value, type, NAME_ANY), ")"])
     elseif is_vector_type(checker.program.names, type) || (!is_plain_type(type) && get_layout!(checker, type).is_mutable)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OBJECT_NUMBER), "(ptr %table, ptr ", value, ")"])
@@ -1493,7 +1493,7 @@ function write_value_question!(writer::LlvmWriter, node::Node)::String
     if node.children[2].type == NAME_NOTHING_TYPE
         value = "null"
     end
-    if node.children[3].type == NAME_DATA_TYPE
+    if is_type_of_types(node.children[3].type)
         index = add_value!(writer, ["ptrtoint ptr ", index, " to i64"])
     end
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_DESCRIBE_VALUE), "(ptr %table, i64 ", question, ", ptr ", value, ", i64 ", index, ")"])
@@ -1517,7 +1517,7 @@ function get_part_kind(type::Int)
         return PART_CHARACTER
     elseif type == NAME_BOOL
         return PART_BOOL
-    elseif type == NAME_DATA_TYPE
+    elseif is_type_of_types(type)
         return PART_TYPE
     end
     return PART_TEXT
@@ -1532,7 +1532,7 @@ function write_part_word!(writer::LlvmWriter, type::Int, value::String)
         return add_value!(writer, ["bitcast double ", wide, " to i64"])
     elseif type == NAME_SYMBOL
         return value
-    elseif type == NAME_STRING || type == NAME_DATA_TYPE
+    elseif type == NAME_STRING || is_type_of_types(type)
         return add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
     elseif type == NAME_NOTHING_TYPE
         return add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, "nothing"), " to i64"])
