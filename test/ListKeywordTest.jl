@@ -16,7 +16,9 @@ const KEYWORDS_START = TEXT_FUNCTIONS * """
         elseif exception isa UndefKeywordError
             return string("UndefKeywordError ", exception.var)
         elseif exception isa TypeError
-            return string("TypeError ", exception.context, " ", exception.got)
+            io = IOBuffer()
+            showerror(io, exception)
+            return String(Base.take!(io))
         end
         return string(typeof(exception))
     end
@@ -39,6 +41,9 @@ function find_value_differences(methods, values)
     return [(values[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in differences]
 end
 
+"The errors of the reader in a text, each with the text of its place."
+find_text_errors(text) = Compiler.read_definitions(text, Compiler.make_program().names).error_messages
+
 "The errors of the program with one method more, without the slot and the line."
 find_body_errors(body, methods) = [message for (_, _, message) in find_errors(ask_about(KEYWORDS_START * methods * "function f(x::Int, o::@NamedTuple{a::Int}, u::NamedTuple)\n$body\nend\n"))]
 
@@ -50,11 +55,11 @@ hide_lists(values) = [replace(value, r"\b([A-Z])\.\.\." => s"hide_names(\1)...")
 const NAMED_LISTS = [
     "(; O...)", "(; E...)", "(; E..., E...)", "(; O..., M...)", "(; M..., O...)", "(; M..., T...)", "(; T..., M...)", "(; b = 1, M...)", "(; M..., b = 1)", "(; b = 1, M..., c = 2)",
     "(; b = \"x\", M..., T...)", "(; O..., d = hide(3))", "(; d = hide(3), M..., a = hide(\"x\"))", "(; (a = 1, b = 2)..., O...)", "(; (; O..., b = 1)..., a = 3)", "(; O...).a", "(; M..., O...).a",
-    "(; M..., O..., d = 1).d", "length((; M..., T...))", "(; O...) === O", "(; M..., a = 1) == (b = 5, a = 1, z = 7)", "typeof((; O..., b = 2.5))"]
+    "(; M..., O..., d = 1).d", "length((; M..., T...))", "(; O...) === O", "(; M..., a = 1) == (b = 5, a = 1, z = 7)"]
 
 @testset "a tuple with names from lists" begin
     @test find_value_differences("", [NAMED_LISTS; hide_lists(NAMED_LISTS)]) == []
-    @test find_value_differences("", ["(; hide(O)...)", "(; hide(M)..., a = 1)"]) == []
+    @test find_value_differences("", ["(; hide(O)...)", "(; hide(M)..., a = 1)", "typeof((; O..., b = 2.5))"]) == []
 end
 
 # ------------------------------------------------------------------------------------------------------------- the call with keywords from a value
@@ -114,8 +119,25 @@ const CALLED_METHODS = """
         show_nothing(log; names...)
         return log
     end
+    function show_plain(log::Vector{Int})
+        push!(log, 5)
+        return
+    end
+    function list_plain(names::NamedTuple)
+        log = Int[]
+        try
+            show_plain(log; names...)
+        catch exception
+            push!(log, 6)
+        end
+        return log
+    end
     # The order of the values and of the default values.
     function note(log::Vector{String}, name::String, value)
+        push!(log, name)
+        return value
+    end
+    function note(log::Vector{String}, name::String, value::Int)
         push!(log, name)
         return value
     end
@@ -141,7 +163,7 @@ const LIST_KEYWORD_CALLS = [
     "fill_up(1; O..., b = nothing)", "fill_plain(1; E...)", "fill_plain(1, 2; O...)", "gather(1; O...)", "gather(1, 2, 3; O...)", "gather(\"a\"; E...)", "gather(\"a\"; O...)",
     "gather(\"a\", 1; E...)", "gather((1, 2, 3)...; O...)", "gather((\"a\",)...; O...)", "gather((\"a\",)...; E...)", "keep(1; O...)", "keep(1; E...)", "keep(\"y\"; X..., b = [\"z\"])",
     "keep(hide(1); O...)", "call_later(; O...)", "call_later(; O..., action = value -> value + 1)", "call_later(; (action = value -> value * 2,)..., O...)", "Point(; E...).x",
-    "Point(; (x = 5,)...).x", "Point(4; E...).x", "list_shown(O)", "list_shown(E)", "list_order(E)", "list_order((b = \"x\",))", "list_order((c = 5,))", "list_order(U)"]
+    "Point(; (x = 5,)...).x", "Point(4; E...).x", "list_shown(O)", "list_shown(E)", "list_plain(O)", "list_plain(E)", "list_order(E)", "list_order((b = \"x\",))", "list_order((c = 5,))", "list_order(U)"]
 
 # The compiler refuses these calls when it knows the names.
 const REFUSED_LIST_KEYWORD_CALLS = [
@@ -174,11 +196,11 @@ const KEYWORD_LIST_ERRORS = [
     "return needs(1; (b = 1,)...)" => ["needs(Any) needs the keyword a"],
     "return none(1; o...)" => ["none(Any) has no keyword a"],
     "return draw(1; x...)" => ["`...` behind a `;` needs a tuple with names, x gives Int"],
-    "return (; x...)" => ["`...` behind a `;` needs a tuple with names, x gives Int"],
-    "return length(\"a\"; u...)" => ["the call of `length` with keywords from a value is not in the language yet; write each keyword"]]
+    "return (; x...)" => ["`...` behind a `;` needs a tuple with names, x gives Int"]]
 
 @testset "the errors of a call with keywords from a value" begin
     @test [body => found for (body, expected) in KEYWORD_LIST_ERRORS for found in [find_body_errors(body, CALLED_METHODS)] if found != expected] == []
+    @test find_text_errors("function f(names::NamedTuple)\n    return length(\"a\"; names...)\nend\n") == ["`names...`: the call of `length` with keywords from a value is not in the language yet; write each keyword"]
 end
 
 # ----------------------------------------------------------------------------------------------------------- a method that takes each other keyword
@@ -285,15 +307,14 @@ const REFUSED_OTHER_KEYWORD_CALLS = [
     @test find_value_differences(OTHER_KEYWORD_METHODS, hide_lists([filter(contains("..."), OTHER_KEYWORD_CALLS); REFUSED_OTHER_KEYWORD_CALLS])) == []
 end
 
-const OTHER_KEYWORDS_USE = "a method can only give its other keywords to a call, as `options...` behind a `;`, and count them with `length(options)`"
+const OTHER_KEYWORDS_USE = "`options`: a method can only give its other keywords to a call, as `options...` behind a `;`, and count them with `length(options)`"
 
 @testset "the errors of a method that takes each other keyword" begin
-    find_definition_errors(text) = [message for (_, _, message) in find_errors(ask_about(text))]
     for use in ["options.a", "options[1]", "options", "string(options)", "options == (;)", "(options, 1)", "(; options)", "count_all(; a = options)", "length(options, 1)"]
-        @test find_definition_errors("function f(x; options...)\n    return $use\nend\n") == [OTHER_KEYWORDS_USE]
+        @test find_text_errors("function f(x; options...)\n    return $use\nend\n") == [OTHER_KEYWORDS_USE]
     end
-    @test find_definition_errors("function f(x; options...)\n    for option in options\n    end\n    return 1\nend\n") == [OTHER_KEYWORDS_USE]
-    @test find_definition_errors("function f(x; options..., a = 1)\n    return 1\nend\n") == ["a keyword with `...` takes each other keyword of a call, so write it as the last one"]
+    @test find_text_errors("function f(x; options...)\n    for option in options\n    end\n    return 1\nend\n") == [OTHER_KEYWORDS_USE]
+    @test find_text_errors("function f(x; options..., a = 1)\n    return 1\nend\n") == ["`options...`: a keyword with `...` takes each other keyword of a call, so write it as the last one"]
 end
 
 # ----------------------------------------------------------------------------------------------------------- a new keyword compiles no caller

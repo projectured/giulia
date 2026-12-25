@@ -655,10 +655,10 @@ function check_function_once!(checker::FunctionChecker)
     slot = checker.slot
     tree = checker.tree
     name = get_text(program.names, tree.name)
-    # The default constructor has the types of the fields, and an inner method takes its place.
+    # The default constructor has the types of the fields, and an inner method takes its place. The code of the default constructor for a list of keywords only throws.
     if !check_name_braces!(checker, tree)
         # The braces behind the name have the error.
-    elseif has_layout(program, tree.name) && !calls_new(program.names, tree) &&
+    elseif has_layout(program, tree.name) && !calls_new(program.names, tree) && !has_slot_start(program.names, slot, NEW_SLOT_START) &&
        has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_stored_layout(program, tree.name).field_types)
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))

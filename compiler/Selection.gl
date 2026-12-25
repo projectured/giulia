@@ -1129,8 +1129,9 @@ function compute_select_result_type(program::Program, slot::Int)
     end
     if !is_language && length(errors) == length(methods)
         return make_call_error([join_texts(errors, "; ")])
-    elseif gives_value && joined == 0 && has_parameter_method(program, methods)
-        # Each code ends with a stop, and a general code can stop only because the language does not have a form yet.
+    elseif gives_value && joined == 0 && (has_parameter_method(program, methods) || has_number(list_keyword_names(names, call), NAME_DOTS))
+        # Each code ends with a stop. A general code can stop only because the language does not have a form yet, and a method without keywords throws for a list of keywords, which the
+        # caller gives only when the list is not empty.
         return get_text(names, NAME_ANY)
     elseif !gives_value || joined == 0
         return get_text(names, NAME_NOTHING)

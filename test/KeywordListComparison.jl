@@ -18,7 +18,9 @@ const KEYWORD_LIST_DEFINITIONS = TEXT_FUNCTIONS * """
         elseif exception isa UndefKeywordError
             return string("stopped: UndefKeywordError ", exception.var)
         elseif exception isa TypeError
-            return string("stopped: TypeError ", exception.context, " ", exception.got)
+            io = IOBuffer()
+            showerror(io, exception)
+            return string("stopped: ", String(Base.take!(io)))
         end
         return string("stopped: ", typeof(exception))
     end

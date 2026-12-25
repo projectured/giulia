@@ -228,8 +228,10 @@ function compute_keyword_result_type(program::Program, slot::Int)
             return make_call_error([message])
         elseif make_fitting_slot(program, call, slot) != slot
             return NO_FUNCTION
-        elseif is_exact_slot(names, slot) || !has_keywords(tree)
-            # A default value that never fits ends the small code, and a method without keywords takes none of a list.
+        elseif !has_keywords(tree)
+            return NEVER_RESULT                  # the small code only throws, because the method takes no keyword of a list
+        elseif is_exact_slot(names, slot)
+            # A default value that never fits ends the small code.
             return compute_method_result_type(program, slot, ask_tree(program, slot))
         end
     end
@@ -289,6 +291,8 @@ function compute_default_result_type(program::Program, slot::Int)
     message = find_keyword_error(program, slot, tree)
     if message != "" && !has_keywords(tree)
         return make_call_error([message])
+    elseif has_number(list_keyword_names(names, slot), NAME_DOTS) && !has_keywords(tree)
+        return NEVER_RESULT
     elseif message != "" || has_keyword_part(names, slot)
         answer = ask(program, ASK_BODY, slot)
         if program.needed != 0 || answer == ""
