@@ -480,7 +480,9 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
     if node.kind == NODE_VALUE_CALL && node.name != 0
         # The value is a function with a name, and the error is that of its call.
         call = node.children[2]
-        called = [node.children[1]]
+        if !calls_computed_new(node)
+            called = [node.children[1]]
+        end
         parts = list_strict_parts(checker, call)
     end
     for part in join_nodes(called, parts)

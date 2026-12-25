@@ -1885,7 +1885,10 @@ end
 # The call of a value: a variable, a type parameter, a field, or another expression. The compiler does not know the keywords of the function. The
 # parser makes a node of this kind for `Ptr{T}(address)`, `Vector{T}(undef, count)` and `Box{Int}(3)` too, because a type in braces is no name there.
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    if node.children[1].kind == NODE_PARAMETERS
+    if node.children[1].kind == NODE_PARAMETERS && has_computed_type(node.children[1])
+        check_computed_new!(reader, node, assigned)
+        return
+    elseif node.children[1].kind == NODE_PARAMETERS
         type = node.children[1]
         check_made_type!(reader, type)
         values = Node[]
@@ -2007,6 +2010,55 @@ function check_invoke!(reader::PathReader, node::Node, assigned::Vector{Bool})
     end
 end
 
+const COMPUTED_NEW_FORM = "write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)`"
+
+# Whether a type in the braces of a name is computed, as in `new{typeof(a)}`. Each call in the braces of `new` stands in the place of a computed type.
+function has_computed_type(type::Node)
+    for part in type.children
+        if part.kind == NODE_CALL && (part.name == NAME_TYPEOF || type.name == NAME_NEW)
+            return true
+        end
+    end
+    return false
+end
+
+# Check `new{typeof(a), T}(a, b)`. The types in the braces stay parts of the tree, because `typeof(a)` names a variable.
+function check_computed_new!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    type = node.children[1]
+    if type.name != NAME_NEW
+        add_code_error!(reader.reading, type, "only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)`")
+        return
+    end
+    check_whole_type!(reader.reading, type)
+    for part in type.children
+        if part.kind == NODE_CALL
+            check_type_of_variable!(reader, part, COMPUTED_NEW_FORM, assigned)
+        elseif is_type_value_node(part)
+            add_code_error!(reader.reading, part, VALUES_ARE)
+        elseif !is_limit_node(part)
+            check_inner_type!(reader, part)
+        end
+    end
+    read_call_keywords!(reader.reading, node)
+    for index in 2:length(node.children)
+        value = node.children[index]
+        if value.kind == NODE_KEYWORD && value.name != 0
+            add_code_error!(reader.reading, value, "`new` takes no keyword")
+        elseif value.kind != NODE_KEYWORD
+            check_expression!(reader, value, assigned)
+        end
+    end
+end
+
+# Check `typeof(x)` as a type in braces. `form` says what stands there.
+function check_type_of_variable!(reader::PathReader, node::Node, form::String, assigned::Vector{Bool})
+    if node.name != NAME_TYPEOF || length(node.children) != 1 || node.children[1].kind != NODE_NAME || find_variable(reader, node.children[1].name) == 0
+        add_code_error!(reader.reading, node, form)
+        return
+    end
+    check_expression!(reader, node.children[1], assigned)
+end
+
 # Check the function and the `Tuple{T...}` at the start of a `hasmethod` or an `invoke`. Return whether they name a function and a `Tuple`.
 function check_question_types!(reader::PathReader, node::Node, form::String, assigned::Vector{Bool})
     names = reader.reading.names
@@ -2023,11 +2075,7 @@ function check_question_types!(reader::PathReader, node::Node, form::String, ass
     end
     for member in node.children[2].children
         if member.kind == NODE_CALL && member.name == NAME_TYPEOF
-            if length(member.children) != 1 || member.children[1].kind != NODE_NAME || find_variable(reader, member.children[1].name) == 0
-                add_code_error!(reader.reading, member, form)
-            else
-                check_expression!(reader, member.children[1], assigned)
-            end
+            check_type_of_variable!(reader, member, form, assigned)
         else
             check_inner_type!(reader, member)
         end

@@ -195,6 +195,63 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     return made_type
 end
 
+# `new{typeof(a), T}(a, b)`. It is the call of `new` with the types of the variables in its braces. For a variable with an open type, an unknown type such as
+# `#typeof:a {Any}` stands there, as for a type parameter in a general code. The call stands behind the braces in the node, as for the call of a function with a name.
+function find_computed_new_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    braces = node.children[1]
+    braces.type = NAME_DATA_TYPE
+    values = list_call_values(node)
+    limits = Int[]
+    if checker.tree.name != 0
+        limits = list_parameter_limits(checker.program, get_type_name(names, checker.tree.name))
+    end
+    types = Int[]
+    for index in 1:length(braces.children)
+        part = braces.children[index]
+        type = part.name
+        if part.kind == NODE_CALL
+            part.type = NAME_DATA_TYPE
+            type = find_value_type!(checker, part.children[1])
+            if type != 0 && !is_exact_type(checker.program, type)
+                limit = open_code_type(checker, type)
+                if index <= length(limits) && is_subtype(checker.program, limits[index], limit)
+                    limit = limits[index]
+                end
+                type = make_unknown_type(names, combine_texts([COMPUTED_TYPE_START, get_text(names, part.children[1].name)]), limit)
+            end
+        end
+        push!(types, type)
+    end
+    if has_number(types, 0)
+        for value in values
+            find_value_type!(checker, value)
+        end
+        return 0
+    end
+    call = make_node(NODE_CALL, make_braces_type(names, NAME_NEW, types), values)
+    call.number = node.number
+    node.name = call.name
+    node.children = [braces, call]
+    return keep_call_type!(call, find_call_type!(checker, call))
+end
+
+# The limit of each type parameter of a type, or `Any` for a limit that names another type parameter.
+function list_parameter_limits(program::Program, type::Int)
+    parameters = list_type_parameters(program, type)
+    limits = Int[]
+    for parameter in parameters
+        limit = parameter.children[1].name
+        for other in parameters
+            if count_uses(program.names, limit, other.name, USE_AT_EACH_PLACE) > 0
+                limit = NAME_ANY
+            end
+        end
+        push!(limits, limit)
+    end
+    return limits
+end
+
 # Whether only the run knows the type of an array such as `[a, b]`: a value in a general code can have an open type, where the exact code has the type of the value.
 function is_run_array(checker::FunctionChecker, types::Vector{Int})
     if has_number(types, 0) || !is_general_code(checker.program.names, checker.closure_method)
@@ -350,8 +407,71 @@ function add_named_types!(writer::LlvmWriter, type::Int)
     end
 end
 
+# `new{typeof(a), T}(a, b)`. The code computes the types before the values. It gives the run process a list with the types of the type parameters of the method and with the
+# computed ones behind them.
+function write_computed_new!(writer::LlvmWriter, node::Node)
+    call = node.children[2]
+    if !makes_run_struct(writer.checker, call)
+        return write_passed_value!(writer, call)
+    end
+    parameters = list_selected_parameters(writer)
+    count = length(parameters) + length(node.children[1].children)
+    list = make_memory!(writer, combine_texts(["[", make_number_text(count), " x i64]"]))
+    for index in 1:count
+        number = "0"
+        if index > length(parameters)
+            part = node.children[1].children[index - length(parameters)]
+            if part.kind == NODE_CALL
+                number = write_type_of!(writer, part)
+            end
+        else
+            use_selected_types!(writer)
+            place = add_value!(writer, ["getelementptr i64, ptr %selected, i64 ", make_number_text(index - 1)])
+            number = add_value!(writer, ["load i64, ptr ", place])
+        end
+        address = add_value!(writer, ["getelementptr i64, ptr ", list, ", i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store i64 ", number, ", ptr ", address])
+    end
+    outer = writer.node
+    writer.node = call.number
+    value = write_run_struct!(writer, call, list)
+    writer.node = outer
+    return value
+end
+
+# The type parameters at the start of the list of `write_computed_new!`: those of a general code. An exact code has a type for each one.
+function list_selected_parameters(writer::LlvmWriter)
+    checker = writer.checker
+    if !is_general_code(checker.program.names, checker.slot)
+        return Int[]
+    end
+    return list_code_parameters(checker.program, checker.slot)
+end
+
+# The number of the type of `new{typeof(a), T}` for a list of types from `write_computed_new!`.
+function write_computed_number!(writer::LlvmWriter, type::Int, list::String)
+    program = writer.checker.program
+    parameters = list_selected_parameters(writer)
+    for part in get_type_arguments(program.names, type)
+        if is_unknown_type(program.names, part)
+            push!(parameters, part)
+        else
+            push!(parameters, 0)             # it keeps its place in the list, and no form names it
+        end
+    end
+    match = make_match(program, MethodSignature(Int[], make_parameter_nodes(parameters)), Int[])
+    words = String[]
+    add_form!(writer.checker, words, match, type, true)
+    writer.count = writer.count + 1
+    form = combine_texts(["@y\$0_new", make_number_text(writer.count)])
+    append_text!(writer.constants, combine_texts([form, " = private unnamed_addr constant ", write_words(words), ", align 8\n"]))
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_COMPUTED_TYPE), "(ptr %table, ptr ", form, ", ptr ", list, ", i64 ",
+        make_number_text(length(parameters)), ")"])
+end
+
 # `Box{T}(value)` and `new{T}(value)`. When `new` leaves a field without a value, `nothing` stands behind the values, because the run process knows which fields start with it.
-function write_run_struct!(writer::LlvmWriter, node::Node)
+# `list` is the list of `write_computed_new!`, or "".
+function write_run_struct!(writer::LlvmWriter, node::Node, list::String)
     checker = writer.checker
     count = length(node.children)
     filler = ""
@@ -360,7 +480,12 @@ function write_run_struct!(writer::LlvmWriter, node::Node)
     end
     values = write_open_values!(writer, node.children, filler)
     note_node!(writer, node)
-    number = write_type_number!(writer, find_new_name(checker, node))
+    number = ""
+    if list == ""
+        number = write_type_number!(writer, find_new_name(checker, node))
+    else
+        number = write_computed_number!(writer, find_new_name(checker, node), list)
+    end
     value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ", make_number_text(count), ", ptr ",
         write_language_types!(writer), ")"])
     if !leaves_field_empty(checker, node)

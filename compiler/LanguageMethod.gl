@@ -460,7 +460,8 @@ function names_unchecked_argument(names::TextTable, tree::Node)
         return false
     end
     for argument in tree.children[1].children
-        if describe_unchecked_type(names, get_argument(argument).children[1].name) != ""
+        type = get_argument(argument).children[1].name
+        if describe_unchecked_type(names, type) != "" && (argument.kind == NODE_KEYWORD || describe_unchecked_argument(names, tree.name, type) != "")
             return true
         end
     end

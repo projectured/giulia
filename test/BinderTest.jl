@@ -192,6 +192,15 @@ const MOTION = """
             function Box{Car}(speed::Int)
                 return Box{Car}(Car(speed))
             end
+
+            struct Couple{A, B}
+                first::A
+                second::B
+
+                function Couple(value, car::Car)
+                    return new{typeof(value), Box{Car}}(value, Box{Car}(car))
+                end
+            end
             """
         # A new name of a type is in each place of it, and a type parameter is no thing.
         checked = start_program(text)
@@ -204,6 +213,11 @@ const MOTION = """
         for method in (slot, "Box{#1<:Item}(#1, Car)", "Box{Car}(Int)")
             @test show_thing(renamed, new_text(method)) == new_text(show_thing(checked, method))
         end
+        # A variable hides a thing in the braces of `new`, where `typeof` names it.
+        covered, _ = change(checked, "rename", "find", "value")
+        shown = show_thing(covered, "Couple(Any, Car)")
+        @test shown == show_thing(checked, "Couple(Any, Car)") && contains(shown, "new{typeof(value), Box{Car}}(value, ")
+        @test count_parts(last(change(covered, "set"; input = shown))) == 0
         # A type parameter hides also the name before the braces, and the text leads back.
         covered, _ = change(checked, "rename", "Box", "T")
         shown = show_thing(covered, "T{#1<:Item}(#1, Car)")

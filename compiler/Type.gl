@@ -64,6 +64,16 @@ function is_type_of_types(type::Int)
     return type == NAME_DATA_TYPE || type == NAME_UNION_ALL
 end
 
+# Whether one of some types is the type of a type as a value.
+function has_type_of_types(types::Vector{Int})
+    for type in types
+        if is_type_of_types(type)
+            return true
+        end
+    end
+    return false
+end
+
 # The type that a type has as a value, as `typeof` gives it: `UnionAll` for `NamedTuple`, which stands for each type with names and parts. `is_type_of_many` of
 # `runtime/MadeType.h` has the same answer.
 function get_type_of_type(type::Int)
@@ -652,6 +662,77 @@ end
 # Whether a name of the language takes one type or value in braces, and stands without braces for each type with this name, such as each `Vector{T}`.
 function is_family_name(name::Int)
     return name == NAME_VECTOR || name == NAME_TYPE_TYPE || name == NAME_VAL
+end
+
+# Whether a type is that of types as values, with something in its braces: `Type{Label}` for the type `Label` alone, and `Type{<:Item}` for each type below `Item`. Only an
+# argument of a method, a member of a union there, and the slot of a call have such a type.
+function is_type_of_type(names::TextTable, type::Int)
+    return type > LAST_SIGN && has_text_at(get_text(names, type), 1, "Type{")
+end
+
+# The type or the limit in the braces of such a type: `Label` for `Type{Label}`, and `<:Item` for `Type{<:Item}`.
+function get_type_of_value(names::TextTable, type::Int)
+    return get_type_arguments(names, type)[1]
+end
+
+# The type of the value that an argument of a type holds: `DataType` for `Type{Label}`, `UnionAll` for `Type{NamedTuple}`, and the open type `Type` for `Type{<:Item}`, because
+# its value can have both types. Each other type is itself.
+function get_stored_type(names::TextTable, type::Int)::Int
+    if !has_type_of_type_member(names, type)
+        return type
+    elseif is_union_type(names, type)
+        stored_types = Int[]
+        for member in get_member_types(names, type)
+            push!(stored_types, get_stored_type(names, member))
+        end
+        return make_union_type(names, stored_types)
+    end
+    value = get_type_of_value(names, type)
+    if is_limit(names, value) || names_unknown_type(names, value)
+        return NAME_TYPE_TYPE
+    end
+    return get_type_of_type(value)
+end
+
+# The same for each type of a list.
+function list_stored_types(names::TextTable, types::Vector{Int})
+    if !has_type_of_type(names, types)
+        return types
+    end
+    stored_types = Int[]
+    for type in types
+        push!(stored_types, get_stored_type(names, type))
+    end
+    return stored_types
+end
+
+# Whether a list has a type such as `Type{Label}`, also as a member of a union.
+function has_type_of_type(names::TextTable, types::Vector{Int})
+    for type in types
+        if has_type_of_type_member(names, type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type is one such as `Type{Label}`, or a union with such a member. The compiler asks this for each type of each call, so the text of the type answers it for almost all.
+function has_type_of_type_member(names::TextTable, type::Int)
+    if type <= LAST_SIGN
+        return false
+    end
+    text = get_text(names, type)
+    if starts_with(text, "Type{")
+        return true
+    elseif !starts_with(text, "Union{") || find_part(text, "Type{", 7) == 0
+        return false
+    end
+    for member in get_member_types(names, type)
+        if is_type_of_type(names, member)
+            return true
+        end
+    end
+    return false
 end
 
 # The name before the braces of a type: `Box` of `Box{Int}`.

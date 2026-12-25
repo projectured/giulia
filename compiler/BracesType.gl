@@ -185,6 +185,8 @@ function find_type_above(program::Program, type::Int, name::Int)::Int
         push!(visited, current)
         if is_plain_type(current) || is_language_supertype(current)
             current = get_language_supertype(current)
+        elseif is_type_of_type(names, current)
+            current = get_stored_type(names, current)
         else
             current = ask_supertype(program, current)
         end
@@ -227,6 +229,10 @@ function find_shared_type(program::Program, type::Int, other::Int)::Int
         return find_unknown_share(program, type, other)
     elseif is_unknown_type(names, other)
         return find_unknown_share(program, other, type)
+    elseif is_type_of_types(type) && is_type_of_type(names, other)
+        return find_type_value_share(names, type, other)
+    elseif is_type_of_types(other) && is_type_of_type(names, type)
+        return find_type_value_share(names, other, type)
     elseif holds_tuples(names, type)
         return narrow_tuple_type(program, type, other)
     elseif !is_abstract_type(program, type) || !is_abstract_type(program, other)
@@ -237,6 +243,15 @@ function find_shared_type(program::Program, type::Int, other::Int)::Int
         return find_lower_share(program, other, type)
     end
     return shared
+end
+
+# `Type{Label}` shares its value with `DataType`, `Type{NamedTuple}` with `UnionAll`, and `Type{<:Item}` can have a value of both.
+function find_type_value_share(names::TextTable, type::Int, other::Int)
+    stored_type = get_stored_type(names, other)
+    if stored_type == type || stored_type == NAME_TYPE_TYPE
+        return other
+    end
+    return 0
 end
 
 # An unknown type can be each type below its limit.

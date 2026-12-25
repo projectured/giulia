@@ -515,7 +515,7 @@ mutable struct TypeMatch
     choice_place::Int                        # how many unions the search met until now
     is_general::Bool                         # whether the types are those of a general call
     is_at_value::Bool                        # whether the search looks at the type of one value of a general call, and not at a limit or at a part that repeats
-    closed_count::Int                        # how many limits of unknown types the search closed until now (`close_unknown_limit!`)
+    closed_count::Int                        # how many limits of unknown types and values that are types the search closed until now
 end
 
 function make_match(program::Program, signature::MethodSignature, single_types::Vector{Int})
@@ -699,13 +699,20 @@ function close_unknown_limit!(match::TypeMatch, type::Int)
     return close_value_type(match.program, limit, FIRST_CLOSED_PLACE + match.closed_count)
 end
 
+# The type of one value that is a type, in a general call: `Type{#+1000001.1 {Any}}`.
+function close_type_value!(match::TypeMatch)
+    match.closed_count = match.closed_count + 1
+    return close_value_type(match.program, NAME_TYPE_TYPE, FIRST_CLOSED_PLACE + match.closed_count)
+end
+
 # Whether each value of `type` can have the type `other` of the method, and keep what this says about its type parameters.
 function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     program = match.program
     names = program.names
     index = find_parameter(match, other)
     if index != 0
-        add_lower_type!(match, index, open_filled_type(names, type))
+        # The `T` of `f(x::T)` is `DataType` for the call `f(Label)`.
+        add_lower_type!(match, index, open_filled_type(names, get_stored_type(names, type)))
         match.value_counts[index] = match.value_counts[index] + 1
         return true
     elseif !names_parameter(match, other)
@@ -716,6 +723,9 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
         return fit_member!(match, type, other)
     elseif is_unknown_type(names, type)
         return fit_type!(match, close_unknown_limit!(match, type), other)
+    elseif match.is_at_value && is_type_of_types(type)
+        # A value of the type `DataType` is one type, so it fits the `Type{T}` of a method, but not `Type{T}` with a limit.
+        return fit_type!(match, close_type_value!(match), other)
     elseif holds_tuples(names, other) && grows_with_parts(names, other)
         return holds_tuples(names, type) && grows_with_parts(names, type) && fit_tuple!(match, type, other)
     end
@@ -1058,6 +1068,9 @@ function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
     if type == NAME_TUPLE || is_repeated_part(names, type)
         return type                          # its parts can have more than one type in one value
+    elseif type == NAME_TYPE_TYPE
+        # A value of the type `Type` is one type, so it fits the `Type{T}` of a method.
+        return make_braces_type(names, type, [make_unknown_type(names, combine_texts(["+", make_number_text(place), ".1"]), NAME_ANY)])
     elseif grows_with_parts(names, type)
         parts = Int[]
         for part in get_type_arguments(names, type)
