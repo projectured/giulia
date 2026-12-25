@@ -70,6 +70,16 @@ const VALUE_TYPE_PROGRAM = TEXT_FUNCTIONS * """
     struct Holder{T}
         x::T
     end
+    struct Both{T}
+        x::T
+        y
+    end
+    struct Written{T}
+        x::Tuple{Any,T}
+    end
+    function make_written(value::T)::Written{T} where {T}
+        return Written{T}((1, value))
+    end
     mutable struct Slot{T}
         x::T
     end
@@ -142,6 +152,9 @@ const ASKED_VALUES = [
     "Deep(WithCount(Count(1)))", "Own(1)", "Holder(1)", "Holder(\"a\")", "Holder(Plain(1, 2.0))", "Holder(Count(1))", "Holder((1, true))", "Holder((1, \"a\"))", "Slot(1)", "Slot(\"a\")",
     "double", "length", "+", "x -> x", "make_adder(1)", "make_reader(1)", "make_reader(\"a\")", "make_reader(Count(1))", "make_reader((1, 'a'))", "make_reader((1, \"a\"))",
     "make_text_reader(\"a\")", "make_type_reader(Int)", "make_pair_reader((1, 2))", "make_pair_reader((1, :a))", "make_counter()", "make_reader(make_adder(1))", "make_reader(make_reader(\"a\"))",
+    "Holder(make_reader(1))", "Holder(make_reader(\"a\"))", "Holder(make_reader((1, 'a')))", "Holder(make_pair_reader((1, 2)))", "Holder(make_pair_reader((1, :a)))", "Holder(Holder(make_reader(1)))",
+    "make_reader(Holder(make_reader(1)))", "make_reader(Holder(make_reader(\"a\")))", "(1, Holder(make_reader(1)))", "(; a = Holder(make_reader(1)))", "Holder((1, make_reader(1)))", "Holder((; a = make_reader(1)))",
+    "Holder((; a = make_reader(\"a\")))", "Both(make_reader(1), 2)", "make_written(make_reader(1))", "Holder(make_adder(1))", "Holder(make_counter())", "Holder(double)", "Slot(make_reader(1))", "[make_reader(1)]",
     "WeakRef(Count(1))", "current_task()", "IOBuffer()", "IOContext(IOBuffer(), :key => 1)", "FieldError(Plain, :z)", "StringIndexError(\"é\", 2)", "DomainError(1, \"a\")", "UndefKeywordError(:a)", "StackOverflowError()", "OverflowError(\"a\")", "TypeError(:f, \"a\", Int, 1)", "Base.Condition()",
     "ErrorException(\"a\")", "ArgumentError(\"a\")", "DivideError()"]
 
@@ -161,12 +174,9 @@ ask_value(value, has_type) = "push!(texts, string(ismutable($value), \" \", isbi
     @test [(value, answer, julia_answer) for (value, answer, julia_answer) in zip(values, found, right) if answer != julia_answer] == []
 end
 
-# `typeof` takes no tuple whose type only the run knows, and `isbitstype` takes no closure with a variable of an open type.
-const OPEN_CLOSURES = ["make_reader(@NamedTuple{a}[(a = 1,)][1])", "make_reader(1)", "make_reader(\"a\")", "make_reader(Count(1))", "make_reader((1, 'a'))", "make_reader((1, \"a\"))", "make_pair_reader((1, 2))",
-                       "make_pair_reader((1, :a))", "make_reader(make_adder(1))", "make_reader(make_reader(\"a\"))"]
+# `typeof` takes no tuple whose type only the run knows, and `isbitstype` takes no type with a closure in it that has a variable of an open type.
+const OPEN_CLOSURES = filter(value -> occursin(r"make_(pair_)?reader\(", value) && !startswith(value, r"\(|\[|Slot"), ASKED_VALUES)
 const TYPED_VALUES = filter(value -> !startswith(value, r"\(|@NamedTuple") && !endswith(value, ").x") && !(value in OPEN_CLOSURES), ASKED_VALUES)
-# The language does not take the type of a function as the value of a type parameter.
-const FUNCTION_VALUES = ["double", "length", "+", "x -> x", "make_adder(1)", "make_text_reader(\"a\")", "make_type_reader(Int)", "make_counter()"]
 const VALUE_BITS_PROGRAM = """
     $(VALUE_TYPE_PROGRAM)@noinline function ask_open_bits(value)::String
         return string(isbitstype(typeof(value)), " ", isbits(value))
@@ -177,7 +187,7 @@ const VALUE_BITS_PROGRAM = """
     """
 
 "The statement that adds what `isbitstype` says about the type of a value, in the functions of `ask_value`."
-ask_bits(value) = "push!(texts, string(isbitstype(typeof($value)), \" \", isbits($value), \", \", ask_open_bits($value), $(value in FUNCTION_VALUES ? "" : "\", \", ask_same_bits($value), ")\"; \"))"
+ask_bits(value) = "push!(texts, string(isbitstype(typeof($value)), \" \", isbits($value), \", \", ask_open_bits($value), \", \", ask_same_bits($value), \"; \"))"
 
 @testset "`isbitstype` of the type of a value gives the answer of `isbits`" begin
     text = "$(VALUE_BITS_PROGRAM)function run_values(text::String)::String\ntexts = String[]\n$(join(ask_bits.(TYPED_VALUES), "\n"))\nreturn combine_texts(texts)\nend\n"
