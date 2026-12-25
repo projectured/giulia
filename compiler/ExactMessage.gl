@@ -113,11 +113,7 @@ end
 # The codes of own methods for one name that the open uses of a function can select. `answer` is the answer about its body.
 function list_used_codes(program::Program, answer::Int)
     codes = Int[]
-    text = get_answer_text!(program, answer)
-    if text == ""
-        return codes
-    end
-    for slot in read_reached_slots(program, text)
+    for slot in read_reached_slots(program, get_answer_text!(program, answer))
         if has_slot_start(program.names, slot, SELECT_SLOT_START) && is_property_call(program, get_inner_slot(program.names, slot))
             add_numbers!(codes, list_property_codes(program, get_inner_slot(program.names, slot)))
         end
