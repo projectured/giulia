@@ -112,8 +112,12 @@ end
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ.
 - **The keys stand in the order in which the program put them in,** in an array of the set. Beside it, a `KeyIndex` holds a hash of 31 bits of each key, and the places for the search. It has no type parameter, so its code is exact also when only the run
   knows the type of a key ([decision 218](../../design/architecture-decisions.md#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes)).
+- **A key with a field of an open type can stop the run.** This holds for a struct that can not change, such as `struct Opt a::Union{Nothing,Int} end`, when the compiler knows the type of the key at the call. The first `push!` of `Opt(1)` passes. The next
+  `push!` or `in` with an equal key stops the run with the text "`===` compares no struct with a field of an open type". The answer of the edit has a warning for each such call. It is a limit of `===` and not of the set, and stock Julia has no such limit. A key whose type only the run knows, and an object that
+  can change, have no limit.
 - **The hash comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
-- **What is missing:** a loop over a set, `delete!`, `pop!`, `empty!`, `IdSet()`, `IdSet{T}(items)`, `union!`, `copy`, `hash` of a set, and `Set`, `Dict` and `IdDict`. Each of them is an error at the edit. The print of a set shows its fields.
+- **What is missing:** a loop over a set, `delete!`, `pop!`, `empty!`, `IdSet()`, `IdSet{T}(items)`, `union!`, `copy`, `hash` of a set, and `Set`, `Dict` and `IdDict`. Each of them is an error at the edit when the compiler knows that the value is a set. When only the
+  run knows it, `copy`, `empty!` and `hash` throw a `MethodError`, which a `catch` takes. The print of a set shows its fields.
   They come with [part 4.2 of the plan](../../../plan/pending/the-program-gets-its-memory-back.md#the-parts-of-step-4).
 
 ## `Ref`
