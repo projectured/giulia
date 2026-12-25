@@ -2,6 +2,8 @@
 ==(7077, 7077) n6dfydadr9
 ==(AbstractVector, AbstractVector) yj3hb8zz4j
 ==(Any) by4pp3o4b6
+String(Symbol) aqgc91r7qe
+String(Vector{Char}) b4giit69za
 copy(AbstractVector) ycw5m0p85t
 fetch(103) woa90krb73
 getindex(5797) jt07z4c1no
@@ -678,3 +680,4 @@ write(String, Vector{UInt8}) bppop5584i
 7103 nsnx48luuh
 7103(AbstractVector) vz1djcg4vi
 7103(String) fcx5aym7uu
+7104 q48i35xozc library/conversion.gl
