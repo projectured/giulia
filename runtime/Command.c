@@ -13,8 +13,8 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/pidfd.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -201,7 +201,7 @@ int64_t start_program(const Machine *machine, const Text *text, Array *numbers) 
     free(program.variables);
     if (result < 0) return result;
     pid_t process = (pid_t)result;
-    int file = pidfd_open(process, 0);
+    int file = (int)syscall(SYS_pidfd_open, process, 0);         // glibc has this function only since 2.36
     if (file < 0) {
         result = -errno;
         kill(process, SIGKILL);
@@ -232,7 +232,7 @@ int64_t find_program_end(const Machine *machine, int64_t file) {
 int64_t send_program_signal(int64_t file, int64_t signal) {
     if (file < 0 || file > INT32_MAX) return -EBADF;
     if (signal < 0 || signal > INT32_MAX) return -EINVAL;
-    return pidfd_send_signal((int)file, (int)signal, NULL, 0) < 0 ? -errno : 0;
+    return syscall(SYS_pidfd_send_signal, (int)file, (int)signal, NULL, 0) < 0 ? -errno : 0;
 }
 
 // Ends each program that still runs, and all programs in the session of one with a session of its own. The system did not forget them, so each number of a process still
