@@ -1,6 +1,6 @@
 # A program keeps the simple forms of Julia
 
-> **Status (2026-12-24):** approved by the owner, with the decisions 206 to 209. The owner started step 1 on 2026-12-25: "yes, start step 1 of the simple forms plan". Its details are in
+> **Status (2026-12-24):** approved by the owner, with four decisions, which have the numbers 241 to 244 now. The owner started step 1 on 2026-12-25: "yes, start step 1 of the simple forms plan". Its details are in
 > section 4.6, which are proposals of the assistant, and its code waits until the fourth shared entry is on `main`. Each other step needs a word of the owner. The session "Giulia coordinator" says when a step can start.
 
 ## 1. The goal
@@ -255,14 +255,14 @@ report of the tests of Julia belong to each step.
 - For 10,000 random texts with the forms, the reader and the parser of Julia give the same tree, and the print gives the same text again.
 - `run-measures.jl exact` ends with 0. A program without the forms gives the same machine code as before, but for the results of step 2.
 
-- [ ] **Step 1: another spelling** (section 4.1, decision 206).
+- [ ] **Step 1: another spelling** (section 4.1, decision 241).
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
-- [ ] **Step 2: the last value is the result** (section 4.2, decision 207).
+- [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
   *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
   that a call in the last place gives no result, as today, and that the message names the missing `return`. *Needs* the note of step 1.
-- [ ] **Step 3: a block with a value** (section 4.3, decision 208).
+- [ ] **Step 3: a block with a value** (section 4.3, decision 243).
   *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1. It can come before step 2.
-- [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 209).
+- [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 244).
   *Done when* the points above hold for the field, the probe counts again, and an agent brings one file of a public package into Giulia with no change of a form of this plan. The report names each other change that it needed. *Needs* steps 1 to 3,
   and the two plans of section 4.4.
 
