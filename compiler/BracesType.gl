@@ -221,16 +221,18 @@ end
 
 # ---------------------------------------------------------------------------------------------------------- the types of a type as a value
 
-# The type that a type has as a value, as `typeof` gives it: `UnionAll` for a type that stands for others, such as `NamedTuple`, `Vector`, and `Box` for each `Box{T}`.
-# `is_type_of_many` of `runtime/MadeType.h` has the same answer.
+# The type that a type has as a value, as `typeof` gives it: `Union` for a union, and `UnionAll` for a type that stands for others, such as `NamedTuple`, `Vector`, and
+# `Box` for each `Box{T}`. `get_type_place` of `runtime/MadeType.h` has the same answer.
 function get_type_of_type(program::Program, type::Int)
-    if type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE || leaves_part_open(program, type)
+    if is_union_type(program.names, type)
+        return NAME_UNION
+    elseif type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE || leaves_part_open(program, type)
         return NAME_UNION_ALL
     end
     return NAME_DATA_TYPE
 end
 
-# The type of the value that an argument of a type holds: `DataType` for `Type{Label}`, `UnionAll` for `Type{Box}`, and the open type `Type` for `Type{<:Item}`, because
+# The type of the value that an argument of a type holds: `DataType` for `Type{Label}`, `UnionAll` for `Type{Box}`, `Union` for `Type{Union{Int,String}}`, and the open type `Type` for `Type{<:Item}`, because
 # its value can have both types. Each other type is itself.
 function get_stored_type(program::Program, type::Int)::Int
     names = program.names

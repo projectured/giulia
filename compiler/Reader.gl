@@ -858,7 +858,7 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
     text = get_text(reading.names, name)
     if is_thing_number(text) || find_short_number(text) != 0
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
-    elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING
+    elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING || name == NAME_UNION
         add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
     elseif name >= FIRST_C_TYPE && name <= LAST_C_TYPE || name == NAME_CONDITION
         # The reader puts the type into the place of the name of a type of C, so a variable with the name would have no use.

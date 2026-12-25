@@ -5,7 +5,7 @@
 # description of the type. A name of a type of the program always comes from the run process, which has the names of now. So no block of code holds such a name, and a new
 # name compiles nothing.
 #
-# A side of `<:` in the text can also be a type that is no value, as after `isa`: `T <: Union{Label,Sheet}`.
+# A side of `<:` in the text can also be a type that is no value, as after `isa`: `T <: Box{<:Item}`.
 #
 # `subtypes(T)` and `list_argument_types(f, place)` give arrays of types. The list of the types is the entry of a slot, which only the run process reads: `below Item` for
 # `subtypes(Item)`, and `arguments get_extensions(1)`. So a new type or a new method makes a new list, and it compiles no function that asks for the list. The process puts
@@ -58,7 +58,7 @@ function find_subtype_test_type!(checker::FunctionChecker, node::Node)
     return NAME_BOOL
 end
 
-# Check one side of `<:`: a type in the text, which can be a union or a type without all its braces, or a value that is a type. Return whether it is good.
+# Check one side of `<:`: a type in the text, which can be one without all its braces, or a value that is a type. Return whether it is good.
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
     if side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0 && stands_only_in_text(program, side.name)
@@ -68,9 +68,16 @@ function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     return check_type_value!(checker, node, side, find_value_type!(checker, side))
 end
 
-# Whether a type is no value of the language, so it can stand only in the text: a union, a type with a limit or with too few types in its braces, or `Type`.
+# Whether a type is no value of the language, so it can stand only in the text: a type with a limit or with too few types in its braces, `Type`, or a union with such a
+# member.
 function stands_only_in_text(program::Program, type::Int)
-    return is_union_type(program.names, type) || type == NAME_TYPE_TYPE || has_braces(program.names, type) && leaves_part_open(program, type)
+    names = program.names
+    for member in get_member_types(names, type)
+        if member == NAME_TYPE_TYPE || has_braces(names, member) && leaves_part_open(program, member)
+            return true
+        end
+    end
+    return false
 end
 
 # Why the language has no answer to a question about a type where Julia has one, or "". The type is 0 when only the run knows it.
@@ -81,6 +88,8 @@ function describe_question_fault(program::Program, name::Int, type::Int)
     text = combine_texts(["`", get_text(program.names, name), "` takes no "])
     if type == NAME_BACKTRACE
         return combine_texts([text, "type of a `catch_backtrace()`, because it is another one in Julia"])
+    elseif is_union_type(program.names, type)
+        return combine_texts([text, "union, as in Julia"])
     elseif name == NAME_NAMEOF && is_function_type(program.names, type)
         return combine_texts([text, "type of a function; write `nameof(f)` for the name of the function"])
     elseif name == NAME_SUPERTYPE && find_other_supertype(program, type) != ""
@@ -402,7 +411,7 @@ function write_type_answer!(writer::LlvmWriter, node::Node, question::Int, type:
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_TYPE), "(ptr %table, i64 ", make_number_text(question), ", ptr ", type, ", ptr ", other, ")"])
 end
 
-# A type that a question asks about, as the address of its description. The type in the text can be a union, which is no value elsewhere. A value of an open type, such
+# A type that a question asks about, as the address of its description. A value of an open type, such
 # as `Type`, holds this address in a box.
 function write_side!(writer::LlvmWriter, asked::Node)
     if is_named_type(asked)
@@ -424,7 +433,7 @@ function write_named_type!(writer::LlvmWriter, node::Node)
     return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])
 end
 
-# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType` or `UnionAll`.
+# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType`, `UnionAll` or `Union`.
 function write_open_type_value!(writer::LlvmWriter, node::Node, type::String)::String
     box = write_type_answer!(writer, node, TYPE_QUESTION_VALUE, type, write_type_value!(writer, NAME_TYPE_TYPE))
     return add_value!(writer, ["inttoptr i64 ", box, " to ptr"])

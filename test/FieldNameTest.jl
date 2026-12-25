@@ -548,6 +548,9 @@ end
 
 # Julia does what this program asks for, and the language does not have it. No `catch` takes such an end.
 const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
+    struct Kind
+        type::Type
+    end
     @noinline function change_maybe!(sheet::Union{Nothing,Sheet}, new_value)
         return setfield!(sheet, :rate, new_value)
     end
@@ -571,8 +574,8 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
             return string(length(fieldnames(typeof(get_open([1])))))
         elseif text == "exception"
             return show_type(fieldtype(typeof(get_open(ArgumentError("a"))), :msg))
-        elseif text == "union"
-            return show_type(fieldtype(typeof(get_open(make_sheet())), :label))
+        elseif text == "type"
+            return show_type(fieldtype(typeof(get_open(Kind(Int))), :type))
         elseif text == "task"
             return tell(hasfield(typeof(get_open(current_task())), :state))
         elseif text == "result"
@@ -597,7 +600,7 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
             "named" => "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size",
             "defined" => "`isdefined` takes no tuple in the place of an open type; test it with `isa` first", "names" => "the language does not have all fields of Vector{Int64}",
             "exception" => "the field msg of ArgumentError can have another type in Julia, so `fieldtype` does not give it",
-            "union" => "the field label of Sheet has a union or `Type` as its type, which is no value in the language", "task" => task_text, "result" => task_text]
+            "type" => "the field type of Kind has the type `Type`, which is no value in the language", "task" => task_text, "result" => task_text]
     results = run_calls(compile_program(FIELD_LIMIT_PROGRAM), ["run_field" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
@@ -668,7 +671,6 @@ const WRONG_BODIES = [
     "return hasfield(label, :size)" => ["`hasfield` needs a type, label gives Label"],
     "return hasfield(value, :size)" => ["`hasfield` needs a type, value gives Any; test it with `isa DataType` first"],
     "return fieldtype(Label, :depth)" => ["Label has no field depth"],
-    "return fieldtype(Sheet, :label)" => ["the field label of Sheet has the type Union{Nothing,Label}, and a union is no value in the language"],
     "return fieldtype(BoundsError, :a)" => ["the fields of BoundsError can have other types in Julia"],
     "return fieldcount(Item)" => ["`fieldcount` needs the type of a struct, Item does not have a definite number of fields"],
     "return fieldnames(Vector{Int})" => ["the language does not have the fields of Vector{Int}"],

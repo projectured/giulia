@@ -296,7 +296,7 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     add_line!(writer, ["store i64 ", number, ", ptr ", key])
     is_type = ""
     if takes_types
-        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL]
+        for type_of_types in NAME_DATA_TYPE:NAME_UNION
             if can_meet(program, stored_type, type_of_types)
                 has_type = add_value!(writer, ["icmp eq i64 ", number, ", \$", make_number_text(add_slot!(checker, get_type_slot(names, type_of_types)))])
                 if is_type == ""
@@ -1104,8 +1104,9 @@ function compute_methods_block(program::Program, slot::Int)
     if takes_types
         count = count + TYPES_MARK
         words[1] = make_number_text(count)
-        push!(words, add_type_word!(checker, NAME_DATA_TYPE))
-        push!(words, add_type_word!(checker, NAME_UNION_ALL))
+        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+            push!(words, add_type_word!(checker, type_of_types))
+        end
     end
     for index in 1:length(methods)
         method = methods[index]

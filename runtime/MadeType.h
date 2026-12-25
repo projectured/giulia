@@ -285,8 +285,7 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
     return part.is_open;
 }
 
-// Whether a type as a value has the type `UnionAll`, because it stands for others, as `get_type_of_type` of `compiler/BracesType.gl` says: `NamedTuple`, and a type
-// that leaves a type parameter open, such as `Box`.
+// Whether a type stands for others: `NamedTuple`, and a type that leaves a type parameter open, such as `Box`.
 static bool is_type_of_many(char **table, int64_t type) {
     if (is_made_type(type)) return false;
     const TypeDescription *description = (const TypeDescription *)table[type];
@@ -296,6 +295,12 @@ static bool is_type_of_many(char **table, int64_t type) {
     for (int64_t index = 0; braces && index < braces->count; index++)
         if (braces->parts[index].is_limit) return true;
     return false;
+}
+
+// The place of the type of a type as a value in each list of `DataType`, `UnionAll` and `Union`, as `get_type_of_type` of `compiler/BracesType.gl` says: a union has the
+// type `Union`, and a type that stands for others has the type `UnionAll`.
+static int64_t get_type_place(char **table, int64_t type) {
+    return has_members((const TypeDescription *)table[type]) ? 2 : is_type_of_many(table, type);
 }
 
 static bool is_any_type(char **table, int64_t type) {
