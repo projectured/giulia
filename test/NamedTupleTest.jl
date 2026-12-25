@@ -878,7 +878,6 @@ const WRONG_BODIES = [
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
     "return get_size()[1.0]" => ["the index of a tuple with names needs Int, the value gives Float64"],
-    "return get_size()[:width]" => ["write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value"],
     "size = get_size()\nsize.width = 3\nreturn size" => ["@NamedTuple{width::Int,height::Int} is no `mutable struct`, so its fields can not change"],
     "a, b, c = get_size()\nreturn a" => ["get_size() gives @NamedTuple{width::Int,height::Int}, which has fewer than 3 parts"],
     "return Shape((note = 1, width = 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives @NamedTuple{note::Int,width::Int}"],

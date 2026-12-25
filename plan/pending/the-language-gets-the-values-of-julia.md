@@ -704,6 +704,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
   [The design](#the-design-of-part-62) of 2026-12-23 has two halves, 6.2a and 6.2b, and only the second one needs part 3 of the type parameters. The owner approved it on the same day.
 - [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
+- [ ] **Part 6.4: `map`, `haskey` and an index with a symbol for a tuple with names** ([the design](#the-design-of-part-64)). *Done when* each form has a test that compares with stock Julia, also in an executable.
 
 #### How part 6.1 is built
 
@@ -1033,6 +1034,30 @@ the branch of the type parameters, as its session says.
   - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
+
+#### The design of part 6.4
+
+**The owner, 2026-12-25:** "yes, build both forms on a local branch", to the question about `map` over a tuple with names, and `haskey(cells, name)` with `cells[name]`. The land needs its own answer. Two functions of the thin chain of the
+JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. The points below are decisions of the assistant inside this answer.
+
+- **`map(f, size)` is a method of the language,** in a made slot such as `language map(Closure {1, f(Int)}, @NamedTuple{a::Int})`. Its body is `return (; a = f(size.a))`, so the types of the parts, the exceptions and the facts come from
+  this text. The library can not have this method, because no text of the language makes a tuple with the names of another one.
+- **`map` gets no fixed name of the language.** The library has `map` for a tuple without names, as a function of its own. The compiler finds the function by its shown name, as it finds `Pair`, and only for a call with a tuple whose names it
+  knows. A fixed name would change the numbers of all names behind it, and the way in which the library stores its methods.
+- **A method of the program goes first.** The rule starts only when no method can take the call, as in Julia, where the method of the program is more exact than the one of `Base`.
+- **When only the run knows the names, the run ends** and no `catch` takes this end. The run process finds this case at the place where it writes the reason of a `MethodError`, by the name of now of the function, as for `print` and
+  `setproperty!`. The code of a selection asks for no name, so a new name of a function still compiles nothing.
+- **With a closure, the method has a written result type:** the names, and `Any` for each part. The types of the variables of a closure come from the check of the whole method around it. So `map(x -> x + 1, size)` without a written
+  type waits for the method that calls it, and each such call was an error of the edit. A struct that can be called and a function with a name do not have this circle, so they keep the exact types of the parts.
+- **An error in the made method is an error of the call of `map`.** A method with a written result type hides the error of its body from its callers. So `find_language_errors` looks behind each such call, as it does for `print` and `string`.
+- **An argument without a type stays a limit:** `function f(size) map(x -> x, size) end` ends the run, because the function has a closure and so only a general code. The two functions of the editor do not need it: their tuple comes
+  from the result of a function.
+- **`size[name]` becomes `getfield(size, name)` in the tree,** which is the definition of Julia. With a symbol in the text it becomes `size.width`, with the exact type of the part.
+- **`haskey(size, key)` is a method of the library** with the text of Julia, `isdefined(size, key)`. It has two methods, one for a `Symbol` and one for an `Int`, because `isdefined` needs an exact type for the name. So `isdefined` with a symbol answers for a tuple with names in the place of an open type. `hasproperty`, `propertynames` and `value.name` of such a
+  value belong to section 20 of [a-field-is-found-by-its-name.md](a-field-is-found-by-its-name.md).
+
+- [x] **6.4, step 1:** the three forms with their tests beside stock Julia, the programs in an executable, and the documents. 20 near test files pass.
+- [ ] **6.4, step 2:** the near test files, the seed and the measures.
 
 ### Part 7: the proof of the step
 

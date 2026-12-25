@@ -209,8 +209,7 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
     if !is_named_tuple_type(names, types[1])
         check_whole_type!(checker, index, types[2], "an index")
     elseif types[2] == NAME_SYMBOL
-        add_check_error!(checker, node, "write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value")
-        return 0
+        return find_symbol_part_type!(checker, node, types[1])
     elseif types[2] != 0
         check_found_type!(checker, index, types[2], NAME_INT, "the index of a tuple with names")
     end
@@ -229,6 +228,18 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
         return 0
     end
     return parts[index.name]
+end
+
+# The type of `size[name]`, where `name` is a symbol. As in Julia, it is `getfield(size, name)`, and the node becomes this call. A symbol in the text gives the part `size.width`.
+function find_symbol_part_type!(checker::FunctionChecker, node::Node, type::Int)
+    name = node.children[2]
+    node.kind = NODE_CALL
+    node.name = NAME_GETFIELD
+    if name.kind != NODE_SYMBOL
+        return find_named_part_type!(checker, node, type)
+    end
+    name.kind = NODE_FIELD_NAME
+    return find_symbol_field_type!(checker, node, type)
 end
 
 # The same for a tuple whose count of parts only the run knows, so the run throws a `BoundsError` for an index outside of it.

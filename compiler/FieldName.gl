@@ -325,12 +325,7 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
         return find_named_property_type!(checker, node, type, 0)
     elseif is_named_tuple_type(names, type)
-        parts = get_part_types(names, type)
-        if length(parts) == 0
-            add_check_error!(checker, node, "`NamedTuple()` has no part")
-            return 0
-        end
-        return find_chosen_type(checker, parts)
+        return find_named_part_type!(checker, node, type)
     end
     struct_type = find_field_struct(program, type)
     if struct_type == 0
@@ -338,6 +333,16 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
         return NAME_ANY
     end
     return find_any_field_type!(checker, node, struct_type)
+end
+
+# The type of a part of a tuple whose names the compiler knows, for a name that is a value: the type that all parts have, or `Any`.
+function find_named_part_type!(checker::FunctionChecker, node::Node, type::Int)
+    parts = get_part_types(checker.program.names, type)
+    if length(parts) == 0
+        add_check_error!(checker, node, "`NamedTuple()` has no part")
+        return 0
+    end
+    return find_chosen_type(checker, parts)
 end
 
 # The type of a field of a struct whose name is a value: the one of the types of its fields that has the values of all others, or `Any`.

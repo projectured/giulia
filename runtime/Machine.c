@@ -1635,15 +1635,26 @@ static char *take_part(char **table, const Tuple *tuple, int64_t index) {
     return make_part_value(table, &part);
 }
 
-// The names of the parts are the first part of the tuple: one symbol with a `,` between two of them. The empty tuple has no part.
-static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
-    const char *names = tuple->count ? (*(const Text *const *)walk_to_part(table, tuple, 1).value)->bytes : "";
-    const char *start = names;
+// The names of the parts of a tuple with names, which are its first part: one symbol with a `,` between two of them. The empty tuple has no part.
+static const char *read_part_names(char **table, const Tuple *tuple) {
+    return tuple->count ? (*(const Text *const *)walk_to_part(table, tuple, 1).value)->bytes : "";
+}
+
+// The place of the part with a name, or 0.
+static int64_t find_named_part(char **table, const Tuple *tuple, const Text *name) {
+    const char *start = read_part_names(table, tuple);
     for (int64_t index = 2; index <= tuple->count; index++) {
         int64_t size = (int64_t)strcspn(start, ",");
-        if (size == name->count && !memcmp(start, name->bytes, size)) return take_part(table, tuple, index);
+        if (size == name->count && !memcmp(start, name->bytes, size)) return index;
         start += size + 1;
     }
+    return 0;
+}
+
+static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
+    int64_t index = find_named_part(table, tuple, name);
+    if (index) return take_part(table, tuple, index);
+    const char *names = read_part_names(table, tuple);
     if (tuple->count) snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, its names are %s", name->bytes, names);
     else snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, because it is `NamedTuple()`", name->bytes);
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
@@ -2387,6 +2398,11 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
+    if (first < 0 && strncmp(call, "map(", 4) == 0 && count == 2 && !is_type_value(types[1]) && has_part_names(find_julia_part((const TypeDescription *)table[types[1]]))) {
+        // Julia makes a tuple with the same names, which only the compiler can write.
+        snprintf(fault_text, sizeof fault_text, "`map` needs a tuple whose names the compiler knows");
+        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    }
     if (first < 0 && strncmp(call, "setproperty!(", 13) == 0) {
         // The general method of Julia takes each value, so no `catch` can get a `MethodError` here.
         snprintf(fault_text, sizeof fault_text, "no own method fits the call %.*s with the type of the new value; Julia writes the field then, which the language does not do yet; "
@@ -3371,6 +3387,8 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     int64_t type;
     if (question == FIELD_QUESTION_DEFINED || question == FIELD_QUESTION_PROPERTY) {
         const char *user = question == FIELD_QUESTION_DEFINED ? "isdefined" : "hasproperty";
+        if (question == FIELD_QUESTION_DEFINED && is_named_tuple(table, asked))
+            return find_named_part(table, (const Tuple *)asked, symbol ? symbol : get_machine(table)->names[slot]) != 0;
         if (is_tuple(table, asked)) stop_field(table, "`%s` takes no tuple in the place of an open type; test it with `isa` first", user);
         type = get_type(asked);
         // Julia hides the fields of an array.

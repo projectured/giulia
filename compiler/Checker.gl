@@ -3750,7 +3750,13 @@ end
 function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     slot = get_slot!(program.names, node.name, types)
-    if has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
+    if maps_named_tuple(program, slot, types)
+        if types[2] == NAME_NAMED_TUPLE
+            add_check_error!(checker, node, combine_texts(["`map` needs a tuple whose names the compiler knows, ", describe_value(checker, node.children[2]), " gives NamedTuple"]))
+            return 0
+        end
+        return find_method_result_type!(checker, node, make_selection_slot(program.names, LANGUAGE_SLOT_START, slot))
+    elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
         return 0
     elseif has_open_type(program, types) || is_selected_by_type(program, slot, types)
         return find_select_type!(checker, node, slot)
