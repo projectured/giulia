@@ -616,6 +616,30 @@ function test_printer_keeps_the_short_form_of_a_method()
         FormPair("make() = x -> x", "function make()\n return x -> x\nend")]) == ""
 end
 
+function test_printer_keeps_the_short_form_of_an_update()
+    pairs = FormPair[]
+    for sign in ["+", "-", "*", "/", "^", "%", "÷", "|", "&", "<<", ">>>"]
+        for place in ["x", "x.size", "x.left.size", "x[1]", "x[y]", "x[-1, :a]", "x[]"]
+            # The object of the second field runs one time, so only its short form has this meaning.
+            if place != "x.left.size"
+                short = combine_texts([place, " ", sign, "= y + 1"])
+                long = combine_texts([place, " = ", place, " ", sign, " (y + 1)"])
+                push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+            end
+        end
+    end
+    push!(pairs, FormPair(wrap_statement("x += (1, 2)"), wrap_statement("x = x + (1, 2)")))
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_writes_an_update_in_one_form()
+    name = fill_name("N", 90)
+    return print_text("function f(x, y)\n (x)+=1; y.size  -= # one\n   (x) # two\n x *= 1, 2\n x > 1 && (x÷=2)\nend") ==
+           "function f(x, y)\n    x += 1\n    # one\n    y.size -= x                              # two\n    x *= (1, 2)\n    x > 1 && (x ÷= 2)\nend\n" &&
+           print_text(wrap_statement(combine_texts(["x += ", name]))) == combine_texts([wrap_statement(combine_texts(["x += ", name])), "\n"]) &&
+           print_text(wrap_statement(combine_texts(["x += y + ", name]))) == combine_texts([wrap_statement(combine_texts(["x += y +\n         ", name])), "\n"])
+end
+
 function test_printer_writes_a_short_method_in_one_form()
     return print_text("area( box ,other::Int )=# why\n  (box.width) ;@noinline Base.:+(x::Box,y::Box)=x,y # two") ==
            "# why\narea(box, other::Int) = box.width\n\n@noinline Base.:(+)(x::Box, y::Box) = (x, y) # two\n" &&

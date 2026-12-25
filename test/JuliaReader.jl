@@ -25,7 +25,7 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String; has_values = false)
     try
-        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, collect_definitions(Meta.parseall(text)); init = []))
+        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms, collect_definitions(Meta.parseall(text))); init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -36,6 +36,38 @@ end
 
 "The definitions of a text. Those with a `;` between them are a list in the list."
 collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce(collect_definitions, vcat, get_parts(expression); init = []) : [expression]
+
+# The signs of an update such as `x += 1`, and the operator of each one.
+const UPDATES = Dict(Symbol(sign, "=") => sign for sign in (:+, :-, :*, :/, ://, :\, :^, :%, :÷, :|, :&, :<<, :>>, :>>>))
+
+"How many variables of `keep_value` the definition has that `write_long_forms` writes."
+const KEPT_COUNT = Ref(0)
+
+"A definition with the long form of each short one, such as `x = x + 1` for `x += 1`, as the compiler has it in its tree."
+write_long_forms(definition) = (KEPT_COUNT[] = 0; write_long_form(definition))
+
+write_long_form(value) = value
+
+function write_long_form(expression::Expr)
+    (; head, args) = expression
+    # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` does not.
+    parts = head in (:call, :tuple, :parameters) ? map(part -> Meta.isexpr(part, keys(UPDATES)) ? part : write_long_form(part), args) : map(write_long_form, args)
+    haskey(UPDATES, head) || return Expr(head, parts...)
+    place, value = parts
+    place isa Symbol || Meta.isexpr(place, (:ref, :.)) || return Expr(head, parts...)
+    old_value = place isa Symbol ? place : Expr(place.head, map(keep_value, place.args)...)
+    new_place = place isa Symbol ? place : Expr(place.head, map(get_kept_value, old_value.args)...)
+    return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
+end
+
+"The first use of a value that runs one time: the value, or the assignment of the value to a variable that no text can name."
+function keep_value(value)
+    (value isa Symbol && !(value in (:end, :begin)) || is_literal(value) || value isa QuoteNode) && return value
+    return Expr(:(=), Symbol("kept ", KEPT_COUNT[] += 1), value)
+end
+
+"The second use of a value, after the first one of `keep_value`."
+get_kept_value(value) = Meta.isexpr(value, :(=)) ? value.args[1] : value
 
 "The method that `@noinline` stands before, or `nothing` for each other expression."
 function find_noinline_method(expression)

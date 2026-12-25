@@ -46,7 +46,12 @@ const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, wi
 const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
 const SPAWN_FORM = "`@spawn` is not in the language yet; `@async value` starts a task on the thread of the other tasks"
 const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
+const PLACE_FORM = "only a variable, a field or an element can get a value, as `name = value`"
+const ASSIGNMENT_GIVES_NO_VALUE = "an assignment is a statement and gives no value"
 const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`"
+
+# The start of the name of a variable that a short form makes. No text can name it, because a name has no space.
+const KEPT_NAME_START = "kept "
 
 mutable struct Parser
     text::String
@@ -58,6 +63,7 @@ mutable struct Parser
     is_in_question::Bool                     # between `?` and `:`, where `:` is not an operator
     is_in_index::Bool                        # in the index of an array, where `begin` and `end` are places
     is_in_limit::Bool                        # in a type parameter without braces, such as `S<:T` of `where S<:T where T`, whose next `where` is one of the method
+    kept_count::Int                          # how many variables of `keep_value!` the definition has
     has_fault::Bool                          # after a fault, the parser stands at the end of the text
     fault_place::Int
     fault_line::Int
@@ -65,7 +71,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, 0, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
@@ -810,9 +816,58 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
     if token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_TILDE
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif token.name != NAME_ASSIGN
-        return finish_other(parser, start, "write the whole assignment, as `x = x + 1`")
+        return finish_update!(parser, start, token.name, left, value)
     end
     return finish_node(parser, start, NODE_ASSIGNMENT, 0, [left, value])
+end
+
+# An update such as `total += value`. Its tree is that of `total = total + value`, where both places have the same letters of the text.
+function finish_update!(parser::Parser, start::Token, sign::Int, place::Node, value::Node)::Node
+    operator = get_number!(parser.names, get_text_part(get_text(parser.names, sign), 1, ncodeunits(get_text(parser.names, sign)) - 1))
+    if get_rank(operator) < RANK_SUM
+        return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif place.kind == NODE_OTHER
+        return finish_node(parser, start, NODE_ASSIGNMENT, 0, [place, value])
+    elseif place.kind != NODE_NAME && place.kind != NODE_FIELD && place.kind != NODE_INDEX && place.kind != NODE_EMPTY_ARRAY
+        return finish_other(parser, start, PLACE_FORM)
+    elseif value.kind == NODE_ASSIGNMENT
+        # In the call of an operator, `x = 1` gives a name to a value.
+        value.kind = NODE_OTHER
+        value.name = get_number!(parser.names, ASSIGNMENT_GIVES_NO_VALUE)
+        value.children = Node[]
+    end
+    parts = Node[]
+    kept_parts = Node[]
+    for part in place.children
+        first_use = keep_value!(parser, part)
+        push!(parts, first_use)
+        push!(kept_parts, get_kept_value(first_use))
+    end
+    old_value = Node(place.kind, place.name, parts, place.first, place.last, place.line, 0, 0, 0)
+    operation = Node(NODE_CALL, operator, [old_value, value], place.first, value.last, place.line, 0, 0, 0)
+    place.children = kept_parts
+    return finish_node(parser, start, NODE_ASSIGNMENT, 0, [place, operation])
+end
+
+# The first use of a value that a short form uses two times, but that runs one time. A name and a literal stand two times in the tree. Each other value goes into a
+# variable that no text can name.
+function keep_value!(parser::Parser, value::Node)
+    if value.kind == NODE_NAME || is_literal(value)
+        return value
+    end
+    parser.kept_count = parser.kept_count + 1
+    name = get_number!(parser.names, combine_texts([KEPT_NAME_START, make_number_text(parser.kept_count)]))
+    variable = Node(NODE_NAME, name, Node[], value.first, value.last, value.line, 0, 0, 0)
+    return Node(NODE_ASSIGNMENT, 0, [variable, value], value.first, value.last, value.line, 0, 0, 0)
+end
+
+# The second use of a value, after the first one of `keep_value!`.
+function get_kept_value(first_use::Node)
+    node = first_use
+    if first_use.kind == NODE_ASSIGNMENT
+        node = first_use.children[1]
+    end
+    return Node(node.kind, node.name, Node[], node.first, node.last, node.line, 0, 0, 0)
 end
 
 # An operation whose operators have at least the rank `lowest`.
@@ -1422,6 +1477,8 @@ function parse_arguments!(parser::Parser)::Vector{Node}
             argument = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif is_keyword(get_token(parser), NAME_FOR)
             return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
+        elseif is_update(argument)
+            argument = finish_other(parser, start, ASSIGNMENT_GIVES_NO_VALUE)
         elseif has_keywords
             argument = make_keyword(parser, start, argument)
         end
@@ -1847,7 +1904,9 @@ function finish_named_tuple(parser::Parser, start::Token, parts::Vector{Node}, i
     for part in parts
         name = part.name
         values = [part]
-        if part.kind == NODE_ASSIGNMENT && part.children[1].kind == NODE_NAME
+        if is_update(part)
+            return finish_other(parser, start, ASSIGNMENT_GIVES_NO_VALUE)
+        elseif part.kind == NODE_ASSIGNMENT && part.children[1].kind == NODE_NAME
             name = part.children[1].name
             values = [part.children[2]]
         elseif is_behind_sign && part.kind == NODE_NAME
@@ -2325,6 +2384,7 @@ end
 # The next definition. Each other construct gives a `NODE_OTHER` that says what to write.
 function parse_definition!(parser::Parser)::Node
     start = get_token(parser)
+    parser.kept_count = 0
     if is_method_start(parser)
         return parse_method!(parser)
     elseif is_keyword(start, NAME_STRUCT)
@@ -2485,6 +2545,7 @@ end
 
 # A method in one of its two forms, with `@noinline` before it or without.
 function parse_method!(parser::Parser)::Node
+    parser.kept_count = 0
     if !is_noinline(parser)
         return parse_unmarked_method!(parser)
     end

@@ -46,6 +46,11 @@ function find_wrong_expression(cases::Vector{PrintedText})::String
     return ""
 end
 
+# A method with one statement, as the printer writes it.
+function wrap_statement(statement::String)
+    return combine_texts(["function f(x, y)\n    ", statement, "\nend"])
+end
+
 # The first pair whose texts do not have the same trees, or whose short text is not the same after its print, with the reason, or "".
 function find_wrong_pair(pairs::Vector{FormPair})::String
     for pair in pairs

@@ -7,7 +7,7 @@ const NOTE_LAST = 3                          # the comment in the last lines of 
 const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
-const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`
+const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`
 
 struct Note
     node::Int
@@ -58,10 +58,22 @@ function read_spellings!(reader::NoteReader, node::Node)
         end
     elseif node.kind == NODE_FUNCTION && !is_maintained_condition(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
         push!(reader.notes, Note(node.number, NOTE_FORM, "="))
+    elseif is_update(node)
+        push!(reader.notes, Note(node.number, NOTE_FORM, "="))
     end
     for child in node.children
         read_spellings!(reader, child)
     end
+end
+
+# Whether an assignment has the short form `total += value`. The place that it writes and the one that it reads then have the same letters of the text.
+function is_update(node::Node)
+    if node.kind != NODE_ASSIGNMENT || node.children[2].kind != NODE_CALL || length(node.children[2].children) != 2
+        return false
+    end
+    place = node.children[1]
+    old_value = node.children[2].children[1]
+    return old_value.first == place.first && old_value.last == place.last
 end
 
 # Whether a letter by its number, such as `\x41`, is in the quotes from `first` to `last`.

@@ -198,6 +198,23 @@ function test_reader_takes_a_short_method_in_many_lines()
                      "area(box) = if box\n return 1\nelse\n return 2\nend", "area(box) = map(box) do x\n return x\nend"])
 end
 
+function test_reader_takes_an_update_in_each_place_of_a_statement()
+    return are_read(["function f(x, y)\n x += 1; y.size -=\n  2\n y[x] *= x; return x\nend", "function f(x)\n (x > 0 && (x -= 1)) ; x < 0 || (x += 1)\n while x > 1; x ÷= 2; end\nend",
+                     "function f(x)\n g(y) = (x += y)\n map(y -> (x += y), [1])\n map([1]) do y\n  x += y\n end\nend", "f(x) = (x.size += 1)", "f(x) = x.size += 1", "function f(x)\n (x) += 1\n (x.size) += 1\nend"])
+end
+
+function test_reader_refuses_a_bad_update()
+    value = "an assignment is a statement and gives no value"
+    place = "only a variable, a field or an element can get a value"
+    return are_refused([
+        make_refused_body("g(a) += 1", 2, place), make_refused_body("1 += 1", 2, place), make_refused_body("a + 1 += 1", 2, place), make_refused_body("(a, b) += (1, 2)", 2, place),
+        make_refused_body("a::Int += 1", 2, place), make_refused_body("a .+= 1", 2, "this is not in the language"), make_refused_body("a := 1", 2, "this is not in the language"),
+        make_refused_body("a += b = 1", 2, value), make_refused_body("a %= b = 1", 2, value), make_refused_body("a += b += 1", 2, value), make_refused_body("g(a += 1)", 2, value),
+        make_refused_body("g(; a += 1)", 2, value), make_refused_return("(a += 1,)", value), make_refused_return("(; a += 1)", value), make_refused_return("[a += 1]", value),
+        make_refused_body("return a += 1", 2, value), make_refused_body("c += 1", 2, "a path reads c before it has a value"), make_refused_body("a +=", 3, "a value is missing"),
+        RefusedText("f(x) += 1", 1, "the top level holds only"), RefusedText("LIMIT += 1", 1, "the top level holds only")])
+end
+
 function test_reader_refuses_a_bad_short_method()
     top = "the top level holds only"
     return are_refused([
@@ -210,6 +227,7 @@ function test_reader_refuses_a_bad_short_method()
         RefusedText("area(1) = 2", 1, "write each argument as"), RefusedText("area(box) where {} = 1", 1, "write a type parameter as"),
         RefusedText("area(box) =", 1, "a value is missing"), RefusedText("area(box) = 1 2", 1, "a new line or `;` is missing"),
         RefusedText("area(box)::Int = println(box)", 1, "a path through area ends without `return`"),
+        RefusedText("area(box::T)::T where {T} = box", 1, "Julia takes a `where` behind the result type"),
         RefusedText("area(box) = 1\narea(other) = 2", 2, "defines area(Any) two times"),
         RefusedText("struct Row\n count::Int\n make() = new(1)\nend", 3, "is a method of it, so it has the name Row")])
 end
@@ -493,7 +511,6 @@ end
 
 function test_reader_refuses_a_bad_statement()
     return are_refused([
-        make_refused_body("a += 1\nreturn a", 2, "write the whole assignment"),
         make_refused_body("x::Int = 1\nreturn 1", 2, "only a variable"),
         make_refused_body("a + 1\nreturn 1", 2, "nothing uses this value"),
         make_refused_body("if b\nbreak\nend\nreturn 1", 3, "no loop is around"),
@@ -1091,7 +1108,7 @@ function test_reader_refuses_a_bad_place_of_a_value_that_is_taken_apart()
         ExpectedText("x, rest... = f(a)", "`...` before the `=` is not in the language yet"), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
         ExpectedText("x = (f(a)...)", dots), ExpectedText("x = f(a)...", dots),
         ExpectedText("Cint, x = f(a)", "`Cint` is a type of the language, so it can not be a variable"),
-        ExpectedText("x, y += f(a)", "write the whole assignment"), ExpectedText("a, b", "nothing uses this value"),
+        ExpectedText("x, y += f(a)", "only a variable, a field or an element can get a value"), ExpectedText("a, b", "nothing uses this value"),
         ExpectedText("x = - (a, a)", "no space stands between an operator and the values of its call")]
     for case in cases
         if !is_rejected(wrap_in_function(combine_texts([case.text, "\nreturn 1"])), 2, case.expected)

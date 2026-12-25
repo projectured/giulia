@@ -354,6 +354,10 @@ end
 # Print an assignment. Two places or more stand without parentheses, and so do the values that they get. In parentheses, and where they do not fit into the
 # line, both have parentheses of their own, because Julia reads `(a, b = 1, 2)` as a tuple with a name.
 function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
+    if find_note(printer, node, NOTE_FORM) == "="
+        print_update!(printer, node.children[2], rest)
+        return
+    end
     places = node.children[1]
     value = node.children[2]
     if is_enclosed || places.kind != NODE_TUPLE || !print_open_tuple!(printer, places, "", 2)
@@ -394,9 +398,36 @@ function print_open_tuple!(printer::Printer, node::Node, start::String, rest::In
     return false
 end
 
+# Print `total += value` from the operation `total + value`. The old value has each part of the place as the text has it.
+function print_update!(printer::Printer, operation::Node, rest::Int)
+    sign = combine_texts([get_text(printer.names, get_function_sign(operation.name)), "="])
+    place = operation.children[1]
+    parts = Node[]
+    for part in place.children
+        push!(parts, get_written_value(printer.names, part))
+    end
+    written_place = Node(place.kind, place.name, parts, place.first, place.last, place.line, place.number, place.type, place.target)
+    print_value!(printer, written_place, false, count_letters(sign) + 1)
+    print!(printer, " ")
+    print!(printer, sign)
+    print_value_after_sign!(printer, operation.children[2], rest)
+end
+
+# The value that the text has at the first use of a value. A value that runs one time, but that the tree uses two times, is in a variable there.
+function get_written_value(names::TextTable, node::Node)
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && starts_with(get_text(names, node.children[1].name), KEPT_NAME_START)
+        return node.children[2]
+    end
+    return node
+end
+
 # Print ` = value`. A value that does not fit starts a new line.
 function print_assigned_value!(printer::Printer, value::Node, rest::Int)
     print!(printer, " =")
+    print_value_after_sign!(printer, value, rest)
+end
+
+function print_value_after_sign!(printer::Printer, value::Node, rest::Int)
     column = get_width(printer) + 1
     if column > LAST_ALIGNED_COLUMN
         column = get_next_column(printer)
