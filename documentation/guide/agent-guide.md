@@ -106,6 +106,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
 - `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` of an array come from the library, and so do `something` and `==(x)`. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
 - `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions of Julia. They keep the order of the new keys. A loop can remove keys, and after a new key its next step throws. `Dict("a" => 1)` takes one entry. For more entries, write `Dict(["a" => 1, "b" => 2])`, or fill it in a loop, because there is no `Dict(k => v for …)` yet.
+- `get(tiles, key, nothing)` gives a `Tile` or `nothing`. For a variable that takes values of other types too, write the default as a function: `tile = get(() -> nothing, tiles, key)` has the type `Any`.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
