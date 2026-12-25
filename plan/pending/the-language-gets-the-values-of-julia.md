@@ -724,7 +724,7 @@ Written on 2026-12-22 by the assistant, inside the approved design. Each point i
 - **An argument of a closure that is taken apart needs its type,** as in `((a, b)::Tuple{Int,Int},) -> a + b`. Without a type, its value is open, and `a, b = value` takes no value of an open type. The same is true for
   `for (a, b) in values` with a `Vector{Any}`.
 - **The call of a function as a value** tests the types in a tuple when the function has one method for the count of the values. A function with two such methods that differ in a tuple type is refused as a value.
-- **A loop over `()` is refused,** because its variable has no type and the loop never runs.
+- **A loop over `()` is refused,** because its variable has no type and the loop never runs. The steps of the short tuples before 6.2b replaced this point.
 - **The loops convert each element.** A loop whose body gives its variable `nothing` keeps a variable of the type `Union{Nothing,Int}`. Before this part, the code stored the number of the element in the place of
   this pointer, and the run crashed. The new code of the loops repairs this fault of `main`, and `run_changed_variables` of `TupleTest.jl` tests it.
 - **Two tuple types join and meet part by part.** `Tuple{Int,Nothing}` and `Tuple{Int,String}` join to `Tuple{Int,Union{Nothing,String}}`. Two counts do not join.

@@ -2049,6 +2049,9 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         push!(kept, node)
         cut_block!(checker, node.children[2])
         return !is_endless(node)
+    elseif node.kind == NODE_FOR && is_empty_tuple_type(checker.program.names, get_loop_values(node).type)
+        push!(kept, cut_value!(checker, get_loop_values(node)))
+        return true
     elseif node.kind == NODE_FOR
         push!(kept, node)
         set_loop_values!(node, cut_value!(checker, get_loop_values(node)))
@@ -2098,6 +2101,10 @@ function check_for!(checker::FunctionChecker, node::Node)
         found = get_checked_type(checker, values, find_value_type!(checker, values))
         if calls_iterate(checker.program, found)
             check_iteration!(checker, node, found)
+            restore_types!(checker, before)
+            return
+        elseif is_empty_tuple_type(checker.program.names, found)
+            skip_scope!(checker, node, node.children[2], 0)
             restore_types!(checker, before)
             return
         end

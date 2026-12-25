@@ -192,12 +192,12 @@ function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
     elseif type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)
     end
-    parts = get_part_types(names, type)
-    if length(parts) == 0
-        add_check_error!(checker, values, "`()` has no part, so this loop never runs")
-        return 0
-    end
-    return find_chosen_type(checker, parts)
+    return find_chosen_type(checker, get_part_types(names, type))
+end
+
+# Whether a type is that of the tuple without a part. A loop over it never runs.
+function is_empty_tuple_type(names::TextTable, type::Int)
+    return type != 0 && is_tuple_type(names, type) && length(get_part_types(names, type)) == 0
 end
 
 # Whether only the run knows which elements a value of a type gives one after the other, in a loop or in `a, b = value`.
