@@ -12,10 +12,12 @@ const START_TASK = 4
 const UPDATE_HAS_NEW_TYPES = 1               # the flags of the request `update`
 const UPDATE_ONLY_CHECKS = 2
 
-# The types of an instance, each one as in the program of the instance, and its number in the table.
+# The types of an instance, each one as in the program of the instance, its number in the table, and the place of its description in the code file, or -1 when the
+# table has none.
 struct InstanceTypes
     types::Vector{Int}
     numbers::Vector{Int}
+    places::Vector{Int}
 end
 
 # The program of an instance and the newer one of an update. `kinds` has for each type that the comparison looked at 1 more than its kind.
@@ -132,7 +134,8 @@ end
 
 # Append the entries of the types of an instance whose description is another one in a newer program, for example because a struct has another supertype. The
 # table of the instance keeps an entry until a request names its slot, and a value of a type can be in the instance when no request names the type. A type
-# whose call can not run keeps its old entry: `add_held_types!` refuses each request with a variable that can hold such a value, and sends the entry later.
+# whose call can not run keeps its old entry: `add_held_types!` refuses each request with a variable that can hold such a value. So the description that the
+# instance has can be older than its program, and the comparison is with the place of this one. The first update in which the call can run sends the entry.
 # Each type of the instance also gets its name of now, because a print of such a value writes it. Return whether there is an entry.
 function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundProgram, newest::BoundProgram, state::InstanceState, found::InstanceTypes)
     old = bound.program
@@ -148,8 +151,7 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundP
             push!(renamed.numbers, found.numbers[index])
             push!(renamed.texts, name)
         end
-        text = find_question_text!(new, ASK_CODE, new_slot)
-        if text != "" && text != find_question_text!(old, ASK_CODE, slot)
+        if find_question_text!(new, ASK_CODE, new_slot) != "" && find_description_place!(new, new_slot) != found.places[index]
             push!(changed, new_slot)
         end
     end
@@ -160,6 +162,16 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundP
     end
     append_entries!(bytes, store, new, state, reached, use, Int[], renamed)
     return length(reached) > 0
+end
+
+# The place of the description of a type in the code file, or -1 when the store does not have its code yet.
+function find_description_place!(program::Program, slot::Int)
+    store = program.store.store
+    answer = find_question_answer!(program, ASK_CODE, slot)
+    if answer == 0
+        return 0 - 1
+    end
+    return find_code_place(store, answer, store.machine)
 end
 
 # Let the variable `program` of an instance name its new branch. A variable of the agent with this name has another type, and stays.
@@ -203,14 +215,16 @@ function ask_instance_types(bound::BoundProgram, state::InstanceState, connectio
         refuse_request(bound.program.store.store, combine_texts(["the instance ", state.name, " ended during the request, and its variables are gone"]))
     end
     names = bound.program.names
-    found = InstanceTypes(Int[], Int[])
+    found = InstanceTypes(Int[], Int[], Int[])
     for index in 1:take_instance_number!(reader)
         number = take_instance_number!(reader)
+        place = take_instance_number!(reader)
         slot = find_slot_of_number(bound.program, number)
         # The instance also has names for the slots of the fields that its code finds by a name.
         if is_type_slot(names, slot)
             push!(found.types, get_slot_type(names, slot))
             push!(found.numbers, number)
+            push!(found.places, place)
         end
     end
     return found
@@ -505,11 +519,12 @@ end
 function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeComparison, state::InstanceState, found::InstanceTypes, reached::Vector{Int}, lost::Vector{Int}, has_changes::Bool)
     old = comparison.old.program
     names = old.names
-    known = InstanceTypes(copy(found.types), copy(found.numbers))
+    known = InstanceTypes(copy(found.types), copy(found.numbers), copy(found.places))
     for slot in reached
         if is_type_slot(names, slot) && !has_number(found.types, get_slot_type(names, slot))
             push!(known.types, get_slot_type(names, slot))
             push!(known.numbers, get_slot_number!(old, slot))
+            push!(known.places, 0 - 1)
         end
     end
     kinds = Int[]

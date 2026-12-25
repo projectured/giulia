@@ -168,6 +168,8 @@ branch, and the instance belongs to this branch from then on. An update changes 
 4. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
    example because a struct has another supertype. The next request uses the new code. An `isa` reads the supertypes in the description, also when
    the request does not name the struct of the value. A type as a value, such as `type = Point`, names the new struct from then on.
+   The server compares the place of the description that the instance has with the place of the one in the newer program. The one of the instance can be older than its program: a type whose call has an
+   error keeps its description until an update in which the call can run.
 5. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
    new branch on its control socket, so the next requests go to the holder of this branch.
 
