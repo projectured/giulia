@@ -16,7 +16,7 @@ digraph plan_map_own_program {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  N5 [label="No Julia 5 · tests of\nthe server", group=N];
+  N5 [label="No Julia 5 · tests of\nthe server\n(the design is done)", group=N];
   N6 [label="No Julia 6 · proof\n(end of stage 1)", group=N];
   K7 [label="Compiler 7 · its own cycle", group=K];
   K8 [label="Compiler 8 · proof\n(end of stage 2)", group=K];

@@ -41,7 +41,7 @@ digraph plan_map_language {
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   D4 [label="D4 · own getproperty\n(known structs are\ndone on a branch)", group=D];
-  P3 [label="Port 3 · the cells\n86 of 88 tests pass\n(the next goal)", group=P];
+  P3 [label="Port 3 · the cells\n86 of 88 tests pass,\n10,000 graphs are equal\n(the next goal)", group=P];
   C4D [label="C4 · dictionaries\n(built on a branch)", group=C];
   B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is in work", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
