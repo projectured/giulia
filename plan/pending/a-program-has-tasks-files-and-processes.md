@@ -1504,7 +1504,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
 - [ ] **Part 1: the wait, the streams and the environment.** `:poll`, the constant with a struct, `stdout`, `stderr`, `stdin`, `devnull`, `ENV`, `withenv`, `homedir`, `getpid`.
   *Done when* each function has a test against stock Julia, a task that waits for `stdin` lets another task run, Ctrl-C ends the wait, and a test that reads `ENV` without the statement has an error at this step.
-  It has four pieces:
+  It has five pieces, and the last one waits for another branch:
   - [x] **The constant that holds a struct** ([decision 219](../../documentation/design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)). `compiler/Constant.gl` has the check, and puts the call in the place of the name at each use. So the code of a use is that
     of a call written there: nothing is stored, and an instance needs no new state. The facts of the build:
     - A constant with type parameters needs them in braces, as `Box{Int}(1)`, because no use says them.
@@ -1525,7 +1525,11 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - `iswritable(stdin)` is `false`. Julia gives `true` when the input is a file, and `false` for a pipe.
     - The branch `dictionaries` has the type `KeyError` too, in `library/library/set.gl`, and both branches have the same text of it. The branch that comes to `main` second deletes its own copy when it merges `main`.
     - Tests: `test/LibraryOutsideTest.jl` runs 8 random programs with the standard streams as an executable and as a script of Julia. On 2026-12-25, 200 more with another seed gave the same output, errors and exit code.
-  - [ ] **The proof:** the comparison with stock Julia, and the documents.
+  - [x] **The proof:** the comparison with stock Julia, and the documents. On 2026-12-25, with `main` 4d6c58bf1 merged:
+    - The comparisons `files` (48,000 actions) and `library` (1,360,000 calls) show no difference.
+    - Of 38 random faults in `Constant.gl`, `StructConstantTest` finds 29 and `ReaderComparisonTest` 2 more. The faults that both missed gave two new cases and one new text for the readers. Six others change nothing that a program sees.
+    - A test that reads `ENV` or `stdin` or asks `getpid()` without the statement has an error at this step. A test that only writes to `stdout`, `stderr` or `devnull` needs no statement.
+  - [ ] **`withenv` and the loop over `ENV`,** when the type `Pair` is on `main`. The branch `dictionaries` brings it, and lands after this part.
 - [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
 - [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.

@@ -428,7 +428,7 @@ function make_pieces()::Vector{String}
         "const A = ScopedValue{Int}(1)(2)", "const A = ScopedValue{Int}(x = 1)", "const A = ScopedValue(1)::Int", "const A = ScopedValue{Int} (1)",
         "const A = ScopedValue {Int}(1)", "ScopedValue(1)", "ScopedValue{Int}(1)", "x = ScopedValue(1)", "const A = ScopedValue(1) + 1",
         "const A = B()", "const A = B(1, -2, 1.5)", "const A = B(\"a\", :b, 'c', true, nothing)", "const A = B(C(1), D())", "const A = B{Int}(1)",
-        "const A = B{C{Int}, D}(C{Int}(1))", "const A = B{}(1)", "const A = B(x)", "const A = B(1 + 1)", "const A = B(1; c = 2)", "const A = B(c = 1)",
+        "const A = B{C{Int}, D}(C{Int}(1))", "const A = B{}(1)", "const A = B(x)", "const A = B(Int)", "const A = B(1 + 1)", "const A = B(1; c = 2)", "const A = B(c = 1)",
         "const A = B([1])", "const A = B((1, 2))", "const A = B(1)(2)", "const A = B(1).c", "const A = B(1)::B", "const A = -B(1)", "const A = (B(1))",
         "const A = B((1))", "const A = B (1)", "const A = B(1) + 1", "const A = B(ScopedValue(1))", "const A = length(1)", "const A = Int(1)",
         "const A = Vector{Int}()", "const A = B(C(x))", "const A = B(\"\$x\")", "const A = B(1,)", "const A = B(1,\n2)", "const A = B(1...)",

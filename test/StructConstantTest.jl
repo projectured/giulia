@@ -139,6 +139,8 @@ end
         "const WRONG = Pen(Box{Int}(1), 2, \"\")" => "field color needs Color, the value gives Box{Int}",
         "const WRONG = Box(1)" => "write the types of Box in braces, as in `const NAME = Box{Int}(1)`",
         "const WRONG = Shape()" => "Shape is no struct, so a constant can not hold a value of it",
+        "const WRONG = Pen(Color(1, 2), 2, \"\")" => "Color has 3 fields, it gets 2 values",
+        "const WRONG = Pen(Missing(1), 2, 3)" => "there is no type Missing",
         "const WRONG = get_red()" => "there is no type get_red",
         "const WRONG = Missing()" => "there is no type Missing",
         "const WRONG = Color(1, 2, 3)\nfunction call_wrong(text::String)\n    return WRONG(1)\nend" =>
@@ -189,6 +191,11 @@ const STRUCT_CONSTANT_PROGRAM = """
         @test find_messages_of(answer) == ["RED" => "Color has 1 fields, it gets 2 values"]
         answer = ask("set"; input = "const RED = Color(255)")
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 2")
+        # A struct in the constant that breaks its condition has the place of the use in the report.
+        ask("set"; input = "struct Checked\n    size::Int\nend\nmaintains(Checked, checked -> checked.size > 0)\nstruct Box{T}\n    value::T\nend\nconst BROKEN = Box{Checked}(Checked(0))")
+        ask("set"; input = "function test_broken()\n    size = 1\n    box = BROKEN\n    return box.value.size == size\nend")
+        @test contains(ask("explain", "test_broken()"), "\"calls\": [{\"method\": \"test_broken()\", \"expression\": \"BROKEN\"}]")
+        ask("delete", "test_broken()")
         ask("rename", "Color", "Paint")
         ask("rename", "RED", "FIRST")
         text = ask("show")

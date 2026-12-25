@@ -54,11 +54,7 @@ function find_constant_type!(program::Program, layout::Layout, node::Node)::Int
     end
     types = Int[]
     for value in node.children
-        type = find_constant_type!(program, layout, value)
-        if type == 0
-            return 0
-        end
-        push!(types, type)
+        push!(types, find_constant_type!(program, layout, value))
     end
     add_field_type!(program, layout, node, node.name)
     if !is_layout_valid(layout)
@@ -104,7 +100,7 @@ function describe_constant_fault(program::Program, node::Node, types::Vector{Int
     return ""
 end
 
-# Put the value of a constant in the place of its name, and find its type. Each part has the place of the name in the text.
+# Put the value of a constant in the place of its name, and find its type. Each part has the number of the name, from which a report finds the place in the text.
 function find_constant_value_type!(checker::FunctionChecker, node::Node, constant::Node)::Int
     if !is_layout_valid(ask_layout(checker.program, node.name))
         set_obstacle!(checker, node.name, node)
@@ -121,7 +117,6 @@ end
 function place_constant_parts!(value::Node, use::Node)
     for part in value.children
         part.number = use.number
-        part.line = use.line
         place_constant_parts!(part, use)
     end
 end
