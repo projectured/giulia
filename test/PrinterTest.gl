@@ -684,7 +684,7 @@ end
 function test_printer_keeps_the_default_values_of_a_closure()
     text = make_lines([
         "function f(items::Vector{Int}, size::Int)",
-        "    function add(a::Int, b::Int = size)::Int  # the size",
+        "    function add(a::Int, b::Int = size)::Int # the size",
         "        total = a + b",
         "        return total",
         "    end",
