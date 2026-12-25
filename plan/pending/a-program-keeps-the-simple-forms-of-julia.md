@@ -195,7 +195,7 @@ tree and the text alone, as it finds `1_000` today. One new kind of note holds t
 | `0x1f` | The text of a call `UInt8(31)` starts with a digit. | the digits, as for `1_000` |
 | `2x` | No sign stands between the number and the value of the product. | a space at the product, because an empty text is no note |
 | `a ≤ b` | The sign between the two values. | `≤` at the comparison |
-| `:+` | The text of the symbol starts with a `:`. Today only `Symbol("+")` is right. | `:` at the symbol |
+| `:+`, `:end` | It is a symbol as `:size` is, so it needs no note. `Symbol("+")` stays a call, as `Symbol("size")` is. | none |
 | `"""text"""` above a definition or a field | A text stands in the line before it. | the written text, in its own kind |
 | `@inline`, `@inbounds` and the other marks | A mark stands before the first place of the node. | the mark at the node; two marks are one note |
 
@@ -246,6 +246,14 @@ need the same function, so the branch that lands second takes the one of the oth
 
 **The product without a sign.** Only a number stands before a name or a bracket: `2x`, `2(x + 1)`, `-2f(x)`, `items[2end]`. Julia reads `- 2x` and `!2x` as `(-2) * x` and `(!2) * x`, so both stay refused, as
 `2true`, `(a)b` and `"a"b` do. When a new name would go on with the number, as in `2e1`, the printer writes `2(e1)`.
+
+**The signs `≤`, `≥` and `≠`** stand only between two values. `≤(x, y)`, `f(≤)`, `:≤` and `Base.:≤(x, y)` stay refused, because the tree has only the name `<=`.
+
+**The symbols of signs and keywords.** `:+`, `:in`, `:end` and `:if` are symbols. `:==` is an error in Julia, so the text is `:(==)`, and the printer writes it for each sign that starts with `=`. `:true` is no
+symbol. `getfield(x, :end)` is refused, because no field has the name of a keyword or of a sign.
+
+**A fault of the parser of Julia 1.14.** After `x in'≤'`, with no space and a letter of three bytes, it reads the next text as a name: `x in'≤' + 1` gives `'≤' * var" + 1"`. Letters of one, two and four bytes
+are right. Giulia reads the text as `x in '≤' + 1`, and the printer always writes the space.
 
 **Faults of `main` that the comparison found,** and that this step corrects: `try break catch` and `2._1` are errors in Julia; `(a == b...,)` is `a == (b...)` there; and a task with a block in an index has no
 text that Julia can read, because a `begin` is the first index there.

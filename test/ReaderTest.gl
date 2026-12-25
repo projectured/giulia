@@ -639,7 +639,11 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("a[1; 2]", "write the parts of an index with a `,` between them"),
         make_refused_return("a[1, b = 2]", ""), make_refused_return("1:3", ""), make_refused_return("1:2:3", ""),
         make_refused_return("Vector{Int}(a)", ""), make_refused_return("Cvoid", "a type is"),
-        make_refused_return(":end", "a symbol has the form"), make_refused_return(":+", "a symbol has the form"),
+        make_refused_return(":true", "a symbol has the form"), make_refused_return(":==", "a value is missing before `:=`"), make_refused_return(":(end)", "a value is missing before `end`"),
+        make_refused_return(":≤", "a symbol has the form"), make_refused_return(":(≤)", "a symbol has the form"), make_refused_return(":>>", "a symbol has the form"),
+        make_refused_return("-:+a", "write `*`"), make_refused_return("getfield(a, :end)", "the name of a field is no keyword"), make_refused_return("getfield(a, :(===))", "the name of a field is no keyword"),
+        make_refused_return("≤(a, 1)", "stand only between two values"), make_refused_return("f(≥, a)", "stand only between two values"), make_refused_return("≠", "stand only between two values"),
+        make_refused_return("a .≤ 1", ""), make_refused_body("return a ≤", 3, "a value is missing before `end`"), make_refused_return("a ≤= 1", ""),
         make_refused_return(":(a)", "a symbol has the form"), make_refused_return(":(=)", "a symbol has the form"),
         make_refused_return(":(.=)", "a symbol has the form"), make_refused_return(":(::)", "a symbol has the form")])
 end

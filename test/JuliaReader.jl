@@ -48,9 +48,12 @@ write_long_forms(definition) = (KEPT_COUNT[] = 0; write_long_form(definition))
 
 write_long_form(value) = value
 
+"The signs that are one letter."
+const LETTER_SIGNS = Dict(:≤ => :<=, :≥ => :>=, :≠ => :!=)
+
 "The comparisons of a chain such as `a < b < c`, as `a < b && b < c`. The values get their numbers in the order of the compiler."
 function write_long_chain(args)
-    compare(operator, left, right) = operator in (:<:, :>:) ? Expr(operator, left, right) : Expr(:call, operator, left, right)
+    compare(operator, left, right) = haskey(LETTER_SIGNS, operator) ? Expr(:call, LETTER_SIGNS[operator], left, right) : operator in (:<:, :>:) ? Expr(operator, left, right) : Expr(:call, operator, left, right)
     left, middle = write_long_form(args[1]), write_long_form(args[3])
     comparisons = []
     for index in 4:2:length(args)
@@ -80,6 +83,7 @@ function write_long_form(expression::Expr)
     # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` does not.
     head === :comparison && return write_long_chain(args)
     head === :for && Meta.isexpr(args[1], :block) && return write_long_loop(args[1].args, args[2])
+    head === :call && length(args) == 3 && haskey(LETTER_SIGNS, args[1]) && return Expr(:call, LETTER_SIGNS[args[1]], map(write_long_form, args[2:3])...)
     parts = head in (:call, :tuple, :parameters) ? map(part -> Meta.isexpr(part, keys(UPDATES)) ? part : write_long_form(part), args) : map(write_long_form, args)
     haskey(UPDATES, head) || return Expr(head, parts...)
     place, value = parts
@@ -767,7 +771,8 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
-    (kind == Compiler.NODE_SYMBOL || kind == Compiler.NODE_FIELD_NAME) && return ":" * name
+    kind == Compiler.NODE_SYMBOL && return repr(Symbol(name))
+    kind == Compiler.NODE_FIELD_NAME && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     if kind == Compiler.NODE_JOINED_TEXT

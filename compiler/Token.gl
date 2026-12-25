@@ -66,16 +66,34 @@ function is_operator_byte(byte::Int)
     return is_byte_in(byte, "+-*/\\^%<>=!&|~?:.\$")
 end
 
-# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, and `∘` has 226,
-# 136 and 152.
+# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183, `∘` has 226,
+# 136 and 152, and `≠`, `≤` and `≥` have 226, 137 and 160, 164 or 165.
 function get_operator_size(lexer::Lexer, distance::Int)
     byte = peek(lexer, distance)
     if byte == 195 && peek(lexer, distance + 1) == 183
         return 2
     elseif byte == 226 && peek(lexer, distance + 1) == 136 && peek(lexer, distance + 2) == 152
         return 3
+    elseif get_letter_sign(lexer.text, lexer.place + distance) != 0
+        return 3
     elseif is_operator_byte(byte)
         return 1
+    end
+    return 0
+end
+
+# The comparison whose sign is the letter at a place: `<=` for `≤`, `>=` for `≥` and `!=` for `≠`, or 0 for each other text.
+function get_letter_sign(text::String, place::Int)
+    if peek_byte(text, place) != 226 || peek_byte(text, place + 1) != 137
+        return 0
+    end
+    byte = peek_byte(text, place + 2)
+    if byte == 160
+        return NAME_NOT_EQUAL
+    elseif byte == 164
+        return NAME_LESS_EQUAL
+    elseif byte == 165
+        return NAME_GREATER_EQUAL
     end
     return 0
 end
@@ -481,6 +499,12 @@ function read_operator!(lexer::Lexer)
         lexer.place = first + 1
     end
     start = lexer.place
+    letter_sign = get_letter_sign(lexer.text, start)
+    if letter_sign != 0
+        lexer.place = start + 3
+        add_token!(lexer, kind, letter_sign, first, lexer.line)
+        return
+    end
     size = get_operator_size(lexer, 0)
     while size < 4 && is_operator_byte(peek(lexer, size))
         size = size + 1

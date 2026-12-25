@@ -3,6 +3,7 @@
 # gives a fault, and the parser then continues at the next definition.
 
 const NOT_IN_LANGUAGE = "this is not in the language"
+const LETTER_SIGN_FORM = "`≤`, `≥` and `≠` stand only between two values; write `<=`, `>=` or `!=` for the function"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `∘` and `|>`"
@@ -16,7 +17,8 @@ const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(Li
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, `false`, a character, a symbol, a text or `nothing`"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
-const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
+const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(==)`, or `Symbol(text)` for each other text"
+const FIELD_NAME_FORM = "the name of a field is no keyword and no sign: write it as in `getfield(value, :size)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
 const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` or `(steps...,)`"
 const LIST_FORM = "`...` takes only the last value of a comparison, of `&&`, of `||` and of `->`; write the list before it in parentheses, as in `((a || b)...,)`"
@@ -1075,7 +1077,12 @@ function parse_prefix!(parser::Parser)::Node
     end
     take_token!(parser)
     next = get_token(parser)
-    if is_method_operator(start.name) && is_value_end(next)
+    if get_letter_sign(parser.text, start.first) != 0
+        if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+            parse_arguments!(parser)
+        end
+        return finish_other(parser, start, LETTER_SIGN_FORM)
+    elseif is_method_operator(start.name) && is_value_end(next)
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
@@ -1361,6 +1368,8 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
         return finish_node(parser, start, NODE_CALL, NAME_SCOPED_VALUE, [typed])
     elseif called.kind == NODE_OTHER
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif takes_field_name(name) && length(values) >= 2 && values[2].kind == NODE_SYMBOL && is_reserved(values[2].name)
+        return finish_other(parser, start, FIELD_NAME_FORM)
     elseif takes_field_name(name) && length(values) >= 2 && values[2].kind == NODE_SYMBOL
         values[2].kind = NODE_FIELD_NAME
     end
@@ -1888,9 +1897,19 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     is_open = token.name == NAME_LEFT_PARENTHESIS || token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
     is_end = token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE || token.name == NAME_COMMA ||
              token.name == NAME_SEMICOLON
-    if token.kind == TOKEN_NAME
+    if token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE || is_symbol_sign(parser, token)
         take_token!(parser)
+        if token.kind == TOKEN_SIGN && get_token(parser).kind == TOKEN_NAME && is_adjacent(parser)
+            # Julia reads `-:+x` as a product of `-:+` and `x`.
+            take_token!(parser)
+            return finish_other(parser, start, PRODUCT_FORM)
+        end
         return finish_node(parser, start, NODE_SYMBOL, token.name, Node[])
+    elseif has_only_sign(parser, token) && is_symbol_sign(parser, parser.tokens[parser.place + 1])
+        take_token!(parser)
+        sign = take_token!(parser)
+        take_token!(parser)
+        return finish_node(parser, start, NODE_SYMBOL, sign.name, Node[])
     elseif token.kind == TOKEN_END_OF_TEXT || is_sign && is_end
         return make_node(NODE_NONE, 0, Node[])
     elseif token.kind == TOKEN_KEYWORD || is_sign && !is_open
@@ -1903,6 +1922,16 @@ function parse_symbol!(parser::Parser, start::Token)::Node
         parse_value!(parser)
     end
     return finish_other(parser, start, SYMBOL_FORM)
+end
+
+# Whether a token is a sign that `:` makes a symbol of: an operator between two values, `!`, or a word such as `in`.
+function is_symbol_sign(parser::Parser, token::Token)
+    return token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT || token.name == NAME_WHERE) && get_letter_sign(parser.text, token.first) == 0
+end
+
+# Whether a name is a keyword or a sign, so it can be a symbol and not the name of a field.
+function is_reserved(name::Int)
+    return name <= LAST_KEYWORD || name >= FIRST_SIGN && name <= LAST_SIGN
 end
 
 # Whether only a sign stands in the parentheses that start at a token, as in `:(=)`.
@@ -2965,19 +2994,21 @@ function parse_language_name!(parser::Parser)
     end
     token = take_token!(parser)
     if !is_sign(token, NAME_LEFT_PARENTHESIS)
-        return get_symbol_name(token)
+        return get_symbol_name(parser, token)
     end
     token = take_token!(parser)
     if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
         return 0
     end
     take_token!(parser)
-    return get_symbol_name(token)
+    return get_symbol_name(parser, token)
 end
 
 # The function of the name or of the operator after a `:`, or 0 for another token.
-function get_symbol_name(token::Token)
-    if token.kind == TOKEN_NAME || token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT)
+function get_symbol_name(parser::Parser, token::Token)
+    if get_letter_sign(parser.text, token.first) != 0
+        return 0
+    elseif token.kind == TOKEN_NAME || token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT)
         return get_sign_function(token.name)
     end
     return 0

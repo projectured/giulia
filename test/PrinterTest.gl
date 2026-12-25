@@ -673,6 +673,36 @@ function test_printer_keeps_a_product_without_a_sign()
     return find_wrong_pair(pairs) == ""
 end
 
+function test_printer_keeps_a_comparison_with_a_letter_as_its_sign()
+    pairs = FormPair[]
+    texts = [FormPair("1 ≤ y", "1 <= y"), FormPair("y ≥ 1", "y >= 1"), FormPair("y ≠ 1", "y != 1"), FormPair("1 ≤ y < 3", "1 <= y && y < 3"), FormPair("1 < y ≤ 3 ≠ 2", "1 < y && y <= 3 && 3 != 2"),
+             FormPair("(y ≤ 1) == (y >= 1)", "(y <= 1) == (y >= 1)"), FormPair("!(y ≥ 1) && 2y ≠ 1", "!(y >= 1) && 2 * y != 1"), FormPair("f(y -> y ≤ 1)", "f(y -> y <= 1)"), FormPair("\"≤\" ≠ y", "\"≤\" != y")]
+    for text in texts
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# A letter in a comment is no sign.
+function test_printer_finds_the_sign_of_a_comparison_beside_a_comment()
+    return print_text(wrap_statement("x = y #= ≤ =# <= 1")) == combine_texts([wrap_statement("# ≤\n    x = y <= 1"), "\n"]) &&
+           print_text(wrap_statement("x = y #= <= =# ≤ 1")) == combine_texts([wrap_statement("# <=\n    x = y ≤ 1"), "\n"])
+end
+
+function test_printer_keeps_a_symbol_of_a_sign_or_a_keyword()
+    pairs = FormPair[]
+    for name in ["+", "-", "*", "/", "÷", "%", "^", "<", ">", "<=", ">=", "!=", "!==", "<:", "&&", "||", "&", "|", "<<", ">>>", "∘", "|>", "!", "in", "isa", "where", "end", "if", "function"]
+        text = wrap_statement(combine_texts(["x = f(:", name, ", Val{:", name, "}())"]))
+        push!(pairs, FormPair(text, text))
+    end
+    for name in ["==", "==="]
+        text = wrap_statement(combine_texts(["x = f(:(", name, "), Val{:(", name, ")}())"]))
+        push!(pairs, FormPair(text, text))
+    end
+    push!(pairs, FormPair(wrap_statement("x = [:+, :in]"), wrap_statement("x = [:(+), :( in )]")))
+    return find_wrong_pair(pairs) == ""
+end
+
 function test_printer_keeps_the_head_of_a_loop()
     pairs = FormPair[]
     for sign in ["in", "="]

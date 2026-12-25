@@ -8,9 +8,9 @@ const NOTE_DIGITS = 4                        # an integer that is not written in
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
 const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
-                                             # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; a space for a product
-                                             # without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`, and a `,` before
-                                             # it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
+                                             # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
+                                             # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
+                                             # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
 
 struct Note
     node::Int
@@ -70,8 +70,11 @@ function read_spellings!(reader::NoteReader, node::Node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "<"))
     elseif is_product_without_sign(reader.text, node)
         push!(reader.notes, Note(node.number, NOTE_FORM, " "))
-    elseif node.kind == NODE_FOR && get_loop_form(reader.text, node) != ""
-        push!(reader.notes, Note(node.number, NOTE_FORM, get_loop_form(reader.text, node)))
+    elseif is_comparison_of_two(node) && find_letter_sign(reader, node) != 0
+        place = find_letter_sign(reader, node)
+        push!(reader.notes, Note(node.number, NOTE_FORM, get_text_part(reader.text, place, place + 2)))
+    elseif node.kind == NODE_FOR && get_loop_form(reader, node) != ""
+        push!(reader.notes, Note(node.number, NOTE_FORM, get_loop_form(reader, node)))
     end
     for child in node.children
         read_spellings!(reader, child)
@@ -98,24 +101,36 @@ function is_number(text::String, node::Node)
 end
 
 # The form of the head of a loop: the `,` before it when it starts with no `for`, and its `=`.
-function get_loop_form(text::String, loop::Node)
+function get_loop_form(reader::NoteReader, loop::Node)
     form = ""
-    if !has_loop_word(text, loop)
+    if !has_loop_word(reader.text, loop)
         form = ","
     end
-    place = loop.first
-    while place < loop.children[1].first
-        byte = get_byte(text, place)
-        if byte == 61
+    for place in loop.first:(loop.children[1].first - 1)
+        if get_byte(reader.text, place) == 61 && !is_in_comment(reader, place)
             return combine_texts([form, "="])
         end
-        # A comment has no sign.
-        while byte == 35 && get_byte(text, place) != 10
-            place = place + 1
-        end
-        place = place + 1
     end
     return form
+end
+
+# The place of the letter `≤`, `≥` or `≠` between the two values of a comparison, or 0.
+function find_letter_sign(reader::NoteReader, node::Node)
+    for place in (node.children[1].last + 1):(node.children[2].first - 1)
+        if get_letter_sign(reader.text, place) == node.name && !is_in_comment(reader, place)
+            return place
+        end
+    end
+    return 0
+end
+
+function is_in_comment(reader::NoteReader, place::Int)
+    for comment in reader.comments
+        if comment.first <= place && place <= comment.last
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the text of a loop starts with `for`. The second loop of `for i in 1:3, j in 1:3` starts with its variable, which can be a name such as `format`.

@@ -944,8 +944,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             print!(printer, written)
         end
     elseif node.kind == NODE_SYMBOL
-        print!(printer, ":")
-        print!(printer, get_text(printer.names, node.name))
+        print_symbol!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_FIELD_NAME
         print!(printer, ":")
         print!(printer, get_printed_name(printer.names, node.name))
@@ -1240,7 +1239,7 @@ end
 # Print an operator between two values. A new line can start after it, but not after the `:` of a range.
 function print_operation!(printer::Printer, node::Node, rest::Int)
     column = get_next_column(printer)
-    operator = get_text(printer.names, get_function_sign(node.name))
+    operator = get_written_sign(printer, node)
     width = 1 + count_letters(operator)
     right = node.children[2]
     if node.name == NAME_COLON
@@ -1264,6 +1263,27 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
         right = right.children[2]
     end
     print_next_value!(printer, right, needs_parentheses(node, right, false), rest, " ", column)
+end
+
+# The sign between the values of an operation as the text has it, such as `≤` for `<=`.
+function get_written_sign(printer::Printer, node::Node)
+    written = find_note(printer, node, NOTE_FORM)
+    if written != "" && get_letter_sign(written, 1) == node.name
+        return written
+    end
+    return get_text(printer.names, get_function_sign(node.name))
+end
+
+# Print a symbol, as `:name` or `:+`. Julia reads `:==` as another sign, so a sign with a `=` at its start is in parentheses.
+function print_symbol!(printer::Printer, name::String)
+    if ncodeunits(name) > 0 && get_byte(name, 1) == 61
+        print!(printer, ":(")
+        print!(printer, name)
+        print!(printer, ")")
+    else
+        print!(printer, ":")
+        print!(printer, name)
+    end
 end
 
 # Print a product without a sign, as `2x` or `2(x + 1)`.
@@ -1302,7 +1322,7 @@ function print_chain!(printer::Printer, node::Node, rest::Int)
     value = node.children[1]
     for index in 2:length(node.children)
         part = node.children[index]
-        operator = get_text(printer.names, part.name)
+        operator = get_written_sign(printer, part)
         width = 1 + count_letters(operator)
         if index == 2
             print_value!(printer, value, needs_left_parentheses(printer, node, value), width)
