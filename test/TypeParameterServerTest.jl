@@ -940,6 +940,33 @@ end
     end
 end
 
+# The call selects the general code of the constructor, `new Row(Any) where {*}`.
+@testset "a call that can select the constructor of a struct with type parameters and an error is blocked by the struct, in both servers" begin
+    row = "struct Row{T} <: Shape\n    item::T\nend\nfunction make_row(value)\n    return Row(value)\nend\n"
+    test = "function test_row()\n    make_row(1)\n    return true\nend\n"
+    faults = "\"errors\": [{\"slot\": \"Row\", \"line\": 1, \"message\": \"there is no abstract type Shape\"}], \"blocked_count\": "
+    with_both_servers() do ask
+        @test contains(ask("set"; input = row), faults * "1, ")
+        @test contains(ask("set"; input = test), faults * "2, ")
+        @test endswith(ask("show", "make_row"), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+        @test contains(ask("set"; input = "abstract type Shape end"), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, ")
+        @test contains(ask("delete", "Shape"), r"\"errors\": \[{\"slot\": \"Row\", \"line\": 1, \"message\": \"Shape\S* was deleted\"}\], \"blocked_count\": 2, ")
+    end
+end
+
+# The call selects the constructor that takes each number of values, `rest Row{Int}(Any, Vararg{Any,1})`.
+@testset "a call with a list that can select a constructor of a struct with an error is blocked by the struct, in both servers" begin
+    row = "struct Row{T} <: Shape\n    item::T\nend\nfunction Row{Int}(item, others...)\n    return Row(length(others))\nend\n"
+    test = "function get_open(value)::Any\n    return value\nend\nfunction count_row(items::Vector{Int})\n    return Row{Int}(get_open(1), 2).item + Row{Int}(items...).item\nend\n" *
+           "function test_row()\n    return count_row([1, 2, 3]) == 3\nend\n"
+    with_both_servers() do ask
+        @test contains(ask("set", "--all"; input = row * test), "\"errors\": [{\"slot\": \"Row\", \"line\": 1, \"message\": \"there is no abstract type Shape\"}], \"blocked_count\": 3, ")
+        @test endswith(ask("show", "count_row"), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+        @test contains(ask("set"; input = "abstract type Shape end"), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, ")
+        @test contains(ask("delete", "Shape"), "\"blocked_count\": 3, ")
+    end
+end
+
 @testset "a call that fits two methods with its default value gives an error in the method with this value, in both servers" begin
     methods = "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nfunction measure(shape::Box, count::Int = 2, scale::Any = 1; mark::Int = 3)\n    return mark\nend\n" *
               "function measure(shape::Shape, count::Int, scale::Int; mark::Int = 3)\n    return mark\nend\n"

@@ -7,6 +7,8 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  C4D [label="C4 · dictionaries", group=C];
+  SX2 [label="Smaller executables 2 ·\nthe build leaves out\nmethods"];
   P3 [label="Port 3 · the cells\n87 of 88 tests pass,\n10,000 graphs are equal", group=P];
   C5 [label="C5 · check before\nan update", group=C];
   J6 [label="Operations 6 · questions\nabout types"];
@@ -41,12 +43,10 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  SX2 [label="Smaller executables 2 ·\nthe build leaves out\nmethods (in work)"];
-  A3 [label="A3 · arguments\nwith tuples (in work)", group=A];
-  A4R [label="A4 · ranges, lists\nfrom a rule (in work)", group=A];
-  P4 [label="Port 4 · the JSON editor\n(68 of 127 tests\nof a key press)", group=P];
-  D4 [label="D4 · own getproperty\n(known structs are\ndone on a branch)", group=D];
-  C4D [label="C4 · dictionaries\n(built on a branch)", group=C];
+  A3 [label="A3 · arguments\nwith tuples (built\non a branch)", group=A];
+  A4R [label="A4 · ranges, lists\nfrom a rule (ranges are\nbuilt on a branch)", group=A];
+  P4 [label="Port 4 · the JSON editor\n(100 of 127 tests\nof a key press)", group=P];
+  D4 [label="D4 · own getproperty\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=D];
   B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is in work", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
