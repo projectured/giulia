@@ -1,6 +1,6 @@
 # The compiler names all, and never picks one
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 6 (section 2). No step is started. Step 1 waits for nothing. Step 2 waits until the branch `open-types-proof` is on `main`, because that branch changes the same code.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 6 (section 2). Step 1 is in work on the local branch `names-all-probe`: the three examples and the two stores of the editor are done, and the 500 random programs are not. Next: run them, write the count and each new place into section 3.1, and mark the step as done. Step 2 waits until the branch `open-types-proof` is on `main`, because that branch changes the same code.
 
 ## 1. The goal
 
@@ -64,8 +64,19 @@ end
 | first | error | error | waits for `draw` |
 | second | error | waits for `draw` | error |
 
-**A run showed it on 2026-12-25:** the same text in 16 new branches of one store gave two different answers. It is probably the reason why the converter of the editor
-counted 4,409 errors in one run and 4,428 in another one, for the same text. Step 1 finds out.
+**A run showed it on 2026-12-25:** the same text in 16 new branches of one store gave two different answers.
+
+**This is the reason why the converter of the editor counted 4,409 errors in one run and 4,428 in another one,** for the same text. The probe gave the whole editor, 124,113 lines, to two
+new stores. Each store has 12,833 errors in 5,257 definitions, and 57 of them say `… calls itself …`. Eight definitions have an error in one of the two stores only, four in each store, and
+all eight errors are errors of a circle. No other error differs. The two totals are equal here by chance. The text of the two old runs is another one, and the probe did not repeat them.
+
+| Only the first store has the error | Only the second store has it |
+|---|---|
+| `_content_to_string(TextBlock)`, `_text_to_string(Any)` | `_encode_appearance_value(ThemeLength)`, `evaluate_operation(Any, ReplaceViewStateOperation)` |
+| `retarget_held_row_open(WrappingOperation, Any, FieldReferenceStep)` | `_has_item_operation(WidgetMenu, Any)` |
+| `print_document(TooltipWindowProjection, Any, TooltipWindowState, PrinterContext)` | `_open_context_menu(ContextMenuWindowProjection, Any, ContextMenuWindowIoMap, RecordPopupOpenerOperation)` |
+
+Three lists of `callers` in the answer of the edit differ with these errors, and the warnings about a call without a winner name another list of types.
 
 ### The third case: a circle beside a method with an error
 
