@@ -1765,4 +1765,10 @@ The last value is from a run with two processors, and the first two with four. W
 
 - **Green on 45e9f445:** `MemoryKindTest`, `WaitingCallsTest`, `CodeTest`, `LanguageProgramTest`, `LanguageTest`, `ExplanationTest`, `ProfileTest`, `BuildTest`, `NewServerTest`, `InstanceCommandTest`, `ProgramRunTest`, `StoreTest`,
   `DocumentationTest`. The comparisons `memory`, `tasks` and `scopes` with 4 rounds each found no difference on the commit before it, which has the notes and the repair of the search.
-- **Open:** the new seed, the exact run, the look of another session at the change of the search, and the word of the owner for the land.
+- **The branch has `main` 5d3e31b6 now** (e482a09d), and `MemoryKindTest`, `WaitingCallsTest`, `LanguageProgramTest`, `TaskTest`, `StructFunctionTest`, `DocumentationTest` and `NamesTest` are green on it.
+- **The next steps, in this order:**
+  1. Merge `main` again when it moved. The land comes after the team entry (`third-shared-entry`), as an entry of its own.
+  2. Make a seed: three clones, each one started with the seed of the one before, until a seed stays equal.
+  3. Make the exact run, and compare it with the exact values of `main`: the rows that get better and the rows that get worse.
+  4. Read what the session "Giulia adversarial" found in 35abd24f, the change of the search.
+  5. Ask the owner for the land, with the numbers of both.
