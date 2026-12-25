@@ -3176,7 +3176,12 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
       `supertype(CellList{Int})` gives `AbstractList{Int}`.
     - *A crash that this comparison found:* `get_type_without_braces(T)` with `AbstractVector{Int}` as `T` ended the process with signal 11, because the name of the abstract types of the arrays has no description at its number. The run
       ends with a message now.
-  - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
+    - *Each executable grew by 32,768 bytes,* 10 to 12 %, because the text of a `MethodError` can have `Val{:dark}`, and the print of a symbol brought its tables of 26,896 bytes along. The run process reads the small tables of the print in the
+      language now, 3,648 bytes, so an executable grows by 8,192 bytes. A comparison of the old and the new functions with 150.9 million texts has no difference.
+    - *Known limit: a kept type after an edit of the type parameters* (fault 162). An instance keeps `kept = CellList`, an edit gives the struct `CellList` one type parameter more or less, and `giulia update` accepts it. Then `kept == CellList`
+      is `false`, and a call with `kept` selects another method than one with `CellList`. `main` has this fault for a struct that gets its first type parameter. A type with only its first types in braces adds two forms of it. The owner
+      decided on 2026-12-26 that this work lands with the known fault.
+  - *After the JSON editor:* the repair of fault 162, `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
   - *Proposal of the assistant on 2026-12-25: after the JSON editor.* The converter found 6 methods of the 950 of a key press that call a type in a variable, and each one has a spelling without this step. Four make a cell, with one method
