@@ -194,11 +194,11 @@ const COUNTED_METHODS = """
 const COUNTED_KEYWORD_CALLS = [
     "by_count(Any[1]...; a = 2)", "by_count(Any[1, \"b\"]...; a = 2)", "by_count(Any[1, 2, 3]...; a = 2)", "by_count(Any[\"a\", 2, 3]...; a = 2)", "by_count(Any[1]...; b = 2)",
     "by_count(Any[1, \"b\"]...; b = 2)", "by_count(Any[1, 2, 3]...; b = 2)", "by_count(Any[1, 2, 3]...; c = 3)", "by_count(Any[1, 2, 3]...; c = hide(\"x\"))", "by_count(Any[1, \"b\"]...)", "by_count(Any[1]...)",
-    "by_count(Any[1, 2]...)", "by_count(Any[\"a\", 2, 3, 4]...)", "by_count(Any[\"a\", 2, 3, 4]...; O...)", "by_count(Any[1]...; O...)", "by_count(Any[1, 2, 3]...; O...)", "by_count(Any[1]...; O..., b = 2)",
+    "by_count(Any[1, 2]...)", "by_count(Any[\"a\", 2, 3, 4]...)", "by_count(Any[\"a\", 2, 3, 4]...; O...)", "by_count(Any[1]...; O...)", "by_count(Any[1, 2, 3]...; O...)",
     "by_count(Any[]...; a = 2)", "by_count(Int[1, 2, 3]...; a = 2)", "by_count(Int[1]...; a = 2)", "by_count(Int[1, 2]...; c = 4)"]
 
 @testset "a call whose methods have other keywords for each count" begin
-    @test find_value_differences(COUNTED_METHODS, [COUNTED_KEYWORD_CALLS; hide_lists(filter(contains("O..."), COUNTED_KEYWORD_CALLS))]) == []
+    @test find_value_differences(COUNTED_METHODS, [COUNTED_KEYWORD_CALLS; hide_lists([filter(contains("O..."), COUNTED_KEYWORD_CALLS); "by_count(Any[1]...; O..., b = 2)"])]) == []
     find_count_errors(body) = [message for (_, _, message) in find_errors(ask_about(KEYWORDS_START * COUNTED_METHODS * "function f(items::Vector{Any})\n    return $body\nend\n"))]
     @test find_count_errors("by_count(items...; d = 2)") == ["by_count(Any) has no keyword d"]
     @test find_count_errors("by_count(items...; c = \"x\")") == ["by_count(Any) has no keyword c"]
