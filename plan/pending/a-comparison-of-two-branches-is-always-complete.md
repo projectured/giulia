@@ -93,6 +93,7 @@ constants, the structs and the methods that a definition uses.
 - [x] **Step 2: names and `--in`** for `compare`, in [QueryPart.gl](../../server/QueryPart.gl).
 - [x] **Step 3: `--reached-by`** for `compare`, `list` and `uses`.
 - [ ] **Step 4: the land.** The exact measures, a new seed as the last commit, and `.github/land.sh` with the comparisons `servers`, `store`, `queries`, `small-merges` and `reached`.
+  The order: the end of the general codes lands first, because it changes the lists of uses too. Then the merge of `main`, 60 rounds of `queries` (seeds 5000 to 5059) and `reached` once more, the measures, the seed and the land.
 
 The first three steps changed the documents and the help text with the code: [the command reference](../../documentation/guide/command-reference.md#a-comparison-of-two-branches), the guide for agents,
 [the tools of an agent](../../documentation/design/agent-tools.md#read-the-program) and [decision 225](../../documentation/design/architecture-decisions.md#225-a-comparison-of-two-branches-is-complete-in-the-form-that-fits).
@@ -117,13 +118,15 @@ They are proposals of the assistant.
 | [CompareTest.jl](../../test/CompareTest.jl), 49 checks | the forms, the selections, the refusals, and what a definition reaches |
 | the comparison `servers`, 9 rounds | a plain model in Julia selects the changes of random names, groups and definitions from the whole answer, and the server gives the same changes in each form |
 | the new comparison `reached`, 9 rounds with 326 calls | each function of a random program gives the same result in a program that has only the definitions that it reaches |
+| the comparisons `queries` 3 rounds, `store` 2, `forms` 2, `small-merges` 3, `program-merges` 2, `binder` 1 | the work for the parts and the correction in `merge` changed no other answer |
 
 The plan asked the comparison `queries` for the check of the forms. It uses the server in Julia, which does not have them, so the check is in `servers`.
 
 ### 6.3 A fault in `merge --with-used`
 
 The comparison `reached` found a fault that was there before this work. `list_called_methods` asked for the body of a method with keywords also when the method has type parameters. There is no such answer, so `merge --with-used` stopped
-with "a fault in the server: the index 1 is outside". The branch corrects it, and [SmallMergeTest.jl](../../test/SmallMergeTest.jl) has the case.
+with "a fault in the server: the index 1 is outside". The branch corrects it, and [SmallMergeTest.jl](../../test/SmallMergeTest.jl) has the case. It is the fault 81,
+and `main` has it too: the new test stops there in the same way.
 
 ### 6.4 The real sizes
 
