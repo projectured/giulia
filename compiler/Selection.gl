@@ -853,12 +853,16 @@ function find_slot_without_winner(program::Program, call::Int)
 end
 
 # The lists of types that a value can have where it has the types of a call and of two methods: at each place the meet of the three types, and
-# a union gives the meets of its members. At most `MEET_LIST_LIMIT` lists, in the order of the places and of the members.
+# a union gives the meets of its members. At most `MEET_LIST_LIMIT` lists, in the order of the places and of the members. Most pairs of the methods of a function
+# have no list, because their types do not meet at the first or the second place, so the search ends at the first place without a meet.
 function list_meet_lists(program::Program, types::Vector{Int}, method_types::Vector{Int}, other_types::Vector{Int})
     lists = Vector{Int}[]
     push!(lists, Int[])
     for index in 1:length(types)
         meets = list_meets(program, types[index], method_types[index], other_types[index])
+        if length(meets) == 0
+            return Vector{Int}[]
+        end
         grown = Vector{Int}[]
         for list in lists
             for meet in meets
