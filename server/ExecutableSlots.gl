@@ -323,7 +323,8 @@ function accept_methods!(program::Program, lists::ExecutableLists)
     end
 end
 
-# The code of an open call, which names the type of each method only to compare it. So none of these types counts as made.
+# The code of an open call, which names the type of each method only to compare it. So none of these types counts as made. The other slots that it names belong to a copy of a method,
+# and the program needs them only with this method.
 function read_open_call!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
     names = program.names
     call = get_inner_slot(names, slot)
@@ -335,10 +336,11 @@ function read_open_call!(program::Program, needs::SlotNeeds, slot::Int, direct::
     end
     open_tree = find_open_tree(program, call)
     equality = find_called_equality(program, call)
+    index_end = find_index_end(program, call)
     for named in direct
         if is_type_slot(names, named) || has_slot_start(names, named, HAS_SLOT_START)
             push!(needs.named, named)
-        elseif has_slot_start(names, named, METHODS_SLOT_START) && get_inner_slot(names, named) == call || named == open_tree || named == equality
+        elseif has_slot_start(names, named, METHODS_SLOT_START) && get_inner_slot(names, named) == call || named == open_tree || named == equality || named == index_end
             push!(needs.kept, named)
         end
     end
