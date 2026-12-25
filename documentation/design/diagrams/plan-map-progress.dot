@@ -142,7 +142,7 @@ digraph plan_map_progress {
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
   SX2 [label="2 · the build\nleaves out methods\n(in work)", group=SX];
   D4 [label="4 · own getproperty\n(first part done\non a branch)", group=D];
-  P3 [label="3 · cells\n86 of 88 tests\n(in work)", group=P];
+  P3 [label="3 · 86 of 88 tests,\n10,000 graphs equal\n(on a branch)", group=P];
   C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
   E4 [label="4 · processes,\nsockets, files\n(in work)", group=E];
