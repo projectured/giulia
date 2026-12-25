@@ -151,7 +151,7 @@ function write_function_code!(writer::LlvmWriter)
     write_boxes!(writer, 0)
     types = String[]
     for index in 1:length(arguments)
-        push!(types, get_llvm_type!(checker, checker.argument_types[index]))
+        push!(types, combine_texts([get_llvm_type!(checker, checker.argument_types[index]), get_array_word(writer, checker.argument_types[index])]))
         write_store_argument!(writer, index, combine_texts(["%a", make_number_text(index)]))
     end
     write_memory_marks!(writer)
@@ -2042,7 +2042,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
     block_first = add_value!(writer, ["load i64, ptr ", counter])
     rest = add_value!(writer, ["sub i64 ", last, ", ", block_first])
     is_long = add_value!(writer, ["icmp ugt i64 ", rest, ", ", make_number_text(CHECK_PASSES - 1)])
-    ahead = add_value!(writer, ["add i64 ", block_first, ", ", make_number_text(CHECK_PASSES - 1)])
+    ahead = add_value!(writer, ["add nsw i64 ", block_first, ", ", make_number_text(CHECK_PASSES - 1)])
     block_last = add_value!(writer, ["select i1 ", is_long, ", i64 ", ahead, ", i64 ", last])
     add_line!(writer, ["br label %body", number])
     add_label!(writer, "body", number)
@@ -2056,7 +2056,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
     is_block_end = add_value!(writer, ["icmp eq i64 ", passed, ", ", block_last])
-    next = add_value!(writer, ["add i64 ", passed, ", 1"])
+    next = add_value!(writer, ["add nsw i64 ", passed, ", 1"])
     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
     add_line!(writer, ["br i1 ", is_block_end, ", label %after", number, ", label %body", number])
     add_label!(writer, "after", number)
@@ -2134,7 +2134,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
         type = get_llvm_type!(writer.checker, element_type)
         elements = add_value!(writer, ["load ptr, ptr ", values, HEADER_KIND])
         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
-        element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND])
+        element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND, get_array_note(writer, element_type)])
         if can_be_undefined(writer.checker, element_type)
             note_node!(writer, node.children[1])
             write_defined_check!(writer, element, element_type)
@@ -2226,7 +2226,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
             return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CHARACTER), "(ptr %table, ptr ", array, ", i64 ", index, ")"])
         end
         address = write_element_address!(writer, node, array, index)
-        element = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, ELEMENT_KIND])
+        element = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, ELEMENT_KIND, get_array_note(writer, node.type)])
         write_defined_check!(writer, element, node.type)
         return element
     elseif node.kind == NODE_LAST_INDEX
@@ -2359,7 +2359,7 @@ function write_field!(writer::LlvmWriter, node::Node)
         if struct_type == NAME_WEAK_REFERENCE
             write_run_read_check!(writer, node)
         end
-        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, FIELD_KIND])
+        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, FIELD_KIND, get_array_note(writer, node.type)])
         if can_be_empty(checker, struct_type, node.target)
             write_field_check!(writer, node, value, struct_type)
         end
@@ -2539,6 +2539,21 @@ function write_address_test!(writer::LlvmWriter, value::String, type::Int)::Vect
     place = find_undefined_field(checker, type)
     field = add_value!(writer, ["extractvalue ", llvm_type, " ", value, ", ", make_number_text(place - 1)])
     return write_address_test!(writer, field, get_layout!(checker, type).field_types[place])
+end
+
+# What LLVM gets to know about the address of an array of a type: `ARRAY_WORD` at an argument or a result, and `ARRAY_NOTE` at a read. Other types have none.
+function get_array_word(writer::LlvmWriter, type::Int)
+    if is_vector_type(writer.checker.program.names, type)
+        return ARRAY_WORD
+    end
+    return ""
+end
+
+function get_array_note(writer::LlvmWriter, type::Int)
+    if is_vector_type(writer.checker.program.names, type)
+        return ARRAY_NOTE
+    end
+    return ""
 end
 
 # An array is the address of three numbers: the address of its elements, how many there are, and how many have room.
@@ -2824,7 +2839,7 @@ end
 # Write a call. A function that gives no bytes has the type `void` in LLVM.
 function add_call_line!(writer::LlvmWriter, node::Node, call::String)
     if has_data(writer.checker, node.type)
-        return add_value!(writer, ["call ", get_value_type(writer, node), call])
+        return add_value!(writer, ["call", get_array_word(writer, node.type), " ", get_value_type(writer, node), call])
     end
     add_line!(writer, ["call void", call])
     return "zeroinitializer"

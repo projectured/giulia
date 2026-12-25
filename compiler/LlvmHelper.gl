@@ -192,6 +192,11 @@ const ELEMENT_KIND = ", !tbaa !6"           # an element of an array
 const FIELD_KIND = ", !tbaa !7"             # a field of an object
 const MARK_KIND = ", !tbaa !8"              # the byte of a function that says that it ran
 
+# The three numbers of an array can always be read, so LLVM can read them before the check of an index. The first word is for the address of an array as an argument or
+# as the result of a call, and the second one for an address that the code reads from memory, where a place without a value has the address 0.
+const ARRAY_WORD = " dereferenceable(24)"
+const ARRAY_NOTE = ", !dereferenceable_or_null !9"
+
 # Why a run ended. `runtime/Runtime.h` has the same numbers.
 const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
