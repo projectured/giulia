@@ -305,7 +305,7 @@ end
 
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
-    type isa Symbol && return (check(!(type in (:Ptr, :Union, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
+    type isa Symbol && return (check(!(type in (:Ptr, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
     type.args[1] === :Tuple && return describe_tuple_type(type.args[2:end])

@@ -4559,7 +4559,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         method = select_method!(checker, node, slot)
         if method == 0
             return 0
-        elseif is_made_in_place(program.names, method)
+        elseif is_made_in_place(program.names, method) && !has_refused_type(program.names, method)
             # The code makes the value in place, as `new` does.
             return find_type!(checker, find_function_name(program, get_inner_slot(program.names, method)), node)
         end
