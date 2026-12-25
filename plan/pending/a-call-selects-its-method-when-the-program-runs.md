@@ -3051,6 +3051,9 @@ What the language has for open values then does the work: a field by its name, a
 
   Three faults of this branch, found and repaired on 2026-12-24:
 
+  - *The cost of the search for the functions that can not run,* measured on 2026-12-25 with the first load of a converted editor with 11,873 definitions and 10,042 errors, one core, each
+    time with the same answer: 425 G instructions on `bd51ffb6f`, before this step, and 644 G on `4d6c58bf1` with it, because `can_select` made a second list, that of the codes. One list of the
+    slots for each open call in a search gives 142 G ([decision 226](../../documentation/design/architecture-decisions.md#226-a-search-for-callers-computes-the-slots-of-an-open-call-once)).
   - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
     the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
     name of now (`names_open_field`). **Rejected: the name in the place of the number in a general code.** The code then has the old name after a new name of the field, and each run of it ends.
@@ -3147,6 +3150,9 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     - *`get_type_without_braces(T)`* gives `Box` for `Box{Int}`. The name `get_type_family` of the table is a function of the compiler, which is a program of the language, so the language can not have it. A tuple type, a `Ptr{T}` and a
       union have no answer yet.
     - *A call of a type in an untyped variable,* such as `type(value)`, ends the run until step 4.5 gives it. Before, it threw a `MethodError` that a `catch` takes, and Julia makes the struct.
+    - *The merge with the own lists and the ranges:* a value in braces has one word in the compiler and in the run process, for `Val{3}` and for the number of dimensions of `AbstractArray{T,1}`: `make_val_word` writes it and
+      `is_part_value` tests it. An executable counts `Symbol`, `Int` and `Bool` as made when the program makes a `Val`, because a method with `::Val{K}` gets the value as `K`. In such a method, `getproperty(value, K::Symbol)`
+      needs the `::Symbol`: the check of the method alone does not know what `K` is.
     - *Cost for the compiler* against step 4.3: 0.38 % more instructions for the fixed source, 0.00 % for its own source, and 0.04 % fewer for a round over its own source.
   - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a

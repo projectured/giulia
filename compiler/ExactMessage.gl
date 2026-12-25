@@ -69,6 +69,62 @@ function is_needed_general_code(program::Program, slot::Int)
     return false
 end
 
+# Whether a run can come to a code although no call names it or a code before it: a call selects a general code when the program runs, and an open use such as `item.title` selects the code of an
+# own method for this name.
+function is_selected_in_run(bound::BoundProgram, slot::Int)
+    program = bound.program
+    slots = [slot]
+    place = 1
+    while place <= length(slots)
+        if is_needed_general_code(program, slots[place])
+            return true
+        end
+        callers = list_callers(bound, slots[place])
+        add_numbers!(callers, list_property_users(program, slots[place]))
+        for caller in callers
+            if !is_made_slot(program.names, caller)
+                return true
+            end
+            add_number!(slots, caller)
+        end
+        place = place + 1
+    end
+    return false
+end
+
+# The functions with an open use of a property that can select the code of an own method for one name.
+function list_property_users(program::Program, code::Int)
+    users = Int[]
+    if find_slot_name(program.names, code) == 0
+        return users
+    end
+    for read in list_call_questions!(program, get_general_slot(program.names, code))
+        for reader in load_readers!(program, read)
+            question = program.questions[reader]
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && !has_number(users, question.name) &&
+               is_program_function(program.names, question.name) && has_number(list_used_codes(program, question.answer), code)
+                push!(users, question.name)
+            end
+        end
+    end
+    return users
+end
+
+# The codes of own methods for one name that the open uses of a function can select. `answer` is the answer about its body.
+function list_used_codes(program::Program, answer::Int)
+    codes = Int[]
+    text = get_answer_text!(program, answer)
+    if text == ""
+        return codes
+    end
+    for slot in read_reached_slots(program, text)
+        if has_slot_start(program.names, slot, SELECT_SLOT_START) && is_property_call(program, get_inner_slot(program.names, slot))
+            add_numbers!(codes, list_property_codes(program, get_inner_slot(program.names, slot)))
+        end
+    end
+    return codes
+end
+
 # The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition.
 function list_reached_codes(bound::BoundProgram, slot::Int)
     program = bound.program
@@ -78,7 +134,7 @@ function list_reached_codes(bound::BoundProgram, slot::Int)
     end
     texts = String[]
     for code in list_code_slots(program, slot)
-        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && length(list_exact_ways(bound, code)) > 0
+        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && (length(list_exact_ways(bound, code)) > 0 || !is_general_code(program.names, code) && is_selected_in_run(bound, code))
             push!(texts, get_text(program.names, code))
         end
     end
@@ -248,7 +304,7 @@ function list_made_errors(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
     answer = find_function_answer!(program, slot)
-    if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0 && !is_needed_general_code(program, slot)
+    if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0 && !is_selected_in_run(bound, slot)
         return messages
     end
     definition = find_message_definition(program, slot)

@@ -1,10 +1,10 @@
 // What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`,
-// `ismutabletype(T)` and `isbitstype(T)`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
+// `ismutabletype(T)`, `isbitstype(T)` and `value isa T`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
 // description of the type. They mark each type that they read, so a kept result of a test goes when the type gets another description.
 
 // `compiler/TypeQuestion.gl` has the same numbers.
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
-                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE,
+                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE, TYPE_QUESTION_HOLDS,
                     TYPE_QUESTION_WITHOUT_BRACES };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
@@ -24,7 +24,7 @@ static bool is_type_family(char **table, int64_t type) {
     return braces && braces->family == type;
 }
 
-// The name of a type with braces, such as `Box` for `Box{Int}`, or 0.
+// The name of a type with braces, such as `Box` for `Box{Int}`, or 0. It is `FAMILY_ABSTRACT_ARRAY` for each abstract type of the arrays.
 static int64_t find_type_family(char **table, int64_t type) {
     const BracesPart *braces = find_braces_part((const TypeDescription *)table[type]);
     return braces && braces->family != type ? braces->family : 0;
@@ -119,7 +119,7 @@ static int64_t find_type_name(char **table, int64_t type) {
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
     if (!name) {
         int64_t family = find_type_family(table, type);
-        name = read_type_name(table, family ? family : type);
+        name = family == FAMILY_ABSTRACT_ARRAY ? "AbstractArray" : read_type_name(table, family ? family : type);
         for (size_t index = 0; index < sizeof other_names / sizeof other_names[0]; index++)
             if (part->kind == VALUE_MUTABLE_STRUCT && strcmp(name, other_names[index][0]) == 0) name = other_names[index][1];
     }
@@ -135,16 +135,18 @@ static int64_t find_function_name(char **table, int64_t type) {
 }
 
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Vector` for the type without its braces, `Type` for the type as a value, and NULL for each other question.
+// For `value isa T`, `asked` is `T`, and `other` is a value of an open type.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
     const TypeDescription *description = (const TypeDescription *)asked;
     const JuliaPart *part = find_julia_part(description);
-    int64_t other_type = other ? find_julia_part((const TypeDescription *)other)->type : 0;
+    int64_t other_type = other && question != TYPE_QUESTION_HOLDS ? find_julia_part((const TypeDescription *)other)->type : 0;
     mark_type(table, part->type);
     switch ((enum TypeQuestion)question) {
     case TYPE_QUESTION_NAME: return find_type_name(table, part->type);
     case TYPE_QUESTION_FUNCTION_NAME: return find_function_name(table, part->type);
     case TYPE_QUESTION_SUPERTYPE: return find_supertype(table, part->type, other_type);
     case TYPE_QUESTION_BELOW: return is_subtype(table, part->type, other_type);
+    case TYPE_QUESTION_HOLDS: return can_hold_value(table, part->type, other);
     case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || is_any_type(table, part->type);
     case TYPE_QUESTION_CONCRETE: return is_concrete_type(table, part->type);
     case TYPE_QUESTION_STRUCT:

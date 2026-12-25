@@ -413,7 +413,8 @@ const HELPER_APPEND_TEXT = 101
 const HELPER_READ_PART = 102                  # the print of a value of an open type
 const HELPER_DESCRIBE_VALUE = 103
 const HELPER_GET_PART_TYPE = 104
-const HELPER_TAKE_FIELD_AT = 105             # the field of a value at a place; the numbers from 106 to 115 are empty
+const HELPER_TAKE_FIELD_AT = 105             # the field of a value at a place
+const HELPER_TAKE_PROPERTY = 106             # the property of a value whose struct can have an own method; the numbers from 107 to 115 are empty
 const HELPER_MAKE_TYPE = 116                 # the types that only the run makes
 const HELPER_MAKE_STRUCT = 117
 const HELPER_MAKE_RUN_ARRAY = 118
@@ -421,7 +422,8 @@ const HELPER_COLLECT_VALUES = 119
 const HELPER_HOLDS_VALUE = 120               # whether a value of an open type is one of a type
 const HELPER_ITERATE_VALUE = 121             # the next element of a value of an open type
 const HELPER_IS_SUBTYPE = 122                # whether a type is below another one
-const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 123 and 124 and from 126 to 130 are empty
+const HELPER_COUNT_CHARACTERS = 123          # the characters of a text
+const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 124 and from 126 to 130 are empty
 const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
 const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`; the numbers from 133 to 135 are empty
@@ -433,6 +435,10 @@ const HELPER_COUNT = 141
 const MAKE_TYPE_PLACE = 164
 const SELECTED_TYPES_PLACE = 168
 const ITERATE_VALUE_PLACE = 170
+# The words of the machine for a property that only the run knows: the function, the entry of the own method that it found, and the second value for this method.
+const TAKE_PROPERTY_PLACE = 174
+const PROPERTY_METHOD_PLACE = 175
+const PROPERTY_NAME_PLACE = 176
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -450,8 +456,8 @@ function get_helper_name(helper::Int)
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
              "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@take_called_field", "@write_called_field", "@ask_fields",
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
-             "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
-             "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
+             "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "@take_property", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
+             "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
              "", "", "", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types"]
     return names[helper]
 end
@@ -476,6 +482,8 @@ function get_needed_helpers(helper::Int)
         return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_FIND_CHARACTER_START, HELPER_READ_CONTINUED]
     elseif helper == HELPER_NEXT_CHARACTER
         return [HELPER_READ_CONTINUED]
+    elseif helper == HELPER_COUNT_CHARACTERS
+        return [HELPER_NEXT_CHARACTER, HELPER_READ_CONTINUED]
     elseif helper == HELPER_FIND_ENTRY
         return [HELPER_REFUSE_CALL]
     elseif helper == HELPER_CHECK_TOUCHED || helper == HELPER_MAKE_VAL_KEY
@@ -564,6 +572,8 @@ function write_helper(helper::Int)::String
         return write_read_character_helper()
     elseif helper == HELPER_NEXT_CHARACTER
         return write_next_character_helper()
+    elseif helper == HELPER_COUNT_CHARACTERS
+        return write_count_characters_helper()
     elseif helper == HELPER_READ_CONTINUED
         return write_read_continued_helper()
     elseif helper == HELPER_FIND_CHARACTER_START
@@ -660,6 +670,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_TAKE_FIELD_AT
         return combine_texts(["define internal ptr @take_field_at(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 4), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use)\n  ret ptr %field\n}\n"])
+    elseif helper == HELPER_TAKE_PROPERTY
+        return combine_texts(["define internal ptr @take_property(ptr %table, i64 %list, ptr %value, ptr %name, ptr %new_value, ptr %types) alwaysinline #0 {\n",
+            read_machine(TAKE_PROPERTY_PLACE), "  %field = call ptr %f(ptr %table, i64 %list, ptr %value, ptr %name, ptr %new_value, ptr %types)\n  ret ptr %field\n}\n"])
     elseif helper == HELPER_TAKE_NAMED_PART
         return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
             "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])
@@ -1289,30 +1302,92 @@ function write_make_text_helper()
         "  %text = call ptr %f(ptr %table, ptr %array, i64 %type)\n  ret ptr %text\n}\n"])
 end
 
-# The hash of Fowler, Noll and Vo of the bytes of a text, with a last step that brings the high bits down, as `compute_text_hash` of the
-# compiler. It only reads, so a constant text in the code has a hash too.
+# The hash of the bytes of a text. Each step mixes 16 bytes into the number with the two halves of a product of 128 bits, so each bit of the text changes the low and the
+# high bits of the result. The last 16 bytes can hold some of the step before. A shorter text has one step, with its first and its last 8 bytes, with its first and its
+# last 4 bytes, or with its first byte, the one in the middle and the last one. The first number is a product with the length, because the length alone and one letter
+# would change the same low bits: "10" and "101" then have one hash. `compute_text_hash` of the run process gives the same number. The code only reads, so a constant text
+# in the code has a hash too.
 function write_text_hash_helper()
-    return "define internal i64 @compute_text_hash(ptr %text) alwaysinline #0 {
+    return "define internal i64 @mix_text_parts(i64 %hash, i64 %first, i64 %second) alwaysinline #0 {
+  %left = xor i64 %first, -7046029254386353131
+  %right = xor i64 %second, %hash
+  %wide_left = zext i64 %left to i128
+  %wide_right = zext i64 %right to i128
+  %product = mul i128 %wide_left, %wide_right
+  %low = trunc i128 %product to i64
+  %shifted = lshr i128 %product, 64
+  %high = trunc i128 %shifted to i64
+  %result = xor i64 %low, %high
+  ret i64 %result
+}
+define internal i64 @compute_text_hash(ptr %text) alwaysinline #0 {
 start:
   %count = load i64, ptr %text
   %bytes = getelementptr i8, ptr %text, i64 8
-  br label %next
+  %larger = add i64 %count, 1
+  %seed = mul i64 %larger, 3257665815644502181
+  %last = sub i64 %count, 16
+  %is_long = icmp ugt i64 %count, 16
+  br i1 %is_long, label %next, label %one_step
 next:
-  %index = phi i64 [0, %start], [%next_index, %add]
-  %hash = phi i64 [1469598103934665603, %start], [%next_hash, %add]
-  %is_end = icmp eq i64 %index, %count
-  br i1 %is_end, label %end, label %add
-add:
+  %index = phi i64 [0, %start], [%next_index, %next]
+  %hash = phi i64 [%seed, %start], [%next_hash, %next]
   %place = getelementptr i8, ptr %bytes, i64 %index
-  %byte = load i8, ptr %place
-  %wide = zext i8 %byte to i64
-  %mixed = xor i64 %hash, %wide
-  %next_hash = mul i64 %mixed, 1099511628211
-  %next_index = add i64 %index, 1
-  br label %next
+  %second_place = getelementptr i8, ptr %place, i64 8
+  %part = load i64, ptr %place, align 1
+  %second_part = load i64, ptr %second_place, align 1
+  %next_hash = call i64 @mix_text_parts(i64 %hash, i64 %part, i64 %second_part)
+  %next_index = add i64 %index, 16
+  %has_more = icmp ult i64 %next_index, %last
+  br i1 %has_more, label %next, label %end
 end:
-  %high = lshr i64 %hash, 32
-  %result = xor i64 %hash, %high
+  %last_place = getelementptr i8, ptr %bytes, i64 %last
+  %last_second_place = getelementptr i8, ptr %last_place, i64 8
+  %last_part = load i64, ptr %last_place, align 1
+  %last_second_part = load i64, ptr %last_second_place, align 1
+  br label %mix
+one_step:
+  %has_eight = icmp uge i64 %count, 8
+  br i1 %has_eight, label %eight, label %less
+eight:
+  %eight_start = sub i64 %count, 8
+  %eight_place = getelementptr i8, ptr %bytes, i64 %eight_start
+  %first_eight = load i64, ptr %bytes, align 1
+  %last_eight = load i64, ptr %eight_place, align 1
+  br label %mix
+less:
+  %has_four = icmp uge i64 %count, 4
+  br i1 %has_four, label %four, label %few
+four:
+  %four_start = sub i64 %count, 4
+  %four_place = getelementptr i8, ptr %bytes, i64 %four_start
+  %first_four = load i32, ptr %bytes, align 1
+  %last_four = load i32, ptr %four_place, align 1
+  %wide_first = zext i32 %first_four to i64
+  %wide_last = zext i32 %last_four to i64
+  br label %mix
+few:
+  %is_empty = icmp eq i64 %count, 0
+  br i1 %is_empty, label %mix, label %some
+some:
+  %middle = lshr i64 %count, 1
+  %end_index = sub i64 %count, 1
+  %middle_place = getelementptr i8, ptr %bytes, i64 %middle
+  %end_place = getelementptr i8, ptr %bytes, i64 %end_index
+  %byte_1 = load i8, ptr %bytes
+  %byte_2 = load i8, ptr %middle_place
+  %byte_3 = load i8, ptr %end_place
+  %wide_1 = zext i8 %byte_1 to i64
+  %wide_2 = zext i8 %byte_2 to i64
+  %wide_3 = zext i8 %byte_3 to i64
+  %high_2 = shl i64 %wide_2, 8
+  %two = or i64 %wide_1, %high_2
+  br label %mix
+mix:
+  %mixed_hash = phi i64 [%next_hash, %end], [%seed, %eight], [%seed, %four], [%seed, %few], [%seed, %some]
+  %mixed_first = phi i64 [%last_part, %end], [%first_eight, %eight], [%wide_first, %four], [0, %few], [%two, %some]
+  %mixed_second = phi i64 [%last_second_part, %end], [%last_eight, %eight], [%wide_last, %four], [0, %few], [%wide_3, %some]
+  %result = call i64 @mix_text_parts(i64 %mixed_hash, i64 %mixed_first, i64 %mixed_second)
   ret i64 %result
 }
 "
@@ -1510,6 +1585,30 @@ long:
 "
 end
 
+# The number of the characters of a text, as `length` of Julia: a loop over the text reads so many characters, also when a byte is wrong.
+function write_count_characters_helper()
+    return "define internal i64 @count_characters(ptr %text) #0 {
+start:
+  %count = load i64, ptr %text
+  br label %test
+test:
+  %passed = phi i64 [ 0, %start ], [ %next_passed, %read ]
+  %characters = phi i64 [ 0, %start ], [ %next_characters, %read ]
+  %is_inside = icmp ult i64 %passed, %count
+  br i1 %is_inside, label %read, label %end
+read:
+  %index = add i64 %passed, 1
+  %result = call {i32, i64} @next_character(ptr %text, i64 %index)
+  %bytes = extractvalue {i32, i64} %result, 1
+  %next_passed = add i64 %passed, %bytes
+  %next_characters = add i64 %characters, 1
+  br label %test
+end:
+  ret i64 %characters
+}
+"
+end
+
 # The character whose first byte is from 0xc0 to 0xf7 and at `place`, from 0, and the number of its bytes. It takes the bytes that continue
 # it, at most as many as the first byte says.
 function write_read_continued_helper()
@@ -1666,18 +1765,22 @@ function write_shift_left_helper()
 "
 end
 
-# A shift to the right that fills the new bits with 0. For a negative distance, it is a shift to the left.
+# A shift to the right. The highest bit of a signed number fills the new bits, and else they are 0. For a negative distance, it is a shift to the left.
 function write_shift_right_helper()
-    return "define internal i64 @shift_right(i64 %value, i64 %distance) alwaysinline #0 {
+    return "define internal i64 @shift_right(i64 %value, i64 %distance, i1 %is_signed) alwaysinline #0 {
   %is_right = icmp ult i64 %distance, 64
-  %right_distance = select i1 %is_right, i64 %distance, i64 0
-  %right = lshr i64 %value, %right_distance
+  %right_distance = select i1 %is_right, i64 %distance, i64 63
+  %signed_right = ashr i64 %value, %right_distance
+  %zero_right = lshr i64 %value, %right_distance
+  %unsigned_right = select i1 %is_right, i64 %zero_right, i64 0
+  %right = select i1 %is_signed, i64 %signed_right, i64 %unsigned_right
   %other = sub i64 0, %distance
   %is_left = icmp ult i64 %other, 64
   %left_distance = select i1 %is_left, i64 %other, i64 0
   %shifted = shl i64 %value, %left_distance
   %left = select i1 %is_left, i64 %shifted, i64 0
-  %result = select i1 %is_right, i64 %right, i64 %left
+  %is_negative = icmp slt i64 %distance, 0
+  %result = select i1 %is_negative, i64 %left, i64 %right
   ret i64 %result
 }
 "

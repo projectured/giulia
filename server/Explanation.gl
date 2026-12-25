@@ -155,10 +155,8 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
 end
 
 function is_data_slot(names::TextTable, slot::Int)
-    return is_type_slot(names, slot) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START) ||
-        has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, ENDED_SLOT_START) ||
-        is_type_list_slot(names, slot) ||
-        get_text(names, slot) == CALL_NAMES_SLOT
+    return is_type_slot(names, slot) || is_block_slot(names, slot) || has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) ||
+        has_slot_start(names, slot, ENDED_SLOT_START) || is_type_list_slot(names, slot) || get_text(names, slot) == CALL_NAMES_SLOT
 end
 
 function get_slot_name(program::TracedProgram, slot::String)
@@ -466,7 +464,7 @@ function has_one_value(values::Vector{Int})
     return true
 end
 
-# The slots `type X` of `list_moved_supertypes`, the slots `methods f(T)` and `has f(T)` whose block is another one in one of the programs or names such a
+# The slots `type X` of `list_moved_supertypes`, the slots `methods f(T)`, `has f(T)` and `properties f(T)` whose block is another one in one of the programs or names such a
 # type, and the slots `field X` whose use finds another field there in one of the types that all runs can have. Only a request that writes can call this.
 function list_changed_data(programs::Vector{TracedProgram})
     moved = list_moved_supertypes(programs)
@@ -546,7 +544,7 @@ function add_missing_texts!(found::Vector{String}, texts::Vector{String}, others
 end
 
 # Whether a slot does the same work in each program: its code of a kind is the same, and it reads nothing of `changed_data`, the list of `list_changed_data`.
-# A slot `select f(T)` reads its block `methods f(T)`, and code that reads the supertypes of a value names the abstract type that it looks for. The normal
+# A slot `select f(T)` reads what `list_selection_data` gives, and code that reads the supertypes of a value names the abstract type that it looks for. The normal
 # code of a function also names the data of the functions whose copies it holds. Without changed data no code is read, and else only that of one program,
 # because the others have the same. Only a request that writes can call this.
 function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String, changed_data::Vector{String})
@@ -555,7 +553,13 @@ function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String,
     elseif length(changed_data) == 0
         return true
     elseif starts_with(slot, SELECT_SLOT_START)
-        return !has_text(changed_data, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
+        selecting = programs[1].bound.program
+        for data in list_selection_data(selecting, get_slot_name(programs[1], slot))
+            if has_text(changed_data, get_text(selecting.names, data))
+                return false
+            end
+        end
+        return true
     end
     program = programs[1].bound.program
     for called in read_code_slots(program, find_question_text!(program, kind, get_slot_name(programs[1], slot)))

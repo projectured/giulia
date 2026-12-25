@@ -166,8 +166,13 @@ end
 function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, value::Node)::Vector{Int}
     found = Int[]
     node = get_field_use(checker.program.names, value)
+    if selects_in_run(checker, value)
+        node = make_plain_use(value)
+    end
     if node.kind == NODE_NAME && node.target >= 1 && node.target <= length(held)
         return held[node.target]
+    elseif node.kind == NODE_NONE && node.name != 0
+        return list_array_reads(checker, held, find_indexed_object(checker.tree, node.name))
     elseif node.kind == NODE_TYPED_VALUE
         found = list_array_reads(checker, held, node.children[1])
     elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)
@@ -180,6 +185,20 @@ function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, v
         return found
     end
     return Int[]
+end
+
+# The object of the index with a name, which a `NODE_NONE` in its `end` stands for, or the node itself when no index in it has this name. A stop keeps the object as its first part.
+function find_indexed_object(node::Node, name::Int)::Node
+    if node.kind == NODE_INDEX && node.name == name || node.kind == NODE_STOP && node.number == name && length(node.children) > 0
+        return node.children[1]
+    end
+    for child in node.children
+        found = find_indexed_object(child, name)
+        if !(found === child)
+            return found
+        end
+    end
+    return node
 end
 
 # The place of a read of a field in the list of the checker.
@@ -233,14 +252,18 @@ function add_variable_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}
             end
         end
     elseif node.kind == NODE_FOR
-        found = list_array_reads(checker, held, get_loop_values(node))
+        found = list_array_reads(checker, held, get_walked_value(node))
         if has_iteration(node)
             # The hidden variable of the values goes to the calls of `iterate`, and a call gives no array of a read.
             is_changed = give_reads!(checker, held, get_iteration(node).target, found)
+        elseif has_joined_values(node)
+            is_changed = give_reads!(checker, held, node.children[1].target, found)
         else
             is_changed = give_reads!(checker, held, node.target, found)
         end
-        if node.name == 0 && !has_iteration(node)
+        if has_joined_values(node)
+            is_changed = add_joined_reads!(checker, held, node) || is_changed
+        elseif node.name == 0 && !has_iteration(node)
             for place in list_given_places(node)
                 if give_reads!(checker, held, place.target, found)
                     is_changed = true
@@ -250,6 +273,30 @@ function add_variable_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}
     end
     for child in node.children
         if add_variable_reads!(checker, held, child)
+            is_changed = true
+        end
+    end
+    return is_changed
+end
+
+# Give the variables of a loop over an `enumerate` or a `zip` the reads of their parts. The walk of the tree finds the assignments to the hidden variables.
+function add_joined_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}, loop::Node)
+    is_changed = false
+    if loop.children[1].name == NAME_ZIP
+        values = list_loop_values(loop)
+        for place in 1:length(values)
+            if give_reads!(checker, held, get_list_variable(loop, place), list_array_reads(checker, held, values[place]))
+                is_changed = true
+            end
+        end
+    end
+    parts = get_joined_pass(loop).children
+    for place in 1:length(parts)
+        found = list_array_reads(checker, held, parts[place])
+        if give_reads!(checker, held, loop.target, found)
+            is_changed = true
+        end
+        if loop.name == 0 && place <= length(list_given_places(loop)) && give_reads!(checker, held, list_given_places(loop)[place].target, found)
             is_changed = true
         end
     end
@@ -286,6 +333,11 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
             end
             add_place_step!(checker, held, node, places[index], value)
         end
+    elseif selects_in_run(checker, node)
+        # The use of a property in the run. An assignment to one has its step at the assignment.
+        if node.name == NAME_SETPROPERTY && length(node.children) == 3
+            add_changed_steps!(checker, node, make_plain_use(node))
+        end
     elseif calls_method(node) || node.kind == NODE_VALUE_CALL && node.name == 0
         for index in 1:length(node.children)
             add_array_steps!(checker, BREAK_GIVE, node, list_array_reads(checker, held, get_argument(node.children[index])), index)
@@ -295,9 +347,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
     elseif node.kind == NODE_CALL && (node.name == NAME_SETFIELD || node.name == NAME_SETPROPERTY && !calls_method(node)) && length(node.children) == 3
         use = make_field_use(node)
         use.type = node.type
-        for type in list_field_conditions(checker, use)
-            push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
-        end
+        add_changed_steps!(checker, node, use)
     elseif makes_struct(checker.program, node) || makes_run_struct(checker, node)
         add_make_step!(checker, node)
     elseif node.kind == NODE_C_CALL
@@ -307,6 +357,13 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
     end
     for child in node.children
         add_struct_steps!(checker, held, child)
+    end
+end
+
+# Add the steps of a write into the field that `use` names.
+function add_changed_steps!(checker::FunctionChecker, node::Node, use::Node)
+    for type in list_field_conditions(checker, use)
+        push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
     end
 end
 
@@ -333,9 +390,9 @@ end
 # argument.
 function add_place_step!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node, place::Node, value::Node)
     if place.kind == NODE_FIELD
-        for type in list_field_conditions(checker, place)
-            push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
-        end
+        add_changed_steps!(checker, node, place)
+    elseif selects_in_run(checker, place)
+        add_changed_steps!(checker, node, make_plain_use(place))
     elseif place.kind == NODE_INDEX && calls_method(place)
         add_array_steps!(checker, BREAK_GIVE, place, list_array_reads(checker, held, value), 2)
     elseif place.kind == NODE_INDEX

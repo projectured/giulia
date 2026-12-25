@@ -93,10 +93,13 @@ function get_printed_name(names::TextTable, name::Int)::String
         return get_printed_tuple_type(names, name)
     elseif has_braces(names, name)
         parts = String[]
-        for part in get_type_arguments(names, name)
+        for part in get_written_arguments(names, name)
             push!(parts, get_printed_name(names, part))
         end
-        return combine_texts([get_printed_name(names, get_type_family(names, name)), "{", join_texts(parts, ","), "}"])
+        if length(parts) == 0
+            return text                      # `AbstractVector`, which has the braces of `AbstractArray{<:Any,1}`
+        end
+        return combine_texts([get_printed_name(names, get_written_family(names, name)), "{", join_texts(parts, ","), "}"])
     elseif is_thing_number(text) || is_argument_mark(text) || is_parameter_mark(text)
         return combine_texts(["var\"", text, "\""])
     end
@@ -234,7 +237,7 @@ function print_statement!(printer::Printer, node::Node)
         print_end!(printer)
     elseif node.kind == NODE_WHILE
         print!(printer, "while ")
-        print_value!(printer, node.children[1], false, 0)
+        print_tested_value!(printer, node.children[1])
         print_body!(printer, node, node.children[2])
     elseif node.kind == NODE_TRY
         print_try!(printer, node)
@@ -613,9 +616,14 @@ function print_try!(printer::Printer, node::Node)
     print_end!(printer)
 end
 
+# Print the value behind `if`, `elseif` and `while`. A pair is in parentheses there, because Julia reads none without them.
+function print_tested_value!(printer::Printer, value::Node)
+    print_value!(printer, value, is_operation(value) && get_rank(value.name) == RANK_PAIR, 0)
+end
+
 function print_branch!(printer::Printer, node::Node, keyword::String)
     print!(printer, keyword)
-    print_value!(printer, node.children[1], false, 0)
+    print_tested_value!(printer, node.children[1])
     end_node_line!(printer, node)
     print_block!(printer, node.children[2])
     else_block = node.children[3]
@@ -887,7 +895,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "}")
     elseif node.kind == NODE_C_CALL
         print_c_call!(printer, node, rest)
-    elseif node.kind == NODE_CALL
+    elseif node.kind == NODE_CALL || node.kind == NODE_PAIR
         print_call!(printer, node, rest)
     elseif node.kind == NODE_INVOKE
         parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
@@ -1027,9 +1035,9 @@ function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, 
     print_closure_block!(printer, closure, indent)
 end
 
-# Whether the closure that a call gets first is a `do` block.
+# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value.
 function is_do_block(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node) && count_required_arguments(node) == length(node.children[1].children)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own.
@@ -1041,7 +1049,7 @@ function print_closure!(printer::Printer, node::Node, rest::Int)
         return
     end
     arguments = node.children[1].children
-    if length(arguments) == 1 && arguments[1].name != 0 && arguments[1].children[1].name == NAME_ANY
+    if length(arguments) == 1 && arguments[1].name != 0 && arguments[1].children[1].name == NAME_ANY && !has_default_value(arguments[1])
         print_name!(printer, arguments[1].name)
     else
         print!(printer, "(")
@@ -1126,11 +1134,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            print_value!(printer, part, takes_rest(part) || starts_with_comparison(part), measure_range_rest!(printer, node.children, index, rest))
+            print_value!(printer, part, takes_rest(part) || starts_with_comparison(part) || index > 1 && part.kind == NODE_SYMBOL, measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
+        # Julia reads `a::b` as a value with a type.
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last) || starts_with_comparison(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(last) || last.kind == NODE_SYMBOL, rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)
@@ -1336,7 +1345,7 @@ end
 
 # Whether a node has an operator between two values, or a `-` before one. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
-    if node.kind != NODE_CALL || get_rank(node.name) == 0 || is_test_call(node)
+    if node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
@@ -1406,5 +1415,5 @@ function needs_left_parentheses(printer::Printer, node::Node, value::Node)
 end
 
 function is_bit_operator(name::Int)
-    return name == NAME_AMPERSAND || name == NAME_BAR || name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT
+    return name == NAME_AMPERSAND || name == NAME_BAR || name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT
 end

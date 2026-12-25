@@ -5,7 +5,7 @@
 const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
-const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `∘` and `|>`"
+const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `:`, `∘`, `|>` and `=>`"
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
@@ -621,7 +621,7 @@ function parse_return!(parser::Parser)::Node
     return finish_node(parser, start, NODE_RETURN, 0, values)
 end
 
-# An `elseif` is an `if` alone in the other block. Both have one `end`.
+# An `elseif` is an `if` alone in the other block. Both have one `end`. As in Julia, a condition holds no pair without parentheses.
 function parse_if!(parser::Parser)::Node
     start = get_token(parser)
     node = parse_branch!(parser)
@@ -635,7 +635,7 @@ function parse_branch!(parser::Parser)::Node
     if is_statement_end(get_token(parser))
         fail!(parser, "the condition is missing")
     end
-    condition = parse_operation!(parser, RANK_PAIR)
+    condition = parse_operation!(parser, RANK_CONDITIONAL)
     then_block = parse_body!(parser)
     next = get_token(parser)
     else_block = finish_node(parser, next, NODE_BLOCK, 0, Node[])
@@ -669,7 +669,7 @@ function parse_while!(parser::Parser)::Node
     if is_statement_end(get_token(parser))
         fail!(parser, "the condition is missing")
     end
-    condition = parse_operation!(parser, RANK_PAIR)
+    condition = parse_operation!(parser, RANK_CONDITIONAL)
     block = parse_body!(parser)
     take_end!(parser, start)
     return finish_node(parser, start, NODE_WHILE, 0, [condition, block])
@@ -908,7 +908,10 @@ function parse_prefix!(parser::Parser)::Node
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses.
         place = parser.place
         arguments = parse_arguments!(parser)
-        if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser) || !is_prefix_operator(start.name)
+        if !is_prefix_operator(start.name)
+            return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, add_do_block!(parser, arguments)))
+        elseif length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser)
+            # As in Julia, no `do` stands after the call of an operator that can also stand before one value, such as `-(a, b)`.
             return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
         end
         if !parser.has_fault
@@ -1099,6 +1102,18 @@ function parse_do!(parser::Parser)::Node
     return finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
 end
 
+# The arguments of a call, and before them the closure of the `do` block that can stand behind the call.
+function add_do_block!(parser::Parser, arguments::Vector{Node})::Vector{Node}
+    if !is_keyword(get_token(parser), NAME_DO)
+        return arguments
+    end
+    values = [parse_do!(parser)]
+    for argument in arguments
+        push!(values, argument)
+    end
+    return values
+end
+
 # What follows a value directly: the arguments of a call, the name of a field, or a bracket. Nothing follows the `end` of a construct such as
 # `function (x) … end` or `@async begin … end`.
 function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
@@ -1155,11 +1170,8 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     else
         push!(values, called)
     end
-    if is_keyword(get_token(parser), NAME_DO)
-        push!(values, parse_do!(parser))
-    end
-    for argument in arguments
-        push!(values, argument)
+    for value in add_do_block!(parser, arguments)
+        push!(values, value)
     end
     if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL
         return finish_other(parser, start, PRODUCT_FORM)

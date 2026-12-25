@@ -308,7 +308,8 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return replace(exception.msg, "$program_module." => "")
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     # Julia makes some of these exceptions without the value.
-    exception isa BoundsError && return !isdefined(exception, :a) || exception.a isa Union{Array,Tuple,NamedTuple,String} ? "the index " : "a value of "
+    # A pair comes here from `a, b, c = pair`, which reads its parts by their index.
+    exception isa BoundsError && return !isdefined(exception, :a) || exception.a isa Union{Array,Tuple,NamedTuple,String,Pair} ? "the index " : "a value of "
     exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "
@@ -351,20 +352,20 @@ end
 Give each struct below `Integer`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows, where the program has
 no print of its own. The print of Julia for these types stops for a struct, because it reads the digits or the characters of the value. So does `string` below
 `Integer`, also with an own `show`. The print of a struct asks for `sizeof`, which counts the characters of a value below `AbstractString`. The print
-does not make a value below `AbstractString` a `String`: its conversion stops, as it does without a print.
+does not make a value below `AbstractString` a `String`: without an own `String`, its conversion stops, as it does without a print.
 """
 function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
         type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
-        has_own(printer) = parentmodule(Base.invokelatest(which, printer, Tuple{IO,type})) === program_module
+        has_own(printer, types = Tuple{IO,type}) = parentmodule(Base.invokelatest(which, printer, types)) === program_module
         has_own(show) || Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
         has_own(print) || Core.eval(program_module, :(Base.print(io::IO, value::$type) = show(io, value)))
         type <: Integer && Core.eval(program_module, :(Base.string(value::$type) = sprint(print, value)))
         type <: AbstractString || continue
         Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
-        Core.eval(program_module, :(Base.String(value::$type) = throw(MethodError(convert, (String, value)))))
+        has_own(String, Tuple{type}) || Core.eval(program_module, :(Base.String(value::$type) = throw(MethodError(convert, (String, value)))))
     end
 end
 

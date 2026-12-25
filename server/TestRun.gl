@@ -426,7 +426,7 @@ function read_type_slot(names::TextTable, slots::NumberMap, words::Vector{Int}, 
     number = words[place]
     if number & TYPE_VALUE_MARK == 0
         return find_value(slots, number)
-    elseif number >= VAL_SYMBOL_START
+    elseif number >= PART_VALUE_SYMBOL_START
         return get_type_slot(names, make_braces_type(names, NAME_VAL, [get_number!(names, read_val_text(words, place))]))
     end
     type = get_slot_type(names, find_value(slots, number & 4294967295))

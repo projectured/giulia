@@ -281,7 +281,7 @@ static void show_array(Printer *printer, int64_t type, const Array *array, int64
     int64_t known_element = typeinfo == type ? element : 0;
     int64_t element_typeinfo = element;
     if (element == known_element) {
-    } else if (array->count > 0 && is_implicit_type(printer->table, element)) element_typeinfo = typeinfo;
+    } else if (array->count > 0 && is_implicit_type(printer->table, element, NULL)) element_typeinfo = typeinfo;
     else put_name(printer, element);
     if (array->count > 20) {
         show_elements(printer, type, array, "[", "", 0, 9, element_typeinfo);

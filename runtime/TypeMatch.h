@@ -4,19 +4,18 @@
 // The block of `methods` has the types of such a method as forms, which `compiler/SelectionCode.gl` writes. A form is a list of words of 8 bytes: the kind of the form,
 // and then for each kind:
 //
-// - TYPE_FORM_KNOWN: the number of a type without a type parameter
+// - TYPE_FORM_KNOWN: the number of a type without a type parameter, or in braces the word of a value, such as that of the 1 in `AbstractArray{T,1}`
 // - TYPE_FORM_PARAMETER: the place of the type parameter, from 0 on
 // - TYPE_FORM_LIMIT: a form. It stands only in braces, as `<:T` in `Vector{<:T}`.
-// - TYPE_FORM_BRACES: the type number of the name before the braces, 0 for `Vector`, -1 for `Type`, or -2 for `Val`; the number of the forms in the braces; and these forms
+// - TYPE_FORM_BRACES: the type number of the name before the braces, `FAMILY_VECTOR`, `FAMILY_ABSTRACT_ARRAY`, `TYPE_FAMILY` or `VAL_FAMILY`; the number of the forms in the braces; and these forms
 // - TYPE_FORM_UNION: the number of the members, and their forms
 // - TYPE_FORM_TUPLE: the number of the parts, and their forms
 // - TYPE_FORM_REPEATED: a form. It stands only as the last part of a tuple, as `Vararg{T}`, for each part from there on.
 // - TYPE_FORM_NAMED_TUPLE: the number of a type of a tuple with the same names, the number of the parts, and their forms
 // - TYPE_FORM_ADDRESS: nothing more. The description of an address for C does not say the type of its target.
-// - TYPE_FORM_NUMBER: a number in the braces of a `Val`, as its key. `true` and `false` are such numbers too.
-// - TYPE_FORM_SYMBOL: a symbol there: the number of the words after this one, the count of its bytes, and the bytes in words
+// - TYPE_FORM_SYMBOL: a symbol in the braces of a `Val`: the number of the words after this one, the count of its bytes, and the bytes in words
 
-enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, TYPE_FORM_UNION, TYPE_FORM_TUPLE, TYPE_FORM_NAMED_TUPLE, TYPE_FORM_ADDRESS, TYPE_FORM_REPEATED, TYPE_FORM_NUMBER = 11, TYPE_FORM_SYMBOL };
+enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, TYPE_FORM_UNION, TYPE_FORM_TUPLE, TYPE_FORM_NAMED_TUPLE, TYPE_FORM_ADDRESS, TYPE_FORM_REPEATED, TYPE_FORM_SYMBOL = 11 };
 
 // A match keeps its data in one struct, so a copy of it is one assignment. A call that needs more ends the run.
 enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
@@ -26,7 +25,7 @@ enum { TYPE_FAMILY = -1, VAL_FAMILY = -2 };
 
 // The members of a union, or one type. A tuple in the place of an open type has its types in its value, and its type number is that of `Tuple` or of `NamedTuple`. Such a number is
 // negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType`, `UnionAll` or `Union` and its own number (`is_type_value`).
-// A `Val` has its key, which is also the value in its braces (`is_val_key`).
+// A `Val` has its key, which is also the value in its braces (`is_part_value`).
 typedef struct {
     int64_t count;
     int64_t types[MEMBER_LIMIT];
@@ -59,7 +58,7 @@ _Noreturn static RARE void stop_match(char **table, const char *reason) {
 }
 
 // The type of a value: `DataType`, `UnionAll` or `Union` for a value that is a type, and `Val` for each `Val`.
-static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (type & ~TYPE_VALUE_MARK) >> 32 : is_val_key(type) ? selected_val_type : type; }
+static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (type & ~TYPE_VALUE_MARK) >> 32 : is_part_value(type) ? selected_val_type : type; }
 
 static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : get_stored_type(type), match->reads); }
 
@@ -72,9 +71,9 @@ static void add_member(TypeMatch *match, TypeSet *set, int64_t type) {
     set->types[set->count++] = type;
 }
 
-// Adds a type, or each member of a union. `Any` and `Type` are one type here.
+// Adds a type, a value in braces, or each member of a union. `Any` and `Type` are one type here.
 static void add_type(TypeMatch *match, TypeSet *set, int64_t type) {
-    if (is_val_key(type)) {
+    if (is_part_value(type)) {
         add_member(match, set, type);
         return;
     }
@@ -100,7 +99,7 @@ static bool holds_parts(const TypeDescription *description) {
 
 // Whether a type is below another one. Only the value of a tuple in the place of an open type says whether it is below a tuple type.
 static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
-    if (is_val_key(other)) return type == other;
+    if (is_part_value(other)) return type == other;
     type = get_stored_type(type);
     if (type == other || type == -other) return type < 0 || other > 0;
     if (type > 0 && other > 0) return is_type_below(match->table, type, other, match->reads);
@@ -134,7 +133,7 @@ static bool is_same_set(TypeMatch *match, const TypeSet *set, const TypeSet *oth
 // The word after a form.
 static const int64_t *skip_form(const int64_t *form) {
     switch (*form++) {
-    case TYPE_FORM_KNOWN: case TYPE_FORM_PARAMETER: case TYPE_FORM_NUMBER: return form + 1;
+    case TYPE_FORM_KNOWN: case TYPE_FORM_PARAMETER: return form + 1;
     case TYPE_FORM_SYMBOL: return form + 1 + form[0];
     case TYPE_FORM_LIMIT: case TYPE_FORM_REPEATED: return skip_form(form);
     case TYPE_FORM_ADDRESS: return form;
@@ -169,18 +168,21 @@ static bool find_type_parts(TypeMatch *match, int64_t type, int64_t family, bool
     if (family == (is_type_value(type) ? TYPE_FAMILY : VAL_FAMILY) && type & TYPE_VALUE_MARK && type > 0) {
         found->count = 1;
         found->parts[0].is_limit = 0;
-        found->parts[0].type = is_val_key(type) ? type : (uint32_t)type;
+        found->parts[0].type = is_part_value(type) ? type : (uint32_t)type;
         return true;
     }
     const TypeDescription *description = read_member(match, type);
     if (description->kind == DESCRIPTION_REPEATED) return false;
-    if (description->kind == DESCRIPTION_ARRAY) {
-        found->count = 1;
-        found->parts[0].is_limit = 0;
-        found->parts[0].type = find_julia_part(description)->count;
-        return family == 0;
-    }
     const BracesPart *braces = find_braces_part(description);
+    if (description->kind == DESCRIPTION_ARRAY || (braces && braces->family == FAMILY_VECTOR)) {
+        // `AbstractArray{Int,1}` is above `Vector{Int}`, and no description lists it.
+        found->count = family == FAMILY_ABSTRACT_ARRAY ? 2 : 1;
+        found->parts[0].is_limit = braces ? braces->parts[0].is_limit : 0;
+        found->parts[0].type = braces ? braces->parts[0].type : find_julia_part(description)->count;
+        found->parts[1].is_limit = 0;
+        found->parts[1].type = PART_VALUE_NUMBER_START + 1;
+        return family == FAMILY_VECTOR || (takes_above && family == FAMILY_ABSTRACT_ARRAY);
+    }
     if (description->kind != DESCRIPTION_UNION && takes_above && !(braces && braces->family == family)) {
         const int64_t *above = description->places + description->place_count;
         for (int64_t index = 1; index <= above[0] && !(braces && braces->family == family); index++)
@@ -204,8 +206,7 @@ static bool is_address(TypeMatch *match, int64_t type) {
 
 // Whether a value in the braces of a `Val` is that of a form.
 static bool is_form_value(int64_t key, const int64_t *form) {
-    if (*form == TYPE_FORM_NUMBER) return key == form[1];
-    if (!is_val_key(key) || get_val_kind(key) != VAL_SYMBOL) return false;
+    if (!is_part_value(key) || get_val_kind(key) != VAL_SYMBOL) return false;
     const Text *symbol = (const Text *)get_val_word(key);
     return symbol->count == form[2] && memcmp(symbol->bytes, form + 3, symbol->count) == 0;
 }
@@ -394,7 +395,7 @@ static bool equal_type(TypeMatch *match, TypeChoices *choices, const TypeSet *ty
     }
     if (*form == TYPE_FORM_UNION) return equal_union(match, choices, type, form);
     if (type->count != 1) return false;
-    if (*form == TYPE_FORM_NUMBER || *form == TYPE_FORM_SYMBOL) return is_form_value(type->types[0], form);
+    if (*form == TYPE_FORM_SYMBOL) return is_form_value(type->types[0], form);
     if (*form == TYPE_FORM_ADDRESS) return is_address(match, type->types[0]);
     if (*form == TYPE_FORM_TUPLE || *form == TYPE_FORM_NAMED_TUPLE) return match_tuple(match, choices, type->types[0], form, true);
     TypeParts parts;

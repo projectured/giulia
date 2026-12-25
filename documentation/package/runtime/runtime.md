@@ -129,7 +129,10 @@ A row has 24 bytes: the address of the block, the value, and the place and the l
 
 `value isa Vector{<:Item}`, a method for `shapes::Vector{<:Shape}` and a field of the type `Box` accept types that no list names. `is_subtype` in [Machine.c](../../../runtime/Machine.c) says whether the type of a
 value is below such a type. It reads the types in the braces of both descriptions and has the rules of [Subtype.gl](../../../compiler/Subtype.gl): `Box{Int}` is not below `Box{Any}`, and it is below `Box{<:Any}`. For
-a type that leaves no part open, the list of the supertypes in the description gives the whole answer.
+a type that leaves no part open, the list of the supertypes in the description gives the whole answer. Only the abstract types of the arrays are another case: the description of `Vector{Int}` does not list `AbstractVector{Int}`,
+because each array type of each program would then need this type too. `is_type_below` finds it from the type of the elements.
+
+The `1` of `AbstractArray{Int,1}` stands in the list of the types in braces as one word that is larger than each type number (`PART_VALUE_NUMBER_START` in [Runtime.h](../../../runtime/Runtime.h)).
 
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.
@@ -229,16 +232,37 @@ The variables that a closure uses are names of fields with this mark, because Ju
 record of a test then holds the type and the bytes of the name, because a symbol is an address of this process: `found size(Label)`. A name that the struct does not have is in the record too, so a field with this name repeats the test.
 `fieldnames` and `fieldcount` put the type alone into the record: `found (Label)`, whose key is the list of all names. A mark before each name says that a type of the language, such as `ArgumentError`, can have other types of its fields in Julia,
 so `fieldtype` ends the run there. Another mark, without a name, stands for a field that only the language has, as the text of a `MethodError` for `showerror`: no name finds it, and `fieldcount` does not count it.
-A struct with an own `getproperty` or `setproperty!` has one more line behind its fields for each of them, `+getproperty` or `+setproperty!`. Their mark says that no name finds them, and `fieldcount` does not count them. The row of a field then has
-the bit `OWN_METHOD_MARK`, so a plain struct pays only the test of this bit. A use with the bit reads the line of its method, in `read_marked_entry`: a `getproperty` for a read, and a `setproperty!` for a write. If the line is there, the run ends with a message that
-names the struct. `getfield`, `setfield!` and the questions about the fields do not look at the bit.
-`getproperty`, `setproperty!`, `hasproperty` and `propertynames` use the same entries. The form that the code gives to `take_called_field` says whether the use is a `getproperty`. `setproperty!` gives `write_called_field` the list of types for `convert_value`, so the entry changes the value as `write_field` does.
+A struct with an own `getproperty` or `setproperty!` has one more line behind its fields for each of them, `+getproperty` or `+setproperty!`. Their mark says that no name finds them, and `fieldcount` does not count them. Only `take_property` reads these lines, as the next section says.
+`getproperty`, `setproperty!`, `hasproperty` and `propertynames` use the same entries for a value whose struct has no own method. `setproperty!` gives `write_called_field` the list of types for `convert_value`, so the entry changes the value as `write_field` does.
 
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.
 
 The record of a test gets each new row, with the slot of the use and the type. A write also reads two descriptions: that of the struct, to know if it can change, and that of the
 type of the new value, for the abstract types above it. So the write marks the slots of these types, and the record names them.
+
+## The properties that a run finds
+
+A struct can have an own `getproperty` or `setproperty!`. When only the run knows the struct of `item.size`, the use calls its slot `select getproperty(Item, Symbol) where {.size}`
+([OpenProperty.gl](../../../compiler/OpenProperty.gl)). The code of this slot calls `take_property` in [Machine.c](../../../runtime/Machine.c), which gives one of two things:
+
+- For a plain struct, it gives the value of the field, or writes it. It throws or ends the run as `read_field` and `write_field` do.
+- For a struct with an own method, it puts the entry of a code into `property_method`. The code of the slot then calls this entry with the value of `property_name` as the name.
+
+The block `properties getproperty(Item, Symbol) where {.size}` says what the process can select. It has the slot of the name of the field, the slot of the block `methods getproperty(Item, Symbol)`, and one code for each struct whose own method
+always wins for this name. Such a code holds for one struct and one name, as the code that a use of a known struct calls. The ordinary code of a method gets the name as a value. It runs in the other cases:
+
+- The name is a value, or the struct does not have a field of this name.
+- The struct has type parameters.
+- The type of the new value selects the method.
+
+The first use with a struct and a name looks at the names of the fields, which say if the struct has an own method, and then selects the method as each other call does. One row of the table of selections keeps the result. Its key has the addresses of
+the two blocks and of the description of the type, the symbol of a name that is a value, and the type of a new value. So a plain field costs one search in the table, as in `find_field`. A row for an own method keeps also the types that the
+selection read, so it goes away with them.
+
+The record of a test gets two rows. `found size(Label)` says which field and which own methods the struct has. `selected getproperty(Label, Symbol)` says which method won.
+
+When no own `setproperty!` takes the new value, the process changes the field. Two methods without a winner throw a `MethodError`.
 
 ## The table of symbols
 

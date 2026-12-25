@@ -34,7 +34,7 @@ const PRINT_FUNCTIONS = """
                 write(io, string(type_name(value)))
             elseif form == 3 || form == 4
                 show_struct(io, value, form == 4)
-            elseif form == 5
+            elseif form == 5 || form == 11
                 show_array(io, value)
             elseif form == 6
                 show_tuple(io, value, false)
@@ -290,6 +290,8 @@ const PRINT_FUNCTIONS = """
             write(io, string(ncodeunits(value), "-codeunit String"))
         elseif ask(1, value, 0) == 5
             write(io, string(length(value)::Int, "-element ", type_name(value)))
+        elseif ask(1, value, 0) == 11
+            write(io, string(count_items(value), "-element ", type_name(value)))
         else
             write(io, string(type_name(value)))
         end
@@ -475,9 +477,9 @@ const PRINT_FUNCTIONS = """
         return set_known_type(io, Any)
     end
 
-    function start_array(io::IO, type::DataType, element::DataType, is_implicit::Bool)::DataType
+    function start_array(io::IO, value::Any, type::DataType, element::DataType, is_implicit::Bool)::DataType
         known = get_known_type(io)
-        if known === type
+        if known === type || !(known === Any) && ask(9, value, known) == 1
             return element
         elseif is_implicit
             return known
@@ -518,10 +520,38 @@ const PRINT_FUNCTIONS = """
         write(io, ")")
     end
 
+    function count_items(value::Any)::Int
+        return length(value)
+    end
+
+    function read_item(value::Any, index::Int)::Any
+        return value[index]
+    end
+
+    function show_item(io::IO, inner::IOContext, value::Any, index::Int)
+        item = value
+        try
+            item = read_item(value, index)
+        catch exception
+            if exception isa BoundsError || exception isa UndefRefError
+                write(io, "#undef")
+                return
+            end
+            rethrow()
+        end
+        show(inner, item)
+    end
+
     function show_array(io::IO, value::Any)
-        count = length(value)::Int
+        is_own = ask(1, value, 0) == 11
+        count = 0
+        if is_own
+            count = count_items(value)
+        else
+            count = length(value)::Int
+        end
         type = typeof(value)
-        known = start_array(io, type, part_type(type, 0), count > 0 && ask(5, value, 0) == 1)
+        known = start_array(io, value, type, part_type(type, 0), count > 0 && ask(5, value, 0) == 1)
         is_cut = count > 20 && is_limited(io)
         write(io, "[")
         inner = enter(io, value, known)
@@ -534,7 +564,9 @@ const PRINT_FUNCTIONS = """
                 elseif index > 1
                     write(io, ", ")
                 end
-                if ask(3, value, index) == 0
+                if is_own
+                    show_item(io, inner, value, index)
+                elseif ask(3, value, index) == 0
                     write(io, "#undef")
                 else
                     show(inner, value[index])
@@ -1016,6 +1048,38 @@ function has_own_text(program::Program, type::Int)
     return false
 end
 
+# Whether a type of the program is below `AbstractVector`. Its print has the form of an array, `[1, 2]`, with the items that its own `length` and `getindex` give.
+function is_own_list(program::Program, type::Int)
+    return is_own_type(program.names, type) && is_subtype(program, type, NAME_ABSTRACT_VECTOR)
+end
+
+# Whether the program has a list whose print has the form of an array: a struct below a type `above`, without an own method of `show`.
+function has_shown_list(program::Program, above::Int)::Bool
+    for type in find_subtypes(program, above)
+        if is_own_abstract_type(program, type)
+            if has_shown_list(program, type)
+                return true
+            end
+        elseif is_own_list(program, type) && !has_own_show(program, type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of the language is one of the two functions of the print that call the methods of the program for an own list.
+function reads_own_lists(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, "language %count_items(") || has_slot_start(names, slot, "language %read_item(")
+end
+
+# The text of these functions for a program without such a list.
+function get_empty_list_text(names::TextTable, slot::Int)
+    if has_slot_start(names, slot, "language %count_items(")
+        return "function count_items(value::Any)::Int\n    return 0\nend"
+    end
+    return "function read_item(value::Any, index::Int)::Any\n    return nothing\nend"
+end
+
 # Whether an own method of `show` can take a value of a type.
 function has_own_show(program::Program, type::Int)
     return length(list_own_prints(program, get_slot!(program.names, NAME_SHOW, [NAME_IO, type]))) > 0
@@ -1089,7 +1153,7 @@ function has_one_print(program::Program, type::Int, holders::Vector{Int})::Bool
             end
         end
         return true
-    elseif is_open_type(program, type) || is_vector_type(names, type) || has_number(holders, type) || !has_layout(program, type) || has_own_show(program, type)
+    elseif is_open_type(program, type) || is_vector_type(names, type) || is_own_list(program, type) || has_number(holders, type) || !has_layout(program, type) || has_own_show(program, type)
         return false
     end
     inner_holders = copy(holders)
@@ -1176,7 +1240,7 @@ function add_array_lines!(body::PrintBody, program::Program, type::Int)
         is_implicit = "count > 0"
     end
     add_print_line!(body, "count = length(value)")
-    add_print_line!(body, combine_texts(["known = start_array(io, Type1, part_type(Type1, 0), ", is_implicit, ")"]))
+    add_print_line!(body, combine_texts(["known = start_array(io, value, Type1, part_type(Type1, 0), ", is_implicit, ")"]))
     add_print_line!(body, "is_cut = count > 20 && is_limited(io)")
     add_print_line!(body, "separator = \"[\"")
     if has_own_place
@@ -1240,11 +1304,25 @@ function has_one_value(program::Program, type::Int)::Bool
     return true
 end
 
-# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
+# Whether a type is a `Dict{K,V}` or an `IdDict{K,V}` of the library, by its name, as `is_pair_type` finds a pair.
+function is_dictionary_type(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || ask_tree(program, get_type_family(names, type)).kind != NODE_MUTABLE_STRUCT
+        return false
+    end
+    name = ask_shown_name(program, get_type_family(names, type))
+    return name == "Dict" || name == "IdDict"
+end
+
+# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says. A pair and a dictionary
+# show both their types when each of them is such a type.
 function is_implicit_type(program::Program, type::Int)::Bool
     names = program.names
     if is_vector_type(names, type)
         return is_implicit_type(program, get_element_type(names, type))
+    elseif is_pair_type(program, type) || is_dictionary_type(program, type)
+        parts = get_type_arguments(names, type)
+        return is_implicit_type(program, parts[1]) && is_implicit_type(program, parts[2])
     elseif is_tuple_type(names, type)
         for part_type in get_part_types(names, type)
             if !is_implicit_type(program, part_type)
@@ -1345,6 +1423,8 @@ function add_show_lines!(body::PrintBody, program::Program, type::Int)
         add_member_lines!(body, names, type, "show")
     elseif is_vector_type(names, type)
         add_array_lines!(body, program, type)
+    elseif is_own_list(program, type)
+        add_print_line!(body, "show_array(io, value)")
     elseif is_named_tuple_type(names, type)
         add_named_tuple_lines!(body, program, type)
     elseif is_tuple_type(names, type)

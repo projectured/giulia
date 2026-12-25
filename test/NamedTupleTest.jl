@@ -860,6 +860,7 @@ const GOOD_BODIES = [
     "value = get_open(1)\nif value isa @NamedTuple{a}\nreturn value\nend\nreturn make(x)" => "NamedTuple{:a,Tuple{Any}}",
     "return use((; width = x))" => "Int",
     "return getfield(get_size(), 1)" => "Int",
+    "return getfield(get_size(), get_open(x))" => "Int",
     "return get_size()[get_open(x)]" => "Any"]
 
 const WRONG_BODIES = [
@@ -869,7 +870,6 @@ const WRONG_BODIES = [
     "return getfield((;), Symbol(\"a\"))" => ["`NamedTuple()` has no part"],
     "return getfield(get_size(), 3)" => ["get_size() gives @NamedTuple{width::Int,height::Int}, which has no part 3"],
     "return getfield(get_size(), \"width\")" => ["the name of a field needs Symbol, the value gives String"],
-    "return getfield(get_size(), get_open(x))" => ["the name of a field needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
     "return getfield((1, 2), :a)" => ["`getfield` needs a value whose fields have names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
     "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
     "return get_open(x).width" => ["a value of Any can be no struct with a field width; test a tuple with names with `isa` first"],

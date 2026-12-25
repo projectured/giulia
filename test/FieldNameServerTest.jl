@@ -819,13 +819,19 @@ const OWN_PROPERTY_STORE_PROGRAM = """
     end
 end
 
-@testset "an own `getproperty` repeats the tests that read the field where only the run knows the struct" begin
+@testset "an own `getproperty` changes the tests that use the property where only the run knows the struct" begin
     with_both_servers() do ask
         program = OWN_PROPERTY_STORE_PROGRAM * "    function get_size(value)\n        return value.size\n    end\n    function test_open()\n        return get_size(Label(3)) === 3\n    end\n"
         @test contains(ask("set"; input = program), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
-        answer = ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, name)\nend\n")
-        @test find_broken_tests(answer) == ["test_open"]
-        @test contains(answer, "Label has an own `getproperty`, which the language does not call yet for the use of size where only the run knows the struct; test the value with `isa Label` first")
+        get_method(body) = "function Base.getproperty(label::Label, name::Symbol)\n    return $body\nend\n"
+        @test sort(find_broken_tests(ask("set"; input = get_method("getfield(label, name) + 1")))) == ["test_label", "test_open"]
+        # The report has the name of the property, which the code of the method gets as no value.
+        @test contains(ask("explain", "test_open"), "\"call\": \"getproperty(Label(3), :size)\", \"place\": \"result\", \"before\": \"3\", \"now\": \"4\"")
+        # A method with an error blocks each test that can reach it.
+        @test contains(ask("set"; input = get_method("unknown(label)")), "{\"test\": \"test_open()\", \"error_in\": \"getproperty(Label, Symbol)\"}")
+        @test find_broken_tests(ask("set"; input = get_method("getfield(label, name)"))) == []
+        @test sort(find_broken_tests(ask("set"; input = get_method("name")))) == ["test_label", "test_open"]
+        # Without the method, the field itself is the value again.
         @test find_broken_tests(ask("delete", "getproperty(Label, Symbol)")) == []
         # An own `setproperty!` does not change what a read gives.
         @test find_broken_tests(ask("set"; input = "function Base.setproperty!(label::Label, name::Symbol, value)\n    return value\nend\n")) == []
@@ -921,18 +927,18 @@ end
             @test evaluate("label = Any[Label(4)][1]", "label.size") == ["Label(4)", "4"]
             send("set", "main"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return 5\nend\n")
             @test ask_json(send, "update", "a")["code"] == 0
-            @test startswith(ask_json(send, "evaluate", "a", "label.size")["reason"], "Label has an own `getproperty`, which the language does not call yet for the use of size")
+            @test evaluate("label.size", "getproperty(Any[label][1], Symbol(\"none\"))") == ["5", "5"]
             send("stop", "a")
             @test first(send("set", "main"; input = """
                 function find_size(arguments::Vector{String})::Int
                     document = Document(Cell("abc"), Cell(1))
                     document.height = arguments[1]
-                    return ncodeunits(document.height::String) + ncodeunits(document.title::String)
+                    return ncodeunits(document.height::String) + ncodeunits(document.title::String) + ncodeunits(Any[document][1].title::String)
                 end
                 """)) == 0
             path = joinpath(folder, "find-size")
             @test first(send("build", "main", "find_size(Vector{String})", path)) == 0
-            @test run(ignorestatus(`$path abcd`)).exitcode == 7
+            @test run(ignorestatus(`$path abcd`)).exitcode == 10
         end
     end
 end
@@ -964,5 +970,214 @@ const BRACES_PROGRAM = """
             @test first(send("set", "main"; input = "struct Card\n    size::Int\nend\n")) == 0
             @test evaluate("c", "hide(Holder{Card}(Card(3))).value.size") == "3"
         end
+    end
+end
+
+# Structs whose own methods hand a name on: `Barrier` to a value of an open type, `Frame` to a `Label` in a function with the name as its argument, and `Wrapper` over a `Frame`. `Closed` hands no name on, and `Mixed` only
+# each name but `size`.
+const HANDED_NAME_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+        width::Int
+    end
+    struct Icon
+        size::Int
+    end
+    struct Barrier <: Item
+        inner::Any
+        depth::Int
+    end
+    function Base.getproperty(barrier::Barrier, name::Symbol)
+        if hasfield(Barrier, name)
+            return getfield(barrier, name)
+        end
+        return getproperty(getfield(barrier, :inner), name)
+    end
+    function Base.propertynames(barrier::Barrier)
+        names = Symbol[]
+        for name in propertynames(getfield(barrier, :inner))
+            push!(names, name)
+        end
+        return names
+    end
+    struct Frame
+        label::Label
+    end
+    function find_value(label::Label, name::Symbol)
+        return getproperty(label, name)
+    end
+    function Base.getproperty(frame::Frame, name::Symbol)::Any
+        if name === :label
+            return getfield(frame, :label)
+        end
+        return find_value(getfield(frame, :label), name)
+    end
+    struct Wrapper
+        frame::Frame
+    end
+    function Base.getproperty(wrapper::Wrapper, name::Symbol)
+        return getproperty(getfield(wrapper, :frame), name)
+    end
+    function Base.hasproperty(wrapper::Wrapper, name::Symbol)
+        return hasproperty(getfield(getfield(wrapper, :frame), :label), name)
+    end
+    struct Closed
+        label::Label
+    end
+    function Base.getproperty(closed::Closed, name::Symbol)
+        return string("the name ", name)
+    end
+    struct Mixed
+        label::Label
+    end
+    function Base.getproperty(mixed::Mixed, name::Symbol)
+        if name === :size
+            return 0
+        end
+        return getproperty(getfield(mixed, :label), name)
+    end
+    function get_barrier_size(barrier::Barrier)
+        return barrier.size
+    end
+    function get_frame_size(frame::Frame)
+        return frame.size
+    end
+    function get_wrapper_size(wrapper::Wrapper)
+        return getproperty(wrapper, :size)
+    end
+    function get_closed_size(closed::Closed)
+        return closed.size
+    end
+    function get_mixed_size(mixed::Mixed)
+        return mixed.size
+    end
+    function get_mixed_width(mixed::Mixed)
+        return mixed.width
+    end
+    function has_barrier_size(barrier::Barrier)
+        return hasproperty(barrier, :size)
+    end
+    function has_wrapper_size(wrapper::Wrapper)
+        return hasproperty(wrapper, :size)
+    end
+    # A `Frame` has no list of its own, so `hasproperty` finds only its field, and `hasfield` never asks an own method.
+    function has_no_size(frame::Frame, barrier::Barrier)
+        return hasproperty(frame, :size) || hasfield(typeof(barrier), :size) || isdefined(barrier, :size)
+    end
+    function test_sizes()
+        label = Label(1, 2)
+        return get_barrier_size(Barrier(label, 3)) + get_frame_size(Frame(label)) + get_wrapper_size(Wrapper(Frame(label))) == 3
+    end
+    """
+
+@testset "the uses of a name that a struct hands on" begin
+    with_both_servers() do ask
+        ask("set"; input = HANDED_NAME_PROGRAM)
+        find_slots(reference) = first.(find_listed_uses(ask("uses", reference), "open_uses"))
+        @test find_slots("Label.size") == ["get_barrier_size(Barrier)", "get_frame_size(Frame)", "get_wrapper_size(Wrapper)", "has_barrier_size(Barrier)", "has_wrapper_size(Wrapper)"]
+        # The open value in a `Barrier` can be an `Icon`, and the other structs have a `Label`.
+        @test find_slots("Icon.size") == ["get_barrier_size(Barrier)", "has_barrier_size(Barrier)"]
+        @test find_slots("Label.width") == ["get_mixed_width(Mixed)"]
+        # A struct without this field can still say what the name means, and a `Barrier` can hold such a value too.
+        @test find_slots("Closed.size") == ["get_barrier_size(Barrier)", "get_closed_size(Closed)", "has_barrier_size(Barrier)"]
+        # The same methods with a type parameter hand the same names on, and a use whose object has a type parameter counts too.
+        parameter_methods = """
+            function Base.getproperty(barrier::T, name::Symbol) where {T<:Barrier}
+                if hasfield(Barrier, name)
+                    return getfield(barrier, name)
+                end
+                return getproperty(getfield(barrier, :inner), name)
+            end
+            function Base.getproperty(wrapper::T, name::Symbol) where {T<:Wrapper}
+                return getproperty(getfield(wrapper, :frame), name)
+            end
+            function get_exact_size(value::T)::Any where {T<:Item}
+                return value.size
+            end
+            """
+        ask("delete", "getproperty(Barrier, Symbol)"), ask("delete", "getproperty(Wrapper, Symbol)")
+        @test contains(ask("set"; input = parameter_methods), "\"errors\": []")
+        @test find_slots("Label.size") == ["get_barrier_size(Barrier)", "get_frame_size(Frame)", "get_wrapper_size(Wrapper)", "has_barrier_size(Barrier)", "has_wrapper_size(Wrapper)", "get_exact_size(Item)"]
+        @test find_slots("Icon.size") == ["get_barrier_size(Barrier)", "has_barrier_size(Barrier)", "get_exact_size(Item)"]
+        @test find_slots("Label.width") == ["get_mixed_width(Mixed)"]
+        ask("delete", "get_exact_size")
+        answer = ask("rename", "Icon.size", "height")
+        @test contains(answer, "\"open_uses\": [{\"field\": \"Icon.size\", \"definitions\": [{\"slot\": \"get_barrier_size(Barrier)\", \"lines\": [\"return barrier.size\"], \"tests\": 0}, ")
+        # The text of each use still has the name from before, and the compiler finds the two uses whose struct it knows.
+        answer = ask("rename", "Label.size", "height")
+        @test contains(answer, "\"slot\": \"get_barrier_size(Barrier)\"") && contains(answer, "\"test\": \"test_sizes()\"")
+        @test all(slot -> contains(answer, "\"slot\": \"$slot\""), ("get_frame_size(Frame)", "get_wrapper_size(Wrapper)"))
+    end
+end
+
+# `hold` promises to change nothing, and only its exact code for a `Vector{Int}` breaks that. Only the code of an own `getproperty` for the name `parts` calls this exact code.
+const CODE_ERROR_PROGRAM = """
+    abstract type Item end
+    abstract type View end
+    struct Label <: Item
+        size::Int
+        parts::Vector{Int}
+    end
+    struct Sheet <: Item
+        size::Int
+        parts::Vector{Int}
+    end
+    function change(items::Vector{Int})
+        push!(items, 1)
+        return 1
+    end
+    function change(items::Any)
+        return 2
+    end
+    function hold(items::T)::Int where {T}
+        declares(reads_only)
+        return change(items)
+    end
+    function Base.getproperty(label::Label, name::Symbol)::Any
+        return getfield(label, name)
+    end
+    function test_size()
+        return Label(1, [1]).size == 1
+    end
+    """
+
+const HOLDING_METHOD = "function Base.getproperty(sheet::Sheet, name::Symbol)::Any\n    return hold(getfield(sheet, name))\nend\n"
+const DECLARING_METHOD = "function Base.getproperty(sheet::Sheet, name::Symbol)::Any\n    declares(reads_only)\n    return change(getfield(sheet, name))\nend\n"
+const KNOWN_USE = "function read_known(sheet::Sheet)\n    return sheet.parts\nend\nfunction test_known()\n    return read_known(Sheet(1, [1])) == 1\nend\n"
+const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfunction test_open()\n    return read_open(Sheet(1, [1])) == 1\nend\n"
+
+@testset "an error that only the code of an own property for one name has is an error of the edit" begin
+    find_errors(answer) = [(String(slot), String(message)) for (slot, message) in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": 3, \"message\": \"([^\"]*)\"\}", answer)]
+    find_blocked(answer) = [String(test[1]) for test in eachmatch(r"\{\"test\": \"(test_\w+)\(\)\", \"error_in\"", answer)]
+    held = [("hold(Any)", "with T = Vector{Int}: change(Vector{Int}) can change items, and the method declares `reads_only`")]
+    declared = [("getproperty(Sheet, Symbol)", "with .parts of Sheet: change(Vector{Int}) can change sheet, and the method declares `reads_only`")]
+    with_both_servers() do ask
+        # Each answer has the errors, the tests that can not run, and no fault of the server.
+        function edit_and_check(errors, blocked, arguments...; input = nothing)
+            answer = input === nothing ? ask(arguments...) : ask(arguments...; input)
+            @test (find_errors(answer), find_blocked(answer), contains(answer, "fault in the server")) == (errors, blocked, false)
+            return answer
+        end
+        edit_and_check([], [], "set"; input = CODE_ERROR_PROGRAM)
+        # A known struct names the code.
+        edit_and_check([], [], "set"; input = HOLDING_METHOD)
+        edit_and_check(held, ["test_known"], "set"; input = KNOWN_USE)
+        edit_and_check(declared, ["test_known"], "set"; input = DECLARING_METHOD)
+        ask("delete", "test_known"), edit_and_check([], [], "delete", "read_known")
+        # An open use selects it in the run. No call names it, and the use stays as it is when the own method comes later.
+        ask("delete", "getproperty(Sheet, Symbol)")
+        edit_and_check([], [], "set"; input = OPEN_USE)
+        for (method, errors) in ((HOLDING_METHOD, held), (DECLARING_METHOD, declared))
+            answer = edit_and_check(errors, ["test_open"], "set"; input = method)
+            @test contains(answer, "\"blocked_count\": 2,") && find_blocked(ask("test")) == ["test_open"]
+            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(method == HOLDING_METHOD ? "hold(Any) where {Vector{Int}}" : "getproperty(Sheet, Symbol) where {.parts of Sheet}") has an error")
+        end
+        edit_and_check([], [], "delete", "getproperty(Sheet, Symbol)")
+        # A new struct below an abstract type brings the code to an own method that stays as it is.
+        edit_and_check([], [], "set"; input = replace(HOLDING_METHOD, "sheet::Sheet" => "view::View", "(sheet," => "(view,") * replace(OPEN_USE, "Item" => "View", "_open" => "_view", r"function test(.|\n)*" => ""))
+        edit_and_check(held, [], "set"; input = "struct Panel <: View\n    parts::Vector{Int}\nend\n")
+        # The error goes away with the last use that can select the code.
+        edit_and_check([], [], "delete", "read_view")
     end
 end

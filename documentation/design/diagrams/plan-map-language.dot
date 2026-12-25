@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  P3 [label="Port 3 · the cells\n87 of 88 tests pass,\n10,000 graphs are equal", group=P];
   C5 [label="C5 · check before\nan update", group=C];
   J6 [label="Operations 6 · questions\nabout types"];
   D5 [label="D5 · lists for rename\nand merge", group=D];
@@ -40,8 +41,11 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  SX2 [label="Smaller executables 2 ·\nthe build leaves out\nmethods (in work)"];
+  A3 [label="A3 · arguments\nwith tuples (in work)", group=A];
+  A4R [label="A4 · ranges, lists\nfrom a rule (in work)", group=A];
+  P4 [label="Port 4 · the JSON editor\n(68 of 127 tests\nof a key press)", group=P];
   D4 [label="D4 · own getproperty\n(known structs are\ndone on a branch)", group=D];
-  P3 [label="Port 3 · the cells\n86 of 88 tests pass,\n10,000 graphs are equal\n(the next goal)", group=P];
   C4D [label="C4 · dictionaries\n(built on a branch)", group=C];
   B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is in work", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
@@ -59,12 +63,8 @@ digraph plan_map_language {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  SX2 [label="Smaller executables 2 ·\nthe build leaves out methods"];
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(half is done)"];
   A2N [label="A2 · tuples of each length\n(first half done)", group=A];
-  A3 [label="A3 · arguments\nwith tuples", group=A];
-  A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
-  P4 [label="Port 4 · the JSON editor", group=P];
 
   // a step -> a step that needs it
   B1 -> B2 -> B3 -> B4;

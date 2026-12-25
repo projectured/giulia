@@ -6,8 +6,7 @@
 # A type parameter such as `K` of `f(::Val{K}) where {K}` is no type but this value. An exact code has it as a literal. A general code and the own check of a method read it from the `Val`.
 
 const VAL_NEEDS = "`Val` needs a symbol, a whole number or a `Bool`, "
-# A number has 59 bits in the 8 bytes of a `Val`: 2 bits say what the value is, and one marks the key of a selection.
-const VAL_NUMBER_LIMIT = 288230376151711744
+# A number has 59 bits in the 8 bytes of a `Val`: 2 bits say what the value is, and one marks the key of a selection (`PART_VALUE_NUMBER_LIMIT`).
 const VAL_NUMBERS_ARE = "a whole number in a `Val` is from -288230376151711744 to 288230376151711743 here"
 
 # Whether a node makes a `Val`: `Val(name)`, `Val{:dark}()` or `Val{K}()`.
@@ -161,7 +160,7 @@ function fits_val(names::TextTable, part::Int)
         return true
     end
     number = read_whole_text(text)
-    return number >= -VAL_NUMBER_LIMIT && number < VAL_NUMBER_LIMIT
+    return number >= -PART_VALUE_NUMBER_LIMIT && number < PART_VALUE_NUMBER_LIMIT
 end
 
 # The type of a `Val` in the text, as it selects a method: `Val{:dark}` for `Val(:dark)` and for `Val{:dark}()`. It is `Val` when only the run knows the value.
@@ -177,18 +176,14 @@ function get_selecting_val(names::TextTable, node::Node)
     return NAME_VAL
 end
 
-# The 8 bytes of a `Val` with a whole number or a `Bool`, as `runtime/Machine.c` reads them.
-const VAL_SYMBOL_START = 5764607523034234880
-const VAL_NUMBER_START = 6917529027641081856
-const VAL_BOOL_START = 8070450532247928832
-
+# The word of a whole number or of a `Bool` in braces, which is also the 8 bytes of a `Val` with this value.
 function make_val_word(names::TextTable, value::Int)
     if value == NAME_TRUE
-        return VAL_BOOL_START + 1
+        return PART_VALUE_BOOL_START + 1
     elseif value == NAME_FALSE
-        return VAL_BOOL_START
+        return PART_VALUE_BOOL_START
     end
-    return VAL_NUMBER_START | (read_whole_text(get_text(names, value)) & (2 * VAL_NUMBER_LIMIT - 1))
+    return PART_VALUE_NUMBER_START | (read_whole_text(get_text(names, value)) & (2 * PART_VALUE_NUMBER_LIMIT - 1))
 end
 
 # The 8 bytes of `Val{K}` in a general code, which the selection of the code found.
@@ -236,10 +231,10 @@ function write_val!(writer::LlvmWriter, node::Node)
     if key == "" && (value.kind == NODE_INTEGER || value.kind == NODE_BOOL)
         key = make_number_text(make_val_word(names, get_number!(names, print_flat_value(names, value))))
     elseif key == "" && (value.kind == NODE_SYMBOL || value.type == NAME_SYMBOL)
-        key = add_value!(writer, ["or i64 ", write_value!(writer, value), ", ", make_number_text(VAL_SYMBOL_START)])
+        key = add_value!(writer, ["or i64 ", write_value!(writer, value), ", ", make_number_text(PART_VALUE_SYMBOL_START)])
     elseif key == "" && value.type == NAME_BOOL
         wide = add_value!(writer, ["zext i1 ", write_value!(writer, value), " to i64"])
-        key = add_value!(writer, ["or i64 ", wide, ", ", make_number_text(VAL_BOOL_START)])
+        key = add_value!(writer, ["or i64 ", wide, ", ", make_number_text(PART_VALUE_BOOL_START)])
     elseif key == ""
         held = write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY)
         note_node!(writer, node)
@@ -260,17 +255,17 @@ function write_val_helper()
   br i1 %is_symbol, label %symbol, label %no_symbol
 symbol:
   %address = load i64, ptr %value
-  %symbol_key = or i64 %address, ", make_number_text(VAL_SYMBOL_START), "
+  %symbol_key = or i64 %address, ", make_number_text(PART_VALUE_SYMBOL_START), "
   ret i64 %symbol_key
 no_symbol:
   %is_whole = icmp eq i64 %type, %whole_type
   br i1 %is_whole, label %whole, label %no_whole
 whole:
   %number = load i64, ptr %value
-  %moved = add i64 %number, ", make_number_text(VAL_NUMBER_LIMIT), "
-  %fits = icmp ult i64 %moved, ", make_number_text(2 * VAL_NUMBER_LIMIT), "
-  %bits = and i64 %number, ", make_number_text(2 * VAL_NUMBER_LIMIT - 1), "
-  %whole_key = or i64 %bits, ", make_number_text(VAL_NUMBER_START), "
+  %moved = add i64 %number, ", make_number_text(PART_VALUE_NUMBER_LIMIT), "
+  %fits = icmp ult i64 %moved, ", make_number_text(2 * PART_VALUE_NUMBER_LIMIT), "
+  %bits = and i64 %number, ", make_number_text(2 * PART_VALUE_NUMBER_LIMIT - 1), "
+  %whole_key = or i64 %bits, ", make_number_text(PART_VALUE_NUMBER_START), "
   br i1 %fits, label %good, label %bad
 good:
   ret i64 %whole_key
@@ -281,7 +276,7 @@ bool:
   %byte = load i8, ptr %value
   %bit = and i8 %byte, 1
   %wide = zext i8 %bit to i64
-  %bool_key = or i64 %wide, ", make_number_text(VAL_BOOL_START), "
+  %bool_key = or i64 %wide, ", make_number_text(PART_VALUE_BOOL_START), "
   ret i64 %bool_key
 bad:
   %text = ptrtoint ptr %reason to i64
@@ -302,23 +297,23 @@ end
 
 # Whether the 8 bytes of a `Val` hold a symbol.
 function is_symbol_word(word::Int)
-    return word >= VAL_SYMBOL_START && word < VAL_NUMBER_START
+    return word >= PART_VALUE_SYMBOL_START && word < PART_VALUE_NUMBER_START
 end
 
 # The address of the symbol, the whole number, or the 0 or 1 in the 8 bytes of a `Val`.
 function get_val_word(word::Int)
-    held = word & (2 * VAL_NUMBER_LIMIT - 1)
-    if held >= VAL_NUMBER_LIMIT
-        return held - 2 * VAL_NUMBER_LIMIT
+    held = word & (2 * PART_VALUE_NUMBER_LIMIT - 1)
+    if held >= PART_VALUE_NUMBER_LIMIT
+        return held - 2 * PART_VALUE_NUMBER_LIMIT
     end
     return held
 end
 
 # The text in the braces of a `Val` with a whole number or a `Bool`.
 function print_val_word(word::Int)
-    if word == VAL_BOOL_START
+    if word == PART_VALUE_BOOL_START
         return "false"
-    elseif word == VAL_BOOL_START + 1
+    elseif word == PART_VALUE_BOOL_START + 1
         return "true"
     end
     return make_number_text(get_val_word(word))

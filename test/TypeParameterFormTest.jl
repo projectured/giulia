@@ -1070,7 +1070,9 @@ const STOP_BODIES = [
     "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",
     "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
     "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
-    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end"]
+    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end",
+    "for (place, item) in enumerate([N, V])\n  count = item\n end", "for (place, item) in enumerate([N, 2])\n  count = place + V\n end", "for (one, two) in zip([N, 2], [V])\n  count = two\n end",
+    "for (one, two) in zip([V], [N, 2])\n  count = two\n end", "count = lastindex(Walk(V))"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
@@ -1101,6 +1103,9 @@ end
         end
         struct Walk
             first::Int
+        end
+        function Base.lastindex(items::Walk)::Int
+            return 3
         end
         function Base.iterate(items::Walk, state::Int = items.first)
             if state == 4

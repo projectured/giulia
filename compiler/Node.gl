@@ -31,6 +31,7 @@ const NODE_WHILE = 22                        # the condition, and the block
 const NODE_FOR = 23                          # the array, or a call of `:` with the first number, the step when it is written, and the last number;
                                              # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0.
                                              # In a checked loop that calls `iterate`, the first child is a `NODE_LIST` with the parts of `Iteration.gl` and the values.
+                                             # In one over an `enumerate` or a `zip`, it is a `NODE_LIST` with the parts of `JoinedLoop.gl` and the call.
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
@@ -54,8 +55,7 @@ const NODE_TRY = 39                          # its block, its `catch` block and 
 const NODE_CLOSURE = 41                      # a function inside another one: its arguments, its result type and its block, as `NODE_FUNCTION`; `name`
                                              # is the name of a local function, which is a statement, or 0 for a value such as `x -> x + 1`
 const NODE_VALUE_CALL = 42                   # the call of a value, as `cell.compute(x)`, or as `f(x)` where `f` is a variable: the value, and what it gets
-const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type; in a general code `name` is 1 for the value of a `return` that changes into the
-                                             # written type of the result
+const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type; `name` is 0, or in made code `CHANGED_VALUE` or `PLACED_VALUE`
 const NODE_TUPLE = 44                        # the parts of a tuple, or the places that get the parts of a value: on the left side of an assignment, as the
                                              # third child of a `for` without a name, and as the names in an argument of a closure
 const NODE_NOINLINE = 45                     # the `@noinline` of a method. It is the last child, so the other nodes have the same numbers without it.
@@ -67,7 +67,7 @@ const NODE_KEEPS = 48                        # the restrictions that a method ke
 const NODE_RESTRICTIONS = 49                 # a set of restrictions, as the value of a constant; the children are those of a `NODE_KEEPS`
 const NODE_JOINED_TEXT = 50                  # a text with values in it, such as `"$name: $(a + b)"`: a `NODE_TEXT`, a value, a `NODE_TEXT`, and so on.
                                              # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
-const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the object of the index as its child (`find_index_types!`)
+const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the object of the index as its child, or the call of `lastindex` with this object (`find_index_types!`)
 const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
 const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
 const NODE_STOP = 55                         # a place where a code stops because of its types; only `Stop.gl` makes one, in the tree of a checked function
@@ -76,6 +76,8 @@ const NODE_FIELD_NAME = 58                   # a symbol in the text that names a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
 const NODE_SPLAT = 60                        # `steps...`: its child is the list
+const NODE_PAIR = 61                         # `NAME => value` in a `with`, and `:key => value` in an `IOContext`: its two children, which are parts of the call.
+                                             # Each other `a => b` is a `NODE_CALL`.
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -113,14 +115,27 @@ function get_argument(node::Node)::Node
     return node
 end
 
+const CHANGED_VALUE = 1                      # the value of a `return` in a general code changes into the written type of the result
+const PLACED_VALUE = 2                       # the default value of a closure fits the type, and its variable gets this type
+
+# Whether an argument of a definition is a typed name with a default value.
+function has_default_value(argument::Node)
+    return argument.kind == NODE_TYPED_NAME && length(argument.children) == 2
+end
+
 # Whether an argument of a closure is taken apart into names, as in `((a, b),) -> a + b`.
 function has_part_names(argument::Node)
     return argument.kind == NODE_TYPED_NAME && length(argument.children) == 3
 end
 
-# Whether the values of a loop are the numbers of a range: `first:last`, `first:step:last`, or `eachindex(items)` for `1:length(items)`.
-function is_range(values::Node)
+# Whether the values of a loop have the form of a range: `first:last`, `first:step:last`, or `eachindex(items)` for `1:length(items)`.
+function has_range_form(values::Node)
     return values.kind == NODE_CALL && (values.name == NAME_COLON || values.name == NAME_EACHINDEX)
+end
+
+# Whether a checked loop only counts, so that its values are no object. Each other range is a value of the program, and the node of its call has the type of this value.
+function is_counted(values::Node)
+    return has_range_form(values) && values.type == 0
 end
 
 # The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
@@ -411,11 +426,10 @@ function has_jump(node::Node)::Bool
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` and a pair of a `with` only
-# name a slot.
+# or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
 function calls_method(node::Node)
     return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY ||
-                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_PAIR)
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
 end
 
 # Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.

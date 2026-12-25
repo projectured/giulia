@@ -7,8 +7,10 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
-# `SignTest` has `|>`, `ArrayLibraryTest` has the functions for arrays, `SetLibraryTest` has the sets, and `ShowErrorTest` has the output.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/set.gl", "library/output.gl")
+# `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
+# `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `TypeFunctionTest` has the functions that take a type, and `ConversionTest` has `String`, which is a
+# function of Julia that the comparison would replace.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/substring.gl", "library/type.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -102,9 +104,12 @@ const LIBRARY_CALLS = [
     LibraryCall("startswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : first(text)))),
     LibraryCall("endswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, false)))),
     LibraryCall("endswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : last(text)))),
+    (LibraryCall(name, ["String"], "Char", random -> (draw_pattern(random),)) for name in ("first", "last"))...,
+    (LibraryCall(name, ["String", "Int"], "String", with_text((random, text) -> (text, rand(random) < 0.9 ? rand(random, -1:9) : draw_number(random)))) for name in ("first", "last"))...,
     LibraryCall("occursin", ["String", "String"], "Bool", with_text((random, text) -> (draw_part(random, text), text))),
     LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),
     LibraryCall("isletter", ["Char"], "Bool", random -> (draw_any_character(random),)),
+    LibraryCall("codepoint", ["Char"], "UInt32", random -> (draw_any_character(random),)),
     (LibraryCall("textwidth", [type], "Int", random -> (draw(random),)) for (type, draw) in (("Char", draw_any_character), ("String", draw_text)))...,
     (LibraryCall(name, [type], type, random -> (draw(random),)) for name in ("lowercase", "uppercase") for (type, draw) in (("Char", draw_any_character), ("String", draw_cased_text)))...,
     (LibraryCall(name, ["String", "Int"], "String", random -> (draw_text(random), rand(random, -2:30)); is_short = false) for name in ("lpad", "rpad"))...,
@@ -124,6 +129,8 @@ const LIBRARY_CALLS = [
     (LibraryCall("joinpath", fill("String", count), "String", random -> ntuple(_ -> draw_path(random), count)) for count in 2:6)...,
     LibraryCall("joinpath", ["Vector{String}"], "String", random -> ([draw_path(random) for _ in 1:rand(random, 0:7)],)),
     (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1"))...,
+    # For each base but 2, Julia computes the power with a logarithm that can round up, so `prevpow(8, typemax(Int))` is negative there. `LibraryFunctionTest` has the large numbers.
+    LibraryCall("prevpow", ["Int", "Int"], "Int", random -> rand(random, Bool) ? (2, draw_number(random)) : (draw_number(random), rand(random, -2:rand(random, (20, 2^20, 2^40))))),
     (make_number_call(name, 3) for name in ("max", "min", "clamp"))...,
     (make_number_call(name, 1) for name in ("abs", "sign"))...,
     (make_float_call(name, 2) for name in ("max", "min", "mod"))...,
@@ -207,6 +214,11 @@ end
 function write_result!(bytes::Vector{UInt8}, value::Int)
     push!(bytes, UInt8(2))
     write_bits!(bytes, reinterpret(UInt64, value))
+end
+
+function write_result!(bytes::Vector{UInt8}, value::UInt32)
+    push!(bytes, UInt8(9))
+    write_bits!(bytes, UInt64(value))
 end
 
 function write_result!(bytes::Vector{UInt8}, value::Float64)
@@ -351,6 +363,7 @@ function read_result(io)
     kind == 6 && return Char(ntoh(read(io, Int)))
     kind == 7 && return [read_counted_text(io) for _ in 1:ntoh(read(io, Int))]
     kind == 8 && return (read_counted_text(io), read_counted_text(io))
+    kind == 9 && return UInt32(ntoh(read(io, UInt64)))
     name = read_counted_text(io)
     return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
 end

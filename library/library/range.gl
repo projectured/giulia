@@ -1,0 +1,353 @@
+# Ranges: `start:stop` and `start:step:stop` as values. A range holds its ends and no items. It is a list, so the functions of `list.gl` and of `array.gl` take it. The names and the
+# results are those of Julia, for the items of the types `Int` and `Char`.
+
+abstract type AbstractRange₇₂₀₅{T} <: AbstractVector{T} end
+
+abstract type OrdinalRange₇₂₀₆{T, S} <: AbstractRange{T} end
+
+abstract type AbstractUnitRange₇₂₀₇{T} <: OrdinalRange{T,T} end
+
+# Each whole number from `start` to `stop`. An empty range ends right before its start.
+struct UnitRange₇₂₀₈{T} <: AbstractUnitRange{T}
+    start₇₂₂₀::T
+    stop₇₂₂₁::T
+
+    function UnitRange₇₂₀₈{T}(start::T, stop::T) where {T<:Integer}
+        return new{T}(start, find_unit_end(start, stop))
+    end
+end
+
+# `start`, `start + step` and so on. `stop` is the last item, also when the given end lies between two items.
+struct StepRange₇₂₀₉{T, S} <: OrdinalRange{T,S}
+    start₇₂₂₂::T
+    step₇₂₂₃::S
+    stop₇₂₂₄::T
+
+    function StepRange₇₂₀₉{T,S}(start::T, step::S, stop::T) where {T, S}
+        return new{T,S}(start, step, find_last_item(start, step, stop))
+    end
+end
+
+# The places of a list, from 1 to its length.
+struct OneTo₇₂₁₀{T} <: AbstractUnitRange{T}
+    stop₇₂₂₅::T
+
+    function OneTo₇₂₁₀{T}(stop::T) where {T<:Integer}
+        return new{T}(find_place_end(stop))
+    end
+end
+
+function UnitRange₇₂₀₈(start::Int, stop::Int)::UnitRange{Int}
+    return UnitRange{Int}(start, stop)
+end
+
+function StepRange₇₂₀₉(start::T, step::Int, stop::T)::StepRange{T,Int} where {T<:Union{Char,Int}}
+    return StepRange{T,Int}(start, step, stop)
+end
+
+function OneTo₇₂₁₀(stop::Int)::OneTo{Int}
+    return OneTo{Int}(stop)
+end
+
+# The end of a range with the step 1: `stop`, or the number before `start` for an empty range. The code for an open call knows no `T`, so `Int` has a method of its own.
+function find_unit_end₇₂₁₁(start::Int, stop::Int)::Int
+    if stop < start
+        return start - 1
+    end
+    return stop
+end
+
+function find_unit_end₇₂₁₁(start::T, stop::T)::T where {T<:Integer}
+    if stop < start
+        return start - T(1)
+    end
+    return stop
+end
+
+# The last place of a list with `stop` items. A number below 0 gives no place.
+function find_place_end₇₂₁₂(stop::Int)::Int
+    if stop < 0
+        return 0
+    end
+    return stop
+end
+
+function find_place_end₇₂₁₂(stop::T)::T where {T<:Integer}
+    if stop < T(0)
+        return T(0)
+    end
+    return stop
+end
+
+function Base.:(:)(start::Int, stop::Int)::UnitRange{Int}
+    return UnitRange{Int}(start, stop)
+end
+
+function Base.:(:)(start::Char, stop::Char)::StepRange{Char,Int}
+    return StepRange{Char,Int}(start, 1, stop)
+end
+
+function Base.:(:)(start::Int, step::Int, stop::Int)::StepRange{Int,Int}
+    return StepRange{Int,Int}(start, step, stop)
+end
+
+function Base.:(:)(start::Char, step::Int, stop::Char)::StepRange{Char,Int}
+    return StepRange{Char,Int}(start, step, stop)
+end
+
+# The last item of a range with a step. The rests by the step give the distance to `stop`, because the difference of two numbers can be larger than the largest `Int`. The end of an empty
+# range is the number before its start, against the direction of the step.
+function find_last_item₇₂₁₃(start::Int, step::Int, stop::Int)::Int
+    check_step(step)
+    if start == stop
+        return stop
+    elseif step > 0 && stop < start
+        return start - 1
+    elseif step < 0 && stop > start
+        return start + 1
+    end
+    return stop - mod(mod(stop, step) - mod(start, step), step)
+end
+
+# The end of an empty range of characters is the given one.
+function find_last_item₇₂₁₃(start::Char, step::Int, stop::Char)::Char
+    check_step(step)
+    if start == stop || (step > 0) != (stop > start)
+        return stop
+    end
+    return Char(find_last_item(Int(start), step, Int(stop)))
+end
+
+function check_step₇₂₁₄(step::Int)::Nothing
+    if step == 0
+        throw(ArgumentError("step cannot be zero"))
+    end
+    return nothing
+end
+
+function first₇₁₇₅(range::R)::T where {T, R<:AbstractRange{T}}
+    return range.start
+end
+
+function first₇₁₇₅(range::OneTo{Int})::Int
+    return 1
+end
+
+function last₇₁₇₆(range::R)::T where {T, R<:AbstractRange{T}}
+    return range.stop
+end
+
+function step₇₂₁₅(range::StepRange{T,S})::S where {T, S}
+    return range.step
+end
+
+function step₇₂₁₅(range::R)::Int where {R<:AbstractUnitRange{Int}}
+    return 1
+end
+
+function isempty₆(range::R)::Bool where {R<:AbstractUnitRange{Int}}
+    return last(range) < first(range)
+end
+
+function isempty₆(range::StepRange{T,Int})::Bool where {T}
+    return range.start != range.stop && (range.step > 0) != (range.stop > range.start)
+end
+
+function size₇₁₇₂(range::R)::Tuple{Int} where {R<:AbstractRange}
+    return (length(range),)
+end
+
+function Base.length(range::R)::Int where {R<:AbstractUnitRange{Int}}
+    return last(range) - first(range) + 1
+end
+
+function Base.length(range::StepRange{T,Int})::Int where {T}
+    if isempty(range)
+        return 0
+    end
+    return fld(Int(range.stop), range.step) - fld(Int(range.start), range.step) + 1
+end
+
+function Base.getindex(range::R, place::Int)::Int where {R<:AbstractUnitRange{Int}}
+    if place < 1 || place > length(range)
+        throw(BoundsError(range, place))
+    end
+    return first(range) + place - 1
+end
+
+function Base.getindex(range::StepRange{T,Int}, place::Int)::T where {T}
+    if place < 1 || place > length(range)
+        throw(BoundsError(range, place))
+    end
+    return range.start + (place - 1) * range.step
+end
+
+# The state of a loop over a range is the item of the last pass.
+function Base.iterate(range::R)::Union{Nothing,Tuple{T,T}} where {T, R<:OrdinalRange{T,Int}}
+    if isempty(range)
+        return nothing
+    end
+    return (first(range), first(range))
+end
+
+function Base.iterate(range::R, item::T)::Union{Nothing,Tuple{T,T}} where {T,
+        R<:OrdinalRange{T,Int}}
+    if item == last(range)
+        return nothing
+    end
+    next = item + step(range)
+    return (next, next)
+end
+
+function Base.in(item::Int, range::R)::Bool where {R<:AbstractUnitRange{Int}}
+    return first(range) <= item && item <= last(range)
+end
+
+function Base.:(==)(range::R, other::S)::Bool where {R<:OrdinalRange{Int,Int},
+        S<:OrdinalRange{Int,Int}}
+    count = length(range)
+    if count != length(other)
+        return false
+    end
+    return count == 0 || first(range) == first(other) && (count == 1 || step(range) == step(other))
+end
+
+# A range can not change, so it is its own copy.
+function Base.copy(range::R)::R where {R<:AbstractRange}
+    return range
+end
+
+function reverse₇₁₇₇(range::R)::StepRange{T,Int} where {T, R<:OrdinalRange{T,Int}}
+    return last(range):(-step(range)):first(range)
+end
+
+function Base.show(io::IO, range::UnitRange{T}) where {T}
+    show(io, range.start)
+    print(io, ":")
+    show(io, range.stop)
+end
+
+function Base.show(io::IO, range::StepRange{T,S}) where {T, S}
+    show(io, range.start)
+    print(io, ":")
+    show(io, range.step)
+    print(io, ":")
+    show(io, range.stop)
+end
+
+function Base.show(io::IO, range::OneTo{T}) where {T}
+    print(io, "Base.OneTo(", range.stop, ")")
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the places of a list, and a part of a list
+function Base.eachindex(items::A)::OneTo{Int} where {A<:AbstractVector}
+    return OneTo{Int}(length(items))
+end
+
+# Check that a list has each place of a range. An empty range is in each list.
+function check_list_places₇₂₁₆(items::A, places::R)::Nothing where {A<:AbstractVector,
+        R<:AbstractRange{Int}}
+    count = length(items)
+    if !isempty(places) &&
+       (first(places) < 1 || first(places) > count || last(places) < 1 || last(places) > count)
+        throw(BoundsError(items, get_named_places(places)))
+    end
+    return nothing
+end
+
+# The places in a `BoundsError`. Its text in Julia writes the places of a list as `1:3`.
+function get_named_places₇₂₁₇(places::R)::R where {R<:AbstractRange{Int}}
+    return places
+end
+
+function get_named_places₇₂₁₇(places::OneTo{Int})::UnitRange{Int}
+    return 1:places.stop
+end
+
+# A new array with the items at the places of a range, as `items[2:end]`.
+function Base.getindex(items::A, places::R)::Vector{T} where {T, A<:AbstractVector{T},
+        R<:AbstractRange{Int}}
+    check_list_places(items, places)
+    return copy_places(items, places)
+end
+
+# An array of Julia reads each place of a range with a step, so the error names the first place outside of the array.
+function Base.getindex(items::Vector{T}, places::StepRange{Int,Int})::Vector{T} where {T}
+    return copy_places(items, places)
+end
+
+function copy_places₇₂₁₈(items::A, places::R)::Vector{T} where {T, A<:AbstractVector{T},
+        R<:AbstractRange{Int}}
+    result = Vector{T}(undef, length(places))
+    index = 0
+    for place in places
+        index = index + 1
+        result[index] = items[place]
+    end
+    return result
+end
+
+# A part of a range is a range.
+function Base.getindex(range::A, places::B)::UnitRange{Int} where {A<:AbstractUnitRange{Int},
+        B<:AbstractUnitRange{Int}}
+    check_list_places(range, places)
+    start = first(range) + first(places) - 1
+    return UnitRange{Int}(start, start + length(places) - 1)
+end
+
+function Base.getindex(range::OneTo{Int}, places::OneTo{Int})::OneTo{Int}
+    check_list_places(range, places)
+    return places
+end
+
+function Base.getindex(range::A,
+                       places::StepRange{Int,Int})::StepRange{Int,Int} where {A<:AbstractUnitRange{Int}}
+    check_list_places(range, places)
+    start = first(range) + places.start - 1
+    return find_part(start, places.step, length(places))
+end
+
+function Base.getindex(range::StepRange{T,Int}, places::B)::StepRange{T,Int} where {T,
+        B<:AbstractRange{Int}}
+    check_list_places(range, places)
+    start = range.start + (first(places) - 1) * range.step
+    return find_part(start, range.step * step(places), length(places))
+end
+
+# The range with a start, a step and a count of items.
+function find_part₇₂₁₉(start::T, step::Int, count::Int)::StepRange{T,Int} where {T}
+    if count == 0
+        return start:step:(start - sign(step))
+    end
+    return start:step:(start + (count - 1) * step)
+end
+
+# The characters of a text from the one that starts at the first place to the one that starts at the last place.
+function Base.getindex(text::String, places::R)::String where {R<:AbstractUnitRange{Int}}
+    if isempty(places)
+        return ""
+    elseif first(places) < 1 || last(places) > ncodeunits(text)
+        throw(BoundsError(text, get_named_places(places)))
+    end
+    check_character_start(text, first(places))
+    check_character_start(text, last(places))
+    return copy_bytes(text, first(places), nextind(text, last(places)) - 1)
+end
+
+# The characters of a text that start at the places of a range with a step, as `text[end:-1:1]`.
+function Base.getindex(text::String, places::StepRange{Int,Int})::String
+    output = IOBuffer()
+    for place in places
+        print(output, text[place])
+    end
+    return String(take!(output))
+end
+
+# The parts of a tuple at the places of a range, as `(1, "a", 2.5)[2:end]`. Only the run knows how many parts the result has.
+function Base.getindex(parts::Tuple, places::R)::Tuple where {R<:AbstractRange{Int}}
+    taken = Any[]
+    for place in places
+        push!(taken, parts[place])
+    end
+    return (taken...,)
+end

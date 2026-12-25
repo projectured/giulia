@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 // A function that runs seldom. It has small code, and its callers do not hold it.
 #define RARE __attribute__((noinline, cold))
@@ -75,15 +76,26 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
-// The types in the braces of a type of the program, such as `Box{Int}`, and of a type that leaves the elements of an array open, such as `Vector{<:Item}`.
+// The names of the language in the place of a type number before the types in braces. No type has the number 0 or 1.
+enum { FAMILY_VECTOR, FAMILY_ABSTRACT_ARRAY };
+
+// The types in the braces of a type of the program, such as `Box{Int}`, of a type that leaves the elements of an array open, such as `Vector{<:Item}`, and of an abstract type of the
+// arrays, such as `AbstractVector{Item}`, which is `AbstractArray{Item,1}`.
 typedef struct {
-    int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
+    int64_t family;                     // the type number of the name before the braces, `FAMILY_VECTOR` or `FAMILY_ABSTRACT_ARRAY`
     int64_t count;
     struct {
         int64_t is_limit;               // 1 for `<:Item` and for a type parameter that the type leaves open, and 0 for the type itself
-        int64_t type;                   // the type number
+        int64_t type;                   // the type number, or the word of a value such as the `1` of `AbstractArray{Item,1}`
     } parts[];
 } BracesPart;
+
+// The words of the values in braces, which are larger than each type number and than each type with `TYPE_VALUE_MARK`. `compiler/Type.gl` has the same numbers. The 8 bytes of a `Val`
+// are such a word too, and also its key in a selection.
+#define PART_VALUE_SYMBOL_START (INT64_C(5) << 60)
+#define PART_VALUE_NUMBER_START (INT64_C(6) << 60)      // the number is in the lowest 59 bits
+#define PART_VALUE_BOOL_START (INT64_C(7) << 60)
+static inline bool is_part_value(int64_t word) { return word >= PART_VALUE_SYMBOL_START; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
     return description->braces_place ? (const BracesPart *)((const char *)description + description->braces_place) : NULL;
@@ -113,7 +125,6 @@ enum ValueKind {
 // number, or a 0 or 1. `compiler/Val.gl` has the same limit of the numbers.
 enum { VAL_SYMBOL = 5, VAL_NUMBER, VAL_BOOL };
 enum { VAL_KIND_PLACE = 60, VAL_VALUE_BITS = 59 };
-static inline bool is_val_key(int64_t type) { return type >> VAL_KIND_PLACE > 4; }
 static inline int64_t get_val_kind(int64_t key) { return key >> VAL_KIND_PLACE; }
 static inline int64_t make_val_word(int64_t kind, int64_t value) { return kind << VAL_KIND_PLACE | (value & (((int64_t)1 << VAL_VALUE_BITS) - 1)); }
 static inline int64_t get_val_word(int64_t key) { return (int64_t)((uint64_t)key << 5) >> 5; }
@@ -172,17 +183,6 @@ static inline bool has_one_value(char *const *table, int64_t type) {
     if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;
-    return true;
-}
-
-// Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
-static inline bool is_implicit_type(char *const *table, int64_t type) {
-    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count);
-    if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
-        return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
-    for (int64_t index = 0; index < part->count; index++)
-        if (!is_implicit_type(table, part->fields[2 * index + 1])) return false;
     return true;
 }
 
@@ -682,11 +682,18 @@ typedef struct {
     // A loop over a value of an open type, and `a, b = value`, use this one. It gives the next element of the value, or NULL after the last one. `place` starts with a 0. The run
     // throws when the value does not have its element `needed`, which is 0 in a loop. `types` is that of the operations.
     char *(*iterate_value)(char **table, char *value, int64_t *place, int64_t needed, const int64_t *types);
-    // The entries 171, 172 and 174 to 178 are empty.
+    // The entries 171, 172, 177 and 178 are empty.
     void *more_empty_entries[2];
     // `hash` of a value of an open type, which `test_operation` does not leave to a method of the program. For an array or a tuple, it is the start for the tree of the elements.
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
-    void *last_empty_entries[5];
+    // A use such as `item.size` whose struct can have an own `getproperty` or `setproperty!` uses these three. `list` is the slot of its block
+    // `properties getproperty(Item, Symbol) where {.size}`, and `name` the symbol of a name that is a value, as a value of an open type, or NULL. Without a `new_value`,
+    // `take_property` gives the field of a plain struct as a value of an open type. With one, it writes the field and gives the value that the field then has.
+    // `property_method` is NULL then. Else it is the entry of the own method, and `property_name` the second value for it.
+    char *(*take_property)(char **table, int64_t list, char *value, char *name, char *new_value, const int64_t *types);
+    char *property_method;
+    char *property_name;
+    void *last_empty_entries[2];
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
     // `are_lists` has a 1 gives its elements, and each other value is one part. `types` is that of the operations.
     char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);
@@ -712,6 +719,33 @@ typedef struct {
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
     void (*switch_task)(char **table, TaskRecord *next);
 } Machine;
+
+// Gets a type whose name decides something in a run, because the result of a test then depends on this name. It is NULL for a print, whose text is no part of a result.
+typedef void RecordName(char **table, int64_t type);
+
+// Whether a type is a `Pair{A,B}`, a `Dict{K,V}` or an `IdDict{K,V}` of the library, by its name. The first two fields of a pair have its two types, and those of a dictionary
+// are the array of its keys and the array of its values. `record` gets the type when its name decides.
+static inline bool is_entry_type(char **table, int64_t type, const JuliaPart *part, RecordName *record) {
+    if ((part->kind != VALUE_STRUCT && part->kind != VALUE_MUTABLE_STRUCT) || part->count < 2) return false;
+    Text *const *names = ((const Machine *)table[0])->names;
+    const Text *name = names ? names[type] : NULL;
+    if (!name) return false;
+    if (record) record(table, type);
+    if (part->kind == VALUE_STRUCT) return name->count > 5 && memcmp(name->bytes, "Pair{", 5) == 0;
+    return name->count > 7 && (memcmp(name->bytes, "Dict{", 5) == 0 || memcmp(name->bytes, "IdDict{", 7) == 0);
+}
+
+// Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
+static inline bool is_implicit_type(char **table, int64_t type, RecordName *record) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count, record);
+    if (is_entry_type(table, type, part, record)) return is_implicit_type(table, part->fields[1], record) && is_implicit_type(table, part->fields[3], record);
+    if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
+        return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
+    for (int64_t index = 0; index < part->count; index++)
+        if (!is_implicit_type(table, part->fields[2 * index + 1], record)) return false;
+    return true;
+}
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
 // `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:
