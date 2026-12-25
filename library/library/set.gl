@@ -1,0 +1,127 @@
+# `IdSet{T}`, a set that asks "is it the same object?" with `===`. The order of the keys is the order in which the program put them in.
+
+abstract type AbstractSet₇₀₇₀{T} end
+
+# The hashes and the places of the keys of a set. The keys stand beside it, in the set. So each search here has only exact types, also when only the run knows the type of a key.
+mutable struct KeyIndex₇₀₇₁
+    # The hash of each key, in the order of the keys.
+    hashes₇₀₇₈::Vector{UInt32}
+    # For a hash, the number of its key. 0 says that the place is empty. The count of the places is a power of two.
+    places₇₀₇₉::Vector{UInt32}
+
+    function KeyIndex₇₀₇₁()
+        return new(UInt32[], make_empty_places(8))
+    end
+end
+
+function make_empty_places₇₀₇₂(count::Int)::Vector{UInt32}
+    places = Vector{UInt32}(undef, count)
+    for place in 1:count
+        places[place] = UInt32(0)
+    end
+    return places
+end
+
+# The hash of a key in an index, from its `objectid` or its `hash`. It has 31 bits of the number, and its highest bit is always 1. So no key has the hash 0.
+function make_key_hash₇₀₇₃(number::UInt64)::UInt32
+    return UInt32(xor(number, number >>> 31) & UInt64(2147483647)) | UInt32(2147483648)
+end
+
+# The next place behind `last` whose key has this hash, or 0. The search starts at the place of the hash when `last` is 0.
+function find_place₇₀₇₄(index::KeyIndex, key_hash::UInt32, last::Int)::Int
+    places = index.places
+    mask = length(places) - 1
+    place = (last & mask) + 1
+    if last == 0
+        place = (Int(key_hash) & mask) + 1
+    end
+    while places[place] != UInt32(0)
+        if index.hashes[Int(places[place])] == key_hash
+            return place
+        end
+        place = (place & mask) + 1
+    end
+    return 0
+end
+
+# Add the hash of the next key. At most two thirds of the places have a key, so each search comes to an empty place.
+function add_key_hash!₇₀₇₅(index::KeyIndex, key_hash::UInt32)
+    push!(index.hashes, key_hash)
+    if 3 * length(index.hashes) > 2 * length(index.places)
+        index.places = make_empty_places(2 * length(index.places))
+        for number in 1:length(index.hashes)
+            fill_place!(index.places, index.hashes[number], number)
+        end
+    else
+        fill_place!(index.places, key_hash, length(index.hashes))
+    end
+    return nothing
+end
+
+function fill_place!₇₀₇₆(places::Vector{UInt32}, key_hash::UInt32, number::Int)
+    mask = length(places) - 1
+    place = (Int(key_hash) & mask) + 1
+    while places[place] != UInt32(0)
+        place = (place & mask) + 1
+    end
+    places[place] = UInt32(number)
+    return nothing
+end
+
+mutable struct IdSet₇₀₇₇{T} <: AbstractSet{T}
+    keys₇₀₈₀::Vector{T}
+    index₇₀₈₁::KeyIndex
+
+    function IdSet₇₀₇₇{T}() where {T}
+        return new(T[], KeyIndex())
+    end
+end
+
+function Base.length(set::IdSet{T})::Int where {T}
+    return length(set.keys)
+end
+
+function isempty₆(set::IdSet{T})::Bool where {T}
+    return length(set.keys) == 0
+end
+
+function Base.in(key::S, set::IdSet{T})::Bool where {S, T}
+    key_hash = make_key_hash(objectid(key))
+    place = find_place(set.index, key_hash, 0)
+    while place != 0
+        if set.keys[Int(set.index.places[place])] === key
+            return true
+        end
+        place = find_place(set.index, key_hash, place)
+    end
+    return false
+end
+
+# A key of another type than `T` is a `TypeError`, as in Julia, and the set stays as it was.
+function Base.push!(set::IdSet{T}, key::S)::IdSet{T} where {S, T}
+    new_key = key::T
+    key_hash = make_key_hash(objectid(key))
+    place = find_place(set.index, key_hash, 0)
+    while place != 0
+        if set.keys[Int(set.index.places[place])] === key
+            return set
+        end
+        place = find_place(set.index, key_hash, place)
+    end
+    push!(set.keys, new_key)
+    add_key_hash!(set.index, key_hash)
+    return set
+end
+
+# Two sets are equal when they have the same keys, in any order and with any types of the keys.
+function Base.:(==)(first::IdSet{S}, second::IdSet{T})::Bool where {S, T}
+    if length(first) != length(second)
+        return false
+    end
+    for key in first.keys
+        if !(key in second)
+            return false
+        end
+    end
+    return true
+end
