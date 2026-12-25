@@ -7,6 +7,8 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  D5 [label="D5 · lists for rename\nand merge", group=D];
+  D7 [label="D7 · fields without a value", group=D];
   A4P [label="A4 · print: own show"];
   W4 [label="Window 4 · Ref", group=W];
   D3 [label="D3 · names as values", group=D];
@@ -34,11 +36,10 @@ digraph plan_map_language {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   C5 [label="C5 · check before\nan update\n(done on a branch)", group=C];
   J6 [label="Operations 6 · questions\nabout types\n(done on a branch)"];
-  D7 [label="D7 · fields without a value\n(done on a branch)", group=D];
-  D5 [label="D5 · lists for rename\nand merge\n(done on a branch)", group=D];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  C4D [label="C4 · IdSet, dictionaries\n(IdSet on a branch,\ndictionaries in work)", group=C];
   B4 [label="B4 · type parameters\nparts 1 and 2 of 6 are done\n(part 3 on a branch)", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
@@ -55,7 +56,6 @@ digraph plan_map_language {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  C4D [label="C4 · IdSet, dictionaries\n(hash and iterate\nare done)", group=C];
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(half is done)"];
   A2N [label="A2 · tuples of each length\n(first half done)", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
