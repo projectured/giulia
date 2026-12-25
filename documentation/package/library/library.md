@@ -290,7 +290,7 @@ giulia merge library main --only min         # one function
 3. Write the program back with `giulia save library <clone>/library`. Do not change the files with an editor: the numbers of the definitions and the file `hash` must fit to the text ([git.md](../server/git.md)).
 4. Add the kind of call to `LIBRARY_CALLS` in [LibraryComparison.jl](../../../test/LibraryComparison.jl), with a function that draws random arguments. Draw the arguments that are hard: the ends of the range, an empty text, a byte
    that belongs to no character, `-0.0`, `NaN`. The test fails when a function has no kind of call.
-5. Run `julia --project test/runtests.jl LibraryFunctionTest` and `julia --project test/run-comparisons.jl library`.
+5. Run `julia --project test/runtests.jl LibraryFunctionTest` and `julia --project=comparison comparison/compare.jl library 4`.
 
 ## What shows that a function is right
 
