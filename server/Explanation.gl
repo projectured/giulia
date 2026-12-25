@@ -32,7 +32,7 @@ struct PassedProgram
 end
 
 # Say why a test of a branch does not pass at a safety level. The program where the test passed last runs at the same level.
-function answer_explanation(store::Store, holder::Holder, branch::String, reference::String, level::Int)
+function answer_explanation(store::Store, holder::Holder, branch::String, reference::String, level::Int)::Answer
     number = get_branch_program(store, branch)
     bound = open_held_program(holder, store, number)
     use_safety_level!(bound, level)
@@ -52,8 +52,12 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
         close_object!(writer)
         return make_shown_answer(show_names(bound, make_text(writer.bytes)))
     end
-    new_program = make_traced_program(bound, result.used)
     passed = find_passed_program(store, number, bound, test, level)
+    if !is_program_current(bound)
+        # An older program got a new check, so the request has a newer state, and a `collect` ended before it.
+        return answer_explanation(store, holder, branch, reference, level)
+    end
+    new_program = make_traced_program(bound, result.used)
     if passed.number == 0
         report = compare_runs(store, get_text(names, test), result, [new_program])
         write_key!(writer, "passed_in")
@@ -82,15 +86,6 @@ function make_shown_answer(text::String)
     return Answer(true, combine_texts([text, "\n"]))
 end
 
-# Whether the definition in a slot is a test: a function without arguments whose name starts with `test_`.
-function is_test_slot(program::Program, slot::Int)
-    if ask(program, ASK_SOURCE, slot) == ""
-        return false
-    end
-    tree = ask_tree(program, slot)
-    return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
-end
-
 function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestResult)
     write_text_field!(writer, "outcome", get_outcome_name(result.outcome))
     if result.outcome == OUTCOME_STOPPED
@@ -114,7 +109,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0)))
+    none = PassedProgram(0, bound, make_no_result(test))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
@@ -126,7 +121,7 @@ function find_passed_program(store::Store, number::Int, bound::BoundProgram, tes
     bind_number!(statement, 2, first_number)
     bind_number!(statement, 3, number)
     for passed_number in take_numbers!(statement)
-        if get_time() >= end_time
+        if get_time() >= end_time || !is_program_current(bound)
             return none
         end
         passed_bound = open_program(store, passed_number)
@@ -339,7 +334,7 @@ end
 # Run a test in the program where it fails, which is the last one, and side by side in the one where it passed, when there is one.
 function compare_runs(store::Store, test::String, result::TestResult, programs::Vector{TracedProgram})
     new_program = programs[length(programs)]
-    start_writing!(store)
+    start_shared_writing!(store)
     # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced code. A
     # call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block `has f(T)`, and a
     # function that finds a field by its name changes with the field. Each of them changes too when a type has another supertype that its code or its
@@ -356,7 +351,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             end
         end
     end
-    end_writing!(store)
+    end_shared_writing!(store)
     # All blocks of the run come from one code file. When `collect` made a new file between two uses, the uses are made again in the newest state.
     request = UInt8[]
     first_caller = 0
@@ -407,17 +402,17 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             end
             push!(files, normal_use.file)
             push!(files, traced_use.file)
-            start_writing!(store)
+            start_shared_writing!(store)
             write_traced_program!(request, programs, program, traced, make_place_map(program, normal_slots), normal_use, traced_places, traced_use,
                                   make_place_map(program, changed))
-            end_writing!(store)
+            end_shared_writing!(store)
         end
         is_one_file = has_one_value(files)
     end
-    start_writing!(store)
+    start_shared_writing!(store)
     test_number = get_slot_number!(new_program.bound.program, get_slot_name(new_program, test))
-    largest = take_number!(prepare_query!(store, QUERY_LARGEST_SLOT, "SELECT MAX(number) FROM slots"))
-    end_writing!(store)
+    largest = take_number!(prepare_shared_query!(store, QUERY_LARGEST_SLOT, "SELECT MAX(number) FROM slots"))
+    end_shared_writing!(store)
     new_time = SLOWNESS * TEST_TIME_LIMIT
     if result.outcome == OUTCOME_TIME_OVER
         new_time = TEST_TIME_LIMIT
@@ -818,7 +813,7 @@ end
 function get_type_kind(type::String)
     if type == "Nothing"
         return 1
-    elseif type == "DataType"
+    elseif type == "DataType" || type == "UnionAll"
         return KIND_DATA_TYPE
     elseif type == "NamedTuple"
         return KIND_OPEN_NAMED_TUPLE

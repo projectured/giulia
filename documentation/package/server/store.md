@@ -142,9 +142,10 @@ So the first run of the tests after this is slow. A store without the table `kep
 program holds in another program of the same line, and the newest of these rows holds. So a request finds the version of a part with one query,
 without a walk through the parents ([ProgramStore.gl](../../../server/ProgramStore.gl)).
 
-**A request and the store.** Each request opens the store for itself, reads from one state of it, and writes at its end. The database runs in
+**A request and the store.** Each request opens the store for itself and reads its programs from one state of it. The database runs in
 the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
-one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)).
+one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A request writes machine code and results with a second connection, and keeps its state
+([server.md](server.md#a-request)).
 
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one. The comparison `forms` also spoils the computed tables at each start of the server, and
@@ -197,14 +198,17 @@ the request ends. An instance can get a program, or another name, after `collect
 
 A request that dies leaves its row. The next `collect` that has the lock alone deletes it. An instance has no such lock, because the file closes at the start of its process.
 
+While an instance lives, `collect` deletes the rows of the old machine code, and its bytes stay in the code file. The answer then has the field
+`"unused_code": {"bytes": 8192, "instances": ["work"]}`. The first `collect` after the end of these instances writes the small file.
+
 Machine code goes only when no process can call it
 ([decision 32](../../design/architecture-decisions.md#32-machine-code-goes-only-when-no-process-can-call-it)). The two servers keep this rule in
 different ways:
 
 | | Server in Julia | Server in the language |
 | --- | --- | --- |
-| the code file | one file `code`, which keeps its size. New code goes into the first free place that is large enough. | a file with a number: `code-1`, `code-2`, and so on. When a block went away, `collect` writes the blocks that stay into a new file ([decision 80](../../design/architecture-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)). |
-| who can call a block | The server keeps a list of the uses. A test run gives its code free at its end. A program that runs answers each message with one byte after it took the new entries of its table, and then the server gives the code of the old table free. | A request holds a shared lock of the file of its blocks until its end. `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file with the next program of its branch. |
+| the code file | one file `code`, which keeps its size. New code goes into the first free place that is large enough. | a file with a number: `code-1`, `code-2`, and so on. When the file has bytes that no block of the store needs, and no instance lives, `collect` writes the blocks that stay into a new file ([decision 80](../../design/architecture-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)). New code goes to the end of the file. |
+| who can call a block | The server keeps a list of the uses. A test run gives its code free at its end. A program that runs answers each message with one byte after it took the new entries of its table, and then the server gives the code of the old table free. | A request holds a shared lock of the file of its blocks until its end. `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file with the next program of its branch. An instance keeps its file until its end, so `collect` writes no new file while one lives ([decision 213](../../design/architecture-decisions.md#213-collect-keeps-the-code-file-while-an-instance-lives)). |
 | a stop of the server | Its programs stop too, but each one ends its step first. Each process holds a shared lock of the code file (`flock`), and a new server waits up to 5 s until nobody has one. | The lock file `lock` of the folder lets one server at a time open the store. |
 
 ## The disk space

@@ -342,7 +342,7 @@ end
 
 # Whether a name is a function of the language that asks a question about a type, such as `supertype`. `S <: T` is an operator.
 function asks_type(name::Int)
-    return name >= NAME_NAMEOF && name <= NAME_ISMUTABLETYPE
+    return name >= NAME_NAMEOF && name <= NAME_ISBITSTYPE
 end
 
 # Whether a name is a function of the language that gives an array of types: `subtypes` or `list_argument_types`.
@@ -352,7 +352,7 @@ end
 
 # Whether a name tests which kind of type a type is, such as `isabstracttype`.
 function tests_kind_of_type(name::Int)
-    return name >= NAME_ISABSTRACTTYPE && name <= NAME_ISMUTABLETYPE
+    return name >= NAME_ISABSTRACTTYPE && name <= NAME_ISBITSTYPE
 end
 
 # Whether the second value of such a function names a field, as in `hasfield(Label, :size)`.

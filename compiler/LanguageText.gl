@@ -72,11 +72,15 @@ const TAKE_METHODS = """
 
 # The value of a key that an `IOContext` around `io` has. Each part of the print that knows a type sets `:typeinfo` in its own field.
 const GET_METHODS = """
-    function Base.get(io::IO, key::Symbol, default::Any)
+    function Base.get(io::IO, key::Symbol, default::Any)::Any
         context = io
         while context isa IOContext
             if key === :typeinfo && (context.key === :typeinfo || context.key === :SHOWN_SET)
-                return context.typeinfo
+                known = context.typeinfo
+                if known === part_type(NamedTuple, -1)
+                    return NamedTuple
+                end
+                return known
             elseif context.key === key
                 return context.value
             end

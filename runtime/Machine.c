@@ -612,6 +612,7 @@ static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
 static int64_t get_program_type(int64_t type);
+static bool is_type_of_many(char **table, int64_t type);
 
 // The bytes that the name of the type of a thrown tuple can have in the text of a fault.
 enum { TUPLE_NAME_LIMIT = 200 };
@@ -1639,7 +1640,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, TUPLE_TYPE, INT_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, TUPLE_TYPE, INT_TYPE,
                      FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
@@ -1713,7 +1714,8 @@ static char *make_type_error(char **table, const int64_t *types, int64_t value, 
     object[1] = object[2] = object[3] = value;
     // A condition gives the type `Bool` with a `-` before its number.
     object[0] = find_named_symbol(table, type < 0 ? "if" : "typeassert");
-    object[2] = (int64_t)table[type < 0 ? -type : type];
+    int64_t expected = type < 0 ? -type : type;
+    object[2] = (int64_t)make_word(table, types[is_type_of_many(table, expected) ? UNION_ALL_TYPE : DATA_TYPE], (int64_t)table[expected]);
     object[1] = copy_message(table, types, "");
     return (char *)object;
 }
@@ -2229,9 +2231,11 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
-// Whether a type is a union with members. `Any` and `Type` have the description of a union too, with one type in the list: a 0, and `DataType`. A value of the type
-// `Type` can only be a `DataType`, but `Type` itself is not below `DataType`.
-static bool has_members(const TypeDescription *description) { return description->kind == DESCRIPTION_UNION && description->places[description->place_count] > 1; }
+// Whether a type is a union with members. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has `DataType` and
+// `UnionAll`. Each value of `Type` is of one of these two types, but `Type` itself is not below their union, so its part for the print has a mark.
+static bool has_members(const TypeDescription *description) {
+    return description->kind == DESCRIPTION_UNION && description->places[description->place_count] > 1 && !find_julia_part(description)->count;
+}
 
 // Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
 // description, so the types can be unions and types that leave a part open.
@@ -4808,9 +4812,6 @@ void free_kept_tasks(Program *program) {
     search_memory(program->table, INT64_MAX);
 }
 
-// The count of the values whose address C keeps.
-int64_t get_fixed_count(void) { return fixed_count; }
-
 // The values that `words` point into live in the next runs, and their pages do not move, as for the words of the stack. `size` is in bytes, and
 // the words stay where they are until the next call of this function.
 void hold_words(const char *words, int64_t size) {
@@ -4818,6 +4819,8 @@ void hold_words(const char *words, int64_t size) {
     memory.held_words = (const char *const *)words;
     memory.held_word_count = size / 8;
 }
+
+#include "OldValue.h"
 
 // The bytes of the pages that hold values, or of the region that the runs use without pages.
 size_t get_used_memory(void) {

@@ -257,8 +257,9 @@ function is_keyword_unchecked(program::Program, tree::Node, declared::Int)
     return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != ""
 end
 
-# The result type of a method of default values, with or without keywords. Its code calls the function again with all values, and this call can
-# select another method. So the method of the default values gives the error of the call only when the second call has an error too.
+# The result type of a method of default values, with or without keywords. A method without a keyword takes no call with one, as in Julia. The code of each
+# other one calls the function again with all values, and this call can select another method. So the method of the default values gives the error of the call
+# only when the second call has an error too.
 function compute_default_result_type(program::Program, slot::Int)
     names = program.names
     code = ask_tree(program, slot)
@@ -269,7 +270,9 @@ function compute_default_result_type(program::Program, slot::Int)
     tree = ask_tree(program, method)
     put_exact_types!(names, slot, tree)
     message = find_keyword_error(program, slot, tree)
-    if message != "" || has_keyword_part(names, slot)
+    if message != "" && !has_keywords(tree)
+        return make_call_error([message])
+    elseif message != "" || has_keyword_part(names, slot)
         answer = ask(program, ASK_BODY, slot)
         if program.needed != 0 || answer == ""
             return ""
@@ -338,13 +341,28 @@ function has_keyword_method(program::Program, call::Int)
     return false
 end
 
+# The type that a method of default values takes for a keyword whose value has a type: `Function` for a closure, `Any` for a value that holds a closure, and the type itself
+# for each other one. The layout of a closure is a part of the check of its method, which waits for the result type of this call.
+function hide_closure_type(names::TextTable, type::Int)
+    if is_closure_type(names, type)
+        return NAME_FUNCTION_TYPE
+    elseif names_closure(names, type)
+        return NAME_ANY
+    end
+    return type
+end
+
 # The slot of a method for the keywords of a call: the declared type of each keyword whose value always fits it, and the type of the value of each
 # other one. A keyword that the checker refuses gets its declared type too, so that the slot is one of the method. A method of default values gives each
-# keyword to the next call, so it keeps the types of the values.
+# keyword to the next call, so it keeps the types of the values, and only hides those of closures.
 function make_fitting_slot(program::Program, method::Int, slot::Int)
     names = program.names
     if has_slot_start(names, method, DEFAULT_SLOT_START)
-        return copy_keywords(names, slot, method)
+        types = Int[]
+        for type in list_keyword_types(names, slot)
+            push!(types, hide_closure_type(names, type))
+        end
+        return make_keyword_slot(names, method, list_keyword_names(names, slot), types)
     end
     tree = ask_tree(program, method)
     keywords = list_keywords(tree)

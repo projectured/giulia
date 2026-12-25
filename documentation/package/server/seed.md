@@ -20,7 +20,8 @@ The first start of a clone goes in rounds ([decision 82](../../design/architectu
 
 1. `runtime/Server.c` finds no folder `server` in the store, so it loads the seed beside the program `giulia`.
 2. The folder of the program has `server/groups`. A copy of the server gives the branch `server` the files that this list names. It writes the code of
-   this branch into the folder `server` of the store (`server/Seed.gl`).
+   this branch into the folder `server` of the store (`server/Seed.gl`). One write stores the program and gives it to the branch, so a start that ends early leaves no
+   part of the branch, and the next start is a first start again.
 3. The server starts again with this code. When the compiler that made the code has another hash than the new compiler, the new one compiles the branch again.
 4. When the result has the bytes of the code before it, the server is ready. Else it starts one more time, and the third result must have the bytes of the second one.
 
@@ -29,6 +30,9 @@ The second round finds the blocks of the first one in the store, so it compiles 
 
 A store that has its own server starts in 0.11 s. A clone of this commit is ready after two rounds: in 4.2 to 4.7 s on 2 cores, and in 22.9 s on 1 core of
 a full machine. An error in the source stops the start, and the answer names the error.
+
+A store can have an empty branch `server`, for example one that an older server left when its first start ended early. The server does not start with an empty program, so no command can
+delete the branch. The start then gives the branch the files of the clone, and writes a line that says so.
 
 ## A new seed
 
@@ -51,8 +55,8 @@ has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has the code of 4,480 functions in 4,274,700 bytes: `code` has 3,900,411 bytes, `table` 78,895 with the names of the types and of the methods, and `source`
-295,394. The numbers are those of the seed of 2026-12-24, and they change with each new seed.
+The seed in git has the code of 4,820 functions in 4,629,982 bytes: `code` has 4,221,371 bytes, `table` 84,839 with the names of the types and of the methods, and `source`
+323,772. The numbers are those of the seed of 2026-12-25, and they change with each new seed.
 
 ## The seed of the tests
 

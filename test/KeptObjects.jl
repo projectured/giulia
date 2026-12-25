@@ -5,6 +5,8 @@
 
 load_helpers("LanguageRun")
 
+using Base.ScopedValues: ScopedValue
+
 "An object of a run. Two texts with the same bytes are two objects, so the address names an object. Julia never moves one."
 get_address(object) = UInt(ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), object))
 # Julia has only one empty text.
@@ -22,18 +24,28 @@ end
 
 "Give each object that an object holds to `action`, but not the objects that these ones hold."
 function visit_parts(action, object)
-    if object isa Array
+    if object isa Union{Array,GenericMemory}
         isbitstype(eltype(object)) || foreach(place -> isassigned(object, place) && visit_objects(action, object[place]), eachindex(object))
     elseif !(object isa String)
         foreach(index -> isdefined(object, index) && visit_objects(action, getfield(object, index)), 1:nfields(object))
     end
 end
 
+"""
+A task holds its function, its result, and what each scoped value of the program has in it. The queues of Julia, the tree of the scoped values and those of Julia
+itself are no objects of a program.
+"""
+function visit_parts(action, task::Task)
+    foreach(field -> visit_objects(action, getfield(task, field)), (:code, :result))
+    scope = getfield(task, :scope)
+    scope === nothing || foreach(((name, value),) -> any(known -> known === name, KEPT_CHECK.scoped_values) && visit_objects(action, value), scope.values)
+end
+
 list_objects(visit, value) = (objects = Any[]; visit(object -> push!(objects, object), value); objects)
 
 """
 The objects of the arguments of a call before it. `held` has the addresses of the objects that each object holds. `named` has the addresses of
-the objects that each object of the summary stands for: an argument, or its parts. The objects stay in `objects`, so no new one gets the address of one of them.
+the objects that each object of the summary stands for: an argument, its parts, or what the scoped values have at the start of the call. The objects stay in `objects`, so no new one gets the address of one of them.
 """
 struct CallStart
     slot::String
@@ -44,13 +56,14 @@ end
 
 """
 The check of the calls of a program: the summary of each method, the objects of a result, the objects of the constants, which each method reaches without its
-arguments, the texts that a literal gave, the faults, and what the check saw. `calls` has the calls of each method that the check read.
+arguments, its scoped values, the texts that a literal gave, the faults, and what the check saw. `calls` has the calls of each method that the check read.
 """
 mutable struct KeptCheck
     find_summary::Any
     list_results::Any
     const summaries::Dict{String,Any}
     const constants::Set{UInt}
+    const scoped_values::Vector{Any}
     const literals::Dict{UInt,String}
     const faults::Vector{String}
     const calls::Dict{String,Int}
@@ -59,11 +72,11 @@ mutable struct KeptCheck
     fresh::Int                               # the results with an object that the compiler finds fresh
 end
 
-const KEPT_CHECK = KeptCheck(nothing, nothing, Dict{String,Any}(), Set{UInt}(), Dict{UInt,String}(), String[], Dict{String,Int}(), 0, 0, 0)
+const KEPT_CHECK = KeptCheck(nothing, nothing, Dict{String,Any}(), Set{UInt}(), Any[], Dict{UInt,String}(), String[], Dict{String,Int}(), 0, 0, 0)
 
 "Start the check of a program. `find_summary` gives the summary of a slot, and `list_results` the objects of a result of a slot, as `list_result_objects`."
 function start_kept_check!(find_summary, list_results)
-    foreach(empty!, (KEPT_CHECK.summaries, KEPT_CHECK.constants, KEPT_CHECK.literals, KEPT_CHECK.faults, KEPT_CHECK.calls))
+    foreach(empty!, (KEPT_CHECK.summaries, KEPT_CHECK.constants, KEPT_CHECK.scoped_values, KEPT_CHECK.literals, KEPT_CHECK.faults, KEPT_CHECK.calls))
     KEPT_CHECK.find_summary, KEPT_CHECK.list_results = find_summary, list_results
     KEPT_CHECK.kept = KEPT_CHECK.results = KEPT_CHECK.fresh = 0
     return KEPT_CHECK
@@ -75,7 +88,7 @@ const CHECKED_CALLS = 30
 """
 A definition of a program with the check of each of its calls. Each text in a method is a new text in each call, because Julia gives one object for
 each run of a literal, and this object can then also be an argument. A method without a `return` that has a value gives no value in the language, and
-stock Julia gives the last one of its body, which the check does not read.
+stock Julia gives the last one of its body, which the check does not read. What the arguments hold is also checked after a call that throws.
 """
 function add_kept_check(expression)
     if Meta.isexpr(expression, :const)
@@ -96,7 +109,12 @@ function add_kept_check(expression)
     start, result = gensym(:start), gensym(:result)
     return Expr(:function, named_head, quote
         $start = $start_kept_call($slot, Any[$(names...)])
-        $result = (() -> $body)()
+        $result = try
+            (() -> $body)()
+        catch
+            $check_kept_call($start, nothing)
+            rethrow()
+        end
         $check_kept_call($start, $(has_result(body) ? result : nothing))
         return $result
     end)
@@ -112,6 +130,10 @@ function copy_text(text::String)
     return copied
 end
 add_constant(value) = visit_objects(object -> push!(KEPT_CHECK.constants, get_address(object)), value)
+function add_constant(value::ScopedValue)
+    push!(KEPT_CHECK.scoped_values, value)
+    add_constant(value.default)
+end
 
 """
 The slot of the body of a method, or the code that gives the slot of an exact code from the types that a call gave to the type parameters, such as
@@ -188,23 +210,28 @@ function start_kept_call(slot, arguments)
     summary.values[Compiler.FACT_KEEPS_NOTHING] == Compiler.FACT_UNKNOWN && return nothing
     KEPT_CHECK.calls[slot] = count + 1
     start = CallStart(slot, Dict{UInt,Any}(), Dict{UInt,Set{UInt}}(), Dict{Int,Set{UInt}}())
-    for (place, argument) in enumerate(arguments)
-        roots = list_objects(visit_objects, argument)
-        start.named[place] = Set(map(get_address, roots))
-        # The parts of a struct that can not change are its objects and all that they reach.
-        parts = is_object(argument) ? list_objects(visit_parts, argument) : copy(roots)
-        foreach(root -> read_object!(start, root), roots)
-        reached = Set{UInt}()
-        while !isempty(parts)
-            part = pop!(parts)
-            get_address(part) in reached && continue
-            push!(reached, get_address(part))
-            read_object!(start, part)
-            append!(parts, list_objects(visit_parts, part))
-        end
-        start.named[place + Compiler.ARGUMENT_LIMIT] = reached
-    end
+    foreach(((place, argument),) -> read_argument!(start, place, argument), enumerate(arguments))
+    # The scoped values are one more argument, a tuple of what they have now.
+    read_argument!(start, Compiler.SCOPED_OBJECT, Tuple(value[] for value in KEPT_CHECK.scoped_values))
     return start
+end
+
+"Read the objects of an argument, and all that they reach."
+function read_argument!(start::CallStart, place, argument)
+    roots = list_objects(visit_objects, argument)
+    start.named[place] = Set(map(get_address, roots))
+    # The parts of a struct that can not change are its objects and all that they reach.
+    parts = is_object(argument) ? list_objects(visit_parts, argument) : copy(roots)
+    foreach(root -> read_object!(start, root), roots)
+    reached = Set{UInt}()
+    while !isempty(parts)
+        part = pop!(parts)
+        get_address(part) in reached && continue
+        push!(reached, get_address(part))
+        read_object!(start, part)
+        append!(parts, list_objects(visit_parts, part))
+    end
+    start.named[place + Compiler.ARGUMENT_LIMIT] = reached
 end
 
 function read_object!(start::CallStart, object)
@@ -300,7 +327,7 @@ function list_placed_objects(program, type, value)
 end
 
 function add_kept_fault!(start::CallStart, summary, text, addresses)
-    names = [object > Compiler.ARGUMENT_LIMIT ? "a part of the argument $(object - Compiler.ARGUMENT_LIMIT)" : "the argument $object"
+    names = [object in (Compiler.SCOPED_OBJECT, Compiler.SCOPED_PARTS) ? "an object of a scoped value" : object > Compiler.ARGUMENT_LIMIT ? "a part of the argument $(object - Compiler.ARGUMENT_LIMIT)" : "the argument $object"
              for (object, named) in sort!(collect(start.named); by = first) if !isdisjoint(named, addresses)]
     push!(KEPT_CHECK.faults, "after a call of $(start.slot), $text $(join(names, " or ")), and its summary has given = $(summary.given), held = $(summary.held), keepers = $(summary.keepers), kept = $(summary.kept_objects)")
     return nothing
@@ -557,13 +584,223 @@ const OBJECT_FUNCTIONS = [("read_other", ["Item", "Item", "Item"], "Any"), ("get
                           ("make_reader", ["Item", "Item"], "Any"), ("read_box", ["Item"], "Item")]
 const OBJECT_TYPES = ("Item", "Item", "Item", "Item", "Vector{Item}", "Vector{Item}", "Any", "Any", "Both", "String", "Vector{Any}")
 
-"The functions of a program that can be called, each with the types of its arguments and of its result, and the calls that the text of a function can still get."
+"""
+A form of the language that only some of the random programs have: its text, its functions as in `OBJECT_FUNCTIONS`, those that only `run_objects` calls, because the
+compiler does not know what they keep and so not what their callers keep, and the types of its values.
+"""
+struct ObjectForm
+    name::String
+    text::String
+    functions::Vector{Tuple{String,Vector{String},String}}
+    run_functions::Vector{Tuple{String,Vector{String},String}}
+    types::Vector{String}
+end
+
+const OBJECT_FORMS = [
+    ObjectForm("catch", """
+        struct Carried <: Exception
+            item::Item
+        end
+        function throw_item(item::Item, value::Item)::Item
+            if length(value.items) > 1
+                return value
+            end
+            throw(Carried(item))
+        end
+        function catch_item(item::Item, value::Item)::Item
+            try
+                return throw_item(item, value)
+            catch exception
+                if exception isa Carried
+                    return exception.item
+                end
+            end
+            return value
+        end
+        function keep_caught(item::Item, value::Item)
+            try
+                throw_item(value, item)
+            catch exception
+                item.other = exception
+            end
+        end
+        function read_after_catch(items::Vector{Item}, item::Item)::Item
+            current = item
+            try
+                current = items[1]
+                current = items[9]
+            catch
+                return current
+            end
+            return current
+        end
+        function keep_at_end(item::Item, value::Item)::Item
+            try
+                return get_item(item.items, value)
+            finally
+                item.other = value
+            end
+        end
+        function keep_and_throw(item::Item, value::Item)
+            item.items = [value]
+            throw_item(value, item)
+        end
+        function catch_kept(item::Item, value::Item)
+            try
+                keep_and_throw(item, value)
+            catch
+                push!(item.items, value)
+            end
+        end
+        """,
+        [("catch_item", ["Item", "Item"], "Item"), ("keep_caught", ["Item", "Item"], ""), ("read_after_catch", ["Vector{Item}", "Item"], "Item"),
+         ("keep_at_end", ["Item", "Item"], "Item"), ("catch_kept", ["Item", "Item"], "")], [], []),
+    ObjectForm("Ref", """
+        function make_reference(item::Item)::Ref{Item}
+            return Ref(item)
+        end
+        function read_reference(item::Item, value::Item)::Item
+            reference = Ref(item)
+            reference[] = value
+            return reference[]
+        end
+        function keep_reference(item::Item, value::Item)
+            item.other = Ref(value)
+        end
+        function change_reference(reference::Ref{Item}, item::Item)::Item
+            old = reference[]
+            reference[] = item
+            return old
+        end
+        function keep_by_reference(item::Item, value::Item)
+            reference = Ref{Any}(nothing)
+            item.other = reference
+            reference[] = value
+        end
+        """,
+        [("make_reference", ["Item"], "Ref{Item}"), ("read_reference", ["Item", "Item"], "Item"), ("keep_reference", ["Item", "Item"], ""),
+         ("change_reference", ["Ref{Item}", "Item"], "Item"), ("keep_by_reference", ["Item", "Item"], "")], [], ["Ref{Item}", "Ref{Item}"]),
+    ObjectForm("with", """
+        const CURRENT = ScopedValue{Union{Item,Nothing}}(nothing)
+        const OUTER = ScopedValue{Union{Item,Nothing}}(nothing)
+        const LEVEL = ScopedValue(0)
+        function read_current(item::Item)::Item
+            current = CURRENT[]
+            if current isa Item
+                return current
+            end
+            return item
+        end
+        function keep_current(item::Item)
+            current = CURRENT[]
+            if current isa Item
+                item.other = current
+            end
+        end
+        function change_current(item::Item)
+            current = CURRENT[]
+            if current isa Item
+                push!(current.items, item)
+            end
+        end
+        function read_in_scope(item::Item, value::Item)::Item
+            return with(() -> read_current(value), CURRENT => item)
+        end
+        function keep_in_scope(item::Item, value::Item)
+            with(() -> keep_current(value), CURRENT => item)
+        end
+        function make_in_scope(item::Item, value::Item)::Item
+            return with(() -> make_holder(value), CURRENT => item)
+        end
+        function keep_both(item::Item)
+            outer = OUTER[]
+            if outer isa Item
+                outer.items = [item]
+            end
+            keep_current(item)
+        end
+        function keep_in_outer(item::Item, value::Item)
+            with(() -> keep_both(value), CURRENT => item)
+        end
+        function keep_in_scopes(item::Item, value::Item)
+            with(() -> keep_in_outer(item, value), OUTER => value)
+        end
+        function read_level(item::Item, value::Item)::Item
+            return with(LEVEL => 1) do
+                if LEVEL[] > length(value.items)
+                    return value
+                end
+                return item
+            end
+        end
+        function keep_at_level(item::Item, value::Item)
+            with(LEVEL => 2) do
+                item.other = value
+            end
+        end
+        """,
+        [("read_current", ["Item"], "Item"), ("keep_current", ["Item"], ""), ("change_current", ["Item"], ""), ("read_in_scope", ["Item", "Item"], "Item"),
+         ("keep_in_scope", ["Item", "Item"], ""), ("make_in_scope", ["Item", "Item"], "Item"), ("keep_both", ["Item"], ""),
+         ("keep_in_outer", ["Item", "Item"], ""), ("keep_in_scopes", ["Item", "Item"], ""), ("read_level", ["Item", "Item"], "Item"),
+         ("keep_at_level", ["Item", "Item"], "")], [], []),
+    ObjectForm("Task", """
+        const TASK_ITEM = ScopedValue{Union{Item,Nothing}}(nothing)
+        function make_task(item::Item)::Task
+            return Task(() -> item)
+        end
+        function make_empty_task()::Task
+            return Task(() -> nothing)
+        end
+        function make_task_in_scope(item::Item)::Task
+            return with(() -> Task(() -> nothing), TASK_ITEM => item)
+        end
+        function call_task_in_scope(item::Item)::Task
+            return with(make_empty_task, TASK_ITEM => item)
+        end
+        function keep_empty_task(item::Item)
+            item.other = Task(() -> nothing)
+        end
+        function keep_task_in_scope(item::Item, value::Item)
+            with(() -> keep_empty_task(item), TASK_ITEM => value)
+        end
+        function start_task_in_scope(item::Item)::Task
+            return with(() -> (@async nothing), TASK_ITEM => item)
+        end
+        function keep_task(item::Item, value::Item)
+            item.other = Task(() -> value)
+        end
+        function fetch_item(item::Item, value::Item)::Item
+            task = @async get_item(item.items, value)
+            return fetch(task)::Item
+        end
+        function keep_by_task(item::Item, value::Item)
+            task = @async begin
+                item.other = value
+            end
+            wait(task)
+        end
+        """,
+        [("make_task", ["Item"], "Task"), ("make_empty_task", String[], "Task"), ("make_task_in_scope", ["Item"], "Task"), ("call_task_in_scope", ["Item"], "Task"),
+         ("keep_empty_task", ["Item"], ""), ("keep_task_in_scope", ["Item", "Item"], ""), ("start_task_in_scope", ["Item"], "Task"), ("keep_task", ["Item", "Item"], "")],
+        [("fetch_item", ["Item", "Item"], "Item"), ("keep_by_task", ["Item", "Item"], "")], ["Task"])]
+
+# A program has each form with this chance, so there are also programs with one form and with none.
+const FORM_CHANCE = 0.4
+
+"""
+The functions of a program that can be called, each with the types of its arguments and of its result, the forms of the program, and the calls that the text of a
+function can still get.
+"""
 mutable struct ObjectGenerator
     const random::MersenneTwister
     const functions::Vector{Tuple{String,Vector{String},String}}
+    const forms::Vector{ObjectForm}
     call_count::Int
     variable_count::Int
 end
+
+has_form(generator, name) = any(form -> form.name == name, generator.forms)
+list_object_types(forms) = [collect(String, OBJECT_TYPES); mapreduce(form -> form.types, vcat, forms; init = String[])]
 
 "A random value of a type, as a text. `variables` has the type of each variable."
 function make_object(generator, variables, type, depth)
@@ -578,7 +815,8 @@ function make_object(generator, variables, type, depth)
     choice = rand(random)
     if type == "Item"
         depth <= 0 && return "Item(\"a\", Item[], nothing)"
-        choice < 0.3 && return "Item($(make("String")), $(make("Vector{Item}")), $(make(rand(random, OBJECT_TYPES))))"
+        has_form(generator, "Ref") && rand(random) < 0.2 && return "$(make("Ref{Item}"))[]"
+        choice < 0.3 && return "Item($(make("String")), $(make("Vector{Item}")), $(make(rand(random, list_object_types(generator.forms)))))"
         return choice < 0.4 ? "$(make("Both")).item" : "get_item($(make("Vector{Item}")), $(make("Item")))"
     elseif type == "Vector{Item}"
         depth <= 0 && return "Item[]"
@@ -590,6 +828,10 @@ function make_object(generator, variables, type, depth)
         return depth <= 0 || choice < 0.4 ? "\"b\"" : "$(make("Item")).name"
     elseif type == "Vector{Any}"
         return depth <= 0 || choice < 0.7 ? "Any[]" : "copy($(make("Vector{Any}")))"
+    elseif type == "Ref{Item}"
+        return "Ref($(make("Item")))"
+    elseif type == "Task"
+        return depth <= 0 ? "Task(() -> nothing)" : "Task(() -> $(make("Item")))"
     end
     return "$(make("Item")).other"
 end
@@ -608,17 +850,22 @@ function make_object_statements!(generator, variables, count, depth)
     make(type) = make_object(generator, variables, type, rand(random, 1:3))
     # Most writes go into a variable or into what it holds, because a new value goes away after the statement.
     make_target(type) = make_object(generator, variables, type, rand(random, 0:1))
+    types = list_object_types(generator.forms)
     lines = String[]
     for _ in 1:count
+        if !isempty(generator.forms) && rand(random) < 0.25
+            append!(lines, make_form_statement!(generator, variables, rand(random, generator.forms).name, depth))
+            continue
+        end
         choice = rand(random)
         if choice < 0.2
             element = rand(random, ("Item", "Any"))
-            push!(lines, "push!($(make_target("Vector{$element}")), $(make(element == "Any" ? rand(random, OBJECT_TYPES) : element)))")
+            push!(lines, "push!($(make_target("Vector{$element}")), $(make(element == "Any" ? rand(random, types) : element)))")
         elseif choice < 0.4
-            field, type = rand(random, (("name", "String"), ("items", "Vector{Item}"), ("other", rand(random, OBJECT_TYPES))))
+            field, type = rand(random, (("name", "String"), ("items", "Vector{Item}"), ("other", rand(random, types))))
             push!(lines, "$(make_target("Item")).$field = $(make(type))")
         elseif choice < 0.65
-            type = rand(random, OBJECT_TYPES)
+            type = rand(random, types)
             names = [name for (name, other) in variables if other == type && !startswith(name, 'e')]
             # A variable of type `Any` keeps the type of its first value, which is a field.
             name = !isempty(names) && rand(random) < 0.5 ? rand(random, names) : "v$(generator.variable_count += 1)"
@@ -636,10 +883,10 @@ function make_object_statements!(generator, variables, count, depth)
             append!(lines, ["count$name = 0"; "for $name in $(make("Vector{Item}"))"; "count$name = count$name + 1"; "if count$name > 3"; "break"; "end"; body; "end"])
         elseif choice < 0.92 && depth > 0 && any(((_, type),) -> type == "Any", variables)
             name = rand(random, [name for (name, type) in variables if type == "Any"])
-            narrow = [other => (other == name ? "Item" : type) for (other, type) in variables]
             # In the block, the variable is the value of its narrow type, so no statement of the block gives it another one.
-            body = ["e$name = $name"; make_object_statements!(generator, [filter(((other, _),) -> other != name, variables); "e$name" => "Item"], rand(random, 1:2), depth - 1)]
-            any(((other, _),) -> other == "e$name", variables) || append!(lines, ["if $name isa Item"; body; "end"])
+            narrow = "e$(generator.variable_count += 1)"
+            block_variables = [filter(((other, _),) -> other != name, variables); narrow => "Item"]
+            append!(lines, ["if $name isa Item"; "$narrow = $name"; make_object_statements!(generator, block_variables, rand(random, 1:2), depth - 1); "end"])
         elseif generator.call_count > 0
             push!(lines, make_object_call(generator, variables, rand(random, generator.functions), 2))
         end
@@ -647,49 +894,82 @@ function make_object_statements!(generator, variables, count, depth)
     return lines
 end
 
-"A random program of objects. Its function `run_objects` gets a text and gives one."
-function make_object_program(random)
-    own_functions = [("k$index", String[rand(random, OBJECT_TYPES) for _ in 1:rand(random, 1:4)], rand(random, OBJECT_TYPES)) for index in 1:6]
-    functions = [own_functions; OBJECT_FUNCTIONS]
-    parts = [OBJECT_PROGRAM]
+"A random statement of a form, as its lines."
+function make_form_statement!(generator, variables, form, depth)
+    (; random) = generator
+    make(type) = make_object(generator, variables, type, rand(random, 1:3))
+    # What a block gives a variable that it makes is not there after it.
+    make_block(more...) = make_object_statements!(generator, [variables; more...], rand(random, 1:2), depth - 1)
+    form == "Ref" && return ["$(make_object(generator, variables, "Ref{Item}", rand(random, 0:1)))[] = $(make("Item"))"]
+    form == "Task" && return ["$(make_object(generator, variables, "Item", rand(random, 0:1))).other = $(make("Task"))"]
+    depth > 0 || return String[]
+    name = "e$(generator.variable_count += 1)"
+    if form == "catch"
+        throwing = rand(random) < 0.7 ? ["throw_item($(make("Item")), $(make("Item")))"] : String[]
+        caught = ["if exception$name isa Carried"; "$name = exception$name.item"; make_block(name => "Item"); "end"]
+        last_block = rand(random) < 0.3 ? ["finally"; make_block()] : String[]
+        return ["try"; make_block(); throwing; make_block(); "catch exception$name"; caught; last_block; "end"]
+    end
+    rand(random) < 0.4 && return ["$name = $(rand(random, ("CURRENT", "OUTER")))[]"; "if $name isa Item"; make_block(name => "Item"); "end"]
+    pairs = join(("$scoped => $(make("Item"))" for scoped in rand(random, (["CURRENT"], ["OUTER"], ["CURRENT", "OUTER"]))), ", ")
+    return ["with($pairs) do"; make_block(); "end"]
+end
+
+"A random program of objects with its forms. Its function `run_objects` gets a text and gives one."
+function make_object_program(random, forms = filter(_ -> rand(random) < FORM_CHANCE, OBJECT_FORMS))
+    types = list_object_types(forms)
+    own_functions = [("k$index", String[rand(random, types) for _ in 1:rand(random, 1:4)], rand(random, types)) for index in 1:6]
+    form_functions = mapreduce(form -> form.functions, vcat, forms; init = [])
+    functions = [own_functions; OBJECT_FUNCTIONS; form_functions]
+    parts = [OBJECT_PROGRAM; [form.text for form in forms]]
     for (name, argument_types, result_type) in own_functions
-        generator = ObjectGenerator(random, functions, 2, 0)
+        generator = ObjectGenerator(random, functions, forms, 2, 0)
         variables = ["a$place" => type for (place, type) in enumerate(argument_types)]
-        base = make_object(ObjectGenerator(random, [], 0, 0), variables, result_type, 1)
+        base = make_object(ObjectGenerator(random, [], [], 0, 0), variables, result_type, 1)
         lines = make_object_statements!(generator, variables, rand(random, 1:3), 1)
         push!(parts, "function $name($(join(("a$place::$type" for (place, type) in enumerate(argument_types)), ", ")), depth::Int)::$result_type\n" *
                      "if depth <= 0\nreturn $base\nend\n$(join(lines, '\n'))\nreturn $(make_object(generator, variables, result_type, rand(random, 1:4)))\nend\n")
     end
     # Each function of the text gets one call at least.
-    generator = ObjectGenerator(random, functions, 12 + length(OBJECT_FUNCTIONS), 0)
+    called_functions = [OBJECT_FUNCTIONS; form_functions; mapreduce(form -> form.run_functions, vcat, forms; init = [])]
+    generator = ObjectGenerator(random, functions, forms, 12 + length(called_functions), 0)
     variables = ["text" => "String", "items" => "Vector{Item}", "item" => "Item", "others" => "Vector{Any}"]
-    lines = [make_object_statements!(generator, variables, 12, 2); [make_object_call(generator, variables, callee, 1) for callee in shuffle(random, OBJECT_FUNCTIONS)]]
+    lines = [make_object_statements!(generator, variables, 12, 2); [make_object_call(generator, variables, callee, 1) for callee in shuffle(random, called_functions)]]
     push!(parts, "function run_objects(text::String)::String\ndepth = 3\nitems = Item[]\nitem = Item(text, items, nothing)\nothers = Any[]\n$(join(lines, '\n'))\nreturn text\nend\n")
-    return join(parts, '\n')
+    return (; text = join(parts, '\n'), forms)
 end
 
 """
 Run `count` random programs of objects in stock Julia, and compare what the result and the objects of the arguments hold after each call with the summaries
-of the compiler. Return the calls that the check read, the results that were or held an object of an argument, the objects that something kept, and the
-fresh results with an object, and the differences. `change!` can make each summary wrong, which shows that the check finds a wrong one.
+of the compiler. Return the calls that the check read, the results that were or held an object of an argument, the objects that something kept, the
+fresh results with an object, the calls of the functions of each form, and the differences. `change!` can make the summary of each slot wrong, which shows that the
+check finds a wrong one. Each program has the `given_forms`, or random ones.
 """
-function compare_kept_objects(random, count; change! = identity)
+function compare_kept_objects(random, count; change! = nothing, given_forms = nothing)
     checked = results = kept = fresh = different = 0
+    form_calls = Dict(form.name => 0 for form in OBJECT_FORMS)
     for _ in 1:count
-        text = make_object_program(random)
-        program = ask_about(text)
+        (; text, forms) = given_forms === nothing ? make_object_program(random) : make_object_program(random, given_forms)
+        # In stock Julia, `Ref` is not a part of the program.
+        program = ask_about(any(form -> form.name == "Ref", forms) ? read_library_group("reference.gl") * "\n" * text : text)
         errors = find_errors(program)
         isempty(errors) || error("$(join(errors, '\n')) in the program:\n$text")
         check = start_kept_check!((slot, result) -> list_result_objects(program, slot, result)) do slot
             summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
-            change!(summary)
+            change! === nothing || change!(slot, summary)
             return summary
         end
         outcome, reason, _ = run_in_julia(define_in_julia(text; is_interpreted = true, change = add_kept_check), "run_objects", "text")
         outcome == Giulia.passed || error("$reason in the program:\n$text")
         checked, results, kept, different = checked + sum(values(check.calls)), results + check.results, kept + check.kept, different + length(check.faults)
         fresh += check.fresh
-        isempty(check.faults) || change! !== identity || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
+        for form in forms
+            form_calls[form.name] += sum(calls for (slot, calls) in check.calls if is_function_of_form(form, slot); init = 0)
+        end
+        isempty(check.faults) || change! !== nothing || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
     end
-    return (; checked, results, kept, fresh, different)
+    return (; checked, results, kept, fresh, caught = form_calls["catch"], references = form_calls["Ref"], scoped = form_calls["with"], tasks = form_calls["Task"], different)
 end
+
+"Whether the method in a slot is one of the functions of a form."
+is_function_of_form(form::ObjectForm, slot) = any(((name, _, _),) -> startswith(slot, "$name("), form.functions)

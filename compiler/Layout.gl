@@ -145,17 +145,22 @@ end
 
 # Whether a type is that of a closure or has one in its braces, as in `Filter{Closure {1, f(Int)}}`.
 function names_closure(names::TextTable, type::Int)::Bool
+    return names_closure_of(names, type, 0)
+end
+
+# Whether a type is that of a closure of a method, or of any method for 0, or has one in its braces.
+function names_closure_of(names::TextTable, type::Int, method::Int)::Bool
     if is_closure_type(names, type)
-        return true
+        return method == 0 || get_closure_method(names, type) == method
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
-            if names_closure(names, member)
+            if names_closure_of(names, member, method)
                 return true
             end
         end
     elseif has_braces(names, type)
         for part in get_type_arguments(names, type)
-            if names_closure(names, get_part_type(names, part))
+            if names_closure_of(names, get_part_type(names, part), method)
                 return true
             end
         end

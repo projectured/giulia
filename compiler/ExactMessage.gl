@@ -45,6 +45,30 @@ function list_exact_ways(bound::BoundProgram, slot::Int)
     return ways
 end
 
+# Whether a slot is that of a general code that a definition of now needs: the kept reads lead from the answers about the code to the function or to the code of a definition. An edit can
+# leave a general code in the store with its errors, and then no definition read its answers. The types of a call do not say it: a new program asks for no general code of a method that has
+# an error. An exact code has its callers in their answers, and its errors wait while another definition blocks them.
+function is_needed_general_code(program::Program, slot::Int)
+    if !is_general_code(program.names, slot)
+        return false
+    end
+    waiting = [get_question!(program, ASK_RESULT_TYPE, slot), get_question!(program, ASK_FUNCTION, slot)]
+    place = 1
+    while place <= length(waiting)
+        for reader in load_readers!(program, waiting[place])
+            if get_question_state(program, reader) == STATE_VALID && !has_number(waiting, reader)
+                question = program.questions[reader]
+                if (question.kind == ASK_FUNCTION || question.kind == ASK_CODE) && !is_made_slot(program.names, question.name)
+                    return true
+                end
+                push!(waiting, reader)
+            end
+        end
+        place = place + 1
+    end
+    return false
+end
+
 # The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition.
 function list_reached_codes(bound::BoundProgram, slot::Int)
     program = bound.program
@@ -218,12 +242,13 @@ function list_exact_warnings(bound::BoundProgram, slot::Int)
     return messages
 end
 
-# The errors of a slot for which `has_own_errors` holds, in the text of its method. The list is empty when no definition leads to the slot.
+# The errors of a slot for which `has_own_errors` holds, in the text of its method. The list is empty when no definition leads to the slot. A call that selects its
+# method in the run leads to a general code, and no answer about its caller names this code when the code has a result type in spite of its error.
 function list_made_errors(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
     answer = find_function_answer!(program, slot)
-    if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0
+    if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0 && !is_needed_general_code(program, slot)
         return messages
     end
     definition = find_message_definition(program, slot)
