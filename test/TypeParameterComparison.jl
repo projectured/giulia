@@ -965,6 +965,81 @@ function compare_empty_values(random, count)
     return ["$(first(difference)) with $(types[cld(findfirst(==(first(difference)), calls), 2)]): $(last(difference))\n$definitions" for difference in differences], length(calls)
 end
 
+const VAL_ARGUMENT_TYPES = ["Val{:a}", "Val{:a}", "Val{:b}", "Val{1}", "Val{true}", "Val{K}", "Val{K}", "Val{K}", "Val{L}", "Val", "Val", "Union{Val{:a},Val{:b}}", "Union{Nothing,Val{:a}}",
+                            "Union{Int,Val}", "Any", "Any", "Int", "Symbol"]
+const VAL_VALUES = ["Val(:a)", "Val(:a)", "Val(:b)", "Val(:other)", "Val(1)", "Val(2)", "Val(true)", "Val(false)", "nothing", "1", "2", ":a"]
+
+"The text of a value for an argument with the type `type`. One of four values is a random one, which can also fit."
+function make_val_value(random, type)
+    fitting = Dict("Val{:a}" => ["Val(:a)"], "Val{:b}" => ["Val(:b)"], "Val{1}" => ["Val(1)"], "Val{true}" => ["Val(true)"], "Union{Val{:a},Val{:b}}" => ["Val(:a)", "Val(:b)"],
+                   "Union{Nothing,Val{:a}}" => ["nothing", "Val(:a)"], "Union{Int,Val}" => ["1", "Val(2)"], "Int" => ["1", "2"], "Symbol" => [":a"])
+    return rand(random, rand(random, 1:4) == 1 ? VAL_VALUES : get(fitting, type, VAL_VALUES))
+end
+
+"""
+The random calls with values `Val(x)` that select another method than in stock Julia, or that give another value for the `K` of `::Val{K}`. The compiler or only the run knows the value and
+its type. The other value has the counts of the calls, of those that the compiler refuses because it finds no winner, and of those where the run ends for this reason.
+"""
+function compare_val_selections(random, count)
+    program_module = Module()
+    text = "function hide(value::Any)::Any\n return value\nend\n"
+    run_texts = String[]
+    for number in 1:count
+        name, argument_count = "f$number", rand(random, 1:3)
+        lists = unique([rand(random, VAL_ARGUMENT_TYPES, argument_count) for _ in 1:rand(random, 1:5)])
+        parameters = [filter(parameter -> any(contains("{$parameter}"), types), ["K", "L"]) for types in lists]
+        heads = [string(name, "(", join(("a$place::$type" for (place, type) in enumerate(types)), ", "), ")", isempty(names) ? "" : " where {$(join(names, ","))}")
+                 for (types, names) in zip(lists, parameters)]
+        foreach(head -> Core.eval(program_module, Meta.parse("$head = 1")), heads)
+        # Two texts of one method, such as `f(::Val{K})` and `f(::Val{L})`, are no test of the selection.
+        length(methods(Core.eval(program_module, Symbol(name)))) == length(heads) || continue
+        for (place, (head, names)) in enumerate(zip(heads, parameters))
+            text *= "function $head\n return string($(join([place; names], ", \" \", ")))\nend\n"
+        end
+        for _ in 1:8
+            values = [make_val_value(random, type) for type in rand(random, lists)]
+            argument_count > 1 && rand(random, 1:4) == 1 && (values[end] = values[1])
+            arguments = [rand(random, 1:3) == 1 ? value : startswith(value, "Val") && rand(random, 1:3) == 1 ? "Val(hide($(value[5:(end - 1)])))" : "hide($value)" for value in values]
+            push!(run_texts, """
+                function run_$(length(run_texts) + 1)(text::String)
+                    try
+                        return $name($(join(arguments, ", ")))
+                    catch exception
+                        if exception isa MethodError
+                            return "no method"
+                        end
+                        return "another"
+                    end
+                end
+                """)
+        end
+    end
+    refused = Dict(slot => message for (slot, _, message) in find_errors(ask_about(string(text, run_texts...))))
+    all(message -> contains(message, "there is no ") || contains(message, "none of them accepts fewer types"), values(refused)) || error(string(first(refused, 5)))
+    counts = Dict("a call" => length(run_texts), "no winner" => 0, "no winner in the run" => 0)
+    differences = String[]
+    runs = [index for index in eachindex(run_texts) if !haskey(refused, "run_$index(String)")]
+    program_module = define_in_julia(string(text, run_texts...))
+    get_program_text(index) = (name = match(r"f\d+(?=\()", run_texts[index]).match; string(join(eachmatch(Regex("$name\\(.*"), text) .|> found -> found.match, "; "), " with ", match(r"return (f.*)", run_texts[index])[1]))
+    for index in setdiff(eachindex(run_texts), runs)
+        message = refused["run_$index(String)"]
+        if contains(message, "there is no ")
+            expected = Core.eval(program_module, :($(Symbol("run_$index"))("")))
+            expected == "no method" || push!(differences, "$(get_program_text(index)): Julia gives $expected, and the compiler $message")
+        else
+            counts["no winner"] += 1
+        end
+    end
+    for ((name, _), (_, expected, _), result) in find_differences(string(text, run_texts[runs]...), ["run_$index" => "" for index in runs])
+        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one")
+            counts["no winner in the run"] += 1
+        else
+            push!(differences, "$(get_program_text(parse(Int, chopprefix(name, "run_")))): Julia gives $expected, and the run $(result.text)")
+        end
+    end
+    return differences, counts
+end
+
 "The `::` before the type of an argument, and not one in the type of a tuple with names."
 const ARGUMENT_SIGN = r"(?<=[(]|, )::"
 count_arguments(head) = count(ARGUMENT_SIGN, head)
@@ -995,11 +1070,12 @@ function compare_type_parameters(random, count)
     run_type_differences, run_types = compare_made_types(random, count ÷ 3)
     empty_differences, empty_count = compare_empty_values(random, count ÷ 15)
     sure_differences, sure_count, _ = compare_sure_losses(random, count)
+    val_differences, val_counts = compare_val_selections(random, count ÷ 3)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
-                          run_type_differences; empty_differences; sure_differences])
+                          run_type_differences; empty_differences; sure_differences; val_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
-            types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count)
+            types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, calls_with_val = val_counts["a call"])
 end
