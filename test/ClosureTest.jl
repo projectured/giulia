@@ -1352,7 +1352,7 @@ end
 
 # A struct or a tuple that holds a closure of the method. While the body of the method is checked, only the checker knows the variables of the closure, so no question
 # about the struct can wait for them.
-const HELD_CLOSURE_HEAD = TEXT_FUNCTIONS * """
+const HOLDING_STRUCTS = TEXT_FUNCTIONS * """
     struct Holder{F}
         action::F
     end
@@ -1364,6 +1364,9 @@ const HELD_CLOSURE_HEAD = TEXT_FUNCTIONS * """
         action::F
         next::Union{Nothing,Chain{F}}
     end
+    """
+
+const HELD_CLOSURE_HEAD = HOLDING_STRUCTS * """
     @noinline function get_open(value)
         return value
     end
@@ -1409,4 +1412,53 @@ const USES_OF_HELD = [
         """ for ((held, made), (use, statements)) in cases)
     calls = ["run_result" => "a"; ["run_$(held)_$(use)" => "ab" for ((held, _), (use, _)) in cases]]
     @test find_differences(compile_program(text), text, calls) == []
+end
+
+# A method without a type for its argument reads the field that holds a closure of its caller, so the run finds the field by its name in the description of the struct.
+const OPEN_READ_HEAD = HOLDING_STRUCTS * """
+    mutable struct MutableCell{T}
+        value::T
+    end
+    function get_action(held)
+        return held.action
+    end
+    function call_action(held)
+        return held.action()
+    end
+    function get_next(held)
+        return held.next
+    end
+    function set_action(held, action)
+        held.action = action
+        return held
+    end
+    function get_value(cell)
+        return cell.value
+    end
+    function call_keyword(step::Int; held = 2)
+        return step + held.action()
+    end
+    """
+
+const OPEN_READS = [
+    "read" => "get_action(Holder(() -> count))()", "text" => "call_action(Holder(() -> string(text, count)))", "slot" => "call_action(set_action(Slot(add, 2), add))",
+    "chain" => "call_action(get_next(Chain(add, Chain(add, nothing))))", "tuple" => "get_action(Holder((() -> count, 2)))[1]()", "nested" => "call_action(get_action(Holder(Holder(add))))",
+    "any" => "call_action(Any[Holder(add)][1])", "two" => "(call_action(Holder(() -> count)), call_action(Holder(add)))", "inner" => "call_action(Holder(() -> call_action(Holder(() -> count))))",
+    "shared" => "call_action(Holder(raise)) + total", "same" => "get_action(Holder(add)) === add", "keyword" => "call_keyword(1; held = Holder(() -> count))",
+    "cell" => "get_value(MutableCell(add))()"]
+
+@testset "a method without a type for its argument reads a closure of its caller from a struct" begin
+    text = OPEN_READ_HEAD * join("""
+        function run_$name(text::String)
+            count = ncodeunits(text) + 9
+            total = 0
+            add = () -> count + 2
+            raise = () -> begin
+                total = total + count
+                return total
+            end
+            return string($call)
+        end
+        """ for (name, call) in OPEN_READS)
+    @test find_differences(compile_program(text), text, ["run_$name" => "ab" for (name, _) in OPEN_READS]) == []
 end
