@@ -481,10 +481,44 @@ result was 1,820 kB then.
 
 **How to continue.** The owner agreed on 2026-12-24 to these three proposals of the assistant:
 
-1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decides about this change after a probe.
+1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decided on 2026-12-24, after a probe, to build
+   this change ([decision 94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
    The probe of 2026-12-24 has this change in `find_test_answer`, on `main` fe293417. An edit in the program of the measure then needs 75 ms in place of 464 ms, as the median of 25 edits for each
    version, one version after the other on a machine with other jobs. So the change reaches the limit. With 1,000 functions, the median is 53 ms in place of 287 ms with 400 methods, 25 ms in place of
    45 ms with 100, and 19 ms in place of 16 ms with 10. The second edit after a load still needs 286 ms.
+
+   Built on 2026-12-25 in `keep_test_plan!` of [TestRun.gl](../../server/TestRun.gl). The proposals of the assistant in it:
+   - The request makes the whole plan of the tests: which tests must run, and what they reach. The copy takes this plan, so no search runs two times. This removes the loss of the probe with 10 methods.
+   - The next edit writes the new answers into the store. Nothing new was necessary for this, because the answers of a read go the same way.
+   - The search records no answer about a test that the program does not have, because the list of the possible tests belongs to the store and not to a program. The first form recorded an empty
+     answer for each one, and the next edit wrote them: 3,007 rows in place of 7 for a new branch beside a branch with 3,000 tests. A check of the session "Giulia adversarial" found this.
+   - The answer about the version of a library of C can be only in the memory of the holder now, so `update_libraries!` compares it too. The test "a new version of a library of C runs the tests that
+     call it again" found this.
+   - `list_tests` reads only the start of the tree of each test, and `find_kept_result` makes one result and not two. Before, each edit of a program with 1,000 tests left 4.4 MB of garbage in the
+     holder. Now it leaves 2.6 MB, and 0.4 MB without the change. The holder removes it in a search when no request comes for 100 ms.
+   - After a fault in the search, the memory counts as one from before a `collect`. So the copy for the tests, a commit of git that waits, and each later request open the program again.
+
+   The same machine with other jobs, one version after the other, the median of 25 edits, the third edit after a load, the own memory of the holder and the size of the store after 30 edits:
+
+   | Methods, functions | Edit | Third edit | Holder | Store |
+   |---|---|---|---|---|
+   | 400, 10,000 | 484 → 59 ms | 466 → 46 ms | 219 → 215 MB | 56.0 → 51.5 MB |
+   | 400, 1,200 | 324 → 31 ms | 309 → 32 ms | 68 → 66 MB | 20.6 → 15.1 MB |
+   | 100, 1,000 | 40 → 16 ms | 39 → 16 ms | 45 → 31 MB | 9.6 → 10.3 MB |
+   | 10, 1,000 | 13.3 → 13.1 ms | 12.9 → 11.9 ms | 44 → 49 MB | 8.3 → 8.6 MB |
+
+   **Measure 1 holds.** On 2026-12-25 at 09:30, with `main` 316024ac5 in the branch and no other work on the machine, the median of 100 edits was 34 to 35 ms in five rounds. The limit is 100 ms, and
+   the result of 2026-12-24 was 531 ms. The slowest edit of each round took 213 to 222 ms. The cause is the search for free memory: an edit of this program leaves about 4 MB of garbage in the
+   holder, and the next holder searches after 128 MB. So in a series without a pause, each 31st edit waits about 180 ms for this search. With a pause of 0.6 s between the edits, the search runs in
+   the pause, and none of 51 edits was slow. The server without the change needed 414 ms for each edit in the same hour. It had no such edit in 60, because the garbage ended with the copy.
+
+   The exact measures of this state, against those of `main`: no count of instructions is worse by more than its step, and six rows are better. Two of them are the edit of an older program, with
+   29 % less.
+
+   The owner approved the land on 2026-12-25 with four conditions: the edit stays below 100 ms on a quiet machine, all test files pass after the merge, the random comparisons find no difference, and
+   no measure gets more than 2 % worse. After the quiet measure, the owner accepted that an edit in a quick series can wait for the search for free memory.
+
+   With 400 methods and 10,000 functions, the first edit after a load needs 657 ms in place of 798 ms, and the second 279 ms in place of 456 ms: it writes the answers of the first search into the store.
 2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
    source of 2bb1785, instructions" of `measure/record.tsv` already finds each change that makes the compiler slower, because its source stays the same. Done on 2026-12-24.
 3. *Measure 6:* a row gets 24 bytes, and the table grows when it is three quarters full. 10,000 rows then need 16,384 places, which are 384 kB, so the result is about 930 kB. One of the two changes
@@ -2128,9 +2162,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   a struct with this constructor gives the same value and the same type as stock Julia, with exact values and with values of an open type.
   **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
   `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
-  **`NamedTuple` as a value stays as it is on this branch,** although `NamedTuple isa DataType` is `true` in Giulia and `false` in Julia (fault 54). A tried change refused `NamedTuple` as a value, as `Type`: one condition in `find_name_type!` and in
-  `check_asked_name!`, and one in `get_called_type` of the run process. It is not taken, because it refuses a program that is right today, `fail_show_type` of [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which prints `NamedTuple` as Julia does. The answer of `isa` is
-  a question about types, and the branch `type-questions` repairs it.
+  **`NamedTuple` as a value has the type `UnionAll`** (built on 2026-12-25 on the branch `union-all`, ordered by the owner), for fault 54
+  ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). `Vector`, `Box` and `Type` as values get this type here, in the two functions that decision 229 names.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
   layout of a `Box{Old}` that a variable can hold is refused.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general
@@ -2611,6 +2644,19 @@ so the run stops there`. A general code has the same test, so its `MethodError` 
 beside stock Julia. In 1,440 programs, 4,959 calls do the same, or end in both. *Open:* a call with keywords that leaves out an argument whose default value does not fit still ends without an
 exception, with the text `there is no …`.
 
+**A closure as the value of a keyword, when the call leaves out a default value,** on 2026-12-24 (fault 60), on the branch `closure-keywords`. For `f(a::Int, b::Int = 1; c = 2)`, the call
+`f(4; c = x -> x + 9)` in `run()` had the error `run() calls itself through f(Int)`. No method calls `run()`: the slot `default f(Int; c::Closure {1, run()})` needs the layout of the closure, which is a
+part of the check of `run()`, and `run()` waits for the result type of the slot. A written result type did not help. The slot has the type `Function` for a closure and `Any` for a value that holds one
+now, and each other value keeps its type. The source of the editor has 13 such calls, one of them of an inner constructor. *Rejected:* the written type of the keyword for each value. It costs 188
+instructions in place of 33 for a number when a second method with `c::Int` takes the call, and a wrong type there is then no error of the edit. *Checked:* 26 forms of the call beside stock Julia. The ten
+forms of a call that had no error before need the same instructions and the same memory as before.
+
+**A keyword that only the method with all values has,** on 2026-12-25 (fault 67), on the branch `keyword-of-another-method`. For `f(a::Int, b = 1)` and `f(a::Int, b::Int; scale::Int = 3)`, the call
+`f(1; scale = 4)` gave the value of the second method. Stock Julia throws a `MethodError`, because a definition without a keyword takes no call with one. With an open value, such a call could also block a
+test without a message: one method that could fit had an error and no code, and the method of default values had none, because its second call could select a method with the keyword. The method of default
+values of a definition without a keyword gives the error `f(Int) has no keyword scale` now. A definition with another keyword keeps the rule of the second call, as in stock Julia. *Checked:* 29 forms of the
+call beside stock Julia.
+
 **The memory of the kinds:** `harmless` needs 6,275 MB in a process with four rounds from the seed 1000, and 5,672 MB with `main`. So its number in `MEMORY_OF_KINDS` is 6.5 now. `questions` needs up to 4,541 MB with 75
 edits for each round, which is not more than with `main` (5,307 MB with other seeds). `reports` needs 5,677 MB, `instances` 4,281 MB, `builds` 3,837 MB and `executables` 3,770 MB.
 
@@ -2981,6 +3027,15 @@ What the language has for open values then does the work: a field by its name, a
     read the places of the addresses in the description, so they had no such gap. A closure that holds only numbers has a value in each place, as in Julia.
   - *`new` that leaves a field empty,* whose type is a union with a struct that has a field of an unknown type, ended the edit with a fault in the server (fault 80, found by the comparison `queries` with the seed
     6138, also on `main`). `has_no_address` in `compiler/Checker.gl` asked for the fields of a type that the program does not have. Such a type counts as one behind an address now, and the struct has its error.
+  - *A test was blocked, and no error said why,* when a general code that only a selection reaches breaks the set of its function (fault 79, found by the comparison `histories` with sets of functions). The checker names a general
+    code in the answer about a caller only when the code has no result type (`blocking_codes`), and an error of a set takes no result type away. So the search for the callers of the code found none, and `list_made_errors` took the code for
+    one that an edit left in the store. For a general code, `is_needed_general_code` in `compiler/ExactMessage.gl` now also follows the kept reads from the answers about the code to the function or the code of a definition. *Rejected:* name each
+    general code in the answers of its callers. A new method would then change the answer about each function that can select it. *Rejected:* ask which calls of now can select the code. A new program asks for no general code of a method that has
+    an error, and the store can still have one, so `histories` found 9 of 900 states where a branch with a history listed one error more than a new one. *Rejected:* the same rule for exact codes. Their errors wait while another definition blocks
+    their callers.
+  - *Open: the same for a function that is a value (fault 97),* as in `chosen = open_it(get_item)` and `chosen(row)`, when no other call reaches the general code. The function that has the value reads no answer about the general code, so the answer to the
+    edit has no error and blocks nothing, and the test ends with "a fault in the server: the machine code of get_item(Row, Int) where {*}: the machine code has no function". The check must ask for the general codes behind each function that is a value,
+    in both servers, also after an edit that adds a method.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
@@ -3022,6 +3077,60 @@ a type is not kept, and it runs again at each request.
 
 - *An executable was planned for part 5.* Only one line of the run process refused the types, so it comes now. *Rejected:* a message at the build, because the values of the command line decide which types the run makes.
 - *The reason of the end of an executable named an exact code with its slot,* such as `put!(Queue{#1}, #1) where {Int}`. It has the text of the servers now: `put!(Queue{T}, T) with T = Int`.
+
+### The steps of part 4
+
+Written on 2026-12-25, before the code. It follows "Types and symbols that select a method" above. The number of the steps is fixed: six. The owner said on that day to start this part, and that the rest of
+step 3.6 waits until after the JSON editor. Each point here is a decision of the assistant.
+
+**What the editor needs,** counted in its text on 2026-12-25 without the code that the macros make. The converter counts the methods that wait for a form.
+
+| Step | The form | In the text | What waits for it |
+|---|---|---:|---|
+| 4.1 | `new{typeof(a), typeof(b)}(a, b)` | 1, in the macro of the documents | 691 of the 2,980 structs: each document of the editor, so also the JSON document |
+| 4.2 | `::Type{Label}`, `::Type{<:Item}`, `::Type{T}` as the type of an argument | about 400 | 589 methods, 316 of them only for this form: the insertion of a document, the backends, the settings |
+| 4.3 | `::Val{:dark}`, `::Val{K}`, `Val(name)`, `Val{:dark}()` | 309, 48 and 70 | the wrappers of an editor, the marks of a document, the steps of a reference, the icons |
+| 4.4 | `Vector`, `Box` and `Type` as values, `K{Int}` with a variable `K`, `get_type_family` | 51, 7 and 21 | the copy of a document, the types of the cells |
+| 4.5 | a type as a function: `T(value)`, `type(value)`, `map(Label, texts)` | 33, 12 and about 10 | the change of a value into the type of a field, the insertion of a document |
+
+- [x] **Step 4.1: `new` with types that the run computes.** *Done when* a struct with the constructor `Pair2(a, b) = new{typeof(a), typeof(b)}(a, b)` gives the same value and the same type as stock Julia, with exact values and
+  with values of an open type, and each place of the text (the printer, the uses, a new name, a merge) knows the form.
+  - *What stands in the braces:* a written type, the name of a type parameter, or `typeof` of a variable. Each other computed type stays an error, as the design says, and only `new` takes `typeof` there.
+  - *No new kind of node:* the parser makes a `NODE_VALUE_CALL` of a `NODE_PARAMETERS` for `new{typeof(a), T}(a, b)`, and the tree keeps it. So a variable in the braces is a name in the tree, and a new name of the variable
+    changes it. *Rejected:* the text `new{typeof(a)}` as a name, as `new{T}` is one, because no name of a variable may hide in a text. *Also rejected:* a kind of its own, because the two kinds together already say the form.
+  - *With exact types there is no new code:* where the checker knows the type of each variable, `new{typeof(a)}(a)` is `new{Int}(a)`.
+  - *With an open value,* the code writes the type of the value into a list, and the form of the type names the places of this list, as the form `Vector{T}` names the types of a selection in a general code. For the checker, the type
+    in the braces is an unknown type such as `#typeof:a {Any}`, and a message shows it as `typeof(a)`.
+  - *The run process has one new entry,* `make_computed_type`, which takes the count of the types. The entry of the general codes reads 8 types, and 96 of the 605 documents of the editor have more than 8 fields (33 at most).
+  - *The type for the checker* is the open type of all values that it can be: `Pair2`, or `Pair2{Int}` when only the second type is open.
+- [x] **Step 4.2: a type that selects.** *Done when* random methods with `Type{…}` at their arguments select the same method as stock Julia, with a type in the text and with a type that only the run knows.
+  - *The type of a type in the text is `Type{Label}` in the slot of a call,* and each place that holds the value has the type `DataType`, as now. So `f(Label)` asks for the selection of `f(Type{Label})`, and a method `f(type::DataType)` keeps
+    its one code. The functions of the language get `DataType`, as now.
+  - *A variable of the type `DataType` leaves the selection to the run only when it must:* the selection of `f(DataType)` gets one more last line, `select f(DataType)`, when a method with a `Type{…}` can take the value. The call is then
+    `select f(DataType)`. The line is part of the answer of the question for the selection, so a new method of `f` checks a caller again only when this answer changes. `hasmethod` and `invoke` with the type `DataType` do not read the line.
+  - *A type parameter gets the type itself:* `f(::Type{T}) where {T}` has the exact code `f(Type) where {Label}` for `f(Label)`. A type parameter that is the type of the argument gets `DataType`, as in Julia: `f(x::T) where {T}` for `f(Label)`.
+  - *In the body,* an argument with the type `Type{Label}` has the type `DataType`, and one with the type `Type{<:Item}` the open type `Type`, because its value can also be a type without its braces.
+  - *In the run,* the key of a value that is a type is the address of its description with a mark, but only when a method of the function has a `Type{…}`. The code reads the address from the value itself, so this key needs no entry of the
+    run process and no branch. A function without such a method makes no row for each type. The match and the record have the own number of the type with the same mark, and read it as `Type{…}` with this type in the braces, below
+    `DataType` and `Type`. *Rejected:* a type `Type{Label}` with a number and a description of its own, because a run whose program can change makes no type.
+  - *`Type{…}` is the type of an argument, and also a part of a union there.* As the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`, it stays refused, because the editor has none.
+  - *The random comparison* `type-parameters` compares these calls with stock Julia: 6 rounds with the seeds 1000 to 1005 have 1,437 selections in the run with a type among the values, and no difference.
+- [ ] **Step 4.3: `Val`.** *Done when* each form in the table gives the result of stock Julia, with a symbol in the text and with a symbol that only the run knows.
+  - *All values of `Val` have one type with one layout,* 8 bytes that hold the symbol, the whole number or the `Bool`. `Val{:dark}` is the type of such a value only in the slot of a call and at an argument of a method, as `Type{Label}`
+    is in step 4.2, and each place that holds the value has the type `Val`. So `Val(name)` with a symbol that only the run knows makes no type, and a run whose program can change needs no exception. *Rejected:* a type with a number and a
+    description for each `Val{:dark}`, because about 60 of the 70 calls of `Val` in the editor have a symbol that only the run knows, and the methods with `::Val` exist for the symbols without a method of their own.
+  - *The 8 bytes are the key of the selection:* the mark of step 4.2, two bits for the kind, and the address of the symbol, the number or the `Bool`. A number that does not fit in the 60 bits that stay stops with a message.
+  - *A type parameter with such a value* is this value in the body: `get_color(::Val{K}) where {K} = K` gives the symbol. An exact code has it as a literal. A general code gets the 8 bytes from the selection and gives a value of the type `Any`.
+  - *`hasmethod(f, Tuple{Val{name}})` with a variable* asks for the value `Val(name)` in the run. The editor has 5 of them.
+  - *Refused:* `Val{…}` as the type of a field, of an element, of a variable and of a result, `Val{:dark}` and `typeof` of a `Val` as a value, and `Val` of a value of another type. The editor has none of these.
+- [ ] **Step 4.4: a type without its braces as a value.** `Vector`, `Box`, `Type` and `NamedTuple` as values have the type `UnionAll`, as in Julia (fault 54). `K{Int}` gives the type `Box{Int}` when the variable `K` is `Box`, and
+  `get_type_family(Box{Int})` gives `Box`. *Done when* the questions about a type, `isa`, `===` and the print give the results of stock Julia for these values.
+- [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
+  struct with only its default constructor, and for a type of numbers.
+- [ ] **Step 4.6: the proof.** The forms of steps 4.1 to 4.5 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
+
+**What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, a union as a value, and `where` in the
+type of a value stay out. The exact code in place of the general code (the rest of step 3.6) comes after the JSON editor.
 
 ### Not in step 4
 

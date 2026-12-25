@@ -174,11 +174,18 @@ function open_program(store::Store, number::Int)::BoundProgram
     return bound
 end
 
-# Whether the memory of a program can still read the store. `collect` changes the lines and the records of the programs that stay, and another request can do this
-# between two transactions of this one. A thing that the memory did not read before then would look as if the program did not have it.
+# Whether the memory of a program can read the state of the store that this request has now. `collect` changes the lines and the records of the programs that stay,
+# so in a state after it, a thing that the memory did not read before would look as if the program did not have it. A request gets a newer state when it writes a
+# program, with `take_newest_state!`, and in a copy of it.
 function is_program_current(bound::BoundProgram)
     link = bound.program.store
     return read_collect_count(link.store) == link.collect_count
+end
+
+# After a fault, the memory of a program can be half changed. So let it count as one from before a `collect`: this request and the next ones of its holder open the
+# program again.
+function mark_program_old!(bound::BoundProgram)
+    bound.program.store.collect_count = 0 - 1
 end
 
 # The bound program, which has the number `number` in the store, with a memory that can read the store in this transaction.
@@ -378,6 +385,10 @@ end
 function open_read_program(store::Store, holder::Holder, branch::String, number::Int)
     edit = holder.edit
     if edit.base != 0 && branch == holder.branch && length(edit.programs) > 0
+        if !is_program_current(edit.programs[1])
+            # Only the memory of the request has its edits, so this copy can not read the program again.
+            refuse_request(store, "a `collect` ended after the first edit of the request, so its code can not read the program with the edits; send the request again")
+        end
         return edit.programs[1]
     end
     return open_held_program(holder, store, number)

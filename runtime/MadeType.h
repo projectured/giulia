@@ -142,7 +142,7 @@ static bool write_program_key(const TypeDescription *description, TypeKey *key) 
     const BracesPart *braces = find_braces_part(description);
     const int64_t *above = description->places + description->place_count;
     if (description->kind == DESCRIPTION_UNION) {
-        if (above[1] == 0) return false;
+        if (!has_members(description)) return false;
         add_word(key, KEY_UNION);
         for (int64_t index = 1; index <= above[0]; index++) add_word(key, above[index]);
         sort_words(key->words + 1, key->count - 1);
@@ -283,6 +283,13 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
     FormType part = read_form(table, form, types);
     add_form_type(parts, is_limit || part.is_open, part.type);
     return part.is_open;
+}
+
+// Whether a type as a value has the type `UnionAll`, because it stands for others, as `get_type_of_type` of `compiler/Type.gl` says: `NamedTuple`.
+static bool is_type_of_many(char **table, int64_t type) {
+    if (is_made_type(type)) return false;
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    return part->kind == VALUE_OPEN_TUPLE && has_part_names(part);
 }
 
 static bool is_any_type(char **table, int64_t type) {
@@ -910,10 +917,10 @@ static void complete_new_types(char **table) {
     ready_count = made_count;
 }
 
-// The number of the type of a form in which the type parameters have some types.
-static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types) {
-    FormType filled[PARAMETER_LIMIT];
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) {
+// The number of the type of a form in which `count` type parameters have some types.
+static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
+    FormType filled[count];
+    for (int64_t index = 0; index < count; index++) {
         bool is_tuple = types[index] && ((const TypeDescription *)table[types[index]])->kind == DESCRIPTION_TUPLE;
         filled[index] = (FormType){false, is_tuple ? TUPLE_IN_RUN : types[index]};
     }

@@ -568,6 +568,46 @@ const CLOSURE_CALLS = ["describe(Held(value::Int -> value < 3)(2))", "describe(H
                        "string(count_calls(Counter(value::Int -> value < 3, 4), 2).count)", "string(count_calls(count_calls(Counter(value::Int -> value < 3, 4), 2), 1).count)",
                        "read_pair(3, text)", "read_array(3, text)"]
 
+# A type parameter can be the type of a function, and then `T` is a value and stands in the braces as for each other type.
+const FUNCTION_TYPE_FORMS = """
+    struct Kept{T}
+        value::T
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function make_adder(limit::Int)
+        return value -> value::Int + limit
+    end
+    function make_counter()
+        count = 0
+        return () -> (count = count + 1)
+    end
+    @noinline function open_value(value)::Any
+        return value
+    end
+    @noinline function is_data_type(type)::Bool
+        return type isa DataType
+    end
+    function name_type(value::T)::String where {T}
+        return string(T, " ", supertype(T))
+    end
+    function ask_type(value::T)::String where {T}
+        return string(isconcretetype(T), isstructtype(T), ismutabletype(T), isabstracttype(T), isbitstype(T), T <: Function, T <: Int)
+    end
+    function compare_type(value::T)::String where {T}
+        type = T
+        return string(T === typeof(value), T == Int, value isa T, typeof(T) === DataType, is_data_type(T), hash(T) == hash(typeof(value)), (T, 1)[1] === type, Any[T][1] === T, (() -> T)() === T)
+    end
+    function use_type(value::T)::String where {T}
+        return string(length(T[value, value]), typeof(T[]) === Vector{T}, Kept{T}(value).value === value, typeof(Kept(value)) === Kept{T})
+    end
+    """
+const FUNCTION_TYPE_VALUES = ["double", "length", "+", "value::Int -> value", "value::Int -> ncodeunits(text) + value", "make_adder(2)", "make_counter()", "Kept(double)", "(1, double)", "[double]", "2"]
+const FUNCTION_TYPE_CALLS = [["$name($value)" for name in ("ask_type", "compare_type", "use_type") for value in FUNCTION_TYPE_VALUES];
+                             ["$name(open_value($value))" for name in ("ask_type", "use_type") for value in ("double", "make_adder(2)")];
+                             ["name_type($value)" for value in ("double", "length", "+", "Kept(double)")]]
+
 "The program with one function for each call, and the name and the argument of each function."
 function make_form_program(definitions, calls)
     text, runs = FORM_PROGRAM * definitions, Pair{String,String}[]
@@ -698,6 +738,7 @@ const LIMIT_CALLS = [["test_value($number)" for number in 1:8]; ["select_value(m
                                                     ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
                                                     ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
                                                     ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
+                                                    ("the type of a function as a value", FUNCTION_TYPE_FORMS, FUNCTION_TYPE_CALLS),
                                                     ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS),
                                                     ("values of open types and a type with a limit in its braces", LIMIT_FORMS, LIMIT_CALLS))
     text, runs = make_form_program(definitions, calls)
@@ -1014,7 +1055,7 @@ const STOP_BODIES = [
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
     "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
-    "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "types = subtypes([Exception][V])",
+    "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
     "output = IOBuffer()\n test = Base.get(output, :limit, V == 1)", "bytes = Base.take!(IOContext(IOBuffer(), :limit => V == 1))",
@@ -1215,6 +1256,31 @@ end
             "function use(shape::Shape{T}) where {T}\n return shape(shape.size, 1, 2)\nend" =>
                 "there is no ::(Shape{T}, T, Int, Int); the methods for this value are ::(Shape, Any, Any), ::(Shape, Int), ::(Shape{#1}, #1, #1), ::(Shape{Int}, String)")
         @test find_messages(definitions) == [message]
+    end
+end
+
+# A method that takes a closure of its caller waits for the variables of the closure, which come from the check of the whole caller. So only a written result type of this method
+# ends the circle, and the caller needs none. A circle that comes from calls alone keeps its own message, also beside a closure.
+@testset "a circle through a closure names the method that needs a written result type" begin
+    find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
+    gives(taker) = ["use() gives a closure of its own to $taker, which needs a written result type"]
+    waits(name, other) = "$name calls itself through $other, and none of them has a written result type"
+    apply = "function apply(action::T) where {T}\n return action()\nend\n"
+    pass = "function pass(action::T) where {T}\n return apply(action)\nend\n"
+    keep = "function keep(box::Box{T}) where {T}\n return 1\nend\n"
+    use(body) = "function use()\n $body\nend\n"
+    for (definitions, messages) in (
+            apply * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "1") * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "action") * use("action = () -> 1\n return apply(action) === action") => gives("apply(Any)"),
+            keep * use("return keep(Box(() -> 1))") => gives("keep(Box)"),
+            keep * use("return keep(Box(Box(() -> 1)))") => gives("keep(Box)"),
+            apply * pass * use("return pass(() -> 1)") => gives("pass(Any)"),
+            apply * replace(pass, " where" => "::Int where") * use("return pass(() -> 1)") => [],
+            replace(apply, " where" => "::Int where") * use("return apply(() -> 1)") => [],
+            "function f(count::Int)\n action = () -> count\n return g(action())\nend\nfunction g(count::Int)\n return f(count)\nend" =>
+                [waits("f(Int)", "g(Int)"), waits("g(Int)", "f(Int)")])
+        @test (definitions, find_messages(definitions)) == (definitions, messages)
     end
 end
 

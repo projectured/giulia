@@ -6,6 +6,8 @@ function is_abstract_type(program::Program, type::Int)
     names = program.names
     if is_language_supertype(type)
         return true
+    elseif is_type_of_type(names, type)
+        return get_stored_type(names, type) == NAME_TYPE_TYPE
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_tuple_type(names, type)
         return false
     elseif get_type_name(names, type) == NAME_VECTOR || is_open_tuple_type(names, type) || is_unknown_type(names, type)

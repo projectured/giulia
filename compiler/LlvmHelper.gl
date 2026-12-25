@@ -175,10 +175,12 @@
 #   169    holds_value(table, type, value)               whether a value of an open type is one of a type
 #   170    iterate_value(table, value, place, needed, types)   gives the next element of a value of an open type, or null after the last one
 # A tuple such as `(steps..., step)` uses the next one:
-#   179    collect_tuple(table, type, count, values, are_lists)   gives an open tuple with the values and with the elements of each value that is a list
+#   179    collect_tuple(table, type, count, values, are_lists, types)   gives an open tuple with the values and with the elements of each value that is a list
 # A call that no method takes uses the last one:
 #   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
-# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 181 to 189 are empty.
+# `new{typeof(a), typeof(b)}(a, b)` uses this one:
+#   187    make_computed_type(table, form, types, count)   gives the same as `make_type` for `count` type parameters
+# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 181 to 186, 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
@@ -229,7 +231,7 @@ const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does
                                              # the address of a called value whose method depends on the types in a tuple; and 0
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
 const FAULT_WAIT = 33                        # each task waits for another one, so none can go on
-const FAULT_NOT_YET = 34                     # an exact code came to a place where Julia does something that the language does not have yet: the address of the text of the reason
+const FAULT_NOT_YET = 34                     # the run came to a place where Julia does something that the language does not have yet: the address of the text of the reason
 const FAULT_MAINTAINS = 35                   # a condition of a struct that is false: the slot of the method that broke it, and the slot of the condition
                                              # times `CONDITION_PLACE_UNIT`, and the address of the value
 const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
@@ -295,6 +297,7 @@ const COLLECT_TUPLE_PLACE = 179
 # The place of the function that gives, for a call that no method takes, the function that the code calls with the values. The first number for it is the address of the
 # called value, the address of the text of the reason, or the number of the slot of the block of a call that no method fits.
 const REFUSE_CALL_PLACE = 180
+const MAKE_COMPUTED_TYPE_PLACE = 187
 const REFUSED_VALUE = 1
 const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
@@ -421,7 +424,8 @@ const HELPER_IS_SUBTYPE = 122                # whether a type is below another o
 const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 123 and 124 and from 126 to 130 are empty
 const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
-const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 133 to 139 are empty
+const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`; the numbers from 133 to 135 are empty
+const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 137 to 139 are empty
 const HELPER_LIST_TYPES = 141
 const HELPER_COUNT = 141
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
@@ -447,7 +451,7 @@ function get_helper_name(helper::Int)
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
-             "", "", "", "", "", "", "", "@ask_type", "@list_types"]
+             "", "", "", "@make_computed_type", "", "", "", "@ask_type", "@list_types"]
     return names[helper]
 end
 
@@ -741,11 +745,14 @@ function write_helper(helper::Int)::String
         return combine_texts(["define internal ptr @iterate_value(ptr %table, ptr %value, ptr %place, i64 %needed, ptr %types) alwaysinline #0 {\n", read_machine(ITERATE_VALUE_PLACE),
             "  %element = call ptr %f(ptr %table, ptr %value, ptr %place, i64 %needed, ptr %types)\n  ret ptr %element\n}\n"])
     elseif helper == HELPER_COLLECT_TUPLE
-        return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks) alwaysinline #0 {\n",
-            read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks)\n  ret ptr %tuple\n}\n"])
+        return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %types) alwaysinline #0 {\n",
+            read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %types)\n  ret ptr %tuple\n}\n"])
     elseif helper == HELPER_REFUSE_CALL
         return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
             read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])
+    elseif helper == HELPER_MAKE_COMPUTED_TYPE
+        return combine_texts(["define internal i64 @make_computed_type(ptr %table, ptr %form, ptr %types, i64 %count) alwaysinline #0 {\n", read_machine(MAKE_COMPUTED_TYPE_PLACE),
+            "  %type = call i64 %f(ptr %table, ptr %form, ptr %types, i64 %count)\n  ret i64 %type\n}\n"])
     elseif helper == HELPER_ASK_TYPE
         return combine_texts(["define internal i64 @ask_type(ptr %table, i64 %question, ptr %asked, ptr %other) alwaysinline #0 {\n", read_machine(TYPE_QUESTION_PLACE),
             "  %answer = call i64 %f(ptr %table, i64 %question, ptr %asked, ptr %other)\n  ret i64 %answer\n}\n"])

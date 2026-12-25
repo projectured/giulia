@@ -212,6 +212,8 @@ read_group(path) = parse(Int, read(path * ".group", String))
         # `CloneTest` and `InstanceComparisonTest` reach the helper through other helpers.
         @test all(uses_server, ["HolderTest", "CloneTest", "InstanceComparisonTest"]) && !any(uses_server, ["NamesTest", "StoreTest", "MergeTest"])
         @test !uses_server("no-file.jl")
+        # The comparisons ask it for their helper files.
+        @test uses_server(joinpath(@__DIR__, "ServerComparison.jl")) && !uses_server(joinpath(@__DIR__, "NumberComparison.jl"))
     end
 
     @testset "Julia keeps the machine code of the tests in a folder of the project" begin

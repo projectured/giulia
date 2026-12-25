@@ -22,6 +22,8 @@ const PRINT_FUNCTIONS = """
             show(io, value)
         elseif value isa DataType
             write(io, string(value))
+        elseif value isa UnionAll
+            write(io, string(value))
         else
             form = ask(1, value, 0)
             if form == 1
@@ -52,6 +54,8 @@ const PRINT_FUNCTIONS = """
         elseif value isa Symbol
             write(io, string(value))
         elseif value isa DataType
+            write(io, string(value))
+        elseif value isa UnionAll
             write(io, string(value))
         elseif ask(1, value, 0) == 1
             write(io, string(shown(value, true)))
@@ -236,6 +240,8 @@ const PRINT_FUNCTIONS = """
         write(io, string("TypeError: ", place, ", expected ", exception.expected, ", got "))
         if got isa DataType
             write(io, string("Type{", got, "}"))
+        elseif got isa UnionAll
+            write(io, string("Type{", got, "}"))
         else
             write(io, string("a value of type ", type_name(got)))
         end
@@ -383,6 +389,8 @@ const PRINT_FUNCTIONS = """
         end
         if key === :typeinfo && value isa DataType
             known = value
+        elseif key === :typeinfo && value isa UnionAll
+            known = part_type(value, -1)
         end
         return make_context(output, io, key, value, known)
     end
@@ -1022,7 +1030,7 @@ end
 
 # Whether the print of a value is a part of a text, which needs no function of its own.
 function is_text_type(names::TextTable, type::Int)
-    return is_basic_type(type) || type == NAME_NOTHING_TYPE || type == NAME_DATA_TYPE || is_address_type(names, type) || is_function_type(names, type)
+    return is_basic_type(type) || type == NAME_NOTHING_TYPE || is_type_of_types(type) || is_address_type(names, type) || is_function_type(names, type)
 end
 
 # The part of a text for a value of such a type. `is_known` says that the value stands where its type is known.
@@ -1031,7 +1039,7 @@ function make_print_part(names::TextTable, value::String, type::Int, is_known::B
         return combine_texts(["quote_text(", value, ")"])
     elseif type == NAME_SYMBOL
         return combine_texts(["quote_symbol(", value, ")"])
-    elseif type == NAME_DATA_TYPE
+    elseif is_type_of_types(type)
         return value
     elseif is_function_type(names, type)
         return combine_texts(["type_name(", value, ")"])
@@ -1388,7 +1396,7 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
     else
         type = types[2]
         body.types = [type]
-        if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type) && !is_function_type(names, type)
+        if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type)
             return make_node(NODE_NONE, 0, Node[])
         elseif name != NAME_SHOW && is_union_type(names, type)
             add_member_lines!(body, names, type, get_text(names, name))

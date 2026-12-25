@@ -40,7 +40,6 @@ An executable and the server have no profile yet ([profile.md](../package/runtim
 | `another server has this store open` | a second server for one store | use the first one |
 | `the store has the form …` | the store is of another version | [setup-guide.md](setup-guide.md#a-store-of-another-version) |
 | `the system has no library of LLVM …` | no LLVM from 20 to 23 | install one, or set `GIULIA_LLVM` |
-| `collect wrote a new code file after the start of the instance …` | an instance can not take new code after a `collect` | start a new instance |
 | a field without a name in a struct, such as `₀::Int` | the program in the store has no name for the field | find each one with `giulia list <branch> "₀"`. Write the whole struct again with `set` from the newest program. Each field gets its name and a new number. |
 
 In the server in Julia, which only the tests and the comparisons use, a crash of the compiler ends the server. Start it again: the store keeps each
@@ -86,3 +85,8 @@ of the code (`GIULIA_SEARCH_EACH_CHECKS=1`), and with the normal start.
 An error in the source of the server stops the start, and the answer names the error. The line of the error is the line in the text of all files
 of the server together, in the order of [server/groups](../../server/groups). When the old seed can not compile the new source, the change needs a
 new seed ([build-guide.md](build-guide.md#a-new-seed)).
+
+- **A start that ended early,** for example with Ctrl-C, leaves nothing that stops the next one.
+- **An error that refuses the edit,** such as a wrong syntax, leaves no branch `server`. After the repair of the file, the next start reads the files again.
+- **An error in a function,** such as an unknown name, is in the store with the whole program. The store reads nothing from the clone after that, so start with a new store after the
+  repair.

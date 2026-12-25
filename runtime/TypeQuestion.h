@@ -1,13 +1,20 @@
-// What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)` and
-// `ismutabletype(T)`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
+// What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`,
+// `ismutabletype(T)` and `isbitstype(T)`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
 // description of the type. They mark each type that they read, so a kept result of a test goes when the type gets another description.
 
 // `compiler/TypeQuestion.gl` has the same numbers.
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
-                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE };
+                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
+
+// A type as a value of the type `Type`: the address of its description in a box, whose type is `DataType` or `UnionAll`. The description of `Type` names both, in
+// this order.
+static int64_t make_type_value(char **table, int64_t type, int64_t type_type) {
+    const int64_t *types = get_type_list((const TypeDescription *)table[type_type]) + 1;
+    return (int64_t)make_word(table, types[is_type_of_many(table, type)], (int64_t)table[type]);
+}
 
 // Whether a type is the name of others without their braces, such as `Box` for `Box{Int}`. Such a name is above each of them, and Julia has it as no supertype.
 static bool is_type_family(char **table, int64_t type) {
@@ -100,7 +107,7 @@ static int64_t find_function_name(char **table, int64_t type) {
     return find_name_symbol(table, name + sizeof START - 1, (int64_t)(strlen(name) - sizeof START));
 }
 
-// `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, and NULL for each other question.
+// `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Type` for the type as a value, and NULL for each other question.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
     const TypeDescription *description = (const TypeDescription *)asked;
     const JuliaPart *part = find_julia_part(description);
@@ -117,6 +124,10 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.
         return part->kind == VALUE_TEXT || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
     case TYPE_QUESTION_MUTABLE: return has_identity(part);
+    case TYPE_QUESTION_VALUE: return make_type_value(table, part->type, other_type);
+    case TYPE_QUESTION_BITS:
+        if (has_open_variable(table, part->type)) stop_field(table, "`isbitstype` takes no type of a closure that uses a variable of an open type, because Julia has another type for each value; ask the value with `isbits`");
+        return is_bits_type(table, part->type);
     default: fail("the code asks an unknown question about a type");
     }
 }
@@ -165,6 +176,8 @@ static char *list_types(char **table, int64_t slot, const char *asked, int64_t a
     int64_t *types = (int64_t *)array->elements;
     for (int64_t index = 0; index < count; index++) {
         types[index] = list[2 * index + 1];
+        if (types[index] < 0 && is_type_of_many(table, -types[index]))
+            stop_field(table, "%s has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it", name_type(table, -types[index]));
         if (types[index] < 0) stop_field(table, "%s is no value in the language, so no array can hold it", name_type(table, -types[index]));
         if (!types[index]) stop_field(table, "a method has a type with a type parameter at this place, which is no value in the language");
         read_type_name(table, types[index]);

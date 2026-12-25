@@ -182,8 +182,8 @@ program of Julia. It can not accept one and give another result. The only except
 - **Stands on:** [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs),
   [decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
 - **A new part of the language** needs a test that compares it with stock Julia, also at its limits.
-- **Kept by:** [LanguageTest.jl](../../test/LanguageTest.jl), [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl),
-  the kinds `language`, `types` and `code` of [comparison/](../../comparison/compare.jl), and the random comparisons `language`, `memory` and `reader`.
+- **Kept by:** [LanguageTest.gl](../../test/LanguageTest.gl) with the results of stock Julia, [LanguageTest.jl](../../test/LanguageTest.jl), [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl),
+  the kinds of [comparison/](../../comparison/compare.jl), and the random comparison `memory`.
 
 ### GAR-RESULT-DEPENDS-ON-CODE
 

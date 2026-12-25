@@ -1,5 +1,5 @@
 # `Type`, the abstract type of each type as a value: a place with this type holds the type of a value, as the field `cell_type::Type` of an exception of the
-# projectured editor does. Each run is compared with stock Julia.
+# projectured editor does. And `UnionAll`, the type of `NamedTuple` as a value. Each run is compared with stock Julia.
 
 load_helpers("LanguageRun", "LanguageText")
 
@@ -167,6 +167,133 @@ const TYPE_FIELD_CALLS = ["run_field", "run_exception", "run_change", "run_test"
     @test results[2].text == "ForeignWrite: the task first wrote a Cell that the print of an editor reads. Cell"
 end
 
+# `NamedTuple` as a value is the only `UnionAll` of the language. Each other type as a value is a `DataType`.
+const MANY_TYPES_PROGRAM = TEXT_FUNCTIONS * """
+    struct Box{T}
+        value::T
+    end
+    struct Row
+        options::NamedTuple
+        count::Int
+    end
+    mutable struct Holder
+        options::NamedTuple
+    end
+    struct Slip
+        kind::Type
+    end
+    @noinline function hide(value)
+        return value
+    end
+    function pick(kind::DataType)
+        return "one "
+    end
+    function pick(kind::UnionAll)
+        return "many "
+    end
+    function pick(value)
+        return "other "
+    end
+    function pick_one(kind::DataType)
+        return "one "
+    end
+    @noinline function compare(values::Vector{T}) where {T}
+        return string(T == NamedTuple, NamedTuple === T, T != Int, T <: NamedTuple, isconcretetype(T), T == Int, " ")
+    end
+    @noinline function show_parameter(values::Vector{T}) where {T}
+        return string(T, " ", T isa DataType, " ", pick(T), typeof(T), " ")
+    end
+    function show_error(exception::TypeError)
+        buffer = IOBuffer()
+        showerror(buffer, exception)
+        return string(String(Base.take!(buffer)), " ", exception, " ")
+    end
+    function try_test(value)
+        try
+            found = hide(value)::NamedTuple
+            return string(found)
+        catch exception
+            return show_error(exception::TypeError)
+        end
+    end
+    function try_write(holder, name::Symbol)
+        try
+            setfield!(holder, name, 3)
+        catch exception
+            return show_error(exception::TypeError)
+        end
+        return "none"
+    end
+    function run_type(text::String)::String
+        found = hide(NamedTuple)
+        return string(NamedTuple isa DataType, NamedTuple isa UnionAll, NamedTuple isa Type, Int isa UnionAll, typeof(NamedTuple), typeof(Int), UnionAll, typeof(UnionAll), " ",
+                      found isa DataType, found isa UnionAll, found isa Type, hide(Int) isa UnionAll, typeof(found), " ",
+                      NamedTuple isa Union{DataType,UnionAll}, found isa Union{DataType,UnionAll}, hide(3) isa Union{DataType,UnionAll})
+    end
+    function run_methods(text::String)::String
+        many = NamedTuple
+        return string(pick(NamedTuple), pick(Int), pick(hide(NamedTuple)), pick(hide(Int)), pick(hide(1)), hasmethod(pick_one, Tuple{UnionAll}), hasmethod(pick_one, Tuple{typeof(many)}))
+    end
+    function run_places(text::String)::String
+        types = Type[NamedTuple, Int]
+        push!(types, NamedTuple)
+        return string(types, Any[NamedTuple, Int], UnionAll[NamedTuple], [NamedTuple], (NamedTuple, 1), Slip(NamedTuple), Slip(hide(NamedTuple)), Box{UnionAll}(NamedTuple), Box(NamedTuple))
+    end
+    function run_same(text::String)::String
+        found = hide(NamedTuple)
+        return string(NamedTuple === NamedTuple, NamedTuple == found, NamedTuple === Int, found === hide(Tuple), NamedTuple != Int, isequal(NamedTuple, found), " ",
+                      objectid(NamedTuple) == objectid(found), hash(NamedTuple) == hash(found), ismutable(NamedTuple), ismutable(found), ismutable(Int), ismutable(UnionAll), isbits(NamedTuple), isbits(found))
+    end
+    function run_print(text::String)::String
+        context = IOContext(IOBuffer(), :typeinfo => NamedTuple)
+        known = Base.get(context, :typeinfo, 1)
+        return string(repr(NamedTuple), repr(hide(NamedTuple)), repr(Vector{UnionAll}), repr(Any[UnionAll]), "\$NamedTuple \$(hide(NamedTuple)) ", known, known isa UnionAll, repr((a = 1,), context = context),
+                      repr(NamedTuple[(a = 1,)], context = IOContext(IOBuffer(), :typeinfo => Vector{NamedTuple})))
+    end
+    function run_field_type(text::String)::String
+        row = typeof(hide(Row((a = 1,), 2)))
+        return string(fieldtype(Row, :options), fieldtype(Row, :options) isa DataType, pick(fieldtype(Row, :options)), fieldtype(Row, hide(:options)::Symbol), " ", fieldtype(row, :options) isa DataType,
+                      pick(fieldtype(row, :options)), fieldtype(row, :count) isa DataType, pick(fieldtype(row, :count)))
+    end
+    function run_exception(text::String)::String
+        return string(try_test(1), try_test((a = 1,)), try_write(Holder((a = 1,)), :options), try_write(hide(Holder((a = 1,))), :options))
+    end
+    function run_questions(text::String)::String
+        many = typeof(hide(NamedTuple))
+        return string(nameof(UnionAll), isabstracttype(UnionAll), isconcretetype(UnionAll), isstructtype(UnionAll), ismutabletype(UnionAll), UnionAll <: Type, UnionAll <: DataType, supertype(NamedTuple), " ",
+                      nameof(many), isabstracttype(many), isconcretetype(many), isstructtype(many), ismutabletype(many), many <: Type, many <: DataType, " ", hasfield(NamedTuple, :a))
+    end
+    function run_compare(text::String)::String
+        return string(compare(NamedTuple[(a = 1,)]), compare([1]), compare(hide([1])))
+    end
+    function run_parameter(text::String)::String
+        return string(show_parameter(NamedTuple[(a = 1,)]), show_parameter([1]))
+    end
+    function run_wrong_call(text::String)::String
+        return pick_one(hide(NamedTuple))
+    end
+    function run_wrong_element(text::String)::String
+        return string(DataType[hide(NamedTuple)])
+    end
+    function run_wrong_change(text::String)::String
+        types = DataType[Int]
+        push!(types, hide(NamedTuple))
+        return string(types)
+    end
+"""
+
+const MANY_TYPES_CALLS = ["run_type", "run_methods", "run_places", "run_same", "run_print", "run_field_type", "run_exception", "run_questions", "run_compare", "run_parameter",
+                          "run_wrong_call", "run_wrong_element", "run_wrong_change"]
+
+@testset "NamedTuple as a value has the type UnionAll" begin
+    calls = [name => "" for name in MANY_TYPES_CALLS]
+    program = compile_program(MANY_TYPES_PROGRAM)
+    @test find_differences(program, MANY_TYPES_PROGRAM, calls) == []
+    results = run_calls(program, calls)
+    @test [name for (name, result) in zip(MANY_TYPES_CALLS, results) if (result.outcome == Giulia.passed) == startswith(name, "run_wrong")] == []
+    @test startswith(results[1].text, "falsetruetruefalseUnionAllDataTypeUnionAllDataType falsetruetruefalseUnionAll ")
+end
+
 # The errors of a program with the definitions of a text after a struct with a field of the type `Type`.
 function find_type_errors(text::String)
     text = "struct Slip\n    kind::Type\nend\nfunction hide(value)\n    return value\nend\n$text\n"
@@ -176,12 +303,12 @@ end
 
 const NOT_A_VALUE_YET = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-# In Julia, `Type` is no `DataType`, so the language has no value for it, as for `Vector`. `Type{Int}` selects a method by the type, which is a later step.
+# In Julia, `Type` is no `DataType`, so the language has no value for it, as for `Vector`. `Type{Int}` selects a method by the type, and it is the type of no field and of no element.
 const WRONG_TYPE_USES = [
     "function f()\n    return hide(Type)\nend" => "the type Type as a value$NOT_A_VALUE_YET",
     "function f()\n    return Slip(Type)\nend" => "the type Type as a value$NOT_A_VALUE_YET",
     "function f()\n    return fieldtype(Slip, :kind)\nend" => "the field kind of Slip has the type Type, and the type Type as a value$NOT_A_VALUE_YET",
-    "function f(kind::Type{Int})\n    return 1\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
+    "function f()::Type{Int}\n    return Int\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
     "struct Other\n    kinds::Vector{Type{Int}}\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
     "function f()\n    return Slip(3)\nend" => "field kind needs Type, the value gives Int",
     "struct Other <: Type\nend" => "Type is no abstract type, so it can not be a supertype",

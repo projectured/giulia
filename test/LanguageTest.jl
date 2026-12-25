@@ -1,6 +1,7 @@
-# Compares each part of the language with stock Julia, also where a run ends with an error.
+# What a test in Giulia can not see: why a run ends, its output and its limits, the settings of the memory and of the compiler, the memory of C, and the end of a run that breaks a
+# declaration. The parts of the language are in `LanguageTest.gl`, and the folder `comparison` asks stock Julia about them.
 
-load_helpers("CallDepths", "KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -47,10 +48,15 @@ end
 "The compiled language program, for the checks that only run it."
 const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGRAM))
 
-@testset "the language" begin
+"How each run ended, with its result or its reason."
+get_ends(results) = [(result.outcome, result.text) for result in results]
+
+# The tests of `LanguageTest.gl` have the results of these calls in stock Julia.
+@testset "a program without copies of small functions and one with direct code end as the program that an agent gets" begin
     calls = make_language_calls()
-    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0), compile_program(LANGUAGE_PROGRAM; is_direct = true))
-        @test find_differences(program, LANGUAGE_PROGRAM, calls) == []
+    ends = get_ends(run_calls(get_language_program(), calls))
+    for settings in ((; copy_limit = 0), (; is_direct = true))
+        @test [(call, end_of_call, expected) for (call, end_of_call, expected) in zip(calls, get_ends(run_calls(compile_program(LANGUAGE_PROGRAM; settings...), calls)), ends) if end_of_call != expected] == []
     end
 end
 
@@ -65,57 +71,11 @@ end
 @testset "a search for free memory at each new value keeps the exception that a `catch` takes" begin
     program = get_language_program()
     calls = [name => fault for name in ("run_fault", "run_kept_calls", "fail_caught") for fault in [FAULTS; FAULTS_WITH_MISSING_FIELD]]
-    get_ends(results) = [(result.outcome, result.text) for result in results]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
 end
 
-# For each type whose values have a text, how 64 random bits give a value. The bits of a smaller number come after a shift, so its text has each size. A character is the first one
-# of a text with random bytes, so it can be no UTF-8.
-const VALUES_OF_BITS = Dict(
-    "Int" => "reinterpret(Int, bits >>> shift)", "UInt64" => "bits >>> shift", "Int32" => "reinterpret(Int32, UInt32(bits >>> 32) >>> (shift & 31))", "UInt32" => "UInt32(bits >>> 32) >>> (shift & 31)",
-    "Int16" => "reinterpret(Int16, UInt16(bits >>> 48))", "UInt16" => "UInt16(bits >>> 48)", "Int8" => "reinterpret(Int8, UInt8(bits >>> 56))", "UInt8" => "UInt8(bits >>> 56)",
-    "Float64" => "reinterpret(Float64, bits)", "Float64 with few digits" => "Float64(reinterpret(Int, bits >>> 1) >>> shift) / 10.0 ^ (shift & 7)",
-    "Float32" => "reinterpret(Float32, UInt32(bits >>> 32))", "Float32 with few digits" => "Float32(shift) / 8.0f0", "Bool" => "bits >>> 63 == UInt64(1)",
-    "Char" => "make_bytes(bits, shift, UInt8(0))[1]", "Symbol" => "Symbol(make_bytes(bits, shift, UInt8(1)))", "String" => "make_bytes(bits, shift, UInt8(0))", "Nothing" => "nothing")
-
-@testset "the text of 10,000 random values of each type is that of stock Julia" begin
-    types = sort!(collect(keys(VALUES_OF_BITS)))
-    program = TEXT_FUNCTIONS * """
-        # One to eight bytes, with `added` for a type that takes no byte 0.
-        function make_bytes(bits::UInt64, shift::Int, added::UInt8)
-            bytes = UInt8[]
-            for index in 0:(shift & 7)
-                push!(bytes, UInt8((bits >>> (8 * index)) & UInt64(255)) | added)
-            end
-            return String(copy(bytes))
-        end
-        """ * join("""
-        function run_$index(text::String)
-            bits = UInt64(88172645463325252)
-            bytes = UInt8[]
-            for index in 1:10000
-                bits = xor(bits, bits << 13)
-                bits = xor(bits, bits >>> 7)
-                bits = xor(bits, bits << 17)
-                shift = Int((bits >>> 20) & UInt64(63))
-                value = $(VALUES_OF_BITS[type])
-                append_text!(bytes, "\$value\n")
-            end
-            return make_text(bytes)
-        end
-        """ for (index, type) in enumerate(types))
-    program_module = define_in_julia(program)
-    for (type, result) in zip(types, run_calls(compile_program(program), ["run_$index" => "" for index in eachindex(types)]))
-        _, expected, _ = run_in_julia(program_module, "run_$(findfirst(==(type), types))", "")
-        @test (type, result.outcome, count(==(UInt8('\n')), codeunits(result.text)) >= 10000) == (type, Giulia.passed, true)
-        # Only the first lines with a difference, because each text has up to 250 KB.
-        @test (type, first([pair for pair in zip(split(result.text, '\n'), split(expected, '\n')) if !isequal(pair...)], 3)) == (type, [])
-        @test result.text == expected
-    end
-end
-
-# The comparison above has these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
+# The tests of `LanguageTest.gl` have these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
 # another place, and each value moves many times.
 @testset "a search at each place gives the weak references of stock Julia" begin
     program = get_language_program()
@@ -709,27 +669,6 @@ end
     end
 end
 
-@testset "stock Julia runs a program without the conditions of its structs" begin
-    text = "mutable struct List\n    items::Vector{Int}\n    count::Int\nend\n\nmaintains(List, list -> 0 <= list.count && list.count <= length(list.items))\n\n" *
-           "function run_count(text::String)\n    list = List([1, 2, 3], ncodeunits(text))\n    if list.count == 2\n        return \"two\"\n    end\n    return text\nend\n"
-    @test find_differences(text, ["run_count" => "ab", "run_count" => ""]) == []
-end
-
-@testset "stock Julia runs a program without its restrictions" begin
-    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nkeeps(run_half, Algorithm)\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
-           "    keeps(Algorithm, reads_only)\n    if div(LIMIT, ncodeunits(text)) == 4\n        return \"half\"\n    end\n    return text\nend\n"
-    @test find_differences(text, ["run_half" => "ab", "run_half" => ""]) == []
-end
-
-@testset "stock Julia runs a method without its `declares`" begin
-    text = "function get_half(whole::Int)\n    requires(whole >= 0)\n    declares(terminates, decreases = whole)\n    return div(whole, 2)\nend\n" *
-           "function get_third(whole::Int)\n    declares(terminates)\n    return div(whole, 3)\nend"
-    program_module = Module(:Program)
-    foreach(expression -> Core.eval(program_module, add_condition_checks(expression)), Meta.parseall(text).args)
-    @test invokelatest(program_module.get_half, 8) == 4 && invokelatest(program_module.get_third, 9) == 3
-    @test_throws "the caller broke `whole >= 0` of `get_half(Int)`" invokelatest(program_module.get_half, -2)
-end
-
 @testset "a broken `provides` prints a struct value as stock Julia prints it" begin
     text = """
     struct Part
@@ -805,105 +744,6 @@ end
     @test endswith(results[3].text, "with reference = WeakRef[WeakRef(Mark()), WeakRef(nothing)]")
 end
 
-# The limits of each type of a number, as texts in the language.
-const LIMIT_VALUES = Dict(
-    "Int" => ["0", "1", "-1", "2", "-3", "7", "100", "9223372036854775807", "(-9223372036854775807 - 1)", "2147483648", "-2147483649", "255", "256"],
-    "Int32" => "Int32(" .* ["0", "1", "-1", "2", "-3", "7", "100", "2147483647", "-2147483648", "255", "256"] .* ")",
-    "UInt8" => "UInt8(" .* ["0", "1", "2", "3", "7", "100", "127", "128", "255"] .* ")",
-    "UInt32" => "UInt32(" .* ["0", "1", "2", "3", "7", "100", "255", "256", "2147483648", "4294967295"] .* ")",
-    "UInt64" => [("UInt64(" .* ["0", "1", "2", "3", "7", "100", "255", "256", "4294967296", "9223372036854775807"] .* ")"); "(UInt64(0) - UInt64(1))"; "(UInt64(1) << 63)"],
-    "Int8" => "Int8(" .* ["0", "1", "-1", "2", "-3", "7", "100", "127", "-128"] .* ")",
-    "Int16" => "Int16(" .* ["0", "1", "-1", "2", "-3", "7", "255", "256", "32767", "-32768"] .* ")",
-    "UInt16" => "UInt16(" .* ["0", "1", "2", "3", "7", "255", "256", "32768", "65535"] .* ")")
-const SHIFT_DISTANCES = [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
-const OPERATORS_OF_NUMBERS = ["+", "-", "*", "<", "<=", ">", ">=", "==", "!=", "&", "|"]
-
-"A program that gives the result of each operator for each two values of a type, and its calls. An operation that can fail is one call."
-function make_number_program()
-    parts, calls = String[], Pair{String,String}[]
-    for (type, values) in LIMIT_VALUES
-        push!(parts, "function get_$type()\nreturn [$(join(values, ", "))]\nend\n")
-        operations = [[operator => "left $operator right" for operator in OPERATORS_OF_NUMBERS]; "xor" => "xor(left, right)"; "-" => "-left"]
-        lines = ["append_text!(bytes, describe($text))\nappend_byte!(bytes, 32)\n" for (_, text) in operations]
-        push!(parts, "function run_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(join(lines))end\nend\nreturn make_text(bytes)\nend\n")
-        push!(calls, "run_$type" => "")
-        shifts = ["append_text!(bytes, describe(left $operator distance))\nappend_byte!(bytes, 32)\n" for operator in ("<<", ">>>")]
-        push!(parts, "function shift_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor distance in [$(join(SHIFT_DISTANCES, ", "))]\n$(join(shifts))end\nend\nreturn make_text(bytes)\nend\n")
-        push!(calls, "shift_$type" => "")
-        for operation in ("div", "rem")
-            push!(parts, "function $(operation)_$type(text::String)\nreturn describe($operation(get_$type()[Int(codeunit(text, 1))], get_$type()[Int(codeunit(text, 2))]))\nend\n")
-            append!(calls, ["$(operation)_$type" => String(UInt8[left, right]) for left in eachindex(values) for right in eachindex(values)])
-        end
-        for other in keys(LIMIT_VALUES)
-            push!(parts, "function convert_$(type)_$other(text::String)\nreturn describe($other(get_$type()[Int(codeunit(text, 1))]))\nend\n")
-            append!(calls, ["convert_$(type)_$other" => String(UInt8[index]) for index in eachindex(values)])
-        end
-    end
-    return DESCRIPTION_FUNCTIONS * join(parts), calls
-end
-
-@testset "numbers" begin
-    program, calls = make_number_program()
-    @test find_differences(program, calls) == []
-end
-
-# The floats of each type, as texts in the language: both zeros, whole numbers, the middles between two of them, the limits of the types of whole
-# numbers, the largest and the smallest floats, and `Inf` and `NaN`.
-const FLOAT_VALUES = Dict(
-    "Float64" => ["0.0", "-0.0", "1.0", "-1.0", "0.5", "1.5", "2.5", "-2.5", "0.1", "3.0", "-7.0", "255.0", "256.0", "-128.0", "127.5", "65535.0",
-                  "4.294967295e9", "9.223372036854775e18", "-9.223372036854775808e18", "1.8446744073709552e19", "4503599627370497.0", "1.0e300",
-                  "1.0e-300", "5.0e-324", "2.2250738585072014e-308", "1.7976931348623157e308", "Inf", "-Inf", "NaN", "(0.0 / 0.0)"],
-    "Float32" => ["0.0f0", "-0.0f0", "1.0f0", "-1.0f0", "0.5f0", "1.5f0", "2.5f0", "-2.5f0", "0.1f0", "3.0f0", "255.0f0", "-128.0f0", "16777216.0f0",
-                  "8388609.0f0", "3.4028235f38", "1.0f-45", "1.1754944f-38", "Inf32", "-Inf32", "NaN32"])
-const OPERATORS_OF_FLOATS = ["+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="]
-# The exponents that Julia computes by the squaring, also near its limits.
-const FLOAT_EXPONENTS = [0, 1, 2, 3, 4, 5, 7, 10, 31, 64, 1023, 4096, 24576, -1, -2, -3, -4, -64, -1074, -4096]
-const WRITTEN_EXPONENTS = ["0", "1", "2", "3", "4", "5", "-1", "-2", "-3", "-5"]
-
-"""
-A program that gives the result of each operation on floats for each two values of a type, and its calls. An operation that can fail is one call.
-`/` and `^` of whole numbers are here too.
-"""
-function make_float_program()
-    parts, calls = String[], Pair{String,String}[]
-    lines(texts) = join("append_text!(bytes, describe($text))\nappend_byte!(bytes, 32)\n" for text in texts)
-    function add_calls!(name, values, body)
-        push!(parts, "function $name(text::String)\n$(body)end\n")
-        append!(calls, [name => String(UInt8[index]) for index in eachindex(values)])
-    end
-    for (type, values) in FLOAT_VALUES
-        push!(parts, "function get_$type()\nreturn [$(join(values, ", "))]\nend\n")
-        # The bits of a `NaN` that an operation makes are not the same in each compiler, so two `NaN`s are the same here (decision 9).
-        operations = [["left $operator right" for operator in OPERATORS_OF_FLOATS]; "left === right || left != left && right != right"]
-        singles = [["-left", "round(left)"]; ["left ^ $exponent" for exponent in WRITTEN_EXPONENTS]; ["$other(left)" for other in keys(FLOAT_VALUES)]]
-        push!(parts, "function floats_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(lines(operations))end\n" *
-                     "$(lines(singles))for exponent in [$(join(FLOAT_EXPONENTS, ", "))]\n$(lines(["left ^ exponent"]))end\nend\nreturn make_text(bytes)\nend\n")
-        push!(calls, "floats_$type" => "")
-        value = "get_$type()[Int(codeunit(text, 1))]"
-        add_calls!("sqrt_$type", values, "return describe(sqrt($value))\n")
-        add_calls!("round_$type", values, "return describe(round(Int, $value))\n")
-        add_calls!("bits_$type", values, "return describe(reinterpret($type, reinterpret($(type == "Float64" ? "Int" : "UInt32"), $value)))\n")
-        for other in keys(LIMIT_VALUES)
-            add_calls!("convert_$(type)_$other", values, "return describe($other($value))\n")
-        end
-    end
-    for (type, values) in LIMIT_VALUES
-        singles = [["Float64(left)", "Float32(left)"]; ["left ^ $exponent" for exponent in WRITTEN_EXPONENTS]]
-        push!(parts, "function whole_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(lines(["left / right"]))end\n" *
-                     "$(lines(singles))for exponent in [0, 1, 2, 3, 5, 63, 64]\n$(lines(["left ^ exponent"]))end\nend\nreturn make_text(bytes)\nend\n")
-        push!(calls, "whole_$type" => "")
-        # A negative exponent that is not written as a number ends the run, but for 1 and -1.
-        push!(parts, "function power_$type(text::String)\nreturn describe(get_$type()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])\nend\n")
-        append!(calls, ["power_$type" => String(UInt8[index, exponent]) for index in eachindex(values) for exponent in 1:4])
-    end
-    return first(make_number_program()) * join(parts), calls
-end
-
-@testset "floats" begin
-    program, calls = make_float_program()
-    @test find_differences(program, calls) == []
-end
-
 @testset "a function that writes to the standard output" begin
     program = compile_program("""
         const LIBC = "libc.so.6"
@@ -954,130 +794,6 @@ end
            (Giulia.stopped, "the number 1.27f12 does not fit into the type")]
 end
 
-# Texts with characters of one to four bytes, and with bytes that are no UTF-8: a byte that continues no character, a character without its
-# end, overlong forms, a surrogate, and bytes from 0xf8 on.
-const CHARACTER_PROGRAM = raw"""
-    const LETTER = 'é'
-    struct Lettered
-        letter::Char
-        number::Int
-    end
-    function get_texts()
-        return ["", "a", "héllo", "aé€😀\n\t", String(copy([UInt8(128), UInt8(65), UInt8(195)])), String(copy([UInt8(226), UInt8(130)])),
-                String(copy([UInt8(240), UInt8(159), UInt8(152), UInt8(128), UInt8(192), UInt8(128), UInt8(237), UInt8(160), UInt8(128)])),
-                String(copy([UInt8(248), UInt8(255), UInt8(193), UInt8(191), UInt8(65), UInt8(244), UInt8(144), UInt8(128), UInt8(128), UInt8(226), UInt8(130),
-                             UInt8(65)]))]
-    end
-    function get_letters()
-        return ['a', 'b', 'A', '\n', '\t', '\r', '\\', '\'', ''', '"', '$', '\$', 'é', '€', '😀', LETTER, Char(0), Char(127), Char(128), Char(2047),
-                Char(2048), Char(55296), Char(65535), Char(65536), Char(1114111), Char(1114112), Char(2097151)]
-    end
-    function get_numbers()
-        return [0, 65, 127, 128, 2047, 2048, 55296, 65535, 65536, 1114111, 1114112, 2097151, 2097152, -1, 4294967296]
-    end
-    function get_characters(text::String)
-        characters = Char[]
-        for character in text
-            push!(characters, character)
-        end
-        return characters
-    end
-    function append_order!(bytes::Vector{UInt8}, left::Char, right::Char)
-        for flag in [left < right, left <= right, left > right, left >= right, left == right, left != right, left === right]
-            append_text!(bytes, describe(flag))
-        end
-        append_byte!(bytes, 32)
-    end
-    function compare_characters(text::String)
-        bytes = UInt8[]
-        letters = get_letters()
-        for values in get_texts()
-            characters = get_characters(values)
-            append_text!(bytes, describe(length(characters)))
-            append_byte!(bytes, 32)
-            for left in characters
-                for right in characters
-                    append_order!(bytes, left, right)
-                end
-                for right in letters
-                    append_order!(bytes, left, right)
-                end
-            end
-        end
-        for left in letters
-            for right in letters
-                append_order!(bytes, left, right)
-            end
-            append_text!(bytes, describe(Int(left)))
-            append_byte!(bytes, 32)
-        end
-        lettered = Lettered('x', 1)
-        append_text!(bytes, describe(lettered === Lettered('x', 1)))
-        append_text!(bytes, describe(lettered === Lettered('y', 1)))
-        append_text!(bytes, describe(lettered.letter == 'x'))
-        append_text!(bytes, describe(typeof(LETTER) === Char))
-        append_text!(bytes, describe(LETTER isa Char))
-        values = Any[]
-        push!(values, 'a')
-        push!(values, 97)
-        push!(values, LETTER)
-        for value in values
-            append_text!(bytes, describe(value === 'a'))
-            append_text!(bytes, describe(value isa Char))
-        end
-        return make_text(bytes)
-    end
-    function get_character(text::String)
-        return get_characters(get_texts()[Int(codeunit(text, 1))])[Int(codeunit(text, 2))]
-    end
-    function code_of(text::String)
-        character = get_character(text)
-        return join_texts([describe(Int(character)), describe(UInt32(character)), describe(Int32(character)), describe(Float64(character)),
-                           describe(Float32(character)), describe(Char(UInt32(character)) == character)], " ")
-    end
-    function small_code_of(text::String)
-        character = get_character(text)
-        if codeunit(text, 3) == UInt8(1)
-            return describe(UInt8(character))
-        elseif codeunit(text, 3) == UInt8(2)
-            return describe(Int8(character))
-        elseif codeunit(text, 3) == UInt8(3)
-            return describe(Int16(character))
-        end
-        return describe(UInt16(character))
-    end
-    function index_of(text::String)
-        return describe(Int(get_texts()[Int(codeunit(text, 1))][Int(codeunit(text, 2)) - 1]))
-    end
-    function make_character(text::String)
-        number = get_numbers()[Int(codeunit(text, 1))]
-        if codeunit(text, 2) == UInt8(1)
-            return describe(Int(Char(number)))
-        elseif codeunit(text, 2) == UInt8(2)
-            return describe(Int(Char(UInt8(number & 255))))
-        elseif codeunit(text, 2) == UInt8(3)
-            return describe(Int(Char(Float64(number) + 0.5)))
-        end
-        return describe(Int(Char(Float64(number))))
-    end
-    """
-
-"A program that gives the results of characters, and its calls."
-function make_character_program()
-    character_counts = [0, 1, 5, 6, 3, 1, 3, 7]
-    calls = ["compare_characters" => ""]
-    append!(calls, ["code_of" => String(UInt8[text, index]) for text in eachindex(character_counts) for index in 1:character_counts[text]])
-    append!(calls, ["small_code_of" => String(UInt8[text, index, kind]) for text in (3, 4, 5, 8) for index in 1:2 for kind in 1:4])
-    append!(calls, ["index_of" => String(UInt8[text, index]) for text in eachindex(character_counts) for index in 0:14])
-    append!(calls, ["make_character" => String(UInt8[number, kind]) for number in 1:15 for kind in 1:4])
-    return DESCRIPTION_FUNCTIONS * CHARACTER_PROGRAM, calls
-end
-
-@testset "characters" begin
-    program, calls = make_character_program()
-    @test find_differences(program, calls) == []
-end
-
 @testset "the messages of the faults of characters" begin
     program = compile_program(TEXT_FUNCTIONS * """
         function get_text()
@@ -1096,61 +812,6 @@ end
            (Giulia.stopped, "the byte 3 of the text is in the middle of a character"),
            (Giulia.stopped, "the character '\\x80' has no code point, because its bytes are no UTF-8"),
            (Giulia.stopped, "the code point 2097152 is too large for a character")]
-end
-
-const SYMBOL_PROGRAM = raw"""
-    const KIND = :size
-    struct Named
-        name::Symbol
-        number::Int
-    end
-    function get_symbol_texts()
-        return ["size", "", "a b", "+", "==", "é", "end", "true", String(copy([UInt8(255)])), "width"]
-    end
-    function get_symbols()
-        symbols = [:size, :width, KIND, :push!, :nothing, :Int, :x]
-        for text in get_symbol_texts()
-            push!(symbols, Symbol(text))
-        end
-        return symbols
-    end
-    function compare_symbols(text::String)
-        bytes = UInt8[]
-        symbols = get_symbols()
-        for left in symbols
-            for right in symbols
-                for flag in [left == right, left != right, left === right, left !== right, objectid(left) == objectid(right)]
-                    append_text!(bytes, describe(flag))
-                end
-            end
-            append_byte!(bytes, 32)
-        end
-        named = Named(:size, 1)
-        append_text!(bytes, describe(named === Named(:size, 1)))
-        append_text!(bytes, describe(named === Named(Symbol("size"), 1)))
-        append_text!(bytes, describe(named === Named(:width, 1)))
-        append_text!(bytes, describe(named.name == KIND))
-        append_text!(bytes, describe(typeof(KIND) === Symbol))
-        append_text!(bytes, describe(KIND isa Symbol))
-        values = Any[]
-        push!(values, :size)
-        push!(values, "size")
-        push!(values, Symbol(get_symbol_texts()[1]))
-        push!(values, named)
-        for value in values
-            append_text!(bytes, describe(value === :size))
-            append_text!(bytes, describe(value isa Symbol))
-        end
-        return make_text(bytes)
-    end
-    function make_symbol(text::String)
-        return describe(Symbol(text) === :a)
-    end
-    """
-
-@testset "symbols" begin
-    calls = ["compare_symbols" => "", "make_symbol" => "a", "make_symbol" => "b", "make_symbol" => "", "make_symbol" => "a\0", "make_symbol" => "\0"]
-    @test find_differences(DESCRIPTION_FUNCTIONS * SYMBOL_PROGRAM, calls) == []
 end
 
 @testset "the message of the fault of a symbol" begin
@@ -2656,28 +2317,6 @@ end
         @test contains(declared_text, "declares(makes, bytes = $(change(48)))") && with_bytes == 1
         @test isempty(find_differences(declared_text, ["run_two" => "a"]; safety_level = 2)) == is_same
     end
-end
-
-# A small round. The comparison `language` of `run-comparisons.jl` does the large rounds, with new seeds.
-@testset "the result and the arguments hold after a call only what the summary of the method says" begin
-    counts = compare_kept_objects(MersenneTwister(1), 6)
-    @test counts.different == 0
-    @test counts.checked >= 200 && counts.results >= 100 && counts.kept >= 20 && counts.fresh >= 20
-    # The check finds a summary that misses what the result is, what it holds, or what an argument keeps.
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.given = 0).different > 0
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.held = 0).different > 0
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> foreach(empty!, (summary.keepers, summary.kept_objects))).different > 0
-    # It also finds a result that is not fresh.
-    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES).different > 0
-end
-
-# A small round of the same comparison.
-@testset "the calls that wait inside a call are never more than its depth, also when the depth of a method ends the run" begin
-    counts = compare_call_depths(MersenneTwister(1), 10)
-    @test counts.different == 0
-    @test counts.exact >= 20 && counts.refused >= 5
-    # The check finds a depth that is too small.
-    @test compare_call_depths(MersenneTwister(1), 2; change = depth -> max(depth - 1, 0)).different > 0
 end
 
 @testset "a run at level 2 ends when more calls of a method wait inside each other than its depth" begin

@@ -3,7 +3,10 @@
 #   julia --project=comparison comparison/compare.jl                         each comparison with a few rounds
 #   julia --project=comparison comparison/compare.jl reader 1000             1,000 rounds of the reader, with the seeds 1000 to 1999
 #   julia --project=comparison comparison/compare.jl reader 1 --seed 1007    one of these rounds
-#   julia --project=comparison comparison/compare.jl --time 2400             each comparison with as many rounds as end in its part of 2,400 s
+#   julia --project=comparison comparison/compare.jl --time 2400             each comparison for its part of 2,400 s, with at least one round
+#   julia --project=comparison comparison/compare.jl reader --time 300 --processes 3    the same in three processes, each one with seeds of its own
+#
+# With the option `--rounds-only`, no chosen program runs. Only the first one of the processes runs them.
 #
 #   kind       what it compares
 #   names      the names that no function can have, and the order of the operators
@@ -26,6 +29,7 @@
 
 using Base: JuliaSyntax
 using Base.CoreLogging: NullLogger, with_logger
+using Base.ScopedValues: ScopedValue
 using Random: MersenneTwister, shuffle
 using Test
 
@@ -50,28 +54,50 @@ function take_option!(arguments, name, default)
     return parse(Int, last(splice!(arguments, place:(place + 1))))
 end
 
-"The kinds, the count of the rounds or `nothing`, the first seed, and the seconds for the rounds of each kind or `nothing`."
+"The kinds, the count of the rounds or `nothing`, the first seed, the seconds for each kind or `nothing`, and the number of processes."
 function read_arguments(arguments)
-    seed, time_limit = take_option!(arguments, "--seed", 1000), take_option!(arguments, "--time", nothing)
+    seed, time_limit, process_count = take_option!(arguments, "--seed", 1000), take_option!(arguments, "--time", nothing), take_option!(arguments, "--processes", 1)
     kinds = filter(in(KINDS), arguments)
     counts = tryparse.(Int, filter(!in(KINDS), arguments))
     length(counts) <= (time_limit === nothing) && !(nothing in counts) || error("say kinds of $(join(KINDS, ", ")), --seed with a number, and a count of rounds or --time with seconds")
     isempty(kinds) && (kinds = collect(KINDS))
-    return kinds, isempty(counts) ? nothing : only(counts), seed, time_limit === nothing ? nothing : time_limit / length(kinds)
+    return kinds, isempty(counts) ? nothing : only(counts), seed, time_limit === nothing ? nothing : time_limit / length(kinds), process_count
 end
 
-const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT = read_arguments(copy(ARGS))
+const NO_CHOSEN_PROGRAMS = "--rounds-only"
+const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT, PROCESS_COUNT = read_arguments(filter(!=(NO_CHOSEN_PROGRAMS), ARGS))
+
+# The seeds of a process start so many after those of the process before it. A night has 10,000 seeds.
+const SEEDS_OF_A_PROCESS = 3000
+
+"Run the comparison in some processes at the same time, each one with a server and seeds of its own. Print the output of each one, and return whether all passed."
+function run_processes()
+    arguments = copy(ARGS)
+    foreach(name -> take_option!(arguments, name, 0), ("--seed", "--processes"))
+    make_command(number) = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $(@__FILE__) $arguments --seed $(FIRST_SEED + (number - 1) * SEEDS_OF_A_PROCESS)
+                            $(number == 1 ? [] : [NO_CHOSEN_PROGRAMS])`
+    outputs = [tempname() for _ in 1:PROCESS_COUNT]
+    processes = map(enumerate(outputs)) do (number, output)
+        open(file -> run(pipeline(ignorestatus(make_command(number)); stdout = file, stderr = file); wait = false), output, "w")
+    end
+    for (process, output) in zip(processes, outputs)
+        wait(process)
+        println(read(output, String))
+    end
+    return all(success, processes)
+end
+
+PROCESS_COUNT == 1 || exit(run_processes() ? 0 : 1)
 
 include("Compiler.jl")
 
 """
 Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.
-With a time in the arguments, a new round starts until it is over, and `count` has no meaning.
+With a time in the arguments, a new round starts until `end_time`, and `count` has no meaning.
 """
-function compare_rounds(kind, compare, count)
-    start = time()
+function compare_rounds(kind, compare, count, end_time)
     seed = FIRST_SEED
-    while TIME_LIMIT === nothing ? seed < FIRST_SEED + count : time() - start < TIME_LIMIT
+    while TIME_LIMIT === nothing ? seed < FIRST_SEED + count : seed == FIRST_SEED || time() < end_time
         counts = try
             # The parser of Julia prints a long message about each of its own errors.
             with_logger(() -> compare(MersenneTwister(seed)), NullLogger())
@@ -90,8 +116,9 @@ end
 @testset "Giulia and stock Julia" begin
     @testset "$kind" for kind in CHOSEN_KINDS
         (; file, compare_chosen, rounds, compare) = COMPARISONS[Symbol(kind)]
+        end_time = time() + something(TIME_LIMIT, 0)
         include_comparison(file)
-        Base.invokelatest(with_logger, compare_chosen, NullLogger())
-        compare === nothing || Base.invokelatest(compare_rounds, kind, compare, something(ROUND_COUNT, rounds))
+        NO_CHOSEN_PROGRAMS in ARGS || Base.invokelatest(with_logger, compare_chosen, NullLogger())
+        compare === nothing || Base.invokelatest(compare_rounds, kind, compare, something(ROUND_COUNT, rounds), end_time)
     end
 end
