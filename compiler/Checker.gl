@@ -3029,8 +3029,9 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
     elseif found == 0 && length(checker.error_nodes) == count && !checker.has_unknown_types && length(checker.never_calls) == never_count
         add_check_error!(checker, node, "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
     elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found)
-        add_check_error!(checker, value, combine_texts(["a list from a rule takes the type of its elements, ", describe_value(checker, value), " gives the open type ", get_text(names, found),
-            "; write the type before the `[`, as in `", get_text(names, found), "[x for x in items]`"]))
+        # The passes put the elements into an `Any[]`, and behind them the run process makes the list with the nearest type of the elements.
+        checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
+        return find_run_array_type(program, [found])
     else
         element = found
     end

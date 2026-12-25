@@ -661,6 +661,7 @@ typedef struct {
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
     // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
     // values of open types, with the `types` of `convert_value`. When a field has no value, the value `nothing` stands behind them. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
+    // For a list from a rule whose elements only the run knows, `collect_values` gets the type of an empty list as a negative number, and the array with the elements as `values`.
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);

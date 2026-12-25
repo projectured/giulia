@@ -421,12 +421,31 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
 - **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`. A `,` between two loops makes a matrix in Julia, and the language refuses it.
 - **The variables of the loops are new ones.** A variable around the list with the same name keeps its value. The values of the first loop see the variables around the list, so `[x + 1 for x in x]` reads the outer `x`, and the values of
   each other loop see the variables of the loops before it.
-- **Before the `[` stands a type or nothing.** With a type, each element changes into it, as in `T[a, b]`. Without one, the compiler must know the exact type of the element. For another element, such as a value of the type `Any`, the
-  message asks for the type. Julia then takes the nearest type of the elements that the run gives.
-- **Without a type before the `[`, a test with `isa` behind the `if` says nothing about the type of the element,** because an empty list has the same type as a full one: in Julia, `[x for x in items if x isa Int]` is an `Any[]` for an
-  empty `Vector{Any}`. With `Int[…]`, the test says it.
-- **One difference from Julia remains for an empty list without a written type.** Julia then takes the type that its compiler finds for the element, which can be wider than the exact one, as for an element that reads a variable which gets
-  its value at two places.
+- **Before the `[` stands a type or nothing.** With a type, each element changes into it, as in `T[a, b]`. Without one, the list has the exact type of the element when the compiler knows it.
+- **For an element of an open type, such as `Any`, the run finds the type of the list from its elements, as Julia does.** It is the nearest type above them all:
+
+  | The elements | The type of the elements in the list |
+  | --- | --- |
+  | `1`, `2` | `Int` |
+  | `1`, `nothing` | `Union{Nothing,Int}` |
+  | `1`, `2.5` | `Real` |
+  | `Label("a")`, `Mark(1)`, two structs below `Item` | `Item` |
+  | `Box{Int}(1)`, `Box{String}("a")` | `Box` |
+  | `(1, 2)`, `(1, 2.5)` | `Tuple{Int,Real}` |
+  | `(1,)`, `(1, 2)` | `Tuple{Int,Vararg{Int}}` |
+  | `[1]`, `["a"]` | `Vector` |
+  | `[1]`, `1:2` | `AbstractVector{Int}` |
+  | `1`, `"a"` | `Any` |
+
+  Only the run knows the type of such a list, so the compiler treats it as a value of the type `Vector`: `list[1]` has the type `Any`, and a call with the list selects its method in the run.
+- **The nearest type can be one that the language does not have,** and then the run ends with the message of the limit. Two structs with one equal type in their braces, such as `Pair{Int,String}` and `Pair{Int,Int}`, have `Pair{Int}` in
+  Julia. Two tuples with the same names and different types, or with different names and the same types, have such a type too. Write the type before the `[`, as in `Any[x for x in items]`.
+- **A tuple with names needs its type in a text of the program,** as at `typeof(value)`. Without it, the run ends with the message of the limit.
+- **An empty list of an open type has the type that the compiler knows for the element.** Julia takes the type that its own compiler finds, and the two can be different: for an empty `numbers::Vector{Any}`, `[x + 0.5 for x in numbers]` is
+  an `Any[]` in Julia and a `Float64[]` here. Write the type before the `[` when it is important.
+- **`T[f(x) for x in items]` with a `T` that only the run knows ends the run,** as each use of `T` that the language does not have yet. This is a method `where {T}` that a call selects in the run. `T[]` and `push!` make the list there.
+- **Without a type before the `[`, a test with `isa` behind the `if` says nothing about the type of an empty list:** in Julia and here, `[x for x in items if x isa Int]` is an `Any[]` for an empty `Vector{Any}`. With `Int[…]`, the test
+  says it.
 - **Do not change the length of the values while the list reads them.** In `[pop!(items) for item in items]`, Julia makes the array of the result before the first pass, with the length that `items` has there. The loop here reads the
   length in each pass, as each other `for` does.
 
@@ -2189,7 +2208,7 @@ reach the method.
 | `` `fieldcount` needs the type of a struct, Item does not have a definite number of fields`` | `fieldnames` and `fieldcount` of an abstract type, of `Any` or of a union |
 | ``no part of the tuple has the name depth, its names are width,height`` | the reason of a run that ended at `options.depth` or at `getfield(size, name)` |
 | ``a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; …`` | `@NamedTuple{pair::Tuple{Int,Any}}`, `@NamedTuple{size::NamedTuple}` |
-| ``a list from a rule takes the type of its elements, x gives the open type Any; …`` | `[x for x in items]` with elements whose exact type only the run knows; `Any[x for x in items]` has the type |
+| ``a list from a rule with elements of the types Pair{Int,String} and Pair{Int,Int} is not in the language yet`` | a message of the run: `[x for x in items]` with these two elements; `Any[x for x in items]` has the type |
 | ``a `,` between two loops of a list makes a matrix, …`` | `[x + y for x in items, y in others]` |
 | ``only a type can stand before the `[` of a list from a rule, …`` | `items.values[x for x in others]` |
 | ``no pass of this list gives an element; …`` | `[x for x in ()]` without a type before the `[` |

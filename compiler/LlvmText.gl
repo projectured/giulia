@@ -69,6 +69,7 @@ mutable struct LlvmWriter
     literal_boxes::Vector{String}            # and the numbers of the text whose box is one: the type and the value in LLVM
     has_exception_types::Bool                # the constant with the types that `take_exception` needs is in the text
     has_language_types::Bool                 # and the one with the types that an operation on values of open types needs
+    has_joined_types::Bool                   # and the one with the types that the type of a list from a rule needs
     has_task_types::Bool                     # and the one with the types that the functions of the tasks need
     made_types::Vector{Int}                  # the types with a type parameter of a general code whose form is in the text
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
@@ -118,7 +119,7 @@ function list_call_nodes(checker::FunctionChecker)
 end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
-    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], "", "",
+    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, false, Int[], "", "",
                       make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
                       String[], Int[], String[])
 end
@@ -2669,7 +2670,11 @@ function write_list_rule!(writer::LlvmWriter, node::Node)
         # Each pass stops, so only a list without a pass comes here.
         write_limit_call!(writer, EMPTY_RULE_FORM)
     end
-    return write_load_variable!(writer, node.target)
+    values = write_load_variable!(writer, node.target)
+    if type != node.type && node.type != NAME_NOTHING
+        return write_run_rule!(writer, node, values)
+    end
+    return values
 end
 
 # `Vector{T}(undef, count)`.

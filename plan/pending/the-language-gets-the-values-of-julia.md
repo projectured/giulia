@@ -1979,7 +1979,14 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     array or an own list as such an index, and for the index of a pair, the run ends with "Giulia has no `getindex` of … yet, and Julia has one", which no `catch` takes. `RangeLibraryTest.jl` has these values.
 - [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
   - `strip`, `lstrip`, `rstrip` and `chop` stay open here.
-- [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
+- [x] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other. Done on 2026-12-25.
+  - *The form:* the parser makes a `NODE_LIST_RULE` with the loops, and the innermost one has a `NODE_ADD` with the element. The checker gives the list a hidden variable, so the code is that of a loop with `push!`, and no closure.
+  - *An element of an open type:* the passes put the elements into an `Any[]`, and `collect_values` of the run process makes the list from it. [JoinedType.h](../../runtime/JoinedType.h) finds the type as `promote_typejoin` of Julia does. The
+    type of the list is `Vector` for the compiler, as for `[x]` with an open `x`.
+  - *The comparison:* [ListRuleTest.jl](../../test/ListRuleTest.jl) compares nine functions with four texts, and 55 lists of elements whose type only the run knows, with stock Julia. `ExecutableSlotsTest.jl` has such lists in an executable.
+  - *Found:* a type above another one, such as `Signed`, has a number in the description of the type below it. The process must complete the new types before it reads the types above them, or it reads an empty place.
+  - *Limits that stay:* the nearest type can be one that the language does not have, such as `Pair{Int}` or `NamedTuple{names,Tuple{Int}} where names`. A tuple with names needs its type in a text of the program. `T[… for …]` ends the run
+    when only the run knows `T`. Julia prints `Tuple{Core.AnyType,Int}` for tuples with a `DataType` and a `UnionAll`, and Giulia prints `Tuple{Type,Int}`: both names are one type.
 - [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
 - [ ] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for the limit of an empty list of an open type.

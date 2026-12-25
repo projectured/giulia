@@ -1162,8 +1162,12 @@ static int64_t find_collected_type(char **table, char *const *values, int64_t co
     return vector;
 }
 
-// An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it.
+static Array *collect_rule(char **table, int64_t type, const Array *values, const int64_t *types);
+
+// An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it. For a list from a rule, the type is that
+// of the list without elements as a negative number, `values` is an array with the elements, and `types` are those of `runtime/JoinedType.h`.
 static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
+    if (type < 0) return collect_rule(table, -type, (const Array *)values, types);
     if (!type) type = find_collected_type(table, values, count, types);
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;

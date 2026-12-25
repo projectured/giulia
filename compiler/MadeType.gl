@@ -401,6 +401,31 @@ function write_run_array!(writer::LlvmWriter, node::Node)
         make_number_text(length(node.children)), ", ptr ", write_language_types!(writer), ")"])
 end
 
+# The list from a rule whose elements only the run knows, from the hidden `Any[]` with its elements. A list without elements has the type that the compiler knows for them.
+function write_run_rule!(writer::LlvmWriter, node::Node, values::String)
+    names = writer.checker.program.names
+    element = get_added_element(node.children[2]).type
+    note_node!(writer, node)
+    add_named_types!(writer, element)
+    # The builder of an executable finds in this type which arrays the program can make.
+    get_type_number!(writer, node.type)
+    number = add_value!(writer, ["sub i64 0, ", get_type_number!(writer, get_vector_type(names, element))])
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 0, ptr ", write_joined_types!(writer), ")"])
+end
+
+# The types of the language that the type of such a list can need, in the order of `runtime/JoinedType.h`.
+function write_joined_types!(writer::LlvmWriter)
+    if !writer.has_joined_types
+        writer.has_joined_types = true
+        numbers = String[]
+        for type in [NAME_ANY, NAME_NOTHING_TYPE, NAME_NAMED_TUPLE, NAME_VECTOR, NAME_ABSTRACT_VECTOR]
+            push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+        end
+        append_text!(writer.constants, combine_texts(["@j\$0 = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [", join_texts(numbers, ", "), "], align 8\n"]))
+    end
+    return "@j\$0"
+end
+
 # The run process finds the names of the parts of a tuple in the description of a type with the same names. So the code names the type of each such tuple in a value.
 function add_named_types!(writer::LlvmWriter, type::Int)
     names = writer.checker.program.names

@@ -3,6 +3,64 @@
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
 const RULE_LIBRARY = join(map(read_library_group, ["range.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "number.gl", "output.gl"]), "\n")
+# The elements of the lists whose type only the run knows. The list with their type is the nearest one above them all.
+const JOINED_LISTS = [
+    "1, 2",
+    "1, nothing",
+    "nothing, 1, \"a\"",
+    "nothing, nothing",
+    "1, 2.5",
+    "1, 2.5, nothing",
+    "Int8(1), 1",
+    "UInt8(1), 1",
+    "true, 1",
+    "1.5f0, 2.5",
+    "2.5f0, UInt8(1)",
+    "'a', \"a\"",
+    ":a, :b",
+    ":a, \"b\"",
+    "Label(\"a\"), Mark(1)",
+    "Label(\"a\"), Mark(1), nothing",
+    "nothing, Mark(1), Label(\"a\")",
+    "Label(\"a\"), 1",
+    "Box{Int}(1), Box{Int}(2)",
+    "Box{Int}(1), Box{String}(\"a\")",
+    "Box{Int}(1), Box{String}(\"a\"), Box{Any}(1), nothing",
+    "Square{Int}(1), Circle{Int}(2)",
+    "Square{Int}(1), Circle{String}(\"a\")",
+    "Square{Int}(1), Square{String}(\"a\"), Circle{Int}(1)",
+    "Square{Int}(1), Circle{Int}(1), Circle{String}(\"a\"), Mark(1)",
+    "(1, 2), (3, 4)",
+    "(1,), (\"a\",)",
+    "(1, 2), (1,)",
+    "(1,), (1, 2)",
+    "(), (1,)",
+    "(), (\"a\", 1)",
+    "(1, \"a\"), (1,)",
+    "(1, 2), (1, 2.5), (nothing, 1)",
+    "(1,), 2",
+    "(1, 2, 3), (1,), (1, \"a\")",
+    "(1,), (1, 2), (1, 2, \"a\")",
+    "((1, 2), 3), ((1,), 3)",
+    "(1, 2), ()",
+    "(1, nothing), (nothing, 1), nothing",
+    "(1, [1]), (1, [\"a\"])",
+    "(a = 1,), (a = 2,)",
+    "(a = 1,), (a = 1, b = 2)",
+    "(a = 1,), (1,)",
+    "[1], [2]",
+    "[1], [\"a\"]",
+    "[1], 1:2",
+    "[\"a\"], 1:2",
+    "1:2, 1:2:3",
+    "[1], [\"a\"], 1:2",
+    "1:2, [1], nothing",
+    "[1], 1",
+    "Int, String",
+    "Int, Vector",
+    "Int, 1",
+    "Vector, Union{Nothing, Int}, Int",
+]
 const RULE_PROGRAM = """
     abstract type Item end
     struct Label <: Item
@@ -13,6 +71,13 @@ const RULE_PROGRAM = """
     end
     struct Box{T}
         value::T
+    end
+    abstract type Shape{T} end
+    struct Square{T} <: Shape{T}
+        side::T
+    end
+    struct Circle{T} <: Shape{T}
+        radius::T
     end
     mutable struct Counter
         count::Int
@@ -167,6 +232,72 @@ const RULE_PROGRAM = """
         push!(parts, string(adds[1](10), adds[2](10)))
         return join_texts(parts, "; ")
     end
+    function keep_large(x::Int)
+        if x > 2
+            return x
+        end
+        return nothing
+    end
+    function make_large(x::Int)::Any
+        if x > 2
+            return x
+        end
+        return string(x)
+    end
+    function keep_all(items::A) where {A}
+        return [item for item in items]
+    end
+    function show_parts(items::Vector{T}) where {T}
+        first_items = [item for item in items]
+        boxes = [Box{T}(item) for item in items if item != 9]
+        parts = String[show_list([(item, count) for item in items for count in 1:2]), show_list(first_items), show_list(boxes), show_list([[item] for item in items])]
+        return join_texts(parts, "; ")
+    end
+    # Only the run knows the types of the elements, and the list has the nearest type above them all.
+    function run_joined(text::String)
+        lists = Vector{Any}[$(join(("Any[$list]" for list in JOINED_LISTS), ", "))]
+        list = lists[parse(Int, text)]
+        parts = String[show_list([x for x in list]), show_list([x for x in list if x !== nothing]), show_list([(x, 1) for x in list for y in 1:2 if !(x isa Type)])]
+        # The run finds the names of a tuple in a type that a text of the program has, and these two lists give it.
+        append!(parts, [string(typeof([x for x in reverse(list)])), show_list([(a = 1,)]), show_list([(a = 1, b = 2)])])
+        return join_texts(parts, "; ")
+    end
+    function run_open(text::String)
+        numbers = read_numbers(text)
+        opened = Any[x for x in numbers]
+        parts = String[show_list([x for x in opened]), show_list([x + 0.5 for x in opened if x > 1])]
+        push!(parts, show_list([keep_large(x) for x in numbers]))
+        push!(parts, show_list([make_large(x) for x in numbers]))
+        push!(parts, show_list([(x, y) for x in opened for y in Any[x, "a"] if y != 3]))
+        append!(parts, [show_list(keep_all(open_value(numbers))), show_list(keep_all(open_value(String[string(x) for x in numbers]))), show_list(keep_all(opened))])
+        append!(parts, [show_list([x for x in Any[]]), show_list([keep_large(x) for x in Int[]]), show_list([x for x in Item[]])])
+        list = [x for x in Any[1, 2]]
+        push!(list, 7)
+        total = 0
+        for x in list
+            total = total + x
+        end
+        push!(parts, string(total, list[1], length(list), list[end]))
+        push!(parts, read_error(() -> add_text!([x for x in Any[1, 2]])))
+        push!(parts, show_list([[y for y in Any[x, x]] for x in numbers]))
+        push!(parts, string(sum_all([x for x in Any[1, 2]])))
+        for list in Any[numbers, opened, String[string(x) for x in numbers], Union{Nothing,Int}[keep_large(x) for x in numbers]]
+            push!(parts, show_parts(list))
+        end
+        push!(parts, show_parts(numbers))
+        return join_texts(parts, "; ")
+    end
+    function add_text!(items)
+        push!(items, "a")
+        return items
+    end
+    function sum_all(numbers::Vector{Int})
+        total = 0
+        for number in numbers
+            total = total + number
+        end
+        return total
+    end
     # Each pass makes objects, so the search for free memory runs while the lists grow.
     function run_many(text::String)
         rows = [[string(x, " ", y) for y in 1:20 if y != 7] for x in 1:400]
@@ -176,14 +307,23 @@ const RULE_PROGRAM = """
                 count = count + ncodeunits(text)
             end
         end
-        return string(length(rows), " ", count, " ", rows[400][19])
+        opened = [[make_large(y + x % 3) for y in 1:20] for x in 1:400]
+        for list in opened
+            for value in list
+                count = count + ncodeunits(string(value))
+            end
+        end
+        return string(length(rows), " ", count, " ", rows[400][19], typeof(opened[1]), typeof(opened), opened[400][1])
     end
     """
 
 const RULE_TEXTS = ["1 2 3 4 5", "3", "", "9 1 4 2"]
 
 @testset "a list from a rule has the elements and the type of stock Julia" begin
-    calls = [name => text for name in ("run_exact", "run_nested", "run_typed", "run_empty", "run_order", "run_errors", "run_scopes", "run_many") for text in RULE_TEXTS]
+    calls = [name => text for name in ("run_exact", "run_nested", "run_typed", "run_empty", "run_order", "run_errors", "run_scopes", "run_open", "run_many") for text in RULE_TEXTS]
+    # An empty list of an open type has the type that the compiler finds, and it is not always the one of Julia.
+    filter!(call -> call != ("run_open" => ""), calls)
+    append!(calls, ["run_joined" => string(index) for index in eachindex(JOINED_LISTS)])
     for is_direct in (false, true)
         program = compile_program(string(RULE_LIBRARY, "\n", TEXT_FUNCTIONS, RULE_PROGRAM); is_direct)
         differences = find_differences(program, TEXT_FUNCTIONS * RULE_PROGRAM, calls)
@@ -196,9 +336,7 @@ const TYPE_OF_RULE = "only a type can stand before the `[` of a list from a rule
 
 @testset "a list from a rule that the language refuses" begin
     head = "struct Label\n text::String\nend\nfunction open_value(value)::Any\n return value\nend\n"
-    for (value, message) in ("[open_value(x) for x in items]" => "a list from a rule takes the type of its elements, open_value(Any) gives the open type Any; write the type before the `[`, as in `Any[x for x in items]`",
-                             "[x for x in Any[1, 2] if x isa Int]" => "a list from a rule takes the type of its elements, x gives the open type Any; write the type before the `[`, as in `Any[x for x in items]`",
-                             "[x + y for x in items, y in items]" => MATRIX_RULE,
+    for (value, message) in ("[x + y for x in items, y in items]" => MATRIX_RULE,
                              "[x for x in items if x > 0] == [x]" => "there is no variable or constant x",
                              "items[x for x in items]" => "items is a variable here",
                              "Int[\"a\" for x in items]" => "this list needs Int, the value gives String",

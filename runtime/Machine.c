@@ -3835,6 +3835,7 @@ void forget_known_types(void) {
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"
+#include "JoinedType.h"
 
 // An element that has no value yet ends the run, as an index of it does.
 void check_element(char **table, const Array *array, const char *element) {
