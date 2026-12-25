@@ -65,6 +65,12 @@ const OPEN_STRUCTS = """
     function get_itself(::Type{T}) where {T}
         return T
     end
+    function get_element(::Vector{T}) where {T}
+        return T
+    end
+    function make_open_boxes(::T) where {T}
+        return Box{<:T}[]
+    end
     function show_itself(::Type{T}) where {T}
         return string(T <: AbstractBox, " ", nameof(T), isabstracttype(T))
     end
@@ -145,6 +151,8 @@ end
             "fieldcount(hide(Cell)::Type)" => "the language does not find the fields of Cell, which leaves a type parameter open",
             "hasfield(hide(Box)::Type, :value)" => "the language does not find the fields of Box, which leaves a type parameter open",
             "get_itself(hide(Box))" => "a type parameter that only the run knows stands for Box, which has the type `UnionAll`, and its use as a value is not in the language yet",
+            # The run makes this type, because no text names it.
+            "get_element(make_open_boxes(hide(Label(1))))" => "a type parameter that only the run knows stands for Box{<:Label}, which has the type `UnionAll`, and its use as a value is not in the language yet",
             "supertype(hide(Vector)::Type)" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
             "supertype(hide(Two)::Type)" => "`supertype` takes no Two, because the type above it in Julia is AbstractPair with the type parameters of Two, which is no value in the language"]
     text, runs = make_call_program(OPEN_STRUCTS, ["string($(first(pair)))" for pair in ends])

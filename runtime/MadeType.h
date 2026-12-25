@@ -36,6 +36,7 @@ typedef struct {
     int64_t kind;                       // an `enum ValueKind`
     int64_t seed;                       // the first number of `objectid`: of a tuple the type number of `Tuple` or of `NamedTuple`
     int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
+    int64_t open_struct;                // an `enum OpenStruct` for a struct or an array that leaves a type parameter open, or 0
     int64_t forms_slot;                 // the slot of the block `forms Box`, or 0
     const int64_t *calls;               // the list of the calls of a value in this block, or NULL
     const int64_t *limits;              // the forms of the limits of the type parameters in this block, or NULL
@@ -287,7 +288,12 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
 
 // Whether a type stands for others: `NamedTuple`, and a type that leaves a type parameter open, such as `Box`.
 static bool is_type_of_many(char **table, int64_t type) {
-    if (is_made_type(type)) return false;
+    if (is_made_type(type)) {
+        const FormTypes *parts = &get_made_type(type)->parts;
+        for (int64_t index = 0; index < parts->count; index++)
+            if (parts->items[index].is_open) return true;
+        return false;
+    }
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_OPEN_TUPLE) return has_part_names(part);
@@ -345,7 +351,7 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     bool leaves_open = false, is_new;
     for (int64_t index = 0; index < parts->count; index++) leaves_open |= parts->items[index].is_open;
     if (family == 0) {
-        MadeType type = {.kind = leaves_open ? VALUE_OPEN : VALUE_ARRAY};
+        MadeType type = {.kind = leaves_open ? VALUE_OPEN : VALUE_ARRAY, .open_struct = leaves_open ? OPEN_MUTABLE_STRUCT : 0};
         *(leaves_open ? &type.parts : &type.fields) = *parts;
         return (FormType){is_open, find_or_add_type(table, &type, &is_new)};
     }
@@ -356,6 +362,7 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     word += 1 + 2 * calls[0];
     // The limits stand behind the number of the type parameters.
     MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .calls = calls, .limits = word + 1, .parts = *parts};
+    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : OPEN_MUTABLE_STRUCT;
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
     // The list of the made types can move while the parts get their numbers, so they go to the type at the end.
@@ -774,7 +781,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     if (type->kind == VALUE_ARRAY) {
         add_word(words, type->fields.items[0].type);
     } else if (type->kind == VALUE_OPEN) {
-        add_word(words, 0);
+        add_word(words, type->open_struct);
     } else {
         add_word(words, count);
         for (int64_t index = 0; index < count; index++) {

@@ -1917,10 +1917,16 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     end
 end
 
+# Whether `isa` can test a type: a value of it can exist, and the check does not refuse it. `Type{Label}` has values, but only an argument has it as its type, and no
+# variable gets it from a test.
+function can_test_type(checker::FunctionChecker, test::Int)
+    return describe_unchecked_type(checker.program.names, test) == "" && can_have_values(checker, test)
+end
+
 # A type that does not exist, or of which no value can exist, narrows nothing: the check of `isa` gives its error or its obstacle. A hidden type stays hidden, because the
 # value can have a type for which the test never holds, and then an error behind the test is not sure.
 function set_tested_type!(checker::FunctionChecker, value::Node, test::Int, is_true::Bool)
-    if value.kind != NODE_NAME || value.target == 0 || value.type == 0 || !can_have_values(checker, test)
+    if value.kind != NODE_NAME || value.target == 0 || value.type == 0 || !can_test_type(checker, test)
         return
     elseif checker.has_unknown_types && value.type == get_hidden_type(checker.program.names)
         return
@@ -1986,7 +1992,7 @@ end
 
 # Whether a value can have the type that a test asks for, or for `is_true` false, another one.
 function can_have_tested_type(checker::FunctionChecker, value::Node, test::Int, is_true::Bool)
-    if value.type == 0 || !can_have_values(checker, test)
+    if value.type == 0 || !can_test_type(checker, test)
         return true
     elseif is_true
         return can_meet(checker.program, value.type, open_code_type(checker, test))

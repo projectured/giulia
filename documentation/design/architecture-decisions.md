@@ -5162,6 +5162,11 @@ instance writes the new file.
 - **What it costs:** the disk space of the unused blocks, as long as an instance lives.
 - **Shown by:** "an instance takes new code after a collect, and the first collect without an instance makes the file small" and "a request that runs in an instance beside a collect keeps its code" in
   [CollectTest.jl](../../test/CollectTest.jl), and the random comparison `instances`, which makes a `collect` before some requests.
+- **A type keeps its description in an instance.** No program needs a type that came with a request, so `collect` deletes the row of its description, and the next request that names the type makes the
+  block again at another place. A value of `DataType` is the address of the description, so with a second one `kind === Small` would be `false` for a value of the instance. The instance compares the
+  bytes: when the new block of a type is equal to the one in its table, the table keeps the old address (`choose_block` of [InstanceRun.c](../../runtime/InstanceRun.c)). **Rejected:** `collect`
+  keeps the rows of the types that an instance has. A request can bring one more type after the instance answered `collect`. "a type that an instance holds as a value stays the same type after a collect" in
+  [CollectTest.jl](../../test/CollectTest.jl) shows it.
 
 ## 216. A question about a type has the answer of Julia, and the run process has the names and the lists
 
