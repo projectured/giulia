@@ -542,7 +542,7 @@ end
     end
 end
 
-# `DataType` is below `Type`, and `Type` is not below `DataType`, although each value of the type `Type` in the language is a `DataType`. The run process keeps this for the tests of a
+# `DataType` is below `Type`, and `Type` is not below `DataType`, because the `UnionAll` `NamedTuple` is a value of `Type` too. The run process keeps this for the tests of a
 # value, for the choice of a method, and for the unions that it makes.
 const ABSTRACT_TYPE_PROGRAM = """
     struct Box{T}
@@ -585,7 +585,7 @@ const ABSTRACT_TYPE_PROGRAM = """
     end
     """
 const ABSTRACT_TYPE_VALUES = ["Box{Type}(Int)", "Box{DataType}(Int)", "Box{Any}(Int)", "Box{Union{Nothing,Type}}(Int)", "Box{Union{Nothing,DataType}}(Int)", "Box{Int}(1)", "Box{Nothing}(nothing)",
-                              "Type[Int]", "DataType[Int]", "Two{Type,Int}(Int, 1)", "Two{DataType,Int}(Int, 1)", "Int"]
+                              "Type[Int]", "DataType[Int]", "Two{Type,Int}(Int, 1)", "Two{DataType,Int}(Int, 1)", "Int", "NamedTuple", "Box{UnionAll}(NamedTuple)", "Box{Type}(NamedTuple)", "UnionAll[NamedTuple]"]
 const ABSTRACT_TYPE_CALLS = [["$name(hide($value))" for name in ("test_value", "choose") for value in ABSTRACT_TYPE_VALUES];
                              ["$name(hide($value), hide($other))" for name in ("compare", "test_union") for value in ABSTRACT_TYPE_VALUES[1:7] for other in ABSTRACT_TYPE_VALUES]]
 
