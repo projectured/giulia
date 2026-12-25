@@ -1669,8 +1669,18 @@ end
 - **A `Task`** gives its `state`, `result` and `exception`, as when the compiler knows the type. A write into one of them ends the run.
 - **A tuple** without names has no field with a name, so the run ends there too. Julia throws a `FieldError` with the type of the tuple, and the language has no
   `typeof` of a tuple in the place of an open type.
-- **A tuple with names** ends the run too, also when it has a part with this name: the type of the result comes from the structs, and a part can have each type. A test comes first, as in
-  `item isa NamedTuple && item.size === 1`.
+- **A tuple with names** gives its part with this name, as in Julia, when the use has the type `Any` ([decision 252](../../design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names)):
+
+  ```julia
+  function find_entry(layout, key)     # `layout` can be a struct and a tuple with names
+      return get(layout.by_key, key, nothing)
+  end
+  ```
+
+  - The use has the type `Any` when the fields with this name have types that do not join, such as `Int` and `String`, when one of them is `Any`, and when a struct with an own `getproperty` can be the value.
+  - For each other type of the use, such as `Int`, the run ends, because a part can have each type. A test comes first there, as in `item isa NamedTuple && item.size === 1`.
+  - A name that the tuple does not have ends the run, with the names that it has. No `catch` takes these ends. Julia throws a `FieldError` for such a name.
+  - A write ends the run, because a tuple does not change.
 - **A field that holds a tuple with names** gives the tuple with its written type. A write needs a tuple with the names and the written types of the field, because the run changes no part. When all fields with this
   name have one type, the code changes the tuple into it, as in each other place.
 - **A struct with two fields of one name** can come from a new name or from a merge. A use by this name does not say which field it means, so the run ends there. When the
@@ -1846,7 +1856,7 @@ In Julia, `label.size` is the call `getproperty(label, :size)`. These functions 
 | `getproperty(value, name)` | what `value.name` gives |
 | `setproperty!(value, name, other)` | the value that the field has after `value.name = other` |
 | `hasproperty(value, name)` | whether `propertynames(value)` has the name |
-| `propertynames(value)` | `fieldnames(typeof(value))`, but `()` for an array |
+| `propertynames(value)` | `fieldnames(typeof(value))`, but `()` for an array. A tuple with names gives its names, also when only the run knows them |
 
 All rules of [the section above](#the-functions-that-find-a-field-by-its-name) hold for them, with these differences:
 

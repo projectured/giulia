@@ -234,6 +234,7 @@ record of a test then holds the type and the bytes of the name, because a symbol
 so `fieldtype` ends the run there. Another mark, without a name, stands for a field that only the language has, as the text of a `MethodError` for `showerror`: no name finds it, and `fieldcount` does not count it.
 A struct with an own `getproperty` or `setproperty!` has one more line behind its fields for each of them, `+getproperty` or `+setproperty!`. Their mark says that no name finds them, and `fieldcount` does not count them. Only `take_property` reads these lines, as the next section says.
 `getproperty`, `setproperty!`, `hasproperty` and `propertynames` use the same entries for a value whose struct has no own method. `setproperty!` gives `write_called_field` the list of types for `convert_value`, so the entry changes the value as `write_field` does.
+For a tuple with names, a use of the type `Any` gets the part from `take_named_part`, and `hasproperty` and `propertynames` read the names in the tuple. The run looks for the part at each read, because the names are in the value and not in its type.
 
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.
