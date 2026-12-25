@@ -46,26 +46,6 @@ static enum ValueForm get_named_tuple_form(char **table, const Tuple *tuple) {
     return FORM_NAMED_TUPLE;
 }
 
-// The types in the braces of the `AbstractArray` that is the type or that stands above it, or NULL for a type that is not below it. No description of an array lists this type.
-static const BracesPart *find_array_braces(char **table, const TypeDescription *description) {
-    const BracesPart *braces = find_braces_part(description);
-    if (description->kind == DESCRIPTION_ARRAY || description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_REPEATED) return NULL;
-    const int64_t *above = description->places + description->place_count;
-    for (int64_t index = 1; index <= above[0] && !(braces && braces->family == FAMILY_ABSTRACT_ARRAY); index++) {
-        mark_type(table, above[index]);
-        braces = find_braces_part((const TypeDescription *)table[above[index]]);
-    }
-    return braces && braces->family == FAMILY_ABSTRACT_ARRAY ? braces : NULL;
-}
-
-// The type of the items of an array, of `Vector{<:Item}` or of a type below `AbstractArray`, or 0 for another type.
-static int64_t find_item_type(char **table, const TypeDescription *description) {
-    if (description->kind == DESCRIPTION_ARRAY) return find_julia_part(description)->count;
-    const BracesPart *braces = find_braces_part(description);
-    if (!braces || braces->family != FAMILY_VECTOR) braces = find_array_braces(table, description);
-    return braces ? braces->parts[0].type : 0;
-}
-
 // Whether a struct is a list: it is below `AbstractArray{T,1}`.
 static bool is_own_list(char **table, const TypeDescription *description) {
     const BracesPart *braces = find_array_braces(table, description);

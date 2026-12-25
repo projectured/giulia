@@ -36,6 +36,8 @@ getindex(7209{<:Any,Int}, Int) wyb4p9hrt3
 getindex(7210{Int}, 7210{Int}) k94kfc05fm
 getindex(AbstractVector, 7205{Int}) x935rsiepu
 getindex(String, 7207{Int}) df6ntw1u2d
+getindex(String, 7209{Int,Int}) avzwgm74p0
+getindex(Tuple, 7205{Int}) bhk5rjwc7n
 getindex(Vector, 7209{Int,Int}) p8aj7ubqtc
 hash(7083, UInt64) m58jilbxrh
 hash(7089, UInt64) nhm4aprx6d

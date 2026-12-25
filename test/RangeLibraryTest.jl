@@ -168,9 +168,34 @@ const RANGE_PROGRAM = """
             for last in (first - 1):(count + 1)
                 push!(parts, try_call(() -> text[first:last]))
                 push!(parts, try_call(() -> open_value(text)[open_value(first:last)]))
+                for step in [-3, -1, 1, 2]
+                    push!(parts, try_call(() -> text[first:step:last]))
+                    push!(parts, try_call(() -> open_value(text)[open_value(first:step:last)]))
+                end
             end
         end
         return join_texts(parts, "; ")
+    end
+    function read_tuple(values::A)::String where {A}
+        parts = String[]
+        count = length(values)
+        append!(parts, [try_call(() -> values[1:count]), try_call(() -> values[2:end]), try_call(() -> values[end:-1:1]), try_call(() -> values[eachindex([1, 2])]), try_call(() -> length(values[1:2]))])
+        for range in list_ranges(count)
+            push!(parts, try_call(() -> values[range]))
+            push!(parts, try_call(() -> string(values[range] isa Tuple{Int,Int}, values[range] isa Tuple{Int,String})))
+        end
+        return join_texts(parts, "; ")
+    end
+    # The parts of a tuple at the places of a range.
+    function run_tuple_parts(text::String)
+        numbers = read_numbers(text)
+        parts = String[read_tuple((1, 2, 3)), read_tuple((1, "a", 2.5, nothing)), read_tuple(()), read_tuple(('a',)), read_tuple((numbers, (1, 2)))]
+        for values in Any[(1, 2, 3), (numbers..., "a"), (nothing,), ("a", 'b', :c)]
+            push!(parts, read_tuple(values))
+        end
+        a, b = (1, 2, 3)[2:3]
+        append!(parts, [string(a, b), string((1, 2, 3)[1:2] == (1, 2)), try_call(() -> open_value((a = 1, b = 2))[1:2])])
+        return join_texts(parts, "\\n")
     end
 
     # A loop with the values of a range that is no number of the type `Int` calls `iterate`.
@@ -266,7 +291,7 @@ const RANGE_PROGRAM = """
     end
     """
 
-const RANGE_FUNCTIONS = ["run_ranges", "run_open_ranges", "run_parts", "run_pairs", "run_loops", "run_forms"]
+const RANGE_FUNCTIONS = ["run_ranges", "run_open_ranges", "run_parts", "run_tuple_parts", "run_pairs", "run_loops", "run_forms"]
 
 "Random numbers as a text, with a space behind each one."
 draw_numbers(random, count, values) = join(string(rand(random, values), " ") for _ in 1:count)
@@ -317,9 +342,23 @@ differs_in_name((_, expected, result)) = replace(expected[2], "Base.OneTo{" => "
     end
 end
 
+# No `catch` takes this end, because the program goes on another way in Julia.
+@testset "an index of an open value that only Julia takes ends the run" begin
+    cases = ["(1, 2, 3)" => "[1, 2]" => "Tuple{Int64, Int64, Int64}` and `Vector{Int64}", "(1, 2, 3)" => "Track([1, 2])" => "Tuple{Int64, Int64, Int64}` and `Track{Int64}", "\"abc\"" => "[1, 2]" => "String` and `Vector{Int64}",
+             "\"abc\"" => "Track([1, 2])" => "String` and `Track{Int64}", "(1, 2, 3)" => "'a':'b'" => "Tuple{Int64, Int64, Int64}` and `StepRange{Char, Int64}", "(1 => 2)" => "1" => "Pair{Int64, Int64}` and `Int64", "(1 => 2)" => "1.0" => "Pair{Int64, Int64}` and `Float64"]
+    # Julia has no method for these values either.
+    missing_methods = ["\"abc\"" => "Track([\"a\"])", "(1, 2, 3)" => "Mark(1)", "\"abc\"" => "'a':'b'", "(1 => 2)" => "\"a\"", "(a = 1, b = 2)" => "1:2"]
+    write_calls(name, pairs) = join("function $(name)_$index(text::String)\n return try_call(() -> open_value($items)[open_value($place)])\nend\n" for (index, (items, place)) in enumerate(pairs))
+    pairs = [items => place for (items, (place, _)) in cases]
+    program = compile_program(string(RANGE_LIBRARY, "\n", read_library_group("pair.gl"), "\n", TEXT_FUNCTIONS, RANGE_PROGRAM, write_calls("run_end", pairs), write_calls("run_missing_method", missing_methods)))
+    @test [(result.outcome, result.text) for result in run_calls(program, ["run_end_$index" => "" for index in eachindex(cases)])] ==
+          [(Giulia.stopped, "Giulia has no `getindex` of `$types` yet, and Julia has one") for (_, (_, types)) in cases]
+    @test [result.text for result in run_calls(program, ["run_missing_method_$index" => "" for index in eachindex(missing_methods)])] == fill("MethodError", length(missing_methods))
+end
+
 @testset "the compiler knows the type of the result" begin
     calls = [("Int", "1:value", "UnitRange{Int}"), ("Int", "1:value:9", "StepRange{Int,Int}"), ("Char", "value:'z'", "StepRange{Char,Int}"), ("Vector{Int}", "eachindex(value)", "OneTo{Int}"), ("Vector{String}", "value[2:end]", "Vector{String}"),
-             ("String", "value[2:end]", "String"), ("UnitRange{Int}", "value[2:end]", "UnitRange{Int}"), ("UnitRange{Int}", "first(value)", "Int"), ("StepRange{Char,Int}", "last(value)", "Char"), ("OneTo{Int}", "reverse(value)", "StepRange{Int,Int}"),
+             ("String", "value[2:end]", "String"), ("String", "value[end:-1:1]", "String"), ("Tuple{Int,Char}", "value[1:1]", "Tuple"), ("UnitRange{Int}", "value[2:end]", "UnitRange{Int}"), ("UnitRange{Int}", "first(value)", "Int"), ("StepRange{Char,Int}", "last(value)", "Char"), ("OneTo{Int}", "reverse(value)", "StepRange{Int,Int}"),
              ("UnitRange{Int}", "collect(value)", "Vector{Int}")]
     program = ask_about(string(RANGE_LIBRARY, "\n", join("function f_$index(value::$type)\n return $call\nend\n" for (index, (type, call, _)) in enumerate(calls))))
     @test find_errors(program) == []
@@ -341,5 +380,5 @@ find_range_errors(head, body; library = "") = unique(last.(find_errors(ask_about
     @test find_range_errors("items::Vector{Int}", "for place in eachindex(items)\n  return place:0\n end\n for place in 1:2:3\n end\n return 0") == ["there is no method :(Int, Int); $range"]
     @test find_range_errors("last::Char", "for letter in 'a':last\n end\n return 0") == ["`for` needs Int, the value gives Char", "`for` needs Int, last gives Char"]
     @test find_range_errors("items::Vector{Int}", "return items[1:2]"; library = replace(RANGE_LIBRARY, "function Base.getindex(items::A, places::R)" => "function read_places(items::A, places::R)")) ==
-          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(String, AbstractUnitRange{Int})"]
+          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(String, AbstractUnitRange{Int}), getindex(Tuple, AbstractRange{Int})"]
 end

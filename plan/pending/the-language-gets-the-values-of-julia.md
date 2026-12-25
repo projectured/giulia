@@ -1975,6 +1975,8 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     branches took the same ones. `zip` and `enumerate` take each range since then, with `iterate` of the library.
   - *Fault 129, found by the comparison of the executables with the seed 1001 and older than this work:* an executable that ends with a thrown tuple wrote `Tuple{Int64, Float64}(1, 2.5)` in place of `(1, 2.5)`. The run process puts the
     name of the type in front of the text of a tuple, because all tuples have one number of their type. The server took this name off, and the executable did not. [BuildTest.jl](../../test/BuildTest.jl) has the case.
+  - *Fault 134, found by the session "Giulia adversarial":* `value[range]` with two open values threw a `MethodError` for a tuple, and for a text and a range with a step. Julia gives the parts. The library has both methods now. For an
+    array or an own list as such an index, and for the index of a pair, the run ends with "Giulia has no `getindex` of … yet, and Julia has one", which no `catch` takes. `RangeLibraryTest.jl` has these values.
 - [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
   - `strip`, `lstrip`, `rstrip` and `chop` stay open here.
 - [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
@@ -2266,6 +2268,6 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
   ([step 4 of the calls](a-call-selects-its-method-when-the-program-runs.md)). With `zero(::Type{Int})` and `zero(::Type{Float64})`, the run selects the method.
 - **`eltype(value)` does not call `eltype(typeof(value))`** as in Julia, because a call with an open type then calls itself and has no known result. Each kind of value has a method of its own.
 - **`eltype` of a pair is an error,** because Julia gives a union for it, and a union is no value yet. A set, a dictionary, its `keys` and `values`, and a `Ref` give the type of Julia.
-- **Three uses of the key press need more than the library:** `map` of a tuple with names, `eltype(colors) <: ThemeColor` with a type that a call gives, and `sizehint!` of an `IdDict`.
+- **Two uses of the key press need more than the library:** `map` of a tuple with names, and `eltype(colors) <: ThemeColor` with a type that a call gives.
 - **`all` asks with `test(item) || return false`.** With `!test(item)`, a test that gives no `Bool` threw the `MethodError` of `!`, and Julia throws a `TypeError`.
 - **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.

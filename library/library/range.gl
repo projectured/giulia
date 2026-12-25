@@ -333,3 +333,21 @@ function Base.getindex(text::String, places::R)::String where {R<:AbstractUnitRa
     check_character_start(text, last(places))
     return copy_bytes(text, first(places), nextind(text, last(places)) - 1)
 end
+
+# The characters of a text that start at the places of a range with a step, as `text[end:-1:1]`.
+function Base.getindex(text::String, places::StepRange{Int,Int})::String
+    output = IOBuffer()
+    for place in places
+        print(output, text[place])
+    end
+    return String(take!(output))
+end
+
+# The parts of a tuple at the places of a range, as `(1, "a", 2.5)[2:end]`. Only the run knows how many parts the result has.
+function Base.getindex(parts::Tuple, places::R)::Tuple where {R<:AbstractRange{Int}}
+    taken = Any[]
+    for place in places
+        push!(taken, parts[place])
+    end
+    return (taken...,)
+end

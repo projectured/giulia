@@ -309,17 +309,30 @@ static bool are_own_reals(char **table, const Operand *first, const Operand *sec
     return is_below(table, first->type, types[TYPE_REAL]) && is_below(table, second->type, types[TYPE_REAL]);
 }
 
+// The types in the braces of the `AbstractArray` that is the type or that stands above it, or NULL for a type that is not below it. No description of an array lists this type.
+static const BracesPart *find_array_braces(char **table, const TypeDescription *description) {
+    const BracesPart *braces = find_braces_part(description);
+    if (description->kind == DESCRIPTION_ARRAY || description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_REPEATED) return NULL;
+    const int64_t *above = description->places + description->place_count;
+    for (int64_t index = 1; index <= above[0] && !(braces && braces->family == FAMILY_ABSTRACT_ARRAY); index++) {
+        mark_type(table, above[index]);
+        braces = find_braces_part((const TypeDescription *)table[above[index]]);
+    }
+    return braces && braces->family == FAMILY_ABSTRACT_ARRAY ? braces : NULL;
+}
+
+// The type of the items of an array, of `Vector{<:Item}` or of a type below `AbstractArray`, or 0 for another type.
+static int64_t find_item_type(char **table, const TypeDescription *description) {
+    if (description->kind == DESCRIPTION_ARRAY) return find_julia_part(description)->count;
+    const BracesPart *braces = find_braces_part(description);
+    if (!braces || braces->family != FAMILY_VECTOR) braces = find_array_braces(table, description);
+    return braces ? braces->parts[0].type : 0;
+}
+
 // Whether a value is an array of Julia: one of the language, or a struct below `AbstractArray`. The description of the struct lists a type such as `AbstractVector{Int}`.
 static bool is_julia_array(char **table, const Operand *operand) {
     if (!is_struct_kind(operand->kind)) return operand->kind == VALUE_ARRAY;
-    const TypeDescription *description = (const TypeDescription *)table[operand->type];
-    const int64_t *above = description->places + description->place_count;
-    for (int64_t index = 1; index <= above[0]; index++) {
-        mark_type(table, above[index]);
-        const BracesPart *braces = find_braces_part((const TypeDescription *)table[above[index]]);
-        if (braces && braces->family == FAMILY_ABSTRACT_ARRAY) return true;
-    }
-    return false;
+    return find_array_braces(table, (const TypeDescription *)table[operand->type]) != NULL;
 }
 
 // Whether both values are arrays of Julia, and at least one of them is a struct. Julia then reads their elements with the methods of the program.
@@ -1011,12 +1024,19 @@ static bool holds_symbols(char **table, const Operand *operand) {
     return true;
 }
 
+// Whether a value is an array or a list of whole numbers, which gives some characters of a text.
+static bool holds_places(char **table, const Operand *operand) {
+    if (!is_julia_array(table, operand)) return false;
+    int64_t item = find_item_type(table, (const TypeDescription *)table[operand->type]);
+    return item && is_whole_kind(find_julia_part((const TypeDescription *)table[item])->kind);
+}
+
 // The part of a tuple. Julia changes each number into an `Int` for it, and a symbol finds the part of a tuple with names.
 static char *read_tuple_part(char **table, const Operand *tuple, const Operand *index) {
     const Tuple *parts = (const Tuple *)tuple->value;
     bool has_names = is_named_tuple(table, tuple->value);
     if (has_names && index->kind == VALUE_SYMBOL) return take_named_part(table, parts, *(const Text *const *)index->value);
-    if (has_names ? holds_symbols(table, index) : index->kind == VALUE_ARRAY) stop_operation(table, OPERATION_READ, tuple, index);
+    if (has_names ? holds_symbols(table, index) : is_julia_array(table, index)) stop_operation(table, OPERATION_READ, tuple, index);
     if (has_names ? index->kind != VALUE_INT : !is_number_kind(index->kind)) throw_missing_method(table, OPERATION_READ, tuple, index);
     int64_t place = convert_number(table, read_operand_number(index), VALUE_INT).whole;
     if (place < 1 || place > count_shown_parts(table, parts)) stop(table, FAULT_INDEX, place, (int64_t)tuple->value);
@@ -1030,8 +1050,8 @@ static char *compute_read(char **table, const Operand *object, const Operand *in
     // A number without a sign from 2^63 on is outside of each text.
     if (object->kind == VALUE_TEXT && is_whole && index->kind != VALUE_BOOL)
         return box_character(table, types[TYPE_CHAR], read_text_character(table, (const Text *)object->value, read_operand_number(index).whole));
-    bool has_places = index->kind == VALUE_ARRAY && is_whole_kind(find_julia_part((const TypeDescription *)table[index->part->count])->kind);
-    bool has_method = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || (object->kind == VALUE_TEXT && has_places) ||
+    bool has_method = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || (object->kind == VALUE_TEXT && holds_places(table, index)) ||
+                      (is_number_kind(index->kind) && is_struct_kind(object->kind) && is_entry_type(table, object->type, object->part, record_type_name)) ||
                       (is_julia_whole(table, index, types) && (is_julia_text(table, object, types) || is_julia_number(table, object, types)));
     if (has_method) stop_operation(table, OPERATION_READ, object, index);
     throw_missing_method(table, OPERATION_READ, object, index);

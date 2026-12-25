@@ -173,9 +173,10 @@ end
 - **The types above them are those of Julia:** `AbstractRange{T}`, `OrdinalRange{T,S}` and `AbstractUnitRange{T}`, below `AbstractVector{T}`. So a range has [the functions for each list](#the-functions-for-each-list).
 - **`items[2:end]` makes a new array** with the items at these places, `text[2:end]` a new text, and a part of a range is a range. A place that the list does not have throws a `BoundsError` with the range. For an array and a range with
   a step, the error has the first place outside, as in Julia. An empty range fits each list.
+- **`text[end:-1:1]` and `(1, "a", 2.5)[2:end]`** read each place of the range. The tuple with these parts has the type `Tuple`, because only the run knows how many parts it has.
 - **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
 - **What is missing:** ranges of other numbers, such as `0x01:0x03` and `1.0:0.5:3.0`, `eachindex` of a tuple and of a text, `range(first, last; length = 5)`,
-  `items[range] = others`, and `view`.
+  `items[range] = others`, an array or an own list as the index of a tuple or of a text, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
 
 ## The functions for collections, and `something`
 

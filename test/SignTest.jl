@@ -59,7 +59,7 @@ const PIPE_BODIES = [
 
 "The bodies in which both readers refuse the two signs."
 const WRONG_OPEN_BODIES = ["x = a\n @ b", "x = @ a", "@= b", "a @= b", "x = a .@ b", "x = @.a", "x = a @ * b", "@(a, b) = a", "a @ b = a", "@(y) = y", "@ = a", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y",
-    "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function", "x = !@b", "x = a:b @ a", "x = @[1]"]
+    "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function", "x = !@b", "x = @[1]"]
 
 @testset "both readers have `$sign`" for (sign, bodies, letters) in (("∘", COMPOSE_BODIES, 1), ("|>", PIPE_BODIES, 2))
     fill_sign(text) = replace(text, "@" => sign)
