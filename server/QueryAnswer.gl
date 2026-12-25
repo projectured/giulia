@@ -205,11 +205,15 @@ function answer_list(store::Store, holder::Holder, branch::String, query::QueryP
     else
         write_key!(writer, "definitions")
         open_list!(writer)
-        for index in list_part_definitions(bound, part)
-            if is_open(entries)
-                add_entry!(writer, entries, describe_head(bound, index))
-            else
-                leave_out!(entries)
+        for group in list_part_groups(bound, part)
+            for index in list_definitions!(bound, group)
+                if is_thing_chosen(part, index)
+                    if is_open(entries)
+                        add_entry!(writer, entries, describe_head(bound, index))
+                    else
+                        leave_out!(entries)
+                    end
+                end
             end
         end
         close_list!(writer)
@@ -219,24 +223,16 @@ function answer_list(store::Store, holder::Holder, branch::String, query::QueryP
     return make_answer(true, writer)
 end
 
-# The definitions of a part of a program: group after group, in the order of the query, or in that of the program when the query has no group.
-function list_part_definitions(bound::BoundProgram, part::SearchedPart)
-    groups = part.groups
-    if length(groups) == 0
-        groups = Int[]
-        for file in list_group_files(bound)
-            push!(groups, file.index)
-        end
+# The groups with the definitions of a part of a program, in the order of the query, or in that of the program when the query has no group.
+function list_part_groups(bound::BoundProgram, part::SearchedPart)
+    if length(part.groups) > 0
+        return part.groups
     end
-    definitions = Int[]
-    for group in groups
-        for index in list_definitions!(bound, group)
-            if is_thing_chosen(part, index)
-                push!(definitions, index)
-            end
-        end
+    groups = Int[]
+    for file in list_group_files(bound)
+        push!(groups, file.index)
     end
-    return definitions
+    return groups
 end
 
 function write_comment_field!(writer::JsonWriter, comment::String)
@@ -401,12 +397,44 @@ end
 
 # The change of a thing as the answer with the lines says it: a definition with another content and the same text has a name that means another thing.
 function find_shown_change(bound::BoundProgram, changed::ChangedThings, kind::ThingChange)
+    index = changed.indices[kind.place]
+    old_index = changed.old_indices[kind.place]
     if kind.change != "changed" && kind.change != "bound"
         return kind.change
-    elseif show_compared_text(changed.old_bound, changed.old_indices[kind.place]) == show_compared_text(bound, changed.indices[kind.place])
+    elseif has_other_words(load_thing!(changed.old_bound, old_index), load_thing!(bound, index))
+        return kind.change
+    elseif show_compared_text(changed.old_bound, old_index) == show_compared_text(bound, index)
         return "bound"
     end
     return kind.change
+end
+
+# Whether the texts of two definitions surely differ, although nobody printed them. The contents are the texts with numbers in place of the names of things, so two texts are
+# different when the first difference of the contents is not in such a number and not in a space between two words.
+function has_other_words(old::Thing, thing::Thing)
+    old_content = old.content
+    content = thing.content
+    if thing.kind == KIND_GROUP || old.kind == KIND_GROUP
+        return false
+    end
+    place = 1
+    while place <= ncodeunits(old_content) && place <= ncodeunits(content) && get_byte(old_content, place) == get_byte(content, place)
+        place = place + 1
+    end
+    if place > ncodeunits(old_content) || place > ncodeunits(content) || is_space(get_byte(old_content, place)) || is_space(get_byte(content, place))
+        return false
+    end
+    return !is_in_thing_number(old_content, place) && !is_in_thing_number(content, place)
+end
+
+# Whether a place of a content can be in the number of a thing. The printer writes it as `var"~k3f9a2m7qd"`, and as `$(var"~k3f9a2m7qd")` in a text that has `$name` for a name.
+function is_in_thing_number(content::String, place::Int)
+    first = place
+    while first > 1 && (is_name_start(get_byte(content, first - 1)) || is_digit(get_byte(content, first - 1)))
+        first = first - 1
+    end
+    return has_text_at(content, first, "var\"~") || has_text_at(content, first, "(var\"~") || get_byte(content, first) == THING_MARK ||
+           first > 1 && get_byte(content, first - 1) == THING_MARK
 end
 
 # Write the names of the changed things in each group. Each name is an entry of the answer, so a large group can have a part of its names there.

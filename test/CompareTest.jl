@@ -246,6 +246,23 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         end
     end
 
+    @testset "each form gives a definition the same change" begin
+        make(name, value) = "function $name(x::Int)\n    return $value\nend\n"
+        with_program("# group main.gl\n\n" * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask
+            ask("branch", "agent-a", "main")
+            # `later` and `LATER` get a thing, and `wrap` gets another one. So the first difference of each caller is in the place of a name.
+            ask("rename", "agent-a", "wrap", "old_wrap")
+            ask("set", "agent-a"; input = "const LATER = 1\n" * make("later", "x") * make("wrap", "x + 2") * make("use_wrap", "wrap(x)") * make("use_both", "turn(x) + 1") * make("use_none", "x + 2"))
+            changes = Dict("later(Int)" => "added", "wrap(Int)" => "added", "old_wrap" => "renamed", "use_wrap(Int)" => "bound", "use_later(Int)" => "bound", "use_text(Int)" => "bound", "LATER" => "added",
+                           "use_both(Int)" => "changed", "use_none(Int)" => "changed")
+            compare(form) = read_json(ask("compare", "main", "agent-a", form, "--all"))
+            lines = read_json(ask("compare", "main", "agent-a"))["changes"]
+            @test Dict(change["slot"] => change["change"] for change in lines) == changes
+            @test Dict(name => key for (key, names) in only(compare("--names")["groups"]) if key != "group" for name in names) == changes
+            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 3, "renamed" => 1, "bound" => 3, "changed" => 2)
+        end
+    end
+
     @testset "the answer has the most exact form that fits" begin
         work(name, count, value) = join("function $(name)_$index()\n    return $value\nend\n\n" for index in 1:count)
         long_name = "work_with_a_name_" * repeat("long_", 20)

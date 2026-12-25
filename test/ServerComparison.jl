@@ -84,6 +84,7 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                             if query[1] == "compare"
                                 part = compare_random_part(random, server, folder, query[2], branch, checked -> choose_references(random, checked))
                                 counts[:part_changes] = get(counts, :part_changes, 0) + part.changes
+                                counts[:part_bound] = get(counts, :part_bound, 0) + part.bound
                                 counts[:different] += part.different
                             end
                         end

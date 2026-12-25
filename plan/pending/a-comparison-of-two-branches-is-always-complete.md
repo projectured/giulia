@@ -115,7 +115,7 @@ They are proposals of the assistant.
 
 | Check | What it shows |
 |---|---|
-| [CompareTest.jl](../../test/CompareTest.jl), 49 checks | the forms, the selections, the refusals, and what a definition reaches |
+| [CompareTest.jl](../../test/CompareTest.jl), 52 checks | the forms, the selections, the refusals, and what a definition reaches |
 | the comparison `servers`, 9 rounds | a plain model in Julia selects the changes of random names, groups and definitions from the whole answer, and the server gives the same changes in each form |
 | the new comparison `reached`, 9 rounds with 326 calls | each function of a random program gives the same result in a program that has only the definitions that it reaches |
 | the comparisons `queries` 3 rounds, `store` 2, `forms` 2, `small-merges` 3, `program-merges` 2, `binder` 1 | the work for the parts and the correction in `merge` changed no other answer |
@@ -144,3 +144,23 @@ The server got the programs of the last 50 branches that landed until 2026-12-25
 - **Without an option, no answer leaves something out.** 12 have the lines, 29 the names and 9 the counts.
 - **The time:** `compare` without an option takes 66 ms as the median and 292 ms at most, and with all lines 101 ms and 333 ms.
 - **`--reached-by` in this large program:** `answer_compare` reaches 3,965 definitions of the newest program. `list` needs 0.2 s for them, and `compare` 0.8 s, because it searches in both programs.
+
+### 6.5 The cost of a complete answer
+
+The guard of the measures stopped the first version. The row `compare main other` compares 100 changed functions in a program of 10,000, and their lines do not fit. `main` stops at the first one that does not fit, but the new `compare`
+goes on and writes the 100 names. The table has the instructions of the request.
+
+| Version | Instructions | Against the record |
+|---|---|---|
+| the record on `main` | 23.34 million | |
+| the first version | 26.83 million | +15.0 % |
+| with a check of the contents in place of two printed texts | 24.22 million | +3.8 % |
+| and without the search for a name of Julia | 22.53 million | -3.5 % |
+
+- **The check of the contents.** The names need to know if a definition has another text, or if only a name in it means another thing. A content is the text with numbers in place of names. When the first difference of two contents is not
+  in such a number and not in a space, the texts are different, and nobody must print them. The printer writes a number as `var"~k3f9a2m7qd"`, and as `$(var"~k3f9a2m7qd")` in a text with values. The first form of the check did not
+  know this, and [CompareTest.jl](../../test/CompareTest.jl) found it: a function that calls a name without a thing got "changed" when the name got one, and the lines say "bound". The comparison `servers` counts such definitions now, 10 in 8 rounds.
+- **The search for a name of Julia.** The reader looks for each function name in the list of all names of Julia. In a content, the name is the number of a thing, which is never in the list. The reader now asks this first, so each read of a
+  content is cheaper, and not only in `compare`.
+- **`list --in`** made a copy of the numbers of all definitions, 0.9 % of its instructions. It reads each group in turn now.
+- A first repair kept the change that the pass for the lines found. It saved nothing, because the printer keeps its texts, so it is not in the code.

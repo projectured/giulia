@@ -110,5 +110,5 @@ function compare_random_part(random, server, folder, old_branch, branch, choose_
         different += 1
         println("compare $old_branch $branch $(join([words; forms], ' ')) gives\n$answer\nand the model gives\n$expected\nfrom the changes\n$(whole["changes"])\n")
     end
-    return (; changes = length(changes), different)
+    return (; changes = length(changes), bound = count(change -> change.entry["change"] == "bound", changes), different)
 end
