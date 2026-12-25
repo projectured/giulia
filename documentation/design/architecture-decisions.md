@@ -2473,7 +2473,7 @@ finds each of them, one after the other, and then starts the computation again.
   reads up to n answers. For the cycles of the compiler this is 1,141 starts with up to 650,000 small steps each. With `ask_each`, a computation
   starts one time for each round of names.
 - **The local facts of a method** ask for the closures of the method together: the check of its body gives their types before a step asks for the layout or
-  the slot of one. A test with 110 closures then starts this computation a few times, and not one time for each closure. So the facts read the answer about a
+  the slot of one. After an edit of a test with 50 closures, this computation starts 2 times and not 51 times. So the facts read the answer about a
   closure also when no step needs it. This answer is a part of the answer about the body, so it changes only when the body changes.
 - **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
   computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.

@@ -85,8 +85,8 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `show` of the whole program, 10000 functions, instructions	instructions	exact		1 %	79_371_750	2.4 % more on 2026-12-23 with the small forms: the server and the checker have more code, and a read of an element has a check; the shares are not measured apart; landed with the word of the owner
 an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 an edit that no test reaches, 10000 functions, instructions	instructions	exact		1 %	35_688_081	since 2026-12-22 the holder loads the program from the store before the first edit, and did not make it itself: 3.2 % more in this row, and 12 to 44 % less in three rows of queries; 1.3 % more on 2026-12-23 with the git branch that follows: SQLite reads the text of three more tables at the start of each request, and an edit asks whether a git branch follows its branch; the branches before had a part of it, below the step; 1.1 % more on 2026-12-23 with the sets of functions: 0.9 % of it was on `main` before, below the step, and the check of a method asks whether its function has a set; 1.0 % more on 2026-12-24 with the tuples of each length, the bounds of the calls, `Ref`, the two owners and the caught broken values
-an edit of a test with 110 closures	ms	time		10 %		
-an edit of a test with 110 closures, instructions	instructions	exact		1 %		
+a new statement in a test with 110 closures	ms	time		10 %		
+a new statement in a test with 110 closures, instructions	instructions	exact		1 %		
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
 clean pages of files that only these processes map, the example	kB	time		10 %		
 memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		

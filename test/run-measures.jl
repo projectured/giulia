@@ -490,30 +490,34 @@ const CLOSURE_GROUP_COUNT, CLOSURE_COUNT = 10, 10
 
 """
 A test as the converter makes it from a Julia test with test sets: a closure for each group, and in it a closure for each step. Each step reads a variable of
-its group and changes one of the test. The limit is only in the code of the test itself.
+its group and changes one of the test. `line_count` statements stand before the groups.
 """
-function make_closure_test(limit)
+function make_closure_test(line_count)
+    line(index) = "    count = count + read_value($index)\n"
     step(index) = "        run_step(() -> begin\n            count = count + read_value(base) + $index\n            return base\n        end)\n"
     group(index) = "    run_step(() -> begin\n        base = $index\n$(join(step(place) for place in 1:CLOSURE_COUNT))        return base\n    end)\n"
-    return "function test_steps()\n    count = 0\n$(join(group(index) for index in 1:CLOSURE_GROUP_COUNT))    return count < $limit\nend\n"
+    return "function test_steps()\n    count = 0\n$(join(line(index) for index in 1:line_count))" *
+           "$(join(group(index) for index in 1:CLOSURE_GROUP_COUNT))    return count > 0\nend\n"
 end
 
 """
-Edit a test with many closures, whose code stays the same. The check of the test checks each closure in place, so the work must grow with the count of the
-closures and not with its square.
+Add a statement to a test with many closures. The code of the closures stays the same, but the answer about the body of the test changes, so the compiler asks for each
+closure again. The check of the test checks each closure in place. The work must grow with the count of the closures and not with its square. The server compiles the
+test itself, because an edit of a test that the server read from its store does not show the cost of the new starts of the facts.
 """
 function measure_closures()
     helpers = "function run_step(step::Function)::Int\n    return step()\nend\nfunction read_value(value::Int)\n    return value + 1\nend\n"
-    with_counted_server(; program = helpers * make_closure_test(100_000)) do server
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = helpers * make_closure_test(0))
         samples, answer = RequestSamples(), ""
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
-            answer = measure_run!(() -> send_edit(server.folder, "set"; input = make_closure_test(100_000 + index)), samples, server, index, warm_count)
+            answer = measure_run!(() -> send_edit(server.folder, "set"; input = make_closure_test(index)), samples, server, index, warm_count)
         end
         compiled_count = find_count(answer, "compiled_count")
         compiled_count == 1 || push!(CHECK_FAILURES, "the edit of a test with many closures compiles $compiled_count functions, and not 1")
         find_count(answer, "passed") == 1 || push!(CHECK_FAILURES, "the test with many closures did not pass")
-        return make_request_results("an edit of a test with $(CLOSURE_GROUP_COUNT * (CLOSURE_COUNT + 1)) closures", samples)
+        return make_request_results("a new statement in a test with $(CLOSURE_GROUP_COUNT * (CLOSURE_COUNT + 1)) closures", samples)
     end
 end
 
