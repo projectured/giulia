@@ -436,6 +436,21 @@ const SOURCES = [
         end
         """, "values = Any[Counted(2, 0), Small(1), Other(\"a\")]\n    values[1].part = values[2]\n    println(getfield(values[1], :count))\n    values[1].part = values[3]\n    println(getfield(values[1], :count))",
      "5\n10\n"),
+    ("the names of own properties", """
+        $OWN_PROPERTIES
+        function Base.propertynames(value::Counted)
+            return (:total, :part)
+        end
+
+        function Base.hasproperty(value::Counted, name::Symbol)::Bool
+            return name === :total
+        end
+
+        function name_kind(value::Symbol)::String
+            return string("name ", value, " ")
+        end
+        """, "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(propertynames(value)[1]), hasproperty(value, :count), hasproperty(value, :total))\n    end",
+     "name part truefalse\nname total falsetrue\n"),
     ("the arguments of the command line", """
         function name_kind(value::String)::String
             return "text"
